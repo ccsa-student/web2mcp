@@ -1,0 +1,290 @@
+export type SiteStatus = 'healthy' | 'healed' | 'degraded' | 'broken' | 'discovering';
+
+export type ValueType =
+  | 'text'
+  | 'price'
+  | 'currency'
+  | 'url'
+  | 'email'
+  | 'date'
+  | 'number'
+  | 'boolean'
+  | 'image';
+
+export type ExtractionStrategy =
+  | 'css'
+  | 'jsonld'
+  | 'opengraph'
+  | 'hydration'
+  | 'attribute'
+  | 'regex';
+
+export type FieldTransform =
+  | 'trim'
+  | 'number'
+  | 'price'
+  | 'url'
+  | 'date'
+  | 'lowercase'
+  | 'uppercase';
+
+export interface SemanticFingerprint {
+  valueType: ValueType;
+  regexHint?: string;
+  lengthMin: number;
+  lengthMax: number;
+  lengthAvg: number;
+  semanticTokens: string[];
+  preferredTags: string[];
+  attributeHints: string[];
+  structuralDepth: number;
+  domSignature?: string;
+  sampleValues: string[];
+}
+
+export interface FieldRecipe {
+  name: string;
+  description: string;
+  strategy: ExtractionStrategy;
+  selector: string;
+  attribute?: string;
+  fallbackSelectors: string[];
+  jsonPath?: string;
+  valueType: ValueType;
+  required: boolean;
+  multiple?: boolean;
+  transform?: FieldTransform;
+  fingerprint: SemanticFingerprint;
+}
+
+export interface ToolParam {
+  name: string;
+  type: 'string' | 'number' | 'boolean';
+  description: string;
+  required: boolean;
+  defaultValue?: string | number | boolean;
+  in?: 'query' | 'path' | 'filter' | 'url';
+  queryParamName?: string;
+}
+
+export type ToolKind = 'collection' | 'detail' | 'search' | 'structured';
+
+export interface ToolSpec {
+  id: string;
+  name: string;
+  description: string;
+  kind: ToolKind;
+  method: 'GET' | 'POST';
+  urlTemplate: string;
+  containerSelector?: string;
+  containerFallbackSelectors?: string[];
+  containerFingerprint?: SemanticFingerprint;
+  paginationSelector?: string;
+  minItems?: number;
+  params: ToolParam[];
+  fields: FieldRecipe[];
+  baselineSampleCount?: number;
+  lastVerifiedAt?: string;
+}
+
+export interface StructuredFeedLink {
+  title?: string;
+  type: string;
+  href: string;
+}
+
+export interface StructuredDataSummary {
+  jsonLdTypes: string[];
+  jsonLdCount: number;
+  openGraph: Record<string, string>;
+  metaTags: Record<string, string>;
+  hasNextData: boolean;
+  hasNuxtData: boolean;
+  feeds: StructuredFeedLink[];
+}
+
+export interface SiteBlueprint {
+  id: string;
+  slug: string;
+  name: string;
+  url: string;
+  origin: string;
+  description: string;
+  status: SiteStatus;
+  version: number;
+  allowLocalhost?: boolean;
+  headers?: Record<string, string>;
+  tools: ToolSpec[];
+  structuredData?: StructuredDataSummary;
+  createdAt: string;
+  updatedAt: string;
+  lastCheckedAt?: string;
+  lastHealedAt?: string;
+  lastError?: string;
+}
+
+export type RevisionSource =
+  | 'discovery'
+  | 'heal_tier1'
+  | 'heal_tier2'
+  | 'heal_tier3'
+  | 'manual'
+  | 'rollback';
+
+export interface BlueprintRevision {
+  id: string;
+  siteId: string;
+  version: number;
+  reason: string;
+  source: RevisionSource;
+  blueprint: SiteBlueprint;
+  createdAt: string;
+  healEventId?: string;
+}
+
+export type HealTier = 1 | 2 | 3;
+
+export interface SelectorDiff {
+  toolName: string;
+  fieldName?: string;
+  target: 'container' | 'field';
+  before: string;
+  after: string;
+  beforeStrategy?: ExtractionStrategy;
+  afterStrategy?: ExtractionStrategy;
+}
+
+export type ValidationFailureKind =
+  | 'none'
+  | 'transient_http'
+  | 'empty_page'
+  | 'empty_collection'
+  | 'missing_required_fields'
+  | 'type_mismatch';
+
+export interface ValidationResult {
+  valid: boolean;
+  failureKind: ValidationFailureKind;
+  itemCount: number;
+  requiredCoverage: number;
+  typeAccuracy: number;
+  issues: string[];
+}
+
+export interface HealAttempt {
+  tier: HealTier;
+  strategyName: string;
+  succeeded: boolean;
+  confidence: number;
+  durationMs: number;
+  reason: string;
+  diffs?: SelectorDiff[];
+  validationSummary?: ValidationResult;
+}
+
+export interface HealEvent {
+  id: string;
+  siteId: string;
+  toolName: string;
+  timestamp: string;
+  status: 'healed' | 'failed' | 'transient_error';
+  winningTier?: HealTier;
+  confidence: number;
+  fromVersion: number;
+  toVersion?: number;
+  triggerReason: string;
+  diffs: SelectorDiff[];
+  attempts: HealAttempt[];
+  validationSummary?: ValidationResult;
+  durationMs: number;
+}
+
+export type ExecutionErrorKind =
+  | 'transient_http'
+  | 'dom_drift'
+  | 'validation_failed'
+  | 'invalid_input'
+  | 'not_found';
+
+export interface ExecutionResult<T = unknown> {
+  ok: boolean;
+  siteId: string;
+  toolName: string;
+  url: string;
+  statusCode?: number;
+  blueprintVersion: number;
+  data: T;
+  itemCount: number;
+  healed: boolean;
+  healEvent?: HealEvent;
+  validation: ValidationResult;
+  error?: string;
+  errorKind?: ExecutionErrorKind;
+  durationMs: number;
+  executedAt: string;
+}
+
+export interface ToolHealthSummary {
+  toolName: string;
+  ok: boolean;
+  healed: boolean;
+  itemCount: number;
+  error?: string;
+  healEventId?: string;
+}
+
+export interface HealthCheckResult {
+  siteId: string;
+  siteName: string;
+  status: SiteStatus;
+  checkedAt: string;
+  durationMs: number;
+  blueprintVersion: number;
+  healedAny: boolean;
+  toolResults: ToolHealthSummary[];
+}
+
+export type LlmProviderName = 'none' | 'gemini' | 'openai' | 'anthropic' | 'ollama';
+
+export interface LlmProviderConfig {
+  provider: LlmProviderName;
+  enabled: boolean;
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
+export interface PublicLlmProviderConfig extends Omit<LlmProviderConfig, 'apiKey'> {
+  hasApiKey: boolean;
+  apiKeyMasked?: string;
+}
+
+export interface AppSettings {
+  llm: LlmProviderConfig;
+  watchdogIntervalSeconds: number;
+  watchdogEnabled: boolean;
+  allowLocalhost: boolean;
+  defaultTimeoutMs: number;
+  maxRetries: number;
+  updatedAt: string;
+}
+
+export interface PublicAppSettings extends Omit<AppSettings, 'llm'> {
+  llm: PublicLlmProviderConfig;
+}
+
+export type LabVersion = 'v1' | 'v2' | 'v3' | 'v4';
+
+export interface LabVersionInfo {
+  version: LabVersion;
+  label: string;
+  description: string;
+}
+
+export interface LabSiteState {
+  activeVersion: LabVersion;
+  availableVersions: LabVersionInfo[];
+  updatedAt: string;
+  siteUrl: string;
+}
