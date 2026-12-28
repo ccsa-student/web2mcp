@@ -3,7 +3,7 @@ type: object
 cluster: healing
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
 description: Unified response envelope returned by tool execution across REST, MCP, CLI, and Watchdog
@@ -22,9 +22,9 @@ Every caller needs both the extracted `data` and machine-readable trust signals 
 - Identity & payload: `ok`, `siteId`, `toolName`, `url`, `blueprintVersion`, `data`, `itemCount`, `durationMs`, `executedAt`
 - Mode & provenance: `sourceMode?: 'html' | 'json_api'`, `fallbackUsed?: boolean`, `fallbackFromTool?: string`, `pagesFetched?: number`, `statusCode?: number`, `capturedApis?: CapturedApiEndpoint[]`
 - Healing & validation: `healed: boolean`, `healEvent?: HealEvent`, `validation: ValidationResult` (`valid`, `failureKind`, `requiredCoverage`, `typeAccuracy`, `issues`)
-- Failure classification: `error?: string`, `errorKind?: 'transient_http' | 'dom_drift' | 'validation_failed' | 'invalid_input' | 'not_found'`
+- Failure classification: `error?: string`, `errorKind?: 'transient_http' | 'dom_drift' | 'validation_failed' | 'invalid_input' | 'not_found' | 'auth_expired'`
 
-Citations: `src/shared/types.ts:236-264`, `src/server/healing/healingEngine.ts:1235`, `src/server/openapi/generator.ts:132`
+Citations: `src/shared/types.ts:265-294`, `src/server/healing/healingEngine.ts:135`, `src/server/healing/authGuard.ts:115`
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:236-264`, `src/server/healing/healingEngine.ts:1
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:1235`, `src/server/routes/apiRouter.ts:144` (`handleToolInvocation` HTTP status mapping), `src/server/mcp/mcpServerFactory.ts:179`, `src/server/openapi/generator.ts:132`, `src/server/watchdog/scheduler.ts:44`, `src/web/components/ToolPlayground.tsx`
+- **Hits:** `src/server/healing/healingEngine.ts:135`, `src/server/routes/apiRouter.ts:250` (`handleToolInvocation` HTTP status mapping including `auth_expired -> 401`), `src/server/mcp/mcpServerFactory.ts`, `src/server/openapi/generator.ts`, `src/server/watchdog/scheduler.ts:131`, `src/web/components/ToolPlayground.tsx`
 - **Does not hit:** `src/server/store/blueprintStore.ts` (never persisted to disk)
 
 ## Surfaces

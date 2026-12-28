@@ -60,6 +60,12 @@ function toolParamToSchema(param: ToolParam): Record<string, unknown> {
   if (param.defaultValue !== undefined) {
     schema.default = param.defaultValue;
   }
+  if (param.in) {
+    schema['x-web2mcp-in'] = param.in;
+  }
+  if (param.queryParamName) {
+    schema['x-web2mcp-query-param'] = param.queryParamName;
+  }
   return schema;
 }
 
@@ -133,6 +139,8 @@ export function generateOpenApiSpec(
         toVersion: { type: 'integer' },
         triggerReason: { type: 'string' },
         diffs: { type: 'array', items: { type: 'object' } },
+        canaryPassed: { type: 'boolean' },
+        canaryNotes: { type: 'array', items: { type: 'string' } },
         durationMs: { type: 'number' },
       },
     },
@@ -146,6 +154,8 @@ export function generateOpenApiSpec(
         statusCode: { type: 'integer' },
         blueprintVersion: { type: 'integer' },
         sourceMode: { type: 'string', enum: ['html', 'json_api'] },
+        fallbackUsed: { type: 'boolean' },
+        fallbackFromTool: { type: 'string' },
         data: {},
         itemCount: { type: 'integer' },
         pagesFetched: { type: 'integer', minimum: 1 },
@@ -160,6 +170,8 @@ export function generateOpenApiSpec(
               contentType: { type: 'string' },
               itemCountHint: { type: 'integer' },
               sampleKeys: { type: 'array', items: { type: 'string' } },
+              isGraphql: { type: 'boolean' },
+              graphqlOperationName: { type: 'string' },
             },
           },
         },
@@ -167,7 +179,17 @@ export function generateOpenApiSpec(
         healEvent: { $ref: '#/components/schemas/HealEvent' },
         validation: { $ref: '#/components/schemas/ValidationResult' },
         error: { type: 'string' },
-        errorKind: { type: 'string' },
+        errorKind: {
+          type: 'string',
+          enum: [
+            'transient_http',
+            'dom_drift',
+            'validation_failed',
+            'invalid_input',
+            'not_found',
+            'auth_expired',
+          ],
+        },
         durationMs: { type: 'number' },
         executedAt: { type: 'string', format: 'date-time' },
       },
@@ -189,7 +211,7 @@ export function generateOpenApiSpec(
 
   for (const tool of blueprint.tools) {
     const schemaName = `${sanitizeSchemaName(tool.name)}Item`;
-    const isListLike = tool.kind === 'collection' || tool.kind === 'search';
+    const isListLike = tool.kind === 'collection' || tool.kind === 'search' || tool.kind === 'action';
     const itemSchema = buildToolItemSchema(tool);
     schemas[schemaName] = itemSchema;
 
@@ -256,13 +278,43 @@ export function generateOpenApiSpec(
       },
     };
 
+    const modeDetails: string[] = [];
+    if (tool.sourceMode) {
+      modeDetails.push(`Source mode: ${tool.sourceMode}`);
+    }
+    if (tool.method === 'POST') {
+      modeDetails.push(`Upstream method: POST`);
+    }
+    if (tool.isGraphql) {
+      modeDetails.push('GraphQL operation');
+    }
+    if (tool.kind === 'action') {
+      modeDetails.push(`Interactive action (${tool.actionSteps?.length ?? 0} step(s))`);
+    }
+    const modeSuffix = modeDetails.length > 0 ? ` ${modeDetails.join(' · ')}.` : '';
+
+    const hasBodyOrVariableParams = tool.params.some(
+      (p) => p.in === 'body' || p.in === 'variable',
+    );
+    const paramHint = hasBodyOrVariableParams
+      ? ' Pass structured body/variable parameters in the JSON object.'
+      : '';
+
     paths[routePath] = {
       post: {
         operationId: `${sanitizeSchemaName(tool.name)}_post`,
         summary: tool.description || `Execute ${tool.name}`,
-        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using a JSON body.${tool.sourceMode ? ` Source mode: ${tool.sourceMode}.` : ''}`,
+        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using a JSON body.${modeSuffix}${paramHint}`,
         tags: [blueprint.slug],
+        'x-web2mcp-kind': tool.kind,
+        'x-web2mcp-method': tool.method,
         'x-web2mcp-source-mode': tool.sourceMode ?? 'html',
+        ...(tool.isGraphql ? { 'x-web2mcp-graphql': true } : {}),
+        ...(tool.requestBodyTemplate ? { 'x-web2mcp-request-body-template': tool.requestBodyTemplate } : {}),
+        ...(tool.actionSteps && tool.actionSteps.length > 0
+          ? { 'x-web2mcp-action-steps': tool.actionSteps }
+          : {}),
+        ...(tool.jsonPagination ? { 'x-web2mcp-json-pagination': tool.jsonPagination } : {}),
         requestBody: {
           required: bodyRequired.length > 0,
           content: {

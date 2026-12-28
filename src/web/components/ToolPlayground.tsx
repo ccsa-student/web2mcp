@@ -6,6 +6,7 @@ import {
   Code2,
   ExternalLink,
   FileJson,
+  KeyRound,
   Loader2,
   Play,
   ShieldAlert,
@@ -13,7 +14,6 @@ import {
   Table as TableIcon,
   Terminal,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import type { ExecutionResult, SiteBlueprint, ToolSpec } from '../../shared/types';
 import {
@@ -23,6 +23,7 @@ import {
   type McpConfigResponse,
 } from '../api/client';
 import {
+  CanaryBadge,
   cn,
   CopyButton,
   EmptyState,
@@ -31,6 +32,7 @@ import {
   SectionHeader,
   StatusBadge,
   TierBadge,
+  ToolModeBadges,
 } from './ui';
 
 interface ToolPlaygroundProps {
@@ -309,7 +311,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           <div className="min-w-0 space-y-4 xl:col-span-5">
             <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="playground-tool-select"
                   className="text-xs font-semibold uppercase tracking-wider text-zinc-400"
@@ -318,12 +320,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 </label>
                 {activeTool && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {activeTool.sourceMode === 'json_api' && (
-                      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
-                        <Zap className="h-2.5 w-2.5 shrink-0" />
-                        Direct JSON API
-                      </span>
-                    )}
+                    <ToolModeBadges tool={activeTool} />
                     <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
                       {activeTool.kind} · {activeTool.method}
                     </span>
@@ -580,11 +577,31 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     <span className="font-mono text-xs text-zinc-300">
                       {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'}
                     </span>
-                    {(result.sourceMode === 'json_api' || activeTool?.sourceMode === 'json_api') && (
-                      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
-                        <Zap className="h-2.5 w-2.5 shrink-0" />
-                        Direct JSON API
+                    {activeTool && (
+                      <ToolModeBadges
+                        tool={{
+                          sourceMode: result.sourceMode ?? activeTool.sourceMode,
+                          method: activeTool.method,
+                          isGraphql: activeTool.isGraphql,
+                          kind: activeTool.kind,
+                        }}
+                      />
+                    )}
+                    {result.fallbackUsed && (
+                      <span
+                        title={
+                          result.fallbackFromTool
+                            ? `Fell back from ${result.fallbackFromTool}`
+                            : 'Used hybrid fallback tool'
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300"
+                      >
+                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                        Hybrid Fallback Used
                       </span>
+                    )}
+                    {result.healEvent?.canaryPassed !== undefined && (
+                      <CanaryBadge passed={result.healEvent.canaryPassed} />
                     )}
                     {result.pagesFetched !== undefined && result.pagesFetched > 1 && (
                       <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
@@ -652,6 +669,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {result.healEvent.winningTier && (
                           <TierBadge tier={result.healEvent.winningTier} />
                         )}
+                        {result.healEvent.canaryPassed !== undefined && (
+                          <CanaryBadge passed={result.healEvent.canaryPassed} />
+                        )}
                         <span className="font-mono text-[11px] text-sky-300">
                           {Math.round(result.healEvent.confidence * 100)}% confidence
                         </span>
@@ -671,6 +691,21 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         )}
                       </div>
                     </div>
+
+                    {result.healEvent.canaryNotes && result.healEvent.canaryNotes.length > 0 && (
+                      <div className="mt-3 rounded-md border border-sky-500/20 bg-zinc-950/70 px-3 py-2">
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Canary Notes
+                        </div>
+                        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                          {result.healEvent.canaryNotes.map((note, idx) => (
+                            <li key={idx} className="[overflow-wrap:anywhere]">
+                              {note}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
                     {result.healEvent.diffs.length > 0 && (
                       <div className="mt-3 space-y-1.5">
@@ -704,7 +739,35 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </div>
                 )}
 
-                {!result.ok && (
+                {!result.ok && result.errorKind === 'auth_expired' && (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                    <div className="flex items-start gap-2.5">
+                      <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="text-xs font-semibold text-amber-200 [overflow-wrap:anywhere]">
+                          Session expired — re-authenticate via <code className="font-mono">web2mcp login</code>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <code className="rounded border border-amber-500/30 bg-zinc-950/80 px-2 py-0.5 font-mono text-[11px] text-amber-200 [overflow-wrap:anywhere]">
+                            web2mcp login {site.slug}
+                          </code>
+                          <CopyButton
+                            text={`web2mcp login ${site.slug}`}
+                            label="Copy CLI"
+                            size="xs"
+                          />
+                        </div>
+                        {result.error && (
+                          <div className="text-[11px] text-amber-200/85 [overflow-wrap:anywhere]">
+                            {result.error}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {!result.ok && result.errorKind !== 'auth_expired' && (
                   <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4">
                     <div className="flex items-start gap-2.5">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />

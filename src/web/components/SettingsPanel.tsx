@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Bell,
+  CheckCircle2,
   Cpu,
   KeyRound,
   Loader2,
@@ -8,16 +10,24 @@ import {
   Play,
   RefreshCw,
   Save,
+  Send,
   Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import type {
   LlmProviderName,
   PublicAppSettings,
+  WebhookConfig,
 } from '../../shared/types';
-import { api, type RuntimeStatus, type WatchdogStatus } from '../api/client';
+import {
+  api,
+  type RuntimeStatus,
+  type WatchdogStatus,
+  type WebhookTestResponse,
+} from '../api/client';
 import {
   cn,
   ErrorBanner,
@@ -101,6 +111,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [defaultTimeoutMs, setDefaultTimeoutMs] = useState(12000);
   const [maxRetries, setMaxRetries] = useState(2);
 
+  const [webhookEnabled, setWebhookEnabled] = useState(false);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookSecretInput, setWebhookSecretInput] = useState('');
+  const [clearWebhookSecret, setClearWebhookSecret] = useState(false);
+  const [notifyOnHeal, setNotifyOnHeal] = useState(true);
+  const [notifyOnFailure, setNotifyOnFailure] = useState(true);
+  const [notifyOnAuthExpired, setNotifyOnAuthExpired] = useState(true);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [webhookTestResult, setWebhookTestResult] = useState<WebhookTestResponse | null>(null);
+
   const hydrate = (s: PublicAppSettings) => {
     setSettings(s);
     setProvider(s.llm.provider);
@@ -126,6 +146,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setAllowLocalhost(s.allowLocalhost);
     setDefaultTimeoutMs(s.defaultTimeoutMs);
     setMaxRetries(s.maxRetries);
+    setWebhookEnabled(Boolean(s.webhook?.enabled));
+    setWebhookUrl(s.webhook?.url ?? '');
+    setWebhookSecretInput('');
+    setClearWebhookSecret(false);
+    setNotifyOnHeal(s.webhook?.notifyOnHeal ?? true);
+    setNotifyOnFailure(s.webhook?.notifyOnFailure ?? true);
+    setNotifyOnAuthExpired(s.webhook?.notifyOnAuthExpired ?? true);
   };
 
   const loadAll = useCallback(async () => {
@@ -218,8 +245,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         llmPatch.apiKey = trimmedKey;
       }
 
+      const webhookPatch: Partial<WebhookConfig> = {
+        enabled: webhookEnabled,
+        url: webhookUrl.trim(),
+        notifyOnHeal,
+        notifyOnFailure,
+        notifyOnAuthExpired,
+      };
+      const trimmedSecret = webhookSecretInput.trim();
+      const maskedSecret = settings?.webhook?.secretMasked;
+      const isSecretMask =
+        trimmedSecret.includes('***') ||
+        trimmedSecret.includes('•••') ||
+        (Boolean(maskedSecret) && trimmedSecret === maskedSecret);
+      if (clearWebhookSecret) {
+        webhookPatch.secret = '';
+      } else if (trimmedSecret.length > 0 && !isSecretMask) {
+        webhookPatch.secret = trimmedSecret;
+      }
+
       const updated = await api.updateSettings({
         llm: llmPatch,
+        webhook: webhookPatch,
         watchdogEnabled,
         watchdogIntervalSeconds: Math.max(5, Number(watchdogInterval) || 60),
         allowLocalhost,
@@ -261,6 +308,30 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       setError(err instanceof Error ? err.message : 'Watchdog run failed');
     } finally {
       setRunningWatchdog(false);
+    }
+  };
+
+  const handleTestWebhook = async () => {
+    setTestingWebhook(true);
+    setWebhookTestResult(null);
+    try {
+      const res = await api.testWebhook();
+      setWebhookTestResult(res);
+      if (res.ok) {
+        onToast(
+          'success',
+          'Webhook ping succeeded',
+          res.statusCode ? `Received HTTP ${res.statusCode}` : 'Endpoint accepted test payload.',
+        );
+      } else {
+        onToast('error', 'Webhook ping failed', res.error ?? 'Target endpoint rejected request.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Webhook test failed';
+      setWebhookTestResult({ ok: false, error: msg });
+      onToast('error', 'Webhook ping failed', msg);
+    } finally {
+      setTestingWebhook(false);
     }
   };
 
@@ -598,6 +669,192 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 />
               </div>
             </div>
+          </div>
+
+          <div className="min-w-0 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-amber-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">Drift Alert Webhooks</h2>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={webhookEnabled}
+                  onChange={(e) => setWebhookEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-amber-500"
+                />
+                Enabled
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Webhook URL
+                </label>
+                <input
+                  type="text"
+                  value={webhookUrl}
+                  onChange={(e) => {
+                    setWebhookUrl(e.target.value);
+                    if (webhookTestResult) setWebhookTestResult(null);
+                  }}
+                  placeholder="https://hooks.example.com/web2mcp"
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-400">
+                  <span className="inline-flex items-center gap-1">
+                    <KeyRound className="h-3 w-3" /> Signing Secret
+                  </span>
+                  {settings?.webhook?.hasSecret && !clearWebhookSecret && (
+                    <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      Configured
+                    </span>
+                  )}
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="password"
+                    value={webhookSecretInput}
+                    onChange={(e) => {
+                      setWebhookSecretInput(e.target.value);
+                      if (clearWebhookSecret) setClearWebhookSecret(false);
+                    }}
+                    autoComplete="new-password"
+                    placeholder={
+                      clearWebhookSecret
+                        ? 'Secret will be cleared on save'
+                        : settings?.webhook?.hasSecret
+                          ? settings.webhook.secretMasked ?? 'Configured (leave blank to keep)'
+                          : 'Optional HMAC secret…'
+                    }
+                    className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
+                  />
+                  {settings?.webhook?.hasSecret && !clearWebhookSecret && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClearWebhookSecret(true);
+                        setWebhookSecretInput('');
+                      }}
+                      title="Clear saved webhook secret"
+                      className="rounded-md border border-zinc-700 bg-zinc-800 px-2.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <p className="mt-1 text-[10px] text-zinc-500">
+                  Leave blank to preserve the stored secret. Masked values are never resent.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <input
+                  type="checkbox"
+                  checked={notifyOnHeal}
+                  onChange={(e) => setNotifyOnHeal(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-zinc-200">On Auto-Heal</span>
+                  <span className="block text-[10px] text-zinc-500">
+                    Notify when selectors repair.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <input
+                  type="checkbox"
+                  checked={notifyOnFailure}
+                  onChange={(e) => setNotifyOnFailure(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-zinc-200">On Failure</span>
+                  <span className="block text-[10px] text-zinc-500">
+                    Notify on unhealed drift.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <input
+                  type="checkbox"
+                  checked={notifyOnAuthExpired}
+                  onChange={(e) => setNotifyOnAuthExpired(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-zinc-200">On Auth Expired</span>
+                  <span className="block text-[10px] text-zinc-500">
+                    Notify when sessions expire.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 border-t border-zinc-800/80 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1 text-[11px] text-zinc-500">
+                Save settings first if you changed the URL or secret, then send a test ping.
+              </div>
+              <button
+                type="button"
+                disabled={testingWebhook}
+                onClick={() => void handleTestWebhook()}
+                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50 sm:w-auto"
+              >
+                {testingWebhook ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {testingWebhook ? 'Sending Ping…' : 'Send Test Ping'}
+              </button>
+            </div>
+
+            {webhookTestResult && (
+              <div
+                role="status"
+                className={cn(
+                  'mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+                  webhookTestResult.ok
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-200',
+                )}
+              >
+                {webhookTestResult.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                ) : (
+                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                )}
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <span className="font-semibold">
+                    {webhookTestResult.ok ? 'Test ping delivered' : 'Test ping failed'}
+                  </span>
+                  {webhookTestResult.statusCode !== undefined && (
+                    <span className="ml-1.5 font-mono text-[11px]">
+                      HTTP {webhookTestResult.statusCode}
+                    </span>
+                  )}
+                  {webhookTestResult.durationMs !== undefined && (
+                    <span className="ml-1.5 font-mono text-[11px] opacity-80">
+                      {formatDuration(webhookTestResult.durationMs)}
+                    </span>
+                  )}
+                  {webhookTestResult.error && (
+                    <div className="mt-0.5 text-[11px] opacity-90">{webhookTestResult.error}</div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end">

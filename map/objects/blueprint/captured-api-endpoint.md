@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
 description: XHR/fetch JSON endpoint captured during headless discovery and probed for direct HTTP promotion
@@ -19,10 +19,11 @@ Headless browsers are expensive and unnecessary when an underlying JSON API is p
 
 ## Shape
 
-- Observed response: `url`, `method`, `statusCode`, `contentType`, `itemCountHint`, `sampleKeys`, `itemsJsonPath`, `queryParams`, `sampleItems` (capped to 3 compact items)
+- Observed response: `url`, `method` (`GET` | `POST`), `statusCode`, `contentType`, `itemCountHint`, `sampleKeys`, `itemsJsonPath`, `queryParams`, `sampleItems` (capped to 3 compact items)
+- POST / GraphQL capture: `requestBody` (sanitized 16KB cap), `requestHeaders` (strict allowlist), `isGraphql`, `graphqlOperationName`, `graphqlVariables`
 - Direct HTTP probe: `directHttpVerified?: boolean`, `directHttpStatus?: number`, `directHttpReason?: string`
 
-Citations: `src/shared/types.ts:115-128`, `src/shared/schemas.ts:119-132`, `src/server/discovery/headlessBrowser.ts:522`, `src/server/discovery/apiPromoter.ts:199-205`, `src/server/discovery/apiPromoter.ts:378`
+Citations: `src/shared/types.ts:134-152`, `src/shared/schemas.ts:149-167`, `src/server/discovery/apiPromoter.ts:202-208`, `src/server/discovery/apiPromoter.ts:381`, `src/server/discovery/apiPromoter.ts:1091`
 
 ## Connected to
 
@@ -41,8 +42,8 @@ Citations: `src/shared/types.ts:115-128`, `src/shared/schemas.ts:119-132`, `src/
 | Surface | Role |
 |---|---|
 | `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:522`) | writes raw captured XHR responses |
-| `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:378`) | enriches `directHttpVerified`/`Status`/`Reason` |
-| `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:656`) | captures fresh endpoints on 404/410 drift |
+| `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:381`) | enriches `directHttpVerified`/`Status`/`Reason` for GET/POST/GraphQL |
+| `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:346`) | captures fresh endpoints on 404/410 drift |
 | `BlueprintInspector.tsx` | renders badges & triggers 1-click promotion |
 
 ## See

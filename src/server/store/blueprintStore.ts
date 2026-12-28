@@ -9,9 +9,11 @@ import type {
   HealEvent,
   LlmProviderConfig,
   PublicAppSettings,
+  PublicWebhookConfig,
   RevisionSource,
   SiteBlueprint,
   ToolSpec,
+  WebhookConfig,
 } from '../../shared/types.js';
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
 
@@ -53,6 +55,7 @@ export interface ListHealEventsFilter {
 
 export interface UpdateSettingsPatch {
   llm?: Partial<LlmProviderConfig>;
+  webhook?: Partial<WebhookConfig>;
   watchdogIntervalSeconds?: number;
   watchdogEnabled?: boolean;
   allowLocalhost?: boolean;
@@ -98,12 +101,20 @@ export interface BlueprintStore {
   updateSettings(patch: UpdateSettingsPatch): Promise<AppSettings>;
 }
 
+const DEFAULT_WEBHOOK_CONFIG: WebhookConfig = {
+  enabled: false,
+  notifyOnHeal: true,
+  notifyOnFailure: true,
+  notifyOnAuthExpired: true,
+};
+
 const DEFAULT_SETTINGS: AppSettings = {
   llm: {
     provider: 'none',
     enabled: false,
     timeoutMs: 20000,
   },
+  webhook: { ...DEFAULT_WEBHOOK_CONFIG },
   watchdogIntervalSeconds: 60,
   watchdogEnabled: false,
   allowLocalhost: false,
@@ -130,6 +141,19 @@ export function maskSettings(settings: AppSettings): PublicAppSettings {
   const storedKey = apiKey && apiKey.trim().length > 0 ? apiKey.trim() : undefined;
   const { config: effective, apiKeyFromEnv } = resolveEffectiveLlmConfig(settings.llm);
   const hasApiKey = Boolean(storedKey || effective.apiKey);
+
+  const rawWebhook: WebhookConfig = {
+    ...DEFAULT_WEBHOOK_CONFIG,
+    ...(settings.webhook ?? {}),
+  };
+  const { secret, ...restWebhook } = rawWebhook;
+  const storedSecret = secret && secret.trim().length > 0 ? secret.trim() : undefined;
+  const publicWebhook: PublicWebhookConfig = {
+    ...restWebhook,
+    hasSecret: Boolean(storedSecret),
+    ...(storedSecret ? { secretMasked: maskApiKey(storedSecret) } : {}),
+  };
+
   return {
     ...settings,
     llm: {
@@ -138,6 +162,7 @@ export function maskSettings(settings: AppSettings): PublicAppSettings {
       apiKeyFromEnv,
       ...(storedKey ? { apiKeyMasked: maskApiKey(storedKey) } : {}),
     },
+    webhook: publicWebhook,
   };
 }
 
@@ -599,6 +624,10 @@ export function createBlueprintStore(
           ...deepClone(DEFAULT_SETTINGS.llm),
           ...(stored.llm ?? {}),
         },
+        webhook: {
+          ...deepClone(DEFAULT_WEBHOOK_CONFIG),
+          ...(stored.webhook ?? {}),
+        },
       };
     },
 
@@ -634,6 +663,41 @@ export function createBlueprintStore(
             delete nextLlm.baseUrl;
           }
         }
+
+        const currentWebhook: WebhookConfig = {
+          ...deepClone(DEFAULT_WEBHOOK_CONFIG),
+          ...(current.webhook ?? {}),
+        };
+        const nextWebhook: WebhookConfig = {
+          ...currentWebhook,
+          ...(patch.webhook ?? {}),
+        };
+        if (patch.webhook && 'secret' in patch.webhook) {
+          const incomingSecret = patch.webhook.secret;
+          if (incomingSecret === undefined || incomingSecret.trim() === '') {
+            delete nextWebhook.secret;
+          } else {
+            const trimmedSecret = incomingSecret.trim();
+            const currentMasked = maskApiKey(currentWebhook.secret);
+            if (trimmedSecret === currentMasked || trimmedSecret === '***') {
+              if (currentWebhook.secret) {
+                nextWebhook.secret = currentWebhook.secret;
+              } else {
+                delete nextWebhook.secret;
+              }
+            } else {
+              nextWebhook.secret = trimmedSecret;
+            }
+          }
+        }
+        if (patch.webhook && 'url' in patch.webhook) {
+          if (!patch.webhook.url || patch.webhook.url.trim() === '') {
+            delete nextWebhook.url;
+          } else {
+            nextWebhook.url = patch.webhook.url.trim();
+          }
+        }
+
         const updated: AppSettings = {
           ...current,
           ...(patch.watchdogIntervalSeconds !== undefined
@@ -650,6 +714,7 @@ export function createBlueprintStore(
             : {}),
           ...(patch.maxRetries !== undefined ? { maxRetries: patch.maxRetries } : {}),
           llm: nextLlm,
+          webhook: nextWebhook,
           updatedAt: new Date().toISOString(),
         };
         await atomicWriteJson(settingsFile, updated);

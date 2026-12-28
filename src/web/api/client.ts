@@ -10,8 +10,10 @@ import type {
   LabVersion,
   LlmProviderName,
   PublicAppSettings,
+  SessionStatus,
   SiteBlueprint,
   ToolSpec,
+  WebhookConfig,
 } from '../../shared/types';
 
 export const API_TOKEN_STORAGE_KEY = 'web2mcp_api_token';
@@ -149,11 +151,20 @@ export interface UpdateSettingsPayload {
     providerOnly?: string[];
     allowFallbacks?: boolean;
   };
+  webhook?: Partial<WebhookConfig>;
   watchdogIntervalSeconds?: number;
   watchdogEnabled?: boolean;
   allowLocalhost?: boolean;
   defaultTimeoutMs?: number;
   maxRetries?: number;
+}
+
+export interface WebhookTestResponse {
+  ok: boolean;
+  statusCode?: number;
+  error?: string;
+  durationMs?: number;
+  url?: string;
 }
 
 export interface HealEventsFilter {
@@ -397,6 +408,26 @@ export const api = {
     });
   },
 
+  async getSiteSession(slug: string): Promise<SessionStatus> {
+    const raw = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/session`);
+    const obj = unwrapObject<Record<string, unknown>>(raw, ['session', 'status', 'data']);
+    return {
+      hasSession: Boolean(obj?.hasSession),
+      updatedAt: typeof obj?.updatedAt === 'string' ? obj.updatedAt : undefined,
+      cookieCount: typeof obj?.cookieCount === 'number' ? obj.cookieCount : undefined,
+      origins: Array.isArray(obj?.origins)
+        ? obj.origins.filter((item): item is string => typeof item === 'string')
+        : undefined,
+      expiresAt: typeof obj?.expiresAt === 'string' ? obj.expiresAt : undefined,
+    };
+  },
+
+  async deleteSiteSession(slug: string): Promise<void> {
+    await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/session`, {
+      method: 'DELETE',
+    });
+  },
+
   async saveTool(slug: string, tool: ToolSpec, reason?: string): Promise<SiteBlueprint> {
     const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/tools`, {
       method: 'POST',
@@ -590,6 +621,48 @@ export const api = {
       body: JSON.stringify(patch),
     });
     return unwrapObject<PublicAppSettings>(res, ['settings', 'data']);
+  },
+
+  async testWebhook(): Promise<WebhookTestResponse> {
+    const res = await fetch('/api/settings/webhook/test', {
+      method: 'POST',
+      headers: buildAuthHeaders({
+        Accept: 'application/json',
+      }),
+    });
+    const text = await res.text();
+    let parsed: unknown = undefined;
+    if (text.trim().length > 0) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+    const rec = asRecord(parsed);
+    if (rec && typeof rec.ok === 'boolean') {
+      return {
+        ok: rec.ok,
+        statusCode: typeof rec.statusCode === 'number' ? rec.statusCode : undefined,
+        error: typeof rec.error === 'string' ? rec.error : undefined,
+        durationMs: typeof rec.durationMs === 'number' ? rec.durationMs : undefined,
+        url: typeof rec.url === 'string' ? rec.url : undefined,
+      };
+    }
+    if (!res.ok) {
+      notifyIfUnauthorized(res.status);
+      const msg =
+        rec && typeof rec.error === 'string'
+          ? rec.error
+          : typeof parsed === 'string' && parsed.trim().length > 0 && parsed.length < 240
+            ? parsed.trim()
+            : `Webhook test failed (${res.status})`;
+      throw new ApiError(msg, res.status, parsed);
+    }
+    return {
+      ok: true,
+      statusCode: res.status,
+    };
   },
 
   async getLabState(): Promise<LabStateMap> {

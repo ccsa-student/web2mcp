@@ -111,6 +111,20 @@ export function isExplicitMaintenanceJson(payloadOrText: unknown): boolean {
     return true;
   }
 
+  if (Array.isArray(obj.errors) && (obj.data === null || obj.data === undefined)) {
+    for (const errEntry of obj.errors) {
+      if (isPlainJsonObject(errEntry) && typeof errEntry.message === 'string') {
+        const msg = errEntry.message;
+        if (
+          /\bmaintenance\b|\bunavailable\b|\boffline\b|\bdown\b/i.test(msg) ||
+          MAINTENANCE_PATTERNS.some((re) => re.test(msg))
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+
   for (const key of ['status', 'state', 'message', 'error', 'detail', 'notice']) {
     const val = obj[key];
     if (typeof val === 'string') {

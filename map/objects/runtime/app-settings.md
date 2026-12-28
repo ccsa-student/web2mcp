@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
 description: Runtime configuration for Tier 3 LLM provider, Watchdog cadence, timeouts, and localhost policy
@@ -20,10 +20,11 @@ Separating `AppSettings` from `PublicAppSettings` guarantees that raw LLM API ke
 ## Shape
 
 - LLM config (`LlmProviderConfig`): `provider` (`none` | `openrouter` | `gemini` | `openai` | `anthropic` | `ollama`), `enabled`, `apiKey?`, `model?`, `baseUrl?`, `timeoutMs?`, `reasoningEnabled?`, `providerOnly?`, `allowFallbacks?`
+- Webhook config (`WebhookConfig` / `PublicWebhookConfig`): `enabled`, `url?`, `secret?` (masked as `hasSecret` + `secretMasked`), `notifyOnHeal?`, `notifyOnFailure?`, `notifyOnAuthExpired?`
 - Public projection (`PublicLlmProviderConfig`): replaces `apiKey` with `hasApiKey`, `apiKeyMasked?`, `apiKeyFromEnv?`
 - Runtime knobs: `watchdogIntervalSeconds` (5–86400), `watchdogEnabled`, `allowLocalhost` (default `false`), `defaultTimeoutMs` (1000–120000), `maxRetries` (0–5), `updatedAt`
 
-Citations: `src/shared/types.ts:285-315`, `src/shared/schemas.ts:247-272`, `src/server/store/blueprintStore.ts:99-139`, `src/server/healing/tier3LlmHealer.ts:43-96`
+Citations: `src/shared/types.ts:316-372`, `src/shared/schemas.ts:297-342`, `src/server/store/blueprintStore.ts:139`, `src/server/watchdog/webhookNotifier.ts:35`
 
 ## Connected to
 
@@ -34,7 +35,7 @@ Citations: `src/shared/types.ts:285-315`, `src/shared/schemas.ts:247-272`, `src/
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:256` (`llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts:555` (`updateSettings` baseUrl clearing & key handling), `src/server/routes/apiRouter.ts:615` (`GET|PUT /api/settings` masked-placeholder guard), `src/server/healing/tier3LlmHealer.ts:73`, `src/web/components/SettingsPanel.tsx`
+- **Hits:** `src/shared/schemas.ts:297` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:758-824` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

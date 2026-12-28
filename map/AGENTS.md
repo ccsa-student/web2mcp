@@ -6,9 +6,13 @@ Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `s
 
 | Product / UI / README term | Actual code / type / path |
 |---|---|
-| **Drift Lab** | `src/server/lab/driftLabRouter.ts` (`createDriftLabController`, `/lab/shop`, `/lab/jobs`, `/lab/spa`) |
+| **Drift Lab** | `src/server/lab/driftLabRouter.ts` + `labFixtures.ts` + `labTemplates.ts` + `labSpaAndAuthTemplates.ts` (`/lab/shop`, `/lab/jobs`, `/lab/spa`, `/lab/spa/graphql`, `/lab/auth`) |
 | **Studio UI** | `src/web/` (React + Vite + Tailwind app, built to `dist/web/`) |
-| **Direct JSON API** | `ToolSpec.sourceMode === 'json_api'` (`src/shared/types.ts`, `src/server/discovery/apiPromoter.ts`) |
+| **Direct JSON API / GraphQL / POST API** | `ToolSpec.sourceMode === 'json_api'` (`isGraphql`, `requestBodyTemplate` in `src/shared/types.ts`, `src/server/discovery/apiPromoter.ts`) |
+| **Action Macro** | `ToolSpec.kind === 'action'` (`src/server/discovery/actionRunner.ts`, `src/server/healing/actionExecutor.ts`) |
+| **Session Vault** | `createSessionVault` (`src/server/store/sessionVault.ts`, `src/server/healing/authGuard.ts`, `web2mcp login`) |
+| **Canary Verified / Rejected** | `verifyHealCanary` (`src/server/healing/canaryVerifier.ts`, `HealEvent.canaryPassed`) |
+| **Drift Alert Webhooks** | `sendDriftWebhook` (`src/server/watchdog/webhookNotifier.ts`, `POST /api/settings/webhook/test`) |
 | **Tier 2.5** (Endpoint Rediscovery) | `runTier25EndpointRediscovery` in `src/server/healing/jsonHealer.ts` |
 | **Clean REST Alias** | `createV1RestRouter` (`/api/v1/:slug/:toolName`) in `src/server/routes/apiRouter.ts` |
 | **Unlock Studio** modal | `WEB2MCP_API_TOKEN` auth gate (`src/server/middleware/security.ts`, `src/web/App.tsx`) |

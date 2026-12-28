@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 description: Discover a website via HTTP/Playwright, analyze DOM/structured data, probe XHR APIs, and save a v1 blueprint
 consumes: [../objects/runtime/app-settings.md, ../objects/runtime/blueprint-store.md]
@@ -28,10 +28,10 @@ Comparing static HTTP and headless passes (keeping whichever scores higher) avoi
 1. Validate request and resolve `allowLocalhost` (exempting local `/lab/*` targets) in `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:249-299`) or CLI `discover` (`src/cli/index.ts:82-112`).
 2. Fetch initial page with SSRF/DNS-rebinding protection (`assertSafeResolvedUrl`) and streaming size/timeout caps via `fetchPage` (`src/server/discovery/fetcher.ts:465`) inside `discoverSite` (`src/server/discovery/discoverSite.ts:133`).
 3. If the static HTML looks like an empty SPA shell or yields weak collections and `detectHeadlessEnvironment().ready` (`src/server/discovery/headlessBrowser.ts:263`), re-fetch via `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:522`), capturing up to 15 XHR JSON endpoints (up to 10 MB per response).
-4. Extract JSON-LD, OpenGraph, meta, hydration, and feeds via `extractStructuredData` (`src/server/discovery/structuredExtractor.ts:41`), and detect repeating collections (using `buildGroupSelector`, `src/server/discovery/domAnalyzer.ts:210`), search forms, pagination (`detectPaginationSelector`, `src/server/discovery/domAnalyzer.ts:1511`), and detail tools (`buildDetailTool`, `src/server/discovery/domAnalyzer.ts:1614`) via `analyzeDomForTools` (`src/server/discovery/domAnalyzer.ts:1838`).
+4. Extract JSON-LD, OpenGraph, meta, hydration, and feeds via `extractStructuredData` (`src/server/discovery/structuredExtractor.ts:41`), and detect repeating collections (`domCollectionDetector.ts` / `domFieldExtractor.ts` / `domTextUtils.ts`), search forms, pagination (`detectPaginationSelector`, `src/server/discovery/domAnalyzer.ts:28`), and detail tools via `analyzeDomForTools` (`src/server/discovery/domAnalyzer.ts:266`).
 5. Compute `SemanticFingerprint` per container and field (`buildSemanticFingerprint`, `src/server/discovery/fingerprint.ts:125`).
-6. Probe captured GET JSON endpoints via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:378`), rank candidates with `scoreCapturedApiForPromotion` and gate non-primary endpoints with `isNonPrimaryApiCandidate` (`src/server/discovery/apiPromoter.ts:199-205`), and auto-promote the best verified primary endpoint via `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:781`), linking `fallbackToolName` to the primary DOM collection tool.
-7. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:302`).
+6. Probe captured GET/POST/GraphQL JSON endpoints via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:381`), rank candidates with `scoreCapturedApiForPromotion` and gate non-primary endpoints with `isNonPrimaryApiCandidate` (`src/server/discovery/apiPromoter.ts:202-208`), detect JSON pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:853`), and auto-promote the best verified primary endpoint via `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1091`), linking `fallbackToolName` to the primary DOM collection tool.
+7. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:219`).
 
 ## If you change this
 

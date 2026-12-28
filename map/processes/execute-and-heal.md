@@ -2,10 +2,10 @@
 type: process
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
-description: Execute an HTML or Direct JSON API tool with validation, multi-tier self-healing, pagination, and hybrid fallback
-consumes: [../objects/blueprint/site-blueprint.md, ../objects/blueprint/tool-spec.md, ../objects/blueprint/field-recipe.md, ../objects/runtime/app-settings.md]
+description: Execute an HTML, Direct JSON/GraphQL/POST API, or Action Macro tool with Session Vault auth checks, Canary-gated multi-tier self-healing, pagination, and hybrid fallback
+consumes: [../objects/blueprint/site-blueprint.md, ../objects/blueprint/tool-spec.md, ../objects/blueprint/field-recipe.md, ../objects/runtime/app-settings.md, ../objects/runtime/session-vault.md]
 produces: [../objects/healing/execution-result.md, ../objects/healing/heal-event.md, ../objects/healing/blueprint-revision.md]
 ---
 
@@ -25,12 +25,12 @@ Separating transient upstream failures (`5xx`/`429`/timeouts), legitimate zero-m
 
 ## Steps
 
-1. Resolve target tool, check `dryRun` / custom `url` override (`persistStore`), and build request URL via `buildToolRequestUrl` inside `executeTool` (`src/server/healing/healingEngine.ts:294`, `src/server/healing/healingEngine.ts:1235-1285`).
-2. **Direct JSON API path** (`tool.sourceMode === 'json_api'`): fetch JSON over plain HTTP, extract via `extractJsonToolData` (`src/server/healing/contractValidator.ts:176`), and validate (`validateExtraction`, `src/server/healing/contractValidator.ts:563`). On structural drift (not `isExplicitMaintenanceJson`, `src/server/healing/contractValidator.ts:89`), run `healToolOnJson` (`src/server/healing/healingEngine.ts:536`): Tier 1 (`runTier1JsonFallback`, `src/server/healing/jsonHealer.ts:342`), Tier 2 (`runTier2JsonHealer`, `src/server/healing/jsonHealer.ts:465`), Tier 2.5 Playwright rediscovery on 404/410 (`runTier25EndpointRediscovery`, `src/server/healing/jsonHealer.ts:656`), and Tier 3 LLM (`runTier3JsonLlmHealer`, `src/server/healing/jsonHealer.ts:1085`). If still unhealable (or `401`/`403`) and `fallbackToolName` is set (and not maintenance), invoke the paired HTML tool with `fallbackUsed: true`.
-3. **HTML path**: fetch with `fetchPage` (`src/server/discovery/fetcher.ts:465`, same-origin header scoping via `getSameOriginHeaders`), extract with `extractToolData` (`src/server/healing/contractValidator.ts:432`), and validate (`validateExtraction`, `src/server/healing/contractValidator.ts:563`).
-4. On HTML structural drift (and `autoHeal` enabled), run `healToolOnHtml` (`src/server/healing/healingEngine.ts:341`): Tier 1 (`runTier1Fallback`, `src/server/healing/tier1Fallback.ts:80`), Tier 2 (`runTier2Synthesizer`, `src/server/healing/tier2Synthesizer.ts:675`), and Tier 3 LLM (`runTier3LlmHealer`, `src/server/healing/tier3LlmHealer.ts:594`, including OpenRouter reasoning multi-turn refinement).
-5. When a tier succeeds, preserve/re-detect `paginationSelector`, commit atomically via `store.updateSiteToolAtomic` (`src/server/store/blueprintStore.ts:336`), and log via `store.appendHealEvent` (`src/server/store/blueprintStore.ts:501`).
-6. For list/search tools with `maxPages > 1` (`1`–`5`), follow `paginationSelector` next-page links with `assertSafeUrl` and cycle protection (`src/server/healing/healingEngine.ts:1399`), reporting `pagesFetched`.
+1. Resolve target tool, `SessionVault` context (`resolveSessionContext`, `src/server/healing/authGuard.ts:23`), `dryRun` / custom `url` override (`persistStore`), and build request URL/body via `toolUrlBuilder.ts` inside `executeTool` (`src/server/healing/healingEngine.ts:135`).
+2. **Action Macro path** (`tool.kind === 'action'`): delegate to `executeActionTool` (`src/server/healing/actionExecutor.ts:70`) -> `runActionTool` (`src/server/discovery/actionRunner.ts:324`), self-healing broken step selectors, persisting `updatedSteps` atomically, and extracting post-action DOM/API data.
+3. **Direct JSON / GraphQL / POST API path** (`tool.sourceMode === 'json_api'`): delegate to `executeJsonApiTool` (`src/server/healing/jsonApiExecutor.ts:102`) with same-origin session cookies, `auth_expired` non-mutating guard (`authGuard.ts:115`), `extractJsonToolData`, `validateExtraction`, JSON cursor/page/offset/`Link` pagination (`runJsonPagination`, `src/server/healing/paginationRunner.ts:386`), and `healToolOnJson` (`src/server/healing/healOrchestrator.ts:275`: Tier 1 `jsonHealer.ts:61`, Tier 2 `jsonHealer.ts:184`, Tier 2.5 `jsonHealer.ts:346`, Tier 3 `jsonLlmHealer.ts`). If unhealable (not maintenance) and `fallbackToolName` is set, invoke paired HTML tool with `fallbackUsed: true`.
+4. **HTML path**: fetch with `fetchPage` (same-origin cookies/headers and optional headless `scrollPasses` from `resolveHeadlessScrollPasses`, `src/server/healing/paginationRunner.ts:176`), guard `auth_expired` on `401`/`403`/login redirects/password walls, extract & validate, and on structural drift run `healToolOnHtml` (`src/server/healing/healOrchestrator.ts:89`: Tier 1 -> Tier 2 -> Tier 3 LLM).
+5. **Canary Verification Gate**: both `healToolOnHtml` and `healToolOnJson` run `verifyHealCanary` (`src/server/healing/canaryVerifier.ts:28`) before committing; rejected heals log `canaryPassed: false` without mutating the blueprint, while passing heals preserve/heal pagination (`preserveOrHealPagination`, `src/server/healing/paginationRunner.ts:142`), commit via `store.updateSiteToolAtomic`, and log `canaryPassed: true`.
+6. For HTML list/search tools with `maxPages > 1` (`1`–`5`), follow `paginationSelector` links via `runHtmlPagination` (`src/server/healing/paginationRunner.ts:204`) with SSRF and cycle protection, reporting `pagesFetched`.
 
 ## If you change this
 
@@ -48,5 +48,5 @@ Separating transient upstream failures (`5xx`/`429`/timeouts), legitimate zero-m
 
 ## See
 
-- Objects: [execution-result.md](../objects/healing/execution-result.md), [heal-event.md](../objects/healing/heal-event.md), [blueprint-revision.md](../objects/healing/blueprint-revision.md), [tool-spec.md](../objects/blueprint/tool-spec.md)
+- Objects: [execution-result.md](../objects/healing/execution-result.md), [heal-event.md](../objects/healing/heal-event.md), [canary-verifier.md](../objects/healing/canary-verifier.md), [pagination-runner.md](../objects/healing/pagination-runner.md), [action-runner.md](../objects/runtime/action-runner.md), [session-vault.md](../objects/runtime/session-vault.md), [blueprint-revision.md](../objects/healing/blueprint-revision.md), [tool-spec.md](../objects/blueprint/tool-spec.md)
 - Source: `src/server/healing/healingEngine.ts`

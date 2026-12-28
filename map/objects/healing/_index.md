@@ -2,5 +2,7 @@
 # Healing
 
 - [BlueprintRevision](blueprint-revision.md) - Immutable versioned snapshot of a SiteBlueprint supporting forward-version rollback (verified)
+- [CanaryVerifier](canary-verifier.md) - Pre-commit verification gate rejecting item-count collapse and constant-value collapse in HTML/JSON heals (verified)
 - [ExecutionResult](execution-result.md) - Unified response envelope returned by tool execution across REST, MCP, CLI, and Watchdog (verified)
 - [HealEvent](heal-event.md) - Audit record of a self-healing run with tier attempts, selector/endpoint diffs, and version transition (verified)
+- [PaginationRunner](pagination-runner.md) - Unified multi-page runner for HTML next-links, JSON cursor/page/offset/Link headers, and headless infinite scroll (verified)

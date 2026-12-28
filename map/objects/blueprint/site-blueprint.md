@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
 description: Top-level discovered site record holding tools, origin, status, version, and captured APIs
@@ -20,11 +20,11 @@ Separating site-level identity (`id`, `slug`, `origin`, `headers`, `useHeadless`
 ## Shape
 
 - Identity & routing: `id`, `slug`, `name`, `url`, `origin`, `status` (`SiteStatus`), `version` (monotonic integer)
-- Execution flags: `allowLocalhost`, `useHeadless`, `renderedWithHeadless`, `headers` (scoped strictly to `origin`)
+- Execution flags: `allowLocalhost`, `useHeadless`, `renderedWithHeadless`, `requiresAuth`, `headers` (scoped strictly to `origin`)
 - Owned collections: `tools: ToolSpec[]`, `capturedApis?: CapturedApiEndpoint[]`, `structuredData?: StructuredDataSummary`
 - Timestamps: `createdAt`, `updatedAt`, `lastCheckedAt`, `lastHealedAt`, `lastError`
 
-Citations: `src/shared/types.ts:139-159`, `src/shared/schemas.ts:142-163`
+Citations: `src/shared/types.ts:163-185`, `src/shared/schemas.ts:178-200`
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:139-159`, `src/shared/schemas.ts:142-163`
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:142` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:302` (`saveSite`, `updateSiteToolAtomic`), `src/server/openapi/generator.ts:89`, `src/server/mcp/mcpServerFactory.ts:251`, `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/shared/schemas.ts:178` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:219` (`saveSite`, `updateSiteToolAtomic`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:323`, `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
 
 ## Surfaces

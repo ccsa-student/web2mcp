@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import path from 'node:path';
+import readline from 'node:readline';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
+import { detectHeadlessEnvironment } from '../server/discovery/headlessBrowser.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
+import {
+  createSessionVault,
+  type PlaywrightStorageState,
+} from '../server/store/sessionVault.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
 
 function printUsage(): void {
@@ -15,10 +21,54 @@ function printUsage(): void {
 Usage:
   web2mcp serve [--port 4321] [--host 127.0.0.1] [--data-dir <path>]
   web2mcp discover <url> [--name "Site Name"] [--slug my-site] [--allow-localhost] [--headless] [--data-dir <path>]
+  web2mcp login <url-or-slug> [--data-dir <path>]
   web2mcp serve-mcp <slug> [--data-dir <path>]
   web2mcp check <slug> [--data-dir <path>]
   web2mcp invoke <slug> <tool> [jsonParams] [--no-heal] [--dry-run] [--data-dir <path>]
 `);
+}
+
+function waitForEnter(promptText: string): Promise<void> {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stderr,
+    });
+    rl.question(promptText, () => {
+      rl.close();
+      resolve();
+    });
+  });
+}
+
+function deriveSlugFromUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const cleaned = parsed.hostname
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return cleaned || 'site';
+  } catch {
+    return 'site';
+  }
+}
+
+interface LoginBrowserContext {
+  newPage(): Promise<{ goto(url: string, options?: { waitUntil?: string }): Promise<unknown> }>;
+  storageState(): Promise<PlaywrightStorageState>;
+  close(): Promise<void>;
+}
+
+interface LoginBrowser {
+  newContext(): Promise<LoginBrowserContext>;
+  close(): Promise<void>;
+}
+
+interface LoginPlaywrightModule {
+  chromium?: {
+    launch(options: Record<string, unknown>): Promise<LoginBrowser>;
+  };
 }
 
 function getFlagValue(args: string[], flag: string): string | undefined {
@@ -111,6 +161,81 @@ async function main(): Promise<void> {
         source: 'discovery',
       });
       console.log(JSON.stringify(saved, null, 2));
+      return;
+    }
+
+    case 'login': {
+      const target = args[1];
+      if (!target) {
+        console.error('Error: missing <url-or-slug>');
+        printUsage();
+        process.exit(1);
+      }
+
+      let matchedSite = await store.getSite(target);
+      let targetUrl: string;
+      if (matchedSite) {
+        targetUrl = matchedSite.url;
+      } else {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(target);
+        } catch {
+          console.error(`Error: "${target}" is neither a known site slug nor a valid URL.`);
+          process.exit(1);
+        }
+        targetUrl = parsedUrl.toString();
+        const allSites = await store.listSites();
+        matchedSite =
+          allSites.find((s) => s.url === targetUrl) ??
+          allSites.find((s) => s.origin === parsedUrl.origin);
+      }
+
+      const siteId = matchedSite ? matchedSite.id : deriveSlugFromUrl(targetUrl);
+      const env = detectHeadlessEnvironment();
+      if (!env.playwrightAvailable) {
+        console.error('Error: playwright-core is not available.');
+        process.exit(1);
+      }
+
+      const moduleName = 'playwright-core';
+      const pw = (await import(moduleName)) as LoginPlaywrightModule;
+      if (!pw?.chromium) {
+        console.error('Error: playwright-core chromium launcher is unavailable.');
+        process.exit(1);
+      }
+
+      const launchOptions: Record<string, unknown> = { headless: false };
+      if (env.browserPath) {
+        launchOptions.executablePath = env.browserPath;
+      }
+
+      const browser = await pw.chromium.launch(launchOptions);
+      try {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
+        console.error(`Opened ${targetUrl} in browser. Complete sign-in, then press Enter to save session.`);
+        await waitForEnter('');
+        const storageState = await context.storageState();
+        const vault = createSessionVault(store.dataDir);
+        const status = await vault.saveSession(siteId, storageState);
+        console.log(
+          JSON.stringify(
+            {
+              siteId,
+              ...(matchedSite ? { slug: matchedSite.slug } : {}),
+              url: targetUrl,
+              ...status,
+            },
+            null,
+            2,
+          ),
+        );
+        await context.close().catch(() => undefined);
+      } finally {
+        await browser.close().catch(() => undefined);
+      }
       return;
     }
 

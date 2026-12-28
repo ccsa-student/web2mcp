@@ -3,7 +3,7 @@ type: object
 cluster: healing
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
 description: Audit record of a self-healing run with tier attempts, selector/endpoint diffs, and version transition
@@ -21,9 +21,9 @@ Self-healing mutates live extraction contracts; keeping an append-only, bounded 
 
 - Identity & outcome: `id` (`heal_<12hex>`), `siteId`, `toolName`, `timestamp`, `status` (`healed` | `failed` | `transient_error`), `winningTier?: 1 | 2 | 3`, `confidence`, `durationMs`
 - Version link: `fromVersion`, `toVersion?`, `triggerReason`
-- Details: `diffs: SelectorDiff[]` (`target: 'container' | 'field' | 'endpoint'`), `attempts: HealAttempt[]`, `validationSummary?: ValidationResult`
+- Details: `diffs: SelectorDiff[]` (`target: 'container' | 'field' | 'endpoint'`), `attempts: HealAttempt[]`, `validationSummary?: ValidationResult`, `canaryPassed?: boolean`, `canaryNotes?: string[]`
 
-Citations: `src/shared/types.ts:179-234`, `src/shared/schemas.ts:190-245`, `src/server/store/blueprintStore.ts:18` (`MAX_HEAL_EVENTS`)
+Citations: `src/shared/types.ts:206-263`, `src/shared/schemas.ts:222-278`, `src/server/store/blueprintStore.ts:20` (`MAX_HEAL_EVENTS`)
 
 ## Connected to
 
@@ -34,7 +34,7 @@ Citations: `src/shared/types.ts:179-234`, `src/shared/schemas.ts:190-245`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:341` (`healToolOnHtml`, `healToolOnJson`), `src/server/routes/apiRouter.ts:570` (`GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:323` (`heal-log` resource), `src/server/openapi/generator.ts:115`, `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/healing/healOrchestrator.ts:89` (`healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:28`, `src/server/routes/apiRouter.ts:710` (`GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:403` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/discovery/discoverSite.ts` (initial discovery creates a revision, not a heal event)
 
 ## Surfaces

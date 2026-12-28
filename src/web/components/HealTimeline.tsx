@@ -20,6 +20,7 @@ import type {
 } from '../../shared/types';
 import { api } from '../api/client';
 import {
+  CanaryBadge,
   cn,
   ConfirmDialog,
   EmptyState,
@@ -263,6 +264,9 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             </span>
                           )}
                           {ev.winningTier && <TierBadge tier={ev.winningTier} short />}
+                          {ev.canaryPassed !== undefined && (
+                            <CanaryBadge passed={ev.canaryPassed} />
+                          )}
                           <span
                             className={cn(
                               'rounded px-1.5 py-0.5 font-mono text-[10px] uppercase',
@@ -314,6 +318,29 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                     {expanded && (
                       <div className="space-y-4 border-t border-zinc-800/80 bg-zinc-950/60 p-4">
+                        {(ev.canaryPassed !== undefined ||
+                          (ev.canaryNotes && ev.canaryNotes.length > 0)) && (
+                          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                                Canary Verification
+                              </div>
+                              {ev.canaryPassed !== undefined && (
+                                <CanaryBadge passed={ev.canaryPassed} />
+                              )}
+                            </div>
+                            {ev.canaryNotes && ev.canaryNotes.length > 0 && (
+                              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                                {ev.canaryNotes.map((note, idx) => (
+                                  <li key={idx} className="[overflow-wrap:anywhere]">
+                                    {note}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+
                         {ev.diffs.length > 0 && (
                           <div>
                             <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">

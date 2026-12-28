@@ -1,12 +1,17 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
-import { createSiteMcpServer, type McpToolExecutor } from './mcpServerFactory.js';
+import {
+  createSiteMcpServer,
+  type McpNotificationHub,
+  type McpToolExecutor,
+} from './mcpServerFactory.js';
 
 export interface McpHttpRouterOptions {
   store: BlueprintStore;
   executeToolFn: McpToolExecutor;
   allowLocalhost?: boolean;
+  notificationHub?: McpNotificationHub;
 }
 
 function asyncHandler(
@@ -61,8 +66,13 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
       executeToolFn: options.executeToolFn,
       allowLocalhost: options.allowLocalhost ?? blueprint.allowLocalhost,
     });
+    options.notificationHub?.register(blueprint.slug, server);
 
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      options.notificationHub?.unregister(blueprint.slug, server);
       void transport.close().catch(() => undefined);
       void server.close().catch(() => undefined);
     };

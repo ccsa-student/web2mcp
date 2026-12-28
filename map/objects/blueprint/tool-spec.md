@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
 description: Single callable MCP/REST tool contract supporting HTML CSS extraction or Direct JSON API mode
@@ -11,20 +11,20 @@ description: Single callable MCP/REST tool contract supporting HTML CSS extracti
 
 # ToolSpec
 
-A **Tool** (code: `ToolSpec`) defines one callable operation (`collection`, `detail`, `search`, or `structured`) exposed over MCP, REST (`/api/v1/:slug/:toolName`), and OpenAPI 3.1.
+A **Tool** (code: `ToolSpec`) defines one callable operation (`collection`, `detail`, `search`, `structured`, or `action`) exposed over MCP, REST (`/api/v1/:slug/:toolName`), and OpenAPI 3.1.
 
 ## Why this shape
 
-One unified spec handles both HTML DOM extraction (`sourceMode: 'html'` or omitted, using `containerSelector` + `paginationSelector`) and **Direct JSON API** execution (`sourceMode: 'json_api'`, using `itemsJsonPath` + optional `fallbackToolName`), letting `executeTool` dispatch, validate, self-heal, and fall back transparently.
+One unified spec handles HTML DOM extraction (`sourceMode: 'html'`), **Direct JSON API / GraphQL / POST API** execution (`sourceMode: 'json_api'`, `requestBodyTemplate`, `isGraphql`, `jsonPagination`, optional `fallbackToolName`), and **Action Macros** (`kind: 'action'`, `actionSteps`), letting `executeTool` dispatch, validate, self-heal, paginate, and fall back transparently.
 
 ## Shape
 
-- Identity & HTTP: `id`, `name`, `description`, `kind` (`collection` | `detail` | `search` | `structured`), `method`, `urlTemplate`
-- Mode & fallback: `sourceMode?: 'html' | 'json_api'`, `fallbackToolName?: string` (links a `json_api` tool to its paired HTML tool)
+- Identity & HTTP: `id`, `name`, `description`, `kind` (`collection` | `detail` | `search` | `structured` | `action`), `method` (`GET` | `POST`), `urlTemplate`
+- Mode, GraphQL, Action & pagination: `sourceMode?: 'html' | 'json_api'`, `fallbackToolName?: string`, `requestBodyTemplate?`, `isGraphql?: boolean`, `actionSteps?: ActionStep[]`, `jsonPagination?: JsonPaginationConfig`
 - Container / JSON root: `containerSelector`, `containerFallbackSelectors`, `containerFingerprint`, `paginationSelector`, `itemsJsonPath`, `minItems`
-- Contract: `params: ToolParam[]`, `fields: FieldRecipe[]`, `baselineSampleCount`, `lastVerifiedAt`
+- Contract: `params: ToolParam[]` (`in`: `query` | `path` | `filter` | `url` | `body` | `variable`), `fields: FieldRecipe[]`, `baselineSampleCount`, `lastVerifiedAt`
 
-Citations: `src/shared/types.ts:63-97`, `src/shared/schemas.ts:66-101`
+Citations: `src/shared/types.ts:61-116`, `src/shared/schemas.ts:72-131`
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:63-97`, `src/shared/schemas.ts:66-101`
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:78` (`toolSpecSchema`), `src/server/healing/healingEngine.ts:1235` (`executeTool`), `src/server/healing/contractValidator.ts:176`, `src/server/mcp/mcpServerFactory.ts:138`, `src/server/openapi/generator.ts:186`
+- **Hits:** `src/shared/schemas.ts:108` (`toolSpecSchema`), `src/server/healing/healingEngine.ts:135` (`executeTool`), `src/server/healing/jsonApiExecutor.ts:102`, `src/server/healing/actionExecutor.ts:70`, `src/server/mcp/mcpServerFactory.ts:140`, `src/server/openapi/generator.ts`
 - **Does not hit:** `src/server/middleware/security.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

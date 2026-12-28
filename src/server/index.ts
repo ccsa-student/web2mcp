@@ -34,7 +34,7 @@ async function main(): Promise<void> {
 
   console.log(`web2mcp server listening at http://${HOST}:${PORT}`);
   console.log(
-    `Drift Lab:   http://${HOST}:${PORT}/lab/shop  |  http://${HOST}:${PORT}/lab/jobs  |  http://${HOST}:${PORT}/lab/spa`,
+    `Drift Lab:   http://${HOST}:${PORT}/lab/shop  |  http://${HOST}:${PORT}/lab/jobs  |  http://${HOST}:${PORT}/lab/spa  |  http://${HOST}:${PORT}/lab/auth`,
   );
   console.log(`REST API:    http://${HOST}:${PORT}/api/sites`);
   console.log(`MCP HTTP:    http://${HOST}:${PORT}/mcp/<slug>`);

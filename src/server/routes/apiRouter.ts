@@ -21,11 +21,17 @@ import { ApiPromotionError, promoteCapturedApiToTool } from '../discovery/apiPro
 import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
 import { getHeadlessEnvironmentStatus, UnsafeUrlError } from '../discovery/fetcher.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
-import { buildMcpClientConfigs, type McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import {
+  buildMcpClientConfigs,
+  type McpNotificationHub,
+  type McpToolExecutor,
+} from '../mcp/mcpServerFactory.js';
 import type { SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
+import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
+import { sendDriftWebhook } from '../watchdog/webhookNotifier.js';
 
 export type DiscoverSiteFn = (options: DiscoverSiteOptions) => Promise<SiteBlueprint>;
 
@@ -35,6 +41,10 @@ export interface ApiRouterDeps {
   executeToolFn: McpToolExecutor;
   driftLab: DriftLabController;
   watchdog: WatchdogScheduler;
+  notificationHub?: McpNotificationHub;
+  sessionVault?: SessionVault;
+  webhookAllowLocalhost?: boolean;
+  webhookFetchImpl?: typeof fetch;
   baseUrl?: string;
   security?: SecurityStatus;
   authEnabled?: boolean;
@@ -50,7 +60,7 @@ const discoverBodySchema = z.object({
     .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens')
     .optional(),
   allowLocalhost: z.boolean().optional(),
-  headers: z.record(z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   useHeadless: z.boolean().optional(),
   renderJs: z.boolean().optional(),
 });
@@ -59,16 +69,43 @@ const patchSiteSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(1000).optional(),
   allowLocalhost: z.boolean().optional(),
-  headers: z.record(z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  requiresAuth: z.boolean().optional(),
   status: z.enum(['healthy', 'healed', 'degraded', 'broken', 'discovering']).optional(),
 });
 
 const invokeBodySchema = z.object({
-  params: z.record(z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
   autoHeal: z.boolean().optional(),
   skipHealing: z.boolean().optional(),
   dryRun: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
+});
+
+const sessionCookieSchema = z.object({
+  name: z.string().min(1),
+  value: z.string(),
+  domain: z.string().min(1),
+  path: z.string().optional(),
+  expires: z.number().optional(),
+  httpOnly: z.boolean().optional(),
+  secure: z.boolean().optional(),
+  sameSite: z.enum(['Strict', 'Lax', 'None']).optional(),
+});
+
+const sessionOriginSchema = z.object({
+  origin: z.string().min(1),
+  localStorage: z.array(z.object({ name: z.string(), value: z.string() })).default([]),
+});
+
+const putSessionBodySchema = z.object({
+  cookies: z.array(sessionCookieSchema).default([]),
+  origins: z.array(sessionOriginSchema).default([]),
+});
+
+const webhookTestBodySchema = z.object({
+  url: z.string().optional(),
+  secret: z.string().optional(),
 });
 
 const setLabStateBodySchema = z.object({
@@ -206,13 +243,19 @@ async function handleToolInvocation(
       allowLocalhost: effectiveAllowLocalhost,
     });
 
+    if (result.healed) {
+      await deps.notificationHub?.notifySiteUpdated(site.slug);
+    }
+
     const statusCode = result.ok
       ? 200
       : result.errorKind === 'invalid_input'
         ? 400
         : result.errorKind === 'not_found'
           ? 404
-          : 502;
+          : result.errorKind === 'auth_expired'
+            ? 401
+            : 502;
 
     res.status(statusCode).json(result);
   } catch (err) {
@@ -252,6 +295,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       reason: 'Manual blueprint creation',
       source: 'manual',
     });
+    await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.status(201).json({ site: saved });
   }));
 
@@ -289,6 +333,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         reason: `Initial discovery from ${parsed.data.url}`,
         source: 'discovery',
       });
+      await deps.notificationHub?.notifySiteUpdated(saved.slug);
       res.status(201).json({ site: saved });
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
@@ -331,6 +376,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       reason: 'Site metadata updated',
       source: 'manual',
     });
+    await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.json({ site: saved });
   }));
 
@@ -389,6 +435,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         (existingIdx >= 0 ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`),
       source: 'manual',
     });
+    await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.status(existingIdx >= 0 ? 200 : 201).json({ site: saved, tool });
   }));
 
@@ -459,6 +506,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         reason: `Promoted captured JSON API "${apiUrl}" to tool "${tool.name}"`,
         source: 'manual',
       });
+      await deps.notificationHub?.notifySiteUpdated(saved.slug);
       res.status(201).json({ site: saved, tool, promotedApi: updatedApi });
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
@@ -503,6 +551,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       reason: `Deleted tool "${toolName}"`,
       source: 'manual',
     });
+    await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.json({ ok: true, deleted: toolName, site: saved });
   }));
 
@@ -570,7 +619,71 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(404).json({ error: `Revision v${version} not found for "${site.slug}".` });
       return;
     }
+    await deps.notificationHub?.notifySiteUpdated(result.blueprint.slug);
     res.json({ site: result.blueprint, revision: result.revision });
+  }));
+
+  router.get('/sites/:slug/session', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    if (!deps.sessionVault) {
+      res.json({ hasSession: false });
+      return;
+    }
+    const status = await deps.sessionVault.getSessionStatus(site.id);
+    res.json(status);
+  }));
+
+  router.put('/sites/:slug/session', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    if (!deps.sessionVault) {
+      res.status(501).json({ error: 'Session vault is not configured.' });
+      return;
+    }
+    const parsed = putSessionBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid Playwright storageState payload', details: parsed.error.flatten() });
+      return;
+    }
+    const storageState: PlaywrightStorageState = {
+      cookies: parsed.data.cookies.map((c) => ({
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: c.path ?? '/',
+        expires: c.expires ?? -1,
+        ...(c.httpOnly !== undefined ? { httpOnly: c.httpOnly } : {}),
+        ...(c.secure !== undefined ? { secure: c.secure } : {}),
+        ...(c.sameSite !== undefined ? { sameSite: c.sameSite } : {}),
+      })),
+      origins: parsed.data.origins.map((o) => ({
+        origin: o.origin,
+        localStorage: o.localStorage,
+      })),
+    };
+    const status = await deps.sessionVault.saveSession(site.id, storageState);
+    res.json(status);
+  }));
+
+  router.delete('/sites/:slug/session', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    if (!deps.sessionVault) {
+      res.json({ ok: true, deleted: false });
+      return;
+    }
+    const deleted = await deps.sessionVault.deleteSession(site.id);
+    res.json({ ok: true, deleted });
   }));
 
   router.get('/sites/:slug/openapi.json', asyncHandler(async (req: Request, res: Response) => {
@@ -662,11 +775,52 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         patch.llm = restLlm;
       }
     }
+    if (patch.webhook && 'secret' in patch.webhook) {
+      const rawSecret = patch.webhook.secret;
+      if (typeof rawSecret === 'string' && isMaskedPlaceholder(rawSecret)) {
+        const { secret: _ignoredSecret, ...restWebhook } = patch.webhook;
+        patch.webhook = restWebhook;
+      }
+    }
 
     await deps.store.updateSettings(patch);
     await deps.watchdog.refreshSchedule();
     const publicSettings = await deps.store.getPublicSettings();
     res.json(publicSettings);
+  }));
+
+  router.post('/settings/webhook/test', asyncHandler(async (req: Request, res: Response) => {
+    const parsed = webhookTestBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Invalid webhook test payload' });
+      return;
+    }
+    const settings = await deps.store.getSettings();
+    const savedWebhook = settings.webhook ?? { enabled: false };
+    const overrideUrl = parsed.data.url?.trim();
+    const overrideSecret = parsed.data.secret;
+    const effectiveSecret =
+      typeof overrideSecret === 'string' && !isMaskedPlaceholder(overrideSecret)
+        ? overrideSecret
+        : savedWebhook.secret;
+
+    const testResult = await sendDriftWebhook(
+      {
+        enabled: true,
+        url: overrideUrl || savedWebhook.url,
+        secret: effectiveSecret,
+      },
+      {
+        event: 'test',
+        timestamp: new Date().toISOString(),
+        message: 'web2mcp drift webhook test ping',
+      },
+      {
+        allowLocalhost: deps.webhookAllowLocalhost,
+        fetchImpl: deps.webhookFetchImpl,
+      },
+    );
+    res.json(testResult);
   }));
 
   router.get('/runtime/status', (_req: Request, res: Response) => {

@@ -64,13 +64,31 @@ export interface ToolParam {
   description: string;
   required: boolean;
   defaultValue?: string | number | boolean;
-  in?: 'query' | 'path' | 'filter' | 'url';
+  in?: 'query' | 'path' | 'filter' | 'url' | 'body' | 'variable';
   queryParamName?: string;
 }
 
-export type ToolKind = 'collection' | 'detail' | 'search' | 'structured';
+export type ToolKind = 'collection' | 'detail' | 'search' | 'structured' | 'action';
 
 export type ToolSourceMode = 'html' | 'json_api';
+
+export interface ActionStep {
+  type: 'click' | 'fill' | 'select' | 'wait' | 'scroll';
+  selector?: string;
+  fallbackSelectors?: string[];
+  paramName?: string;
+  value?: string;
+  timeoutMs?: number;
+  description?: string;
+}
+
+export interface JsonPaginationConfig {
+  mode: 'page' | 'cursor' | 'offset' | 'link_header';
+  paramName: string;
+  cursorJsonPath?: string;
+  nextUrlJsonPath?: string;
+  pageSize?: number;
+}
 
 export interface ToolSpec {
   id: string;
@@ -82,6 +100,10 @@ export interface ToolSpec {
   sourceMode?: ToolSourceMode;
   fallbackToolName?: string;
   itemsJsonPath?: string;
+  requestBodyTemplate?: Record<string, unknown>;
+  isGraphql?: boolean;
+  actionSteps?: ActionStep[];
+  jsonPagination?: JsonPaginationConfig;
   containerSelector?: string;
   containerFallbackSelectors?: string[];
   containerFingerprint?: SemanticFingerprint;
@@ -122,6 +144,11 @@ export interface CapturedApiEndpoint {
   directHttpVerified?: boolean;
   directHttpStatus?: number;
   directHttpReason?: string;
+  requestBody?: string;
+  requestHeaders?: Record<string, string>;
+  isGraphql?: boolean;
+  graphqlOperationName?: string;
+  graphqlVariables?: Record<string, unknown>;
 }
 
 export interface HeadlessEnvironmentStatus {
@@ -145,6 +172,7 @@ export interface SiteBlueprint {
   allowLocalhost?: boolean;
   useHeadless?: boolean;
   renderedWithHeadless?: boolean;
+  requiresAuth?: boolean;
   capturedApis?: CapturedApiEndpoint[];
   headers?: Record<string, string>;
   tools: ToolSpec[];
@@ -229,6 +257,8 @@ export interface HealEvent {
   diffs: SelectorDiff[];
   attempts: HealAttempt[];
   validationSummary?: ValidationResult;
+  canaryPassed?: boolean;
+  canaryNotes?: string[];
   durationMs: number;
 }
 
@@ -237,7 +267,8 @@ export type ExecutionErrorKind =
   | 'dom_drift'
   | 'validation_failed'
   | 'invalid_input'
-  | 'not_found';
+  | 'not_found'
+  | 'auth_expired';
 
 export interface ExecutionResult<T = unknown> {
   ok: boolean;
@@ -302,8 +333,31 @@ export interface PublicLlmProviderConfig extends Omit<LlmProviderConfig, 'apiKey
   apiKeyFromEnv?: boolean;
 }
 
+export interface SessionStatus {
+  hasSession: boolean;
+  updatedAt?: string;
+  cookieCount?: number;
+  origins?: string[];
+  expiresAt?: string;
+}
+
+export interface WebhookConfig {
+  enabled: boolean;
+  url?: string;
+  secret?: string;
+  notifyOnHeal?: boolean;
+  notifyOnFailure?: boolean;
+  notifyOnAuthExpired?: boolean;
+}
+
+export interface PublicWebhookConfig extends Omit<WebhookConfig, 'secret'> {
+  hasSecret: boolean;
+  secretMasked?: string;
+}
+
 export interface AppSettings {
   llm: LlmProviderConfig;
+  webhook?: WebhookConfig;
   watchdogIntervalSeconds: number;
   watchdogEnabled: boolean;
   allowLocalhost: boolean;
@@ -312,8 +366,9 @@ export interface AppSettings {
   updatedAt: string;
 }
 
-export interface PublicAppSettings extends Omit<AppSettings, 'llm'> {
+export interface PublicAppSettings extends Omit<AppSettings, 'llm' | 'webhook'> {
   llm: PublicLlmProviderConfig;
+  webhook?: PublicWebhookConfig;
 }
 
 export type LabSite = 'shop' | 'jobs' | 'spa';

@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Braces,
   Check,
   CheckCircle2,
   Copy,
   Info,
   Loader2,
+  MousePointerClick,
+  Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Wrench,
   X,
   XCircle,
+  Zap,
 } from 'lucide-react';
-import type { HealTier, SiteStatus, ValueType } from '../../shared/types';
+import type { HealTier, SiteStatus, ToolSpec, ValueType } from '../../shared/types';
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ');
@@ -127,6 +132,50 @@ export const TierBadge: React.FC<{ tier: HealTier; short?: boolean }> = ({ tier,
     </span>
   );
 };
+
+export const CanaryBadge: React.FC<{ passed: boolean }> = ({ passed }) =>
+  passed ? (
+    <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+      <ShieldCheck className="h-3 w-3 shrink-0" />
+      Canary Verified
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-rose-300">
+      <ShieldAlert className="h-3 w-3 shrink-0" />
+      Canary Rejected
+    </span>
+  );
+
+export const ToolModeBadges: React.FC<{
+  tool: Pick<ToolSpec, 'sourceMode' | 'method' | 'isGraphql' | 'kind'>;
+}> = ({ tool }) => (
+  <>
+    {tool.sourceMode === 'json_api' && (
+      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+        <Zap className="h-2.5 w-2.5 shrink-0" />
+        Direct JSON API
+      </span>
+    )}
+    {tool.isGraphql && (
+      <span className="inline-flex items-center gap-1 rounded border border-fuchsia-500/35 bg-fuchsia-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-fuchsia-300">
+        <Braces className="h-2.5 w-2.5 shrink-0" />
+        GraphQL
+      </span>
+    )}
+    {tool.method === 'POST' && !tool.isGraphql && (
+      <span className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300">
+        <Send className="h-2.5 w-2.5 shrink-0" />
+        POST API
+      </span>
+    )}
+    {tool.kind === 'action' && (
+      <span className="inline-flex items-center gap-1 rounded border border-indigo-500/35 bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
+        <MousePointerClick className="h-2.5 w-2.5 shrink-0" />
+        Action Macro
+      </span>
+    )}
+  </>
+);
 
 export const ValueTypeBadge: React.FC<{ type: ValueType }> = ({ type }) => {
   const colorMap: Record<ValueType, string> = {

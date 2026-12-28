@@ -75,13 +75,35 @@ export const toolParamSchema = z.object({
   description: z.string(),
   required: z.boolean(),
   defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional(),
-  in: z.enum(['query', 'path', 'filter', 'url']).optional(),
+  in: z.enum(['query', 'path', 'filter', 'url', 'body', 'variable']).optional(),
   queryParamName: z.string().optional(),
 });
 
-export const toolKindSchema = z.enum(['collection', 'detail', 'search', 'structured']);
+export const toolKindSchema = z.enum(['collection', 'detail', 'search', 'structured', 'action']);
 
 export const toolSourceModeSchema = z.enum(['html', 'json_api']);
+
+export const actionStepTypeSchema = z.enum(['click', 'fill', 'select', 'wait', 'scroll']);
+
+export const actionStepSchema = z.object({
+  type: actionStepTypeSchema,
+  selector: z.string().optional(),
+  fallbackSelectors: z.array(z.string()).optional(),
+  paramName: z.string().optional(),
+  value: z.string().optional(),
+  timeoutMs: z.number().int().positive().optional(),
+  description: z.string().optional(),
+});
+
+export const jsonPaginationModeSchema = z.enum(['page', 'cursor', 'offset', 'link_header']);
+
+export const jsonPaginationConfigSchema = z.object({
+  mode: jsonPaginationModeSchema,
+  paramName: z.string().min(1),
+  cursorJsonPath: z.string().optional(),
+  nextUrlJsonPath: z.string().optional(),
+  pageSize: z.number().int().positive().optional(),
+});
 
 export const toolSpecSchema = z.object({
   id: z.string().min(1),
@@ -93,6 +115,10 @@ export const toolSpecSchema = z.object({
   sourceMode: toolSourceModeSchema.optional(),
   fallbackToolName: z.string().min(1).optional(),
   itemsJsonPath: z.string().optional(),
+  requestBodyTemplate: z.record(z.string(), z.unknown()).optional(),
+  isGraphql: z.boolean().optional(),
+  actionSteps: z.array(actionStepSchema).optional(),
+  jsonPagination: jsonPaginationConfigSchema.optional(),
   containerSelector: z.string().optional(),
   containerFallbackSelectors: z.array(z.string()).optional(),
   containerFingerprint: semanticFingerprintSchema.optional(),
@@ -107,8 +133,8 @@ export const toolSpecSchema = z.object({
 export const structuredDataSummarySchema = z.object({
   jsonLdTypes: z.array(z.string()),
   jsonLdCount: z.number().int().nonnegative(),
-  openGraph: z.record(z.string()),
-  metaTags: z.record(z.string()),
+  openGraph: z.record(z.string(), z.string()),
+  metaTags: z.record(z.string(), z.string()),
   hasNextData: z.boolean(),
   hasNuxtData: z.boolean(),
   feeds: z.array(
@@ -129,10 +155,15 @@ export const capturedApiEndpointSchema = z.object({
   sampleKeys: z.array(z.string()).optional(),
   itemsJsonPath: z.string().optional(),
   queryParams: z.array(z.string()).optional(),
-  sampleItems: z.array(z.record(z.unknown())).optional(),
+  sampleItems: z.array(z.record(z.string(), z.unknown())).optional(),
   directHttpVerified: z.boolean().optional(),
   directHttpStatus: z.number().int().optional(),
   directHttpReason: z.string().optional(),
+  requestBody: z.string().optional(),
+  requestHeaders: z.record(z.string(), z.string()).optional(),
+  isGraphql: z.boolean().optional(),
+  graphqlOperationName: z.string().optional(),
+  graphqlVariables: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const headlessEnvironmentStatusSchema = z.object({
@@ -156,8 +187,9 @@ export const siteBlueprintSchema = z.object({
   allowLocalhost: z.boolean().optional(),
   useHeadless: z.boolean().optional(),
   renderedWithHeadless: z.boolean().optional(),
+  requiresAuth: z.boolean().optional(),
   capturedApis: z.array(capturedApiEndpointSchema).optional(),
-  headers: z.record(z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   tools: z.array(toolSpecSchema),
   structuredData: structuredDataSummarySchema.optional(),
   createdAt: z.string(),
@@ -240,7 +272,40 @@ export const healEventSchema = z.object({
   diffs: z.array(selectorDiffSchema),
   attempts: z.array(healAttemptSchema),
   validationSummary: validationResultSchema.optional(),
+  canaryPassed: z.boolean().optional(),
+  canaryNotes: z.array(z.string()).optional(),
   durationMs: z.number().nonnegative(),
+});
+
+export const executionErrorKindSchema = z.enum([
+  'transient_http',
+  'dom_drift',
+  'validation_failed',
+  'invalid_input',
+  'not_found',
+  'auth_expired',
+]);
+
+export const sessionStatusSchema = z.object({
+  hasSession: z.boolean(),
+  updatedAt: z.string().optional(),
+  cookieCount: z.number().int().nonnegative().optional(),
+  origins: z.array(z.string()).optional(),
+  expiresAt: z.string().optional(),
+});
+
+export const webhookConfigSchema = z.object({
+  enabled: z.boolean(),
+  url: z.string().optional(),
+  secret: z.string().optional(),
+  notifyOnHeal: z.boolean().optional(),
+  notifyOnFailure: z.boolean().optional(),
+  notifyOnAuthExpired: z.boolean().optional(),
+});
+
+export const publicWebhookConfigSchema = webhookConfigSchema.omit({ secret: true }).extend({
+  hasSecret: z.boolean(),
+  secretMasked: z.string().optional(),
 });
 
 export const llmProviderNameSchema = z.enum([
@@ -266,6 +331,7 @@ export const llmProviderConfigSchema = z.object({
 
 export const appSettingsSchema = z.object({
   llm: llmProviderConfigSchema,
+  webhook: webhookConfigSchema.optional(),
   watchdogIntervalSeconds: z.number().int().min(5).max(86400),
   watchdogEnabled: z.boolean(),
   allowLocalhost: z.boolean(),
@@ -282,12 +348,12 @@ export const discoverSiteRequestSchema = z.object({
   url: z.string().url(),
   name: z.string().min(1).max(120).optional(),
   allowLocalhost: z.boolean().optional(),
-  headers: z.record(z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   useHeadless: z.boolean().optional(),
 });
 
 export const executeToolRequestSchema = z.object({
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
   autoHeal: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
 });
@@ -299,6 +365,7 @@ export const rollbackRevisionRequestSchema = z.object({
 
 export const updateSettingsRequestSchema = z.object({
   llm: llmProviderConfigSchema.partial().optional(),
+  webhook: webhookConfigSchema.partial().optional(),
   watchdogIntervalSeconds: z.number().int().min(5).max(86400).optional(),
   watchdogEnabled: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),

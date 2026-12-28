@@ -136,6 +136,7 @@ export function auditRepositoryComments(): CommentFinding[] {
   const files: string[] = [];
   collectFiles(path.join(REPO_ROOT, 'src'), files);
   collectFiles(path.join(REPO_ROOT, 'tests'), files);
+  collectFiles(path.join(REPO_ROOT, 'scripts'), files);
   for (const cfg of ROOT_CONFIG_FILES) {
     const full = path.join(REPO_ROOT, cfg);
     if (fs.existsSync(full)) files.push(full);
@@ -149,7 +150,12 @@ export function auditRepositoryComments(): CommentFinding[] {
 
     if (TS_JS_EXTS.has(ext)) {
       allFindings.push(...scanTsJsComments(rel, content));
-      if (rel.replace(/\\/g, '/') === 'src/server/lab/driftLabRouter.ts') {
+      const normalized = rel.replace(/\\/g, '/');
+      if (
+        normalized === 'src/server/lab/driftLabRouter.ts' ||
+        normalized === 'src/server/lab/labTemplates.ts' ||
+        normalized === 'src/server/lab/labSpaAndAuthTemplates.ts'
+      ) {
         allFindings.push(...scanHtmlComments(rel, content));
       }
     } else if (ext === '.css') {
@@ -163,7 +169,7 @@ export function auditRepositoryComments(): CommentFinding[] {
 }
 
 describe('Zero-comments repository policy', () => {
-  it('contains zero code comments across src/**, tests/**, and root config files', () => {
+  it('contains zero code comments across src/**, tests/**, scripts/**, and root config files', () => {
     const findings = auditRepositoryComments();
     if (findings.length > 0) {
       const byFile = new Map<string, number>();

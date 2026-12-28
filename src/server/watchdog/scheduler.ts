@@ -5,7 +5,8 @@ import type {
   ToolHealthSummary,
 } from '../../shared/types.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
-import type { McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import { sendDriftWebhook } from './webhookNotifier.js';
 
 export interface WatchdogStatus {
   enabled: boolean;
@@ -20,6 +21,9 @@ export interface WatchdogSchedulerOptions {
   store: BlueprintStore;
   executeToolFn: McpToolExecutor;
   allowLocalhost?: boolean;
+  notificationHub?: McpNotificationHub;
+  webhookAllowLocalhost?: boolean;
+  webhookFetchImpl?: typeof fetch;
   onCheckComplete?: (results: HealthCheckResult[]) => void;
 }
 
@@ -107,6 +111,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     let healedAny = false;
     let anyTransientFailure = false;
     let anyNonTransientFailure = false;
+    let anyAuthExpired = false;
     let currentSite = site;
 
     for (const tool of site.tools) {
@@ -132,7 +137,10 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           healedAny = true;
         }
         if (!result.ok) {
-          if (isTransientFailure(result)) {
+          if (result.errorKind === 'auth_expired') {
+            anyAuthExpired = true;
+            anyNonTransientFailure = true;
+          } else if (isTransientFailure(result)) {
             anyTransientFailure = true;
           } else {
             anyNonTransientFailure = true;
@@ -185,12 +193,72 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     }
 
     const firstError = toolResults.find((t) => !t.ok && t.error)?.error;
+    const errors = toolResults
+      .filter((t) => !t.ok && t.error)
+      .map((t) => `${t.toolName}: ${t.error}`);
     const updated = await options.store.updateSiteStatus(currentSite.id, {
       status,
       lastCheckedAt: checkedAt,
       ...(healedAny ? { lastHealedAt: checkedAt } : {}),
       ...(firstError ? { lastError: firstError } : { lastError: undefined }),
     });
+
+    if (healedAny || status !== previousStatus) {
+      await options.notificationHub?.notifySiteUpdated(currentSite.slug);
+    }
+
+    const settings = await options.store.getSettings();
+    const webhook = settings.webhook;
+    if (webhook?.enabled && webhook.url) {
+      const webhookOpts = {
+        allowLocalhost: options.webhookAllowLocalhost,
+        fetchImpl: options.webhookFetchImpl,
+      };
+      const basePayload = {
+        timestamp: checkedAt,
+        siteId: currentSite.id,
+        siteName: currentSite.name,
+        siteSlug: currentSite.slug,
+        status,
+        blueprintVersion: updated?.version ?? currentSite.version,
+        healedAny,
+      };
+      if (anyAuthExpired && (webhook.notifyOnAuthExpired ?? true)) {
+        await sendDriftWebhook(
+          webhook,
+          {
+            ...basePayload,
+            event: 'auth_expired',
+            message: firstError ?? 'Session expired — re-authenticate via web2mcp login',
+            errors,
+          },
+          webhookOpts,
+        );
+      }
+      if (healedAny && (webhook.notifyOnHeal ?? true)) {
+        await sendDriftWebhook(
+          webhook,
+          {
+            ...basePayload,
+            event: 'healed',
+            message: `Auto-healed ${currentSite.name} to blueprint v${updated?.version ?? currentSite.version}`,
+          },
+          webhookOpts,
+        );
+      }
+      if (!anyAuthExpired && (status === 'broken' || status === 'degraded') && (webhook.notifyOnFailure ?? true)) {
+        await sendDriftWebhook(
+          webhook,
+          {
+            ...basePayload,
+            event: 'failure',
+            message: firstError ?? `Site health check reported status "${status}"`,
+            errors,
+          },
+          webhookOpts,
+        );
+      }
+    }
 
     return {
       siteId: currentSite.id,

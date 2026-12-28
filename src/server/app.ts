@@ -13,7 +13,11 @@ import {
   type DriftLabController,
 } from './lab/driftLabRouter.js';
 import { createMcpHttpRouter } from './mcp/httpTransport.js';
-import type { McpToolExecutor } from './mcp/mcpServerFactory.js';
+import {
+  createMcpNotificationHub,
+  type McpNotificationHub,
+  type McpToolExecutor,
+} from './mcp/mcpServerFactory.js';
 import {
   createSecurityBundle,
   type SecurityMiddlewareOptions,
@@ -24,6 +28,7 @@ import {
   type DiscoverSiteFn,
 } from './routes/apiRouter.js';
 import { createBlueprintStore, type BlueprintStore } from './store/blueprintStore.js';
+import { createSessionVault, type SessionVault } from './store/sessionVault.js';
 import {
   createWatchdogScheduler,
   type WatchdogScheduler,
@@ -31,10 +36,14 @@ import {
 
 export interface CreateAppOptions {
   store?: BlueprintStore;
+  sessionVault?: SessionVault;
+  notificationHub?: McpNotificationHub;
   labState?: Partial<Record<LabSite, LabVersion>>;
   startWatchdog?: boolean;
   baseUrl?: string;
   allowLocalhost?: boolean;
+  webhookAllowLocalhost?: boolean;
+  webhookFetchImpl?: typeof fetch;
   apiToken?: string;
   allowedOrigins?: string[];
   allowedHosts?: string[];
@@ -48,6 +57,8 @@ export interface CreateAppOptions {
 export interface Web2McpApp {
   app: Express;
   store: BlueprintStore;
+  sessionVault: SessionVault;
+  notificationHub: McpNotificationHub;
   watchdog: WatchdogScheduler;
   driftLab: DriftLabController;
   getLabState(): Record<LabSite, LabSiteState>;
@@ -58,7 +69,9 @@ export interface Web2McpApp {
 export function createDefaultToolExecutor(
   store: BlueprintStore,
   defaultAllowLocalhost?: boolean,
+  sessionVault?: SessionVault,
 ): McpToolExecutor {
+  const effectiveVault = sessionVault ?? createSessionVault(store.dataDir);
   return async (site, toolName, params, opts) => {
     const isDryRun = opts?.dryRun === true;
     const settings = await store.getSettings();
@@ -67,6 +80,7 @@ export function createDefaultToolExecutor(
       toolName,
       params,
       store: isDryRun ? undefined : store,
+      sessionVault: effectiveVault,
       autoHeal: opts?.autoHeal ?? true,
       dryRun: isDryRun,
       allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
@@ -82,9 +96,12 @@ export function createDefaultToolExecutor(
 export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   const store =
     options.store ?? createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
+  const sessionVault = options.sessionVault ?? createSessionVault(store.dataDir);
+  const notificationHub = options.notificationHub ?? createMcpNotificationHub();
   const discoverSiteFn = options.discoverSiteFn ?? discoverSite;
   const executeToolFn =
-    options.executeToolFn ?? createDefaultToolExecutor(store, options.allowLocalhost);
+    options.executeToolFn ??
+    createDefaultToolExecutor(store, options.allowLocalhost, sessionVault);
 
   const driftLab = createDriftLabController({
     baseUrl: options.baseUrl,
@@ -95,6 +112,9 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     store,
     executeToolFn,
     allowLocalhost: options.allowLocalhost,
+    notificationHub,
+    webhookAllowLocalhost: options.webhookAllowLocalhost,
+    webhookFetchImpl: options.webhookFetchImpl,
   });
 
   if (options.startWatchdog) {
@@ -136,6 +156,10 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     executeToolFn,
     driftLab,
     watchdog,
+    notificationHub,
+    sessionVault,
+    webhookAllowLocalhost: options.webhookAllowLocalhost,
+    webhookFetchImpl: options.webhookFetchImpl,
     baseUrl: options.baseUrl,
     security: security.status,
     authEnabled: security.authEnabled,
@@ -151,6 +175,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
       store,
       executeToolFn,
       allowLocalhost: options.allowLocalhost,
+      notificationHub,
     }),
   );
 
@@ -198,6 +223,8 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   return {
     app,
     store,
+    sessionVault,
+    notificationHub,
     watchdog,
     driftLab,
     getLabState: () => driftLab.getLabState(),

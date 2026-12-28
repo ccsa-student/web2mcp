@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 entity: src/server/lab/driftLabRouter.ts
 description: Built-in 3-site mutating test harness (/lab/shop, /lab/jobs, /lab/spa) across versions v1-v4
@@ -19,13 +19,15 @@ Testing self-healing against live third-party websites is flaky and non-reproduc
 
 ## Shape
 
-- Sites (`LabSite`):
+- Modular files (< 550 LOC each): `driftLabRouter.ts` (router/controller), `labFixtures.ts` (catalog/jobs/gadgets/auth fixtures), `labTemplates.ts` (shop & jobs HTML), `labSpaAndAuthTemplates.ts` (SPA JS shell + `/lab/auth` login/catalog HTML)
+- Sites (`LabSite` + Auth Lab):
   - `/lab/shop`: Northstar Gear Store — 16 products across 2 pages (`<nav class="pagination">`), `v1` cards -> `v2` hashed classes -> `v3` table rewrite -> `v4` maintenance
   - `/lab/jobs`: Beacon Tech Jobs — `v1` table -> `v2` hashed table -> `v3` card grid -> `v4` maintenance
-  - `/lab/spa`: Pulse Tech Hub JS SPA — minimal `<div id="spa-root">` shell backed by `/lab/spa/api/catalog` (`v1`, `v2` renamed `payload.records`, `v3` HTTP `404`), `/lab/spa/api/v2/items` (`v3` `catalog.entries`), `v4` `{ maintenance: true, items: [] }`, and `/lab/spa/api/protected?auth=required` (`401`)
+  - `/lab/spa`: Pulse Tech Hub JS SPA — minimal `<div id="spa-root">` shell with interactive `button[data-action="load-featured"]`, `/lab/spa/api/catalog`, `/lab/spa/api/v2/items`, `POST /lab/spa/graphql` (`v1` `data.gadgets.edges`, `v2` `data.catalog.nodes`, `v3` 2-page cursor pagination, `v4` maintenance), and `/lab/spa/api/protected?auth=required` (`401`)
+  - `/lab/auth`, `/lab/auth/login`, `/lab/auth/api/items`: cookie-gated (`lab_session=valid-token`) HTML & JSON endpoints for Session Vault & `auth_expired` testing
 - Controller API: `router`, `getLabState()`, `getSiteState(site)`, `setLabVersion(site, version)`, `getLabRawHtml(site, version)`
 
-Citations: `src/shared/types.ts:317-334`, `src/server/lab/driftLabRouter.ts:42-64`, `src/server/lab/driftLabRouter.ts:1132-1152`, `src/server/lab/driftLabRouter.ts:1298-1421`
+Citations: `src/shared/types.ts:374-389`, `src/server/lab/driftLabRouter.ts:49-61`, `src/server/lab/driftLabRouter.ts:129-516`
 
 ## Connected to
 

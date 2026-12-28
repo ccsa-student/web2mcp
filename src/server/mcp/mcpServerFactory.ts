@@ -252,14 +252,92 @@ function registerBlueprintTool(
   );
 }
 
+export interface McpNotificationHub {
+  register(slug: string, server: McpServer): void;
+  unregister(slug: string, server: McpServer): void;
+  notifySiteUpdated(slug: string): Promise<void>;
+  getConnectedCount(slug?: string): number;
+}
+
+export function createMcpNotificationHub(): McpNotificationHub {
+  const serversBySlug = new Map<string, Set<McpServer>>();
+
+  return {
+    register(slug: string, server: McpServer): void {
+      let set = serversBySlug.get(slug);
+      if (!set) {
+        set = new Set<McpServer>();
+        serversBySlug.set(slug, set);
+      }
+      set.add(server);
+    },
+
+    unregister(slug: string, server: McpServer): void {
+      const set = serversBySlug.get(slug);
+      if (!set) return;
+      set.delete(server);
+      if (set.size === 0) {
+        serversBySlug.delete(slug);
+      }
+    },
+
+    async notifySiteUpdated(slug: string): Promise<void> {
+      const set = serversBySlug.get(slug);
+      if (!set || set.size === 0) return;
+      const uris = [
+        `site://${slug}/spec`,
+        `site://${slug}/health`,
+        `site://${slug}/heal-log`,
+      ];
+      const targets = Array.from(set);
+      const tasks: Array<Promise<void>> = [];
+      for (const server of targets) {
+        for (const uri of uris) {
+          tasks.push(
+            (async () => {
+              try {
+                await server.server.sendResourceUpdated({ uri });
+              } catch {
+                void 0;
+              }
+            })(),
+          );
+        }
+      }
+      await Promise.allSettled(tasks);
+    },
+
+    getConnectedCount(slug?: string): number {
+      if (slug !== undefined) {
+        return serversBySlug.get(slug)?.size ?? 0;
+      }
+      let total = 0;
+      for (const set of serversBySlug.values()) {
+        total += set.size;
+      }
+      return total;
+    },
+  };
+}
+
 export function createSiteMcpServer(
   blueprint: SiteBlueprint,
   options: McpServerFactoryOptions,
 ): McpServer {
-  const server = new McpServer({
-    name: `web2mcp-${blueprint.slug}`,
-    version: `${blueprint.version}.0.0`,
-  });
+  const server = new McpServer(
+    {
+      name: `web2mcp-${blueprint.slug}`,
+      version: `${blueprint.version}.0.0`,
+    },
+    {
+      capabilities: {
+        resources: {
+          subscribe: true,
+          listChanged: true,
+        },
+      },
+    },
+  );
 
   for (const tool of blueprint.tools) {
     registerBlueprintTool(server, blueprint.slug, tool, options);

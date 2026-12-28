@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Braces,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -7,6 +8,7 @@ import {
   Cpu,
   Database,
   Edit3,
+  KeyRound,
   Layers,
   Loader2,
   Plus,
@@ -15,12 +17,15 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Trash2,
   Zap,
 } from 'lucide-react';
 import type {
+  CapturedApiEndpoint,
   ExtractionStrategy,
   FieldRecipe,
+  SessionStatus,
   SiteBlueprint,
   ToolKind,
   ToolSpec,
@@ -30,11 +35,14 @@ import { api } from '../api/client';
 import {
   cn,
   ConfirmDialog,
+  CopyButton,
   EmptyState,
   ErrorBanner,
+  formatRelativeTime,
   Modal,
   SectionHeader,
   StatusBadge,
+  ToolModeBadges,
   ValueTypeBadge,
 } from './ui';
 
@@ -88,6 +96,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [promotingUrl, setPromotingUrl] = useState<string | null>(null);
   const [promoteError, setPromoteError] = useState<string | null>(null);
 
+  const [session, setSession] = useState<SessionStatus | null>(null);
+  const [loadingSession, setLoadingSession] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [confirmClearSession, setConfirmClearSession] = useState(false);
+  const [clearingSession, setClearingSession] = useState(false);
+
   const [toolToDelete, setToolToDelete] = useState<string | null>(null);
   const [confirmDeleteSite, setConfirmDeleteSite] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -101,6 +115,20 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [toolFields, setToolFields] = useState<DraftField[]>([emptyDraftField()]);
   const [savingTool, setSavingTool] = useState(false);
 
+  const loadSession = useCallback(async (slug: string) => {
+    setLoadingSession(true);
+    setSessionError(null);
+    try {
+      const next = await api.getSiteSession(slug);
+      setSession(next);
+    } catch (err) {
+      setSession(null);
+      setSessionError(err instanceof Error ? err.message : 'Unable to check session status');
+    } finally {
+      setLoadingSession(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!site) return;
     setMetaName(site.name);
@@ -111,7 +139,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     setError(null);
     setPromoteError(null);
     setPromotingUrl(null);
-  }, [site?.slug]);
+    setConfirmClearSession(false);
+    void loadSession(site.slug);
+  }, [site?.slug, loadSession]);
 
   if (!site) {
     return (
@@ -161,14 +191,53 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     }
   };
 
-  const handlePromoteApi = async (apiUrl: string) => {
-    setPromotingUrl(apiUrl);
+  const handleClearSession = async () => {
+    setClearingSession(true);
+    setSessionError(null);
+    try {
+      await api.deleteSiteSession(site.slug);
+      setConfirmClearSession(false);
+      setSession({ hasSession: false });
+      onToast('success', 'Saved session cleared', `Removed stored cookies for ${site.slug}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to clear session';
+      setSessionError(msg);
+      onToast('error', 'Failed to clear session', msg);
+    } finally {
+      setClearingSession(false);
+    }
+  };
+
+  const isEndpointPromoted = (endpoint: CapturedApiEndpoint): boolean =>
+    site.tools.some((t) => {
+      if (t.sourceMode !== 'json_api' || t.urlTemplate !== endpoint.url) return false;
+      if (endpoint.isGraphql) {
+        if (!t.isGraphql) return false;
+        if (endpoint.graphqlOperationName) {
+          const tplOp =
+            t.requestBodyTemplate && typeof t.requestBodyTemplate.operationName === 'string'
+              ? t.requestBodyTemplate.operationName
+              : undefined;
+          if (tplOp) return tplOp === endpoint.graphqlOperationName;
+        }
+        return true;
+      }
+      return t.method.toUpperCase() === endpoint.method.toUpperCase();
+    });
+
+  const handlePromoteApi = async (endpoint: CapturedApiEndpoint) => {
+    const apiUrl = endpoint.url;
+    const key = `${endpoint.method.toUpperCase()}:${apiUrl}:${endpoint.graphqlOperationName ?? ''}`;
+    setPromotingUrl(key);
     setPromoteError(null);
     try {
       const updated = await api.promoteCapturedApi(site.slug, { apiUrl });
       onSiteUpdated(updated);
       const promotedTool = updated.tools.find(
-        (t) => t.sourceMode === 'json_api' && t.urlTemplate === apiUrl,
+        (t) =>
+          t.sourceMode === 'json_api' &&
+          t.urlTemplate === apiUrl &&
+          (endpoint.isGraphql ? Boolean(t.isGraphql) : t.method.toUpperCase() === endpoint.method.toUpperCase()),
       );
       if (promotedTool) {
         setExpandedTools((prev) => new Set([...prev, promotedTool.id]));
@@ -364,6 +433,11 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   <Cpu className="h-3 w-3" /> Headless JS
                 </span>
               )}
+              {site.requiresAuth && (
+                <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                  <KeyRound className="h-3 w-3" /> Auth Required
+                </span>
+              )}
             </div>
             <div className="mt-1 break-all font-mono text-xs text-zinc-400">{site.url}</div>
             {site.description && <p className="mt-1.5 break-words text-xs text-zinc-400">{site.description}</p>}
@@ -475,6 +549,121 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         )}
       </div>
 
+      <div
+        className={cn(
+          'min-w-0 rounded-xl border p-4',
+          session?.hasSession
+            ? 'border-emerald-500/30 bg-emerald-500/5'
+            : site.requiresAuth
+              ? 'border-amber-500/30 bg-amber-500/5'
+              : 'border-zinc-800/90 bg-zinc-900/60',
+        )}
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <KeyRound
+                className={cn(
+                  'h-4 w-4 shrink-0',
+                  session?.hasSession
+                    ? 'text-emerald-400'
+                    : site.requiresAuth
+                      ? 'text-amber-400'
+                      : 'text-zinc-400',
+                )}
+              />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+                Session Vault
+              </h2>
+              {loadingSession ? (
+                <span className="inline-flex items-center gap-1 rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Checking…
+                </span>
+              ) : session?.hasSession ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  Authenticated Session ({session.cookieCount ?? 0}{' '}
+                  {(session.cookieCount ?? 0) === 1 ? 'cookie' : 'cookies'})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-800 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+                  No Saved Session
+                </span>
+              )}
+            </div>
+
+            {sessionError && (
+              <p className="mt-2 text-[11px] text-rose-300 [overflow-wrap:anywhere]">
+                {sessionError}
+              </p>
+            )}
+
+            {session?.hasSession ? (
+              <div className="mt-2 space-y-1.5">
+                {session.origins && session.origins.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-zinc-500">Origins:</span>
+                    {session.origins.map((origin) => (
+                      <span
+                        key={origin}
+                        className="rounded border border-emerald-500/25 bg-zinc-950/80 px-2 py-0.5 font-mono text-[10px] text-emerald-200 [overflow-wrap:anywhere]"
+                      >
+                        {origin}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+                  {session.updatedAt && (
+                    <span className="font-mono">Updated {formatRelativeTime(session.updatedAt)}</span>
+                  )}
+                  {session.expiresAt && (
+                    <span className="font-mono">
+                      Expires {new Date(session.expiresAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                <span className="inline-flex items-center gap-1">
+                  <Terminal className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                  Authenticate via CLI:
+                </span>
+                <code className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-emerald-300 [overflow-wrap:anywhere]">
+                  web2mcp login {site.slug}
+                </code>
+                <CopyButton text={`web2mcp login ${site.slug}`} label="Copy CLI" size="xs" />
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadSession(site.slug)}
+              disabled={loadingSession}
+              aria-label="Refresh session status"
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', loadingSession && 'animate-spin')} />
+              Refresh
+            </button>
+            {session?.hasSession && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearSession(true)}
+                disabled={clearingSession}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear Session
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       {site.capturedApis && site.capturedApis.length > 0 && (
         <div className="min-w-0 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -500,25 +689,42 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           <div className="space-y-2">
             {site.capturedApis.map((endpoint, idx) => {
               const isVerified = endpoint.directHttpVerified === true;
+              const isPost = endpoint.method.toUpperCase() === 'POST';
+              const isGraphql = Boolean(endpoint.isGraphql);
               const needsSession =
                 endpoint.directHttpVerified === false &&
                 (endpoint.directHttpStatus === 401 || endpoint.directHttpStatus === 403);
-              const isPromoted = site.tools.some(
-                (t) => t.sourceMode === 'json_api' && t.urlTemplate === endpoint.url,
-              );
-              const isPromoting = promotingUrl === endpoint.url;
+              const isPromoted = isEndpointPromoted(endpoint);
+              const promoteKey = `${endpoint.method.toUpperCase()}:${endpoint.url}:${endpoint.graphqlOperationName ?? ''}`;
+              const isPromoting = promotingUrl === promoteKey;
 
               return (
                 <div
-                  key={`${endpoint.method}-${endpoint.url}-${idx}`}
+                  key={`${endpoint.method}-${endpoint.url}-${endpoint.graphqlOperationName ?? idx}`}
                   className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3"
                 >
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-300">
+                        <span
+                          className={cn(
+                            'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase',
+                            isPost
+                              ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                              : 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+                          )}
+                        >
                           {endpoint.method}
                         </span>
+                        {isGraphql && (
+                          <span className="inline-flex max-w-full items-center gap-1 rounded border border-fuchsia-500/35 bg-fuchsia-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-fuchsia-300 [overflow-wrap:anywhere]">
+                            <Braces className="h-2.5 w-2.5 shrink-0" />
+                            <span>
+                              GraphQL
+                              {endpoint.graphqlOperationName ? ` · ${endpoint.graphqlOperationName}` : ''}
+                            </span>
+                          </span>
+                        )}
                         <span
                           className={cn(
                             'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
@@ -579,7 +785,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       <button
                         type="button"
                         disabled={isPromoted || promotingUrl !== null}
-                        onClick={() => void handlePromoteApi(endpoint.url)}
+                        onClick={() => void handlePromoteApi(endpoint)}
                         className={cn(
                           'inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition sm:w-auto',
                           isPromoted
@@ -632,12 +838,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     <span className="max-w-full truncate font-mono text-sm font-semibold text-zinc-100">
                       {tool.name}
                     </span>
-                    {tool.sourceMode === 'json_api' && (
-                      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
-                        <Zap className="h-2.5 w-2.5 shrink-0" />
-                        Direct JSON API
-                      </span>
-                    )}
+                    <ToolModeBadges tool={tool} />
                     <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
                       {tool.kind}
                     </span>
@@ -823,6 +1024,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 <option value="detail">detail (single page)</option>
                 <option value="search">search</option>
                 <option value="structured">structured</option>
+                <option value="action">action (browser macro)</option>
               </select>
             </div>
           </div>
@@ -1036,6 +1238,17 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         busy={deleting}
         onConfirm={() => void handleDeleteTool()}
         onCancel={() => setToolToDelete(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmClearSession}
+        title="Clear Saved Session"
+        description={`Remove stored authentication cookies and origins for "${site.name}" (/${site.slug})? You can re-authenticate anytime with web2mcp login ${site.slug}.`}
+        confirmLabel="Clear Session"
+        danger
+        busy={clearingSession}
+        onConfirm={() => void handleClearSession()}
+        onCancel={() => setConfirmClearSession(false)}
       />
 
       <ConfirmDialog

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type {
   CapturedApiEndpoint,
   FieldRecipe,
+  JsonPaginationConfig,
   SemanticFingerprint,
   ToolParam,
   ToolSpec,
@@ -15,6 +16,7 @@ import {
   type DnsLookupFn,
 } from './fetcher.js';
 import { getRegexHintForType, inferValueType, matchesValueType } from './fingerprint.js';
+import { filterSafeRequestHeaders } from './headlessBrowser.js';
 import { resolveJsonPath } from './structuredExtractor.js';
 
 export interface JsonItemsArrayMatch {
@@ -37,6 +39,7 @@ export interface DirectHttpProbeResult {
   payload?: unknown;
   itemsPath?: string;
   items?: Record<string, unknown>[];
+  responseHeaders?: Record<string, string>;
   reason?: string;
 }
 
@@ -384,11 +387,20 @@ export async function probeCapturedApiDirectHttp(
     lookupImpl: opts.lookupImpl,
   });
 
-  if (api.method && api.method.toUpperCase() !== 'GET') {
+  const method = (api.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'POST') {
     return {
       ok: false,
       statusCode: 0,
-      reason: `Unsupported HTTP method "${api.method}" for direct JSON API promotion (only GET is supported)`,
+      reason: `Unsupported HTTP method "${api.method}" for direct JSON API promotion (only GET and POST are supported)`,
+    };
+  }
+
+  if (method === 'POST' && (!api.requestBody || api.requestBody.trim().length === 0)) {
+    return {
+      ok: false,
+      statusCode: 0,
+      reason: 'POST endpoint is missing a captured JSON request body',
     };
   }
 
@@ -396,9 +408,24 @@ export async function probeCapturedApiDirectHttp(
     ? getSameOriginHeaders(api.url, opts.siteOrigin, opts.headers)
     : opts.headers;
 
+  let mergedHeaders: Record<string, string>;
+  if (method === 'POST') {
+    const safeCapturedHeaders = filterSafeRequestHeaders(api.requestHeaders ?? {}) ?? {};
+    const combined: Record<string, string> = {
+      'content-type': 'application/json',
+      ...safeCapturedHeaders,
+      ...(effectiveHeaders ?? {}),
+    };
+    mergedHeaders = buildJsonAcceptHeaders(combined);
+  } else {
+    mergedHeaders = buildJsonAcceptHeaders(effectiveHeaders);
+  }
+
   const fetched = await fetchPage(api.url, {
+    method: method === 'POST' ? 'POST' : 'GET',
+    ...(method === 'POST' ? { body: api.requestBody } : {}),
     useHeadless: false,
-    headers: buildJsonAcceptHeaders(effectiveHeaders),
+    headers: mergedHeaders,
     allowLocalhost: opts.allowLocalhost,
     timeoutMs: opts.timeoutMs ?? 8000,
     maxRetries: 0,
@@ -410,6 +437,7 @@ export async function probeCapturedApiDirectHttp(
     return {
       ok: false,
       statusCode: fetched.statusCode,
+      responseHeaders: fetched.headers,
       reason: 'Requires browser session or auth headers',
     };
   }
@@ -418,6 +446,7 @@ export async function probeCapturedApiDirectHttp(
     return {
       ok: false,
       statusCode: fetched.statusCode,
+      responseHeaders: fetched.headers,
       reason: fetched.error ?? `HTTP ${fetched.statusCode}`,
     };
   }
@@ -429,6 +458,7 @@ export async function probeCapturedApiDirectHttp(
     return {
       ok: false,
       statusCode: fetched.statusCode,
+      responseHeaders: fetched.headers,
       reason: 'Endpoint did not return valid JSON',
     };
   }
@@ -444,6 +474,7 @@ export async function probeCapturedApiDirectHttp(
           payload,
           itemsPath: api.itemsJsonPath,
           items: objects,
+          responseHeaders: fetched.headers,
         };
       }
     }
@@ -455,6 +486,7 @@ export async function probeCapturedApiDirectHttp(
       ok: false,
       statusCode: fetched.statusCode,
       payload,
+      responseHeaders: fetched.headers,
       reason: 'JSON payload does not contain a non-empty array of item objects',
     };
   }
@@ -465,6 +497,7 @@ export async function probeCapturedApiDirectHttp(
     payload,
     itemsPath: detected.itemsPath,
     items: detected.items,
+    responseHeaders: fetched.headers,
   };
 }
 
@@ -668,6 +701,7 @@ function derivePromotedToolName(
   itemsPath: string,
   overrideName?: string,
   existingToolNames: string[] = [],
+  graphqlOperationName?: string,
 ): string {
   const existing = new Set(existingToolNames);
   let baseName: string;
@@ -676,21 +710,27 @@ function derivePromotedToolName(
     baseName = toSnakeCaseIdentifier(overrideName);
   } else {
     let entity = '';
-    try {
-      const parsed = new URL(apiUrl);
-      const segments = parsed.pathname
-        .split('/')
-        .map((s) => s.replace(/\.[a-z0-9]+$/i, '').trim())
-        .filter(Boolean);
-      for (let i = segments.length - 1; i >= 0; i--) {
-        const clean = toSnakeCaseIdentifier(segments[i]);
-        if (clean && !GENERIC_PATH_SEGMENTS.has(clean) && !/^\d+$/.test(clean)) {
-          entity = clean;
-          break;
+    if (graphqlOperationName && graphqlOperationName.trim().length > 0) {
+      entity = toSnakeCaseIdentifier(graphqlOperationName);
+    }
+
+    if (!entity) {
+      try {
+        const parsed = new URL(apiUrl);
+        const segments = parsed.pathname
+          .split('/')
+          .map((s) => s.replace(/\.[a-z0-9]+$/i, '').trim())
+          .filter(Boolean);
+        for (let i = segments.length - 1; i >= 0; i--) {
+          const clean = toSnakeCaseIdentifier(segments[i]);
+          if (clean && !GENERIC_PATH_SEGMENTS.has(clean) && !/^\d+$/.test(clean)) {
+            entity = clean;
+            break;
+          }
         }
+      } catch {
+        void 0;
       }
-    } catch {
-      void 0;
     }
 
     if (!entity && itemsPath && itemsPath !== '$') {
@@ -714,7 +754,227 @@ function derivePromotedToolName(
   return `${baseName}_${idx}`;
 }
 
-function buildPromotedToolParams(api: CapturedApiEndpoint): ToolParam[] {
+const CURSOR_PARAM_NAMES = new Set([
+  'cursor',
+  'after',
+  'next_cursor',
+  'nextcursor',
+  'page_token',
+  'pagetoken',
+  'continuation',
+  'continuationtoken',
+]);
+
+const PAGE_PARAM_NAMES = new Set([
+  'page',
+  'p',
+  'pagenumber',
+  'page_number',
+  'pagenum',
+  'page_num',
+]);
+
+const OFFSET_PARAM_NAMES = new Set(['offset', 'skip', 'start', 'from']);
+
+const PAGE_SIZE_PARAM_NAMES = new Set([
+  'limit',
+  'per_page',
+  'perpage',
+  'pagesize',
+  'page_size',
+  'first',
+  'count',
+  'size',
+  'take',
+]);
+
+const CURSOR_RESPONSE_KEYS = new Set([
+  'next_cursor',
+  'nextcursor',
+  'endcursor',
+  'end_cursor',
+  'next_page_token',
+  'nextpagetoken',
+  'continuationtoken',
+  'continuation_token',
+  'cursor',
+]);
+
+const NEXT_URL_RESPONSE_KEYS = new Set([
+  'next',
+  'next_url',
+  'nexturl',
+  'next_page_url',
+  'nextpageurl',
+  'next_page',
+  'nextpage',
+]);
+
+function findResponsePaginationPaths(payload: unknown): {
+  cursorJsonPath?: string;
+  nextUrlJsonPath?: string;
+} {
+  if (!isPlainObject(payload)) return {};
+
+  let cursorJsonPath: string | undefined;
+  let nextUrlJsonPath: string | undefined;
+  const visited = new Set<object>();
+
+  const walk = (node: unknown, currentPath: string, depth: number) => {
+    if (depth > 4 || !isPlainObject(node) || visited.has(node)) return;
+    visited.add(node);
+
+    for (const [key, val] of Object.entries(node)) {
+      const nextPath = currentPath ? `${currentPath}.${key}` : key;
+      const lowerKey = key.toLowerCase();
+
+      if (typeof val === 'string' && val.trim().length > 0) {
+        const trimmed = val.trim();
+        const looksLikeUrl = /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/');
+        if (!cursorJsonPath && CURSOR_RESPONSE_KEYS.has(lowerKey) && !looksLikeUrl) {
+          cursorJsonPath = nextPath;
+        }
+        if (!nextUrlJsonPath && NEXT_URL_RESPONSE_KEYS.has(lowerKey) && looksLikeUrl) {
+          nextUrlJsonPath = nextPath;
+        }
+      } else if (isPlainObject(val)) {
+        walk(val, nextPath, depth + 1);
+      }
+    }
+  };
+
+  walk(payload, '', 0);
+  return {
+    ...(cursorJsonPath ? { cursorJsonPath } : {}),
+    ...(nextUrlJsonPath ? { nextUrlJsonPath } : {}),
+  };
+}
+
+export function detectJsonPagination(
+  api: CapturedApiEndpoint,
+  requestBodyTemplate: Record<string, unknown> | undefined,
+  isGraphql: boolean,
+  payload: unknown,
+  responseHeaders: Record<string, string> | undefined,
+  itemCount: number,
+): JsonPaginationConfig | undefined {
+  const paramEntries: Array<{ key: string; value?: unknown }> = [];
+  const seenKeys = new Set<string>();
+
+  const addParam = (key: string, value?: unknown) => {
+    if (!key || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    paramEntries.push({ key, value });
+  };
+
+  try {
+    const parsed = new URL(api.url);
+    for (const [key, value] of parsed.searchParams.entries()) {
+      addParam(key, value);
+    }
+  } catch {
+    void 0;
+  }
+
+  for (const key of api.queryParams ?? []) {
+    addParam(key);
+  }
+
+  if (isGraphql && requestBodyTemplate && isPlainObject(requestBodyTemplate.variables)) {
+    for (const [key, value] of Object.entries(requestBodyTemplate.variables)) {
+      addParam(key, value);
+    }
+  } else if (!isGraphql && requestBodyTemplate) {
+    for (const [key, value] of Object.entries(requestBodyTemplate)) {
+      addParam(key, value);
+    }
+  }
+
+  let pageSize: number | undefined;
+  for (const entry of paramEntries) {
+    if (PAGE_SIZE_PARAM_NAMES.has(entry.key.toLowerCase())) {
+      const num =
+        typeof entry.value === 'number'
+          ? entry.value
+          : typeof entry.value === 'string'
+            ? Number.parseInt(entry.value, 10)
+            : Number.NaN;
+      if (Number.isFinite(num) && num > 0) {
+        pageSize = Math.floor(num);
+        break;
+      }
+    }
+  }
+  if (!pageSize && itemCount > 0) {
+    pageSize = itemCount;
+  }
+
+  const cursorParam = paramEntries.find((e) => CURSOR_PARAM_NAMES.has(e.key.toLowerCase()))?.key;
+  const pageParam = paramEntries.find((e) => PAGE_PARAM_NAMES.has(e.key.toLowerCase()))?.key;
+  const offsetParam = paramEntries.find((e) => OFFSET_PARAM_NAMES.has(e.key.toLowerCase()))?.key;
+  const { cursorJsonPath, nextUrlJsonPath } = findResponsePaginationPaths(payload);
+
+  if (cursorParam || cursorJsonPath) {
+    return {
+      mode: 'cursor',
+      paramName: cursorParam ?? 'cursor',
+      ...(cursorJsonPath ? { cursorJsonPath } : {}),
+      ...(nextUrlJsonPath ? { nextUrlJsonPath } : {}),
+      ...(pageSize ? { pageSize } : {}),
+    };
+  }
+
+  if (pageParam) {
+    return {
+      mode: 'page',
+      paramName: pageParam,
+      ...(nextUrlJsonPath ? { nextUrlJsonPath } : {}),
+      ...(pageSize ? { pageSize } : {}),
+    };
+  }
+
+  if (offsetParam) {
+    return {
+      mode: 'offset',
+      paramName: offsetParam,
+      ...(nextUrlJsonPath ? { nextUrlJsonPath } : {}),
+      ...(pageSize ? { pageSize } : {}),
+    };
+  }
+
+  const linkHeader = responseHeaders?.link;
+  if (linkHeader && /<[^>]+>;\s*rel="?next"?/i.test(linkHeader)) {
+    return {
+      mode: 'link_header',
+      paramName: 'link',
+      ...(pageSize ? { pageSize } : {}),
+    };
+  }
+
+  if (nextUrlJsonPath) {
+    return {
+      mode: 'cursor',
+      paramName: 'cursor',
+      nextUrlJsonPath,
+      ...(pageSize ? { pageSize } : {}),
+    };
+  }
+
+  return undefined;
+}
+
+function inferScalarParamType(val: unknown): 'string' | 'number' | 'boolean' {
+  if (typeof val === 'number') return 'number';
+  if (typeof val === 'boolean') return 'boolean';
+  return 'string';
+}
+
+function buildPromotedToolParams(
+  api: CapturedApiEndpoint,
+  requestBodyTemplate: Record<string, unknown> | undefined,
+  isGraphql: boolean,
+  jsonPagination: JsonPaginationConfig | undefined,
+): ToolParam[] {
   const params: ToolParam[] = [];
   const seenNames = new Set<string>();
 
@@ -740,6 +1000,44 @@ function buildPromotedToolParams(api: CapturedApiEndpoint): ToolParam[] {
       in: 'query',
       queryParamName: rawKey,
     });
+  }
+
+  if (isGraphql && requestBodyTemplate && isPlainObject(requestBodyTemplate.variables)) {
+    for (const [rawKey, val] of Object.entries(requestBodyTemplate.variables)) {
+      if (typeof val !== 'string' && typeof val !== 'number' && typeof val !== 'boolean') {
+        continue;
+      }
+      const name = toSnakeCaseIdentifier(rawKey);
+      if (!name || seenNames.has(name)) continue;
+      seenNames.add(name);
+      params.push({
+        name,
+        type: inferScalarParamType(val),
+        description: `GraphQL variable "${rawKey}"`,
+        required: false,
+        defaultValue: val,
+        in: 'variable',
+        queryParamName: rawKey,
+      });
+    }
+  } else if (!isGraphql && requestBodyTemplate) {
+    for (const [rawKey, val] of Object.entries(requestBodyTemplate)) {
+      if (typeof val !== 'string' && typeof val !== 'number' && typeof val !== 'boolean') {
+        continue;
+      }
+      const name = toSnakeCaseIdentifier(rawKey);
+      if (!name || seenNames.has(name)) continue;
+      seenNames.add(name);
+      params.push({
+        name,
+        type: inferScalarParamType(val),
+        description: `POST JSON body parameter "${rawKey}"`,
+        required: false,
+        defaultValue: val,
+        in: 'body',
+        queryParamName: rawKey,
+      });
+    }
   }
 
   if (!seenNames.has('query') && !seenNames.has('q')) {
@@ -771,6 +1069,18 @@ function buildPromotedToolParams(api: CapturedApiEndpoint): ToolParam[] {
       type: 'number',
       description: 'Number of items to skip before returning results',
       required: false,
+      in: 'filter',
+    });
+  }
+
+  if (jsonPagination && !seenNames.has('maxpages') && !seenNames.has('max_pages')) {
+    seenNames.add('maxPages');
+    params.push({
+      name: 'maxPages',
+      type: 'number',
+      description: 'Maximum pages to fetch via API pagination (1-5)',
+      required: false,
+      defaultValue: 1,
       in: 'filter',
     });
   }
@@ -872,13 +1182,50 @@ export async function promoteCapturedApiToTool(
     fields[0].required = true;
   }
 
+  const method: 'GET' | 'POST' =
+    (api.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+
+  let requestBodyTemplate: Record<string, unknown> | undefined;
+  if (method === 'POST' && api.requestBody) {
+    try {
+      const parsedBody: unknown = JSON.parse(api.requestBody);
+      if (isPlainObject(parsedBody)) {
+        requestBodyTemplate = parsedBody;
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  const isGraphql = Boolean(
+    api.isGraphql ||
+      (requestBodyTemplate &&
+        typeof requestBodyTemplate.query === 'string' &&
+        requestBodyTemplate.query.trim().length > 0),
+  );
+
+  const jsonPagination = detectJsonPagination(
+    updatedApi,
+    requestBodyTemplate,
+    isGraphql,
+    probe.payload,
+    probe.responseHeaders,
+    probe.items.length,
+  );
+
   const toolName = derivePromotedToolName(
     api.url,
     probe.itemsPath,
     opts.toolName,
     opts.existingToolNames,
+    api.graphqlOperationName,
   );
-  const params = buildPromotedToolParams(updatedApi);
+  const params = buildPromotedToolParams(
+    updatedApi,
+    requestBodyTemplate,
+    isGraphql,
+    jsonPagination,
+  );
   const now = new Date().toISOString();
 
   let displayPath = api.url;
@@ -888,15 +1235,24 @@ export async function promoteCapturedApiToTool(
     void 0;
   }
 
+  const modeLabel = isGraphql
+    ? `Direct GraphQL API tool (${api.graphqlOperationName ?? displayPath})`
+    : method === 'POST'
+      ? `Direct POST JSON API tool for ${displayPath}`
+      : `Direct JSON API tool for ${displayPath}`;
+
   const tool: ToolSpec = {
     id: `tool_${crypto.randomUUID().slice(0, 8)}`,
     name: toolName,
-    description: `Direct JSON API tool for ${displayPath} (bypasses headless browser)`,
+    description: `${modeLabel} (bypasses headless browser)`,
     kind: 'collection',
-    method: 'GET',
+    method,
     urlTemplate: api.url,
     sourceMode: 'json_api',
     itemsJsonPath: probe.itemsPath,
+    ...(requestBodyTemplate ? { requestBodyTemplate } : {}),
+    ...(isGraphql ? { isGraphql: true } : {}),
+    ...(jsonPagination ? { jsonPagination } : {}),
     minItems: 1,
     params,
     fields,

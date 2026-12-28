@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-29
 branch: main
 description: Boot Express + security + Watchdog + Drift Lab and expose REST, OpenAPI 3.1, Streamable HTTP MCP, and stdio MCP
 consumes: [../objects/blueprint/site-blueprint.md, ../objects/runtime/blueprint-store.md, ../objects/runtime/security-bundle.md, ../objects/runtime/drift-lab.md, ../objects/runtime/app-settings.md]
@@ -26,11 +26,11 @@ Running MCP Streamable HTTP statelessly (`sessionIdGenerator: undefined`) and re
 ## Steps
 
 1. Load `<cwd>/.env` without overwriting existing env vars (`loadDotEnv`, `src/server/store/envLoader.ts:29`) and validate bind safety (`assertSafeBindConfig`, `src/server/middleware/security.ts:110`) in `src/server/index.ts:7-14` or `src/cli/index.ts:44-61`.
-2. Instantiate `createBlueprintStore` (`src/server/store/blueprintStore.ts:190`) and `createApp` (`src/server/app.ts:80`), mounting `security.middleware` globally and `security.authMiddleware` on `/api/v1`, `/api`, and `/mcp` (`src/server/app.ts:114-151`).
-3. Serve clean `POST`-only JSON tool invocation at `/api/v1/:slug/:toolName` (`createV1RestRouter`, `src/server/routes/apiRouter.ts:729`, returning `405` on `GET` and `415` on non-JSON) and full management + OpenAPI 3.1 (`generateOpenApiSpec`, `src/server/openapi/generator.ts:89`) + client configs (`buildMcpClientConfigs`, `src/server/mcp/mcpServerFactory.ts:80`) on `/api/*`.
-4. Serve stateless Streamable HTTP MCP at `/mcp/:slug` (`createMcpHttpRouter`, `src/server/mcp/httpTransport.ts:20`), registering each `ToolSpec` with Zod schemas and live resources `site://<slug>/spec`, `site://<slug>/health`, and `site://<slug>/heal-log` (`createSiteMcpServer`, `src/server/mcp/mcpServerFactory.ts:251`).
-5. For Claude Desktop stdio mode, `web2mcp serve-mcp <slug>` runs `runStdioMcp` (`src/server/mcp/stdioRunner.ts:19`) over `StdioServerTransport`.
-6. On `SIGINT`/`SIGTERM`, `createApp().close()` stops Watchdog (`watchdog.stop()`) and tears down the pooled Playwright browser (`closeHeadlessBrowser`, `src/server/discovery/headlessBrowser.ts:346`).
+2. Instantiate `createBlueprintStore` (`src/server/store/blueprintStore.ts:219`), `createSessionVault` (`src/server/store/sessionVault.ts:236`), `createMcpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:262`), and `createApp` (`src/server/app.ts:96`), mounting `security.middleware` globally and `security.authMiddleware` on `/api/v1`, `/api`, and `/mcp`.
+3. Serve clean `POST`-only JSON tool invocation at `/api/v1/:slug/:toolName` (`createV1RestRouter`, `src/server/routes/apiRouter.ts:884`), management + session vault (`/api/sites/:slug/session`) + webhook test (`/api/settings/webhook/test`) + OpenAPI 3.1 (`generateOpenApiSpec`) + client configs (`buildMcpClientConfigs`, `src/server/mcp/mcpServerFactory.ts:82`) on `/api/*`.
+4. Serve Streamable HTTP MCP at `/mcp/:slug` (`createMcpHttpRouter`, `src/server/mcp/httpTransport.ts`), registering each `ToolSpec` with Zod v4 schemas (`buildZodInputShape`, `src/server/mcp/mcpServerFactory.ts:50`), live resources `site://<slug>/spec`, `site://<slug>/health`, and `site://<slug>/heal-log` (`createSiteMcpServer`, `src/server/mcp/mcpServerFactory.ts:323`), and pushing `notifications/resources/updated` via `McpNotificationHub.notifySiteUpdated(slug)` on blueprint/heal changes.
+5. For Claude Desktop stdio mode, `web2mcp serve-mcp <slug>` runs `runStdioMcp` (`src/server/mcp/stdioRunner.ts`) over `StdioServerTransport`, and `web2mcp login <url-or-slug>` captures encrypted browser sessions into `SessionVault`.
+6. Watchdog (`createWatchdogScheduler`, `src/server/watchdog/scheduler.ts:68`) fires HMAC-signed webhooks via `sendDriftWebhook` (`src/server/watchdog/webhookNotifier.ts:35`) on `healed`, `failure`, and `auth_expired`, and `createApp().close()` cleanly stops Watchdog and `closeHeadlessBrowser`.
 
 ## If you change this
 
@@ -47,5 +47,5 @@ Running MCP Streamable HTTP statelessly (`sessionIdGenerator: undefined`) and re
 
 ## See
 
-- Objects: [security-bundle.md](../objects/runtime/security-bundle.md), [blueprint-store.md](../objects/runtime/blueprint-store.md), [drift-lab.md](../objects/runtime/drift-lab.md), [site-blueprint.md](../objects/blueprint/site-blueprint.md)
+- Objects: [security-bundle.md](../objects/runtime/security-bundle.md), [blueprint-store.md](../objects/runtime/blueprint-store.md), [session-vault.md](../objects/runtime/session-vault.md), [webhook-notifier.md](../objects/runtime/webhook-notifier.md), [drift-lab.md](../objects/runtime/drift-lab.md), [site-blueprint.md](../objects/blueprint/site-blueprint.md)
 - Source: `src/server/app.ts`

@@ -6,9 +6,10 @@
 
 - `src/shared/` — Shared TypeScript types (`types.ts`) and Zod schemas (`schemas.ts`)
 - `src/server/` — Express app, discovery/ranking, multi-tier DOM/JSON healing, MCP, OpenAPI, store, security, watchdog, Drift Lab
-- `src/cli/` — CLI binary (`serve`, `discover`, `serve-mcp`, `check`, `invoke`)
+- `src/cli/` — CLI binary (`serve`, `discover`, `login`, `serve-mcp`, `check`, `invoke`)
 - `src/web/` — React + Vite + Tailwind Studio UI
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, Drift Lab, UI E2E, zero-comments guard)
+- `scripts/` — Tracked live benchmark harness (`eval-live.ts`)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Drift Lab, UI E2E, zero-comments guard)
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 
@@ -24,7 +25,7 @@
 
 ## Hard Invariants
 
-1. **Zero code comments**: `tests/no-comments.test.ts` fails if any comment exists in `src/**`, `tests/**`, or root JS/TS config files (`vite.config.ts`, `vitest.config.ts`, `tailwind.config.js`, `postcss.config.js`). Markdown under `map/**` and copied Python scripts in `map/_tools/` are exempt.
+1. **Zero code comments**: `tests/no-comments.test.ts` fails if any comment exists in `src/**`, `tests/**`, `scripts/**`, or root JS/TS config files (`vite.config.ts`, `vitest.config.ts`, `tailwind.config.js`, `postcss.config.js`). Markdown under `map/**` and copied Python scripts in `map/_tools/` are exempt.
 2. **Generated indexes**: Never hand-edit `map/**/_index.md`; rebuild with `python -I map/_tools/index.py <folder>`.
 3. **Windows PowerShell 5.1**: Use `npm.cmd` / `npx.cmd` and `;` instead of `&&`/`||`.
 
@@ -33,5 +34,6 @@
 - Build server + Studio UI: `npm.cmd run build`
 - Typecheck server + web: `npm.cmd run typecheck`
 - Run full test suite: `npm.cmd test`
+- Run live public site eval harness: `npm.cmd run eval:live -- --max-sites 6`
 - Check zero-comments guard: `npx.cmd vitest run tests/no-comments.test.ts`
 - Verify map links: `python -I map/_tools/links.py .`

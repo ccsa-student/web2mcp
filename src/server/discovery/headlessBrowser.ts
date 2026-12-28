@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
+import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import {
   assertSafeResolvedUrl,
   stripHeadersForCrossOrigin,
@@ -14,11 +16,29 @@ export const DEFAULT_EDGE_EXECUTABLE_PATH =
 
 const IDLE_CLOSE_MS = 60_000;
 const MAX_JSON_INSPECT_BYTES = 10_000_000;
+const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 const DEFAULT_MAX_CAPTURE = 15;
 const MAX_NAV_REDIRECT_HOPS = 5;
 const NAV_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const SAFE_INLINE_SCHEMES = ['data:', 'blob:', 'about:'];
+
+export const SAFE_STRUCTURAL_REQUEST_HEADERS = new Set([
+  'content-type',
+  'accept',
+  'apollo-require-preflight',
+  'x-apollo-operation-name',
+  'x-apollo-operation-id',
+  'graphql-preflight',
+  'x-requested-with',
+  'x-gql-operation-name',
+]);
+
+const SENSITIVE_BODY_KEY_RE =
+  /^(?:password|passwd|pwd|secret|token|access_?token|refresh_?token|id_?token|api_?key|auth(?:orization)?|cookie|session_?id|csrf_?token|credit_?card|card_?number|cvv|cvc|ssn)$/i;
+
+const GRAPHQL_OPERATION_NAME_RE =
+  /^\s*(?:query|mutation|subscription)\s+([A-Za-z_][A-Za-z0-9_]*)/;
 
 const ANALYTICS_OR_STATIC_PATTERNS = [
   /google-analytics\.com/i,
@@ -75,22 +95,23 @@ const HYDRATION_CHECK_EXPR = `(() => {
   return txt.length > 20;
 })()`;
 
-interface PlaywrightRequest {
+export interface PlaywrightRequest {
   url(): string;
   method(): string;
   headers(): Record<string, string>;
+  postData?(): string | null;
   postDataBuffer?(): Buffer | null;
   isNavigationRequest(): boolean;
   frame(): unknown;
 }
 
-interface PlaywrightApiResponse {
+export interface PlaywrightApiResponse {
   url(): string;
   status(): number;
   headers(): Record<string, string>;
 }
 
-interface PlaywrightRoute {
+export interface PlaywrightRoute {
   request(): PlaywrightRequest;
   abort(errorCode?: string): Promise<void>;
   continue(options?: { headers?: Record<string, string> }): Promise<void>;
@@ -105,7 +126,7 @@ interface PlaywrightRoute {
   fulfill(options: { response: PlaywrightApiResponse }): Promise<void>;
 }
 
-interface PlaywrightResponse {
+export interface PlaywrightResponse {
   url(): string;
   status(): number;
   headers(): Record<string, string>;
@@ -113,7 +134,11 @@ interface PlaywrightResponse {
   text(): Promise<string>;
 }
 
-interface PlaywrightPage {
+export interface PlaywrightElementHandle {
+  scrollIntoViewIfNeeded?(options?: { timeout?: number }): Promise<void>;
+}
+
+export interface PlaywrightPage {
   mainFrame(): unknown;
   on(event: 'response', listener: (response: PlaywrightResponse) => void): void;
   goto(
@@ -126,13 +151,25 @@ interface PlaywrightPage {
     arg?: unknown,
     options?: { timeout?: number },
   ): Promise<unknown>;
-  evaluate?(expression: string): Promise<unknown>;
+  waitForSelector?(
+    selector: string,
+    options?: { timeout?: number; state?: string },
+  ): Promise<PlaywrightElementHandle | null>;
+  $?(selector: string): Promise<PlaywrightElementHandle | null>;
+  click?(selector: string, options?: { timeout?: number }): Promise<void>;
+  fill?(selector: string, value: string, options?: { timeout?: number }): Promise<void>;
+  selectOption?(
+    selector: string,
+    values: string | { label: string },
+    options?: { timeout?: number },
+  ): Promise<string[]>;
+  evaluate?(expression: string, arg?: unknown): Promise<unknown>;
   content(): Promise<string>;
   url(): string;
   close(): Promise<void>;
 }
 
-interface PlaywrightContext {
+export interface PlaywrightContext {
   route(
     pattern: string,
     handler: (route: PlaywrightRoute) => Promise<void> | void,
@@ -141,12 +178,13 @@ interface PlaywrightContext {
   close(): Promise<void>;
 }
 
-interface PlaywrightBrowser {
+export interface PlaywrightBrowser {
   isConnected(): boolean;
   on(event: 'disconnected', listener: () => void): void;
   newContext(options?: {
     extraHTTPHeaders?: Record<string, string>;
     ignoreHTTPSErrors?: boolean;
+    storageState?: PlaywrightStorageState;
   }): Promise<PlaywrightContext>;
   close(): Promise<void>;
 }
@@ -161,6 +199,8 @@ export interface HeadlessFetchOptions {
   timeoutMs?: number;
   headers?: Record<string, string>;
   allowLocalhost?: boolean;
+  storageState?: PlaywrightStorageState;
+  scrollPasses?: number;
   maxCapture?: number;
   lookupImpl?: DnsLookupFn;
 }
@@ -170,6 +210,24 @@ export interface HeadlessFetchResult {
   finalUrl: string;
   statusCode: number;
   capturedApis: CapturedApiEndpoint[];
+}
+
+export interface PooledPageSession {
+  page: PlaywrightPage;
+  navigate(url: string, timeoutMs: number): Promise<PlaywrightResponse | null>;
+  getCapturedApis(): CapturedApiEndpoint[];
+  flushCaptureTasks(timeoutMs?: number): Promise<void>;
+  getSsrfError(): UnsafeUrlError | null;
+}
+
+export interface PooledPageOptions {
+  initialUrl: URL;
+  timeoutMs: number;
+  headers?: Record<string, string>;
+  allowLocalhost?: boolean;
+  storageState?: PlaywrightStorageState;
+  maxCapture?: number;
+  lookupImpl?: DnsLookupFn;
 }
 
 let pooledBrowser: PlaywrightBrowser | null = null;
@@ -386,6 +444,137 @@ function extractObservedQueryParams(rawUrl: string): string[] | undefined {
   }
 }
 
+export function filterSafeRequestHeaders(
+  headers: Record<string, string>,
+): Record<string, string> | undefined {
+  const safe: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    const lower = key.toLowerCase();
+    if (!SAFE_STRUCTURAL_REQUEST_HEADERS.has(lower)) continue;
+    if (typeof value === 'string' && value.trim().length > 0) {
+      safe[lower] = value.trim();
+    }
+  }
+  return Object.keys(safe).length > 0 ? safe : undefined;
+}
+
+function sanitizeJsonValue(value: unknown, depth: number): unknown {
+  if (depth > 8) return undefined;
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 100).map((entry) => sanitizeJsonValue(entry, depth + 1));
+  }
+  if (isPlainObject(value)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_BODY_KEY_RE.test(k)) {
+        continue;
+      }
+      const next = sanitizeJsonValue(v, depth + 1);
+      if (next !== undefined) {
+        cleaned[k] = next;
+      }
+    }
+    return cleaned;
+  }
+  return undefined;
+}
+
+export function sanitizeAndInspectPostBody(rawBody: string): {
+  requestBody?: string;
+  isGraphql?: boolean;
+  graphqlOperationName?: string;
+  graphqlVariables?: Record<string, unknown>;
+} {
+  if (!rawBody || Buffer.byteLength(rawBody, 'utf8') > MAX_REQUEST_BODY_BYTES) {
+    return {};
+  }
+  const trimmed = rawBody.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    return {};
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed) as unknown;
+  } catch {
+    return {};
+  }
+
+  const sanitized = sanitizeJsonValue(parsed, 0);
+  if (sanitized === undefined) {
+    return {};
+  }
+
+  const serialized = JSON.stringify(sanitized);
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_REQUEST_BODY_BYTES) {
+    return {};
+  }
+
+  if (isPlainObject(sanitized) && typeof sanitized.query === 'string') {
+    const queryText = sanitized.query.trim();
+    const looksLikeGraphql =
+      queryText.length > 0 &&
+      ('variables' in sanitized ||
+        'operationName' in sanitized ||
+        /\b(?:query|mutation|subscription)\b|\{[\s\S]+\}/.test(queryText));
+
+    if (looksLikeGraphql) {
+      let operationName =
+        typeof sanitized.operationName === 'string' && sanitized.operationName.trim().length > 0
+          ? sanitized.operationName.trim()
+          : undefined;
+      if (!operationName) {
+        const opMatch = GRAPHQL_OPERATION_NAME_RE.exec(queryText);
+        if (opMatch?.[1]) {
+          operationName = opMatch[1];
+        }
+      }
+      const variables = isPlainObject(sanitized.variables)
+        ? (sanitized.variables as Record<string, unknown>)
+        : undefined;
+
+      return {
+        requestBody: serialized,
+        isGraphql: true,
+        ...(operationName ? { graphqlOperationName: operationName } : {}),
+        ...(variables && Object.keys(variables).length > 0 ? { graphqlVariables: variables } : {}),
+      };
+    }
+  }
+
+  return {
+    requestBody: serialized,
+  };
+}
+
+function readRequestPostText(req: PlaywrightRequest): string | undefined {
+  try {
+    if (typeof req.postData === 'function') {
+      const text = req.postData();
+      if (typeof text === 'string' && text.length > 0) {
+        return text;
+      }
+    }
+    if (typeof req.postDataBuffer === 'function') {
+      const buf = req.postDataBuffer();
+      if (buf && buf.length > 0 && buf.length <= MAX_REQUEST_BODY_BYTES) {
+        return buf.toString('utf8');
+      }
+    }
+  } catch {
+    void 0;
+  }
+  return undefined;
+}
+
 function compactCapturedValue(value: unknown, maxStringLen: number, depth: number): unknown {
   if (typeof value === 'string') {
     return value.length > maxStringLen ? `${value.slice(0, maxStringLen - 3)}...` : value;
@@ -519,15 +708,14 @@ function isSafeInlineUrl(url: string): boolean {
   return SAFE_INLINE_SCHEMES.some((scheme) => lower.startsWith(scheme));
 }
 
-export async function fetchWithHeadlessBrowser(
-  rawUrl: string,
-  opts: HeadlessFetchOptions = {},
-): Promise<HeadlessFetchResult> {
-  const parsedInitial = await assertSafeResolvedUrl(rawUrl, {
-    allowLocalhost: opts.allowLocalhost,
-    lookupImpl: opts.lookupImpl,
-  });
-  const timeoutMs = opts.timeoutMs ?? 15000;
+function shortBodyHash(body: string): string {
+  return crypto.createHash('sha256').update(body).digest('hex').slice(0, 12);
+}
+
+export async function withPooledPlaywrightPage<T>(
+  opts: PooledPageOptions,
+  runner: (session: PooledPageSession) => Promise<T>,
+): Promise<T> {
   const maxCapture = Math.max(0, Math.min(opts.maxCapture ?? DEFAULT_MAX_CAPTURE, 50));
   const customHeaderKeys = new Set(
     Object.keys(opts.headers ?? {}).map((k) => k.toLowerCase()),
@@ -541,7 +729,9 @@ export async function fetchWithHeadlessBrowser(
   let page: PlaywrightPage | null = null;
 
   try {
-    context = await browser.newContext({});
+    context = await browser.newContext(
+      opts.storageState ? { storageState: opts.storageState } : {},
+    );
     page = await context.newPage();
 
     let ssrfNavigationError: UnsafeUrlError | null = null;
@@ -554,7 +744,7 @@ export async function fetchWithHeadlessBrowser(
     ): Record<string, string> => {
       let sameOrigin = false;
       try {
-        sameOrigin = new URL(targetUrl).origin === parsedInitial.origin;
+        sameOrigin = new URL(targetUrl).origin === opts.initialUrl.origin;
       } catch {
         sameOrigin = false;
       }
@@ -564,7 +754,7 @@ export async function fetchWithHeadlessBrowser(
       return stripHeadersForCrossOrigin(baseHeaders, customHeaderKeys);
     };
 
-    const routeFetchTimeoutMs = Math.max(1000, timeoutMs);
+    const routeFetchTimeoutMs = Math.max(1000, opts.timeoutMs);
 
     await context.route('**/*', async (route) => {
       const req = route.request();
@@ -688,8 +878,28 @@ export async function fetchWithHeadlessBrowser(
       const reqUrl = response.url();
       if (!reqUrl || shouldIgnoreCapturedUrl(reqUrl)) return;
 
-      const method = response.request().method().toUpperCase();
-      const dedupeKey = `${method} ${reqUrl}`;
+      const req = response.request();
+      const method = req.method().toUpperCase();
+      if (method !== 'GET' && method !== 'POST') return;
+
+      let postMeta: ReturnType<typeof sanitizeAndInspectPostBody> = {};
+      let safeReqHeaders: Record<string, string> | undefined;
+      if (method === 'POST') {
+        const rawBody = readRequestPostText(req);
+        if (rawBody) {
+          postMeta = sanitizeAndInspectPostBody(rawBody);
+        }
+        safeReqHeaders = filterSafeRequestHeaders(req.headers());
+      }
+
+      let dedupeKey = `${method} ${reqUrl}`;
+      if (method === 'POST') {
+        if (postMeta.isGraphql) {
+          dedupeKey = `${method} ${reqUrl}#gql:${postMeta.graphqlOperationName ?? shortBodyHash(postMeta.requestBody ?? '')}`;
+        } else if (postMeta.requestBody) {
+          dedupeKey = `${method} ${reqUrl}#body:${shortBodyHash(postMeta.requestBody)}`;
+        }
+      }
       if (seenApiKeys.has(dedupeKey)) return;
       seenApiKeys.add(dedupeKey);
 
@@ -700,6 +910,13 @@ export async function fetchWithHeadlessBrowser(
         statusCode: status,
         contentType: contentType.split(';')[0].trim(),
         ...(observedQueryParams ? { queryParams: observedQueryParams } : {}),
+        ...(postMeta.requestBody ? { requestBody: postMeta.requestBody } : {}),
+        ...(safeReqHeaders ? { requestHeaders: safeReqHeaders } : {}),
+        ...(postMeta.isGraphql ? { isGraphql: true } : {}),
+        ...(postMeta.graphqlOperationName
+          ? { graphqlOperationName: postMeta.graphqlOperationName }
+          : {}),
+        ...(postMeta.graphqlVariables ? { graphqlVariables: postMeta.graphqlVariables } : {}),
       };
       capturedApis.push(endpoint);
 
@@ -734,19 +951,38 @@ export async function fetchWithHeadlessBrowser(
       captureTasks.push(inspectTask);
     });
 
-    let navResponse: PlaywrightResponse | null = null;
-    let currentNavUrl = parsedInitial.toString();
-    let navHops = 0;
-    const fetchStartedAt = Date.now();
+    const activePage = page;
 
-    while (true) {
-      pendingRedirectUrl = null;
-      try {
-        navResponse = await page.goto(currentNavUrl, {
-          waitUntil: 'domcontentloaded',
-          timeout: timeoutMs,
-        });
-      } catch (err) {
+    const navigate = async (
+      targetUrl: string,
+      navTimeoutMs: number,
+    ): Promise<PlaywrightResponse | null> => {
+      let navResponse: PlaywrightResponse | null = null;
+      let currentNavUrl = targetUrl;
+      let navHops = 0;
+
+      while (true) {
+        pendingRedirectUrl = null;
+        try {
+          navResponse = await activePage.goto(currentNavUrl, {
+            waitUntil: 'domcontentloaded',
+            timeout: navTimeoutMs,
+          });
+        } catch (err) {
+          if (ssrfNavigationError) {
+            throw ssrfNavigationError;
+          }
+          if (pendingRedirectUrl) {
+            if (navHops >= MAX_NAV_REDIRECT_HOPS) {
+              throw new Error(`Too many redirects (exceeded ${MAX_NAV_REDIRECT_HOPS} hops)`);
+            }
+            navHops++;
+            currentNavUrl = pendingRedirectUrl;
+            continue;
+          }
+          throw err;
+        }
+
         if (ssrfNavigationError) {
           throw ssrfNavigationError;
         }
@@ -758,75 +994,28 @@ export async function fetchWithHeadlessBrowser(
           currentNavUrl = pendingRedirectUrl;
           continue;
         }
-        throw err;
+        break;
       }
 
-      if (ssrfNavigationError) {
-        throw ssrfNavigationError;
-      }
-      if (pendingRedirectUrl) {
-        if (navHops >= MAX_NAV_REDIRECT_HOPS) {
-          throw new Error(`Too many redirects (exceeded ${MAX_NAV_REDIRECT_HOPS} hops)`);
-        }
-        navHops++;
-        currentNavUrl = pendingRedirectUrl;
-        continue;
-      }
-      break;
-    }
-
-    const hydrationBudgetMs = Math.min(3000, Math.max(800, Math.floor(timeoutMs * 0.25)));
-    await page
-      .waitForFunction(HYDRATION_CHECK_EXPR, undefined, { timeout: hydrationBudgetMs })
-      .catch(() => undefined);
-
-    const idleBudgetMs = Math.min(1500, Math.max(350, Math.floor(timeoutMs * 0.12)));
-    await page
-      .waitForLoadState('networkidle', { timeout: idleBudgetMs })
-      .catch(() => undefined);
-
-    const scrollRemainingMs = Math.max(0, timeoutMs - (Date.now() - fetchStartedAt));
-    if (scrollRemainingMs >= 150 && typeof page.evaluate === 'function') {
-      await page
-        .evaluate(
-          'window.scrollTo(0, Math.min((document.body && document.body.scrollHeight) || 0, 1200))',
-        )
-        .catch(() => undefined);
-      const scrollSettleMs = Math.min(250, Math.max(50, scrollRemainingMs - 50));
-      await new Promise<void>((resolve) => setTimeout(resolve, scrollSettleMs));
-      const postScrollIdleMs = Math.min(
-        400,
-        Math.max(0, timeoutMs - (Date.now() - fetchStartedAt)),
-      );
-      if (postScrollIdleMs >= 100) {
-        await page
-          .waitForLoadState('networkidle', { timeout: postScrollIdleMs })
-          .catch(() => undefined);
-      }
-    }
-
-    if (captureTasks.length > 0) {
-      await Promise.race([
-        Promise.allSettled(captureTasks),
-        new Promise<void>((resolve) => setTimeout(resolve, 400)),
-      ]);
-    }
-
-    const finalUrl = page.url() || parsedInitial.toString();
-    await assertSafeResolvedUrl(finalUrl, {
-      allowLocalhost: opts.allowLocalhost,
-      lookupImpl: opts.lookupImpl,
-    });
-
-    const html = await page.content();
-    const statusCode = navResponse?.status() ?? 200;
-
-    return {
-      html,
-      finalUrl,
-      statusCode,
-      capturedApis: capturedApis.slice(0, maxCapture),
+      return navResponse;
     };
+
+    const session: PooledPageSession = {
+      page: activePage,
+      navigate,
+      getCapturedApis: () => capturedApis.slice(0, maxCapture),
+      flushCaptureTasks: async (flushTimeoutMs = 400) => {
+        if (captureTasks.length > 0) {
+          await Promise.race([
+            Promise.allSettled(captureTasks),
+            new Promise<void>((resolve) => setTimeout(resolve, flushTimeoutMs)),
+          ]);
+        }
+      },
+      getSsrfError: () => ssrfNavigationError,
+    };
+
+    return await runner(session);
   } finally {
     if (page) {
       await page.close().catch(() => undefined);
@@ -837,4 +1026,101 @@ export async function fetchWithHeadlessBrowser(
     activeContexts = Math.max(0, activeContexts - 1);
     scheduleIdleClose();
   }
+}
+
+export async function fetchWithHeadlessBrowser(
+  rawUrl: string,
+  opts: HeadlessFetchOptions = {},
+): Promise<HeadlessFetchResult> {
+  const parsedInitial = await assertSafeResolvedUrl(rawUrl, {
+    allowLocalhost: opts.allowLocalhost,
+    lookupImpl: opts.lookupImpl,
+  });
+  const timeoutMs = opts.timeoutMs ?? 15000;
+  const scrollPasses = Math.max(1, Math.min(5, Math.floor(opts.scrollPasses ?? 1)));
+
+  return withPooledPlaywrightPage(
+    {
+      initialUrl: parsedInitial,
+      timeoutMs,
+      headers: opts.headers,
+      allowLocalhost: opts.allowLocalhost,
+      storageState: opts.storageState,
+      maxCapture: opts.maxCapture,
+      lookupImpl: opts.lookupImpl,
+    },
+    async (session) => {
+      const { page } = session;
+      const fetchStartedAt = Date.now();
+      const navResponse = await session.navigate(parsedInitial.toString(), timeoutMs);
+
+      const hydrationBudgetMs = Math.min(3000, Math.max(800, Math.floor(timeoutMs * 0.25)));
+      await page
+        .waitForFunction(HYDRATION_CHECK_EXPR, undefined, { timeout: hydrationBudgetMs })
+        .catch(() => undefined);
+
+      const idleBudgetMs = Math.min(1500, Math.max(350, Math.floor(timeoutMs * 0.12)));
+      await page
+        .waitForLoadState('networkidle', { timeout: idleBudgetMs })
+        .catch(() => undefined);
+
+      if (typeof page.evaluate === 'function') {
+        let prevScrollY = -1;
+        for (let pass = 0; pass < scrollPasses; pass++) {
+          const scrollRemainingMs = Math.max(0, timeoutMs - (Date.now() - fetchStartedAt));
+          if (scrollRemainingMs < 150) break;
+
+          const targetY = (pass + 1) * 1200;
+          const currentY = await page
+            .evaluate(
+              `(() => {
+                const maxH = (document.body && document.body.scrollHeight) || 0;
+                const y = Math.min(maxH, ${targetY});
+                window.scrollTo(0, y);
+                return window.scrollY || y;
+              })()`,
+            )
+            .catch(() => undefined);
+
+          const scrollSettleMs = Math.min(250, Math.max(50, scrollRemainingMs - 50));
+          await new Promise<void>((resolve) => setTimeout(resolve, scrollSettleMs));
+
+          const postScrollIdleMs = Math.min(
+            400,
+            Math.max(0, timeoutMs - (Date.now() - fetchStartedAt)),
+          );
+          if (postScrollIdleMs >= 100) {
+            await page
+              .waitForLoadState('networkidle', { timeout: postScrollIdleMs })
+              .catch(() => undefined);
+          }
+
+          if (typeof currentY === 'number') {
+            if (pass > 0 && currentY <= prevScrollY) {
+              break;
+            }
+            prevScrollY = currentY;
+          }
+        }
+      }
+
+      await session.flushCaptureTasks(400);
+
+      const finalUrl = page.url() || parsedInitial.toString();
+      await assertSafeResolvedUrl(finalUrl, {
+        allowLocalhost: opts.allowLocalhost,
+        lookupImpl: opts.lookupImpl,
+      });
+
+      const html = await page.content();
+      const statusCode = navResponse?.status() ?? 200;
+
+      return {
+        html,
+        finalUrl,
+        statusCode,
+        capturedApis: session.getCapturedApis(),
+      };
+    },
+  );
 }

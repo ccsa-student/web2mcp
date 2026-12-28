@@ -2,6 +2,7 @@ import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
+import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import {
   closeHeadlessBrowser,
   DEFAULT_EDGE_EXECUTABLE_PATH,
@@ -36,6 +37,8 @@ export interface HeadlessAdapter {
 }
 
 export interface FetchOptions {
+  method?: 'GET' | 'POST';
+  body?: string;
   timeoutMs?: number;
   maxRetries?: number;
   retryDelayMs?: number;
@@ -43,6 +46,8 @@ export interface FetchOptions {
   headers?: Record<string, string>;
   allowLocalhost?: boolean;
   useHeadless?: boolean;
+  storageState?: PlaywrightStorageState;
+  scrollPasses?: number;
   headlessAdapter?: HeadlessAdapter;
   fetchImpl?: typeof fetch;
   lookupImpl?: DnsLookupFn;
@@ -344,6 +349,8 @@ async function tryHeadlessFallback(
       timeoutMs,
       headers: options.headers,
       allowLocalhost: options.allowLocalhost,
+      storageState: options.storageState,
+      scrollPasses: options.scrollPasses,
       lookupImpl: options.lookupImpl,
     });
     return { result };
@@ -416,6 +423,8 @@ async function readResponseBodyWithLimit(
 
 async function fetchFollowingSafeRedirects(
   initialUrl: string,
+  method: 'GET' | 'POST',
+  body: string | undefined,
   requestHeaders: Record<string, string>,
   customHeaderKeys: Set<string>,
   signal: AbortSignal,
@@ -425,17 +434,24 @@ async function fetchFollowingSafeRedirects(
 ): Promise<{ response: Response; finalUrl: string }> {
   const initialOrigin = new URL(initialUrl).origin;
   let currentUrl = initialUrl;
+  let currentMethod: 'GET' | 'POST' = method;
+  let currentBody: string | undefined = method === 'POST' ? body : undefined;
   let currentHeaders = { ...requestHeaders };
 
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
     await assertSafeResolvedUrl(currentUrl, { allowLocalhost, lookupImpl });
     if (new URL(currentUrl).origin !== initialOrigin) {
       currentHeaders = stripHeadersForCrossOrigin(currentHeaders, customHeaderKeys);
+      if (currentMethod === 'POST') {
+        currentMethod = 'GET';
+        currentBody = undefined;
+      }
     }
 
     const response = await fetchFn(currentUrl, {
-      method: 'GET',
+      method: currentMethod,
       headers: currentHeaders,
+      ...(currentMethod === 'POST' && currentBody !== undefined ? { body: currentBody } : {}),
       redirect: 'manual',
       signal,
     });
@@ -447,8 +463,18 @@ async function fetchFollowingSafeRedirects(
       }
       const nextUrl = new URL(location, currentUrl).toString();
       await assertSafeResolvedUrl(nextUrl, { allowLocalhost, lookupImpl });
-      if (new URL(nextUrl).origin !== initialOrigin) {
+      const crossOrigin = new URL(nextUrl).origin !== initialOrigin;
+      if (crossOrigin) {
         currentHeaders = stripHeadersForCrossOrigin(currentHeaders, customHeaderKeys);
+      }
+      if (
+        response.status === 301 ||
+        response.status === 302 ||
+        response.status === 303 ||
+        crossOrigin
+      ) {
+        currentMethod = 'GET';
+        currentBody = undefined;
       }
       currentUrl = nextUrl;
       continue;
@@ -510,6 +536,8 @@ export async function fetchPage(
     }
   }
 
+  const requestMethod: 'GET' | 'POST' = options.method === 'POST' ? 'POST' : 'GET';
+  const requestBody = requestMethod === 'POST' ? options.body : undefined;
   const customHeaderKeys = new Set(
     Object.keys(options.headers ?? {}).map((k) => k.toLowerCase()),
   );
@@ -529,6 +557,8 @@ export async function fetchPage(
     try {
       const { response, finalUrl } = await fetchFollowingSafeRedirects(
         parsedUrl.toString(),
+        requestMethod,
+        requestBody,
         requestHeaders,
         customHeaderKeys,
         controller.signal,

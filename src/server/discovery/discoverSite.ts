@@ -140,6 +140,8 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     headers: options.headers,
     allowLocalhost: options.allowLocalhost,
     useHeadless: explicitUseHeadless === true,
+    storageState: options.storageState,
+    scrollPasses: options.scrollPasses,
     headlessAdapter: options.headlessAdapter,
     fetchImpl: options.fetchImpl,
     lookupImpl: options.lookupImpl,
@@ -171,6 +173,8 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         headers: options.headers,
         allowLocalhost: options.allowLocalhost,
         useHeadless: true,
+        storageState: options.storageState,
+        scrollPasses: options.scrollPasses,
         headlessAdapter: options.headlessAdapter,
         fetchImpl: options.fetchImpl,
         lookupImpl: options.lookupImpl,
@@ -207,6 +211,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
           headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers),
           allowLocalhost: options.allowLocalhost,
           useHeadless: Boolean(fetched.renderedWithHeadless),
+          storageState: options.storageState,
           headlessAdapter: options.headlessAdapter,
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
@@ -266,7 +271,9 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
 
     for (let idx = 0; idx < capturedApis.length; idx++) {
       const api = capturedApis[idx];
-      if (api.method.toUpperCase() !== 'GET') continue;
+      const apiMethod = api.method.toUpperCase();
+      if (apiMethod !== 'GET' && apiMethod !== 'POST') continue;
+      if (apiMethod === 'POST' && !api.requestBody) continue;
       if ((api.itemCountHint ?? 0) < 2) continue;
 
       try {
