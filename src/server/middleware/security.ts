@@ -21,6 +21,7 @@ export interface SecurityBundle {
   status: SecurityStatus;
   authEnabled: boolean;
   middleware: RequestHandler;
+  authMiddleware: RequestHandler;
 }
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -55,11 +56,12 @@ function parseHostHeaderHostname(hostHeader?: string): string | null {
 }
 
 function isProtectedPath(pathname: string): boolean {
+  const normalized = pathname.toLowerCase();
   return (
-    pathname === '/api' ||
-    pathname.startsWith('/api/') ||
-    pathname === '/mcp' ||
-    pathname.startsWith('/mcp/')
+    normalized === '/api' ||
+    normalized.startsWith('/api/') ||
+    normalized === '/mcp' ||
+    normalized.startsWith('/mcp/')
   );
 }
 
@@ -199,9 +201,21 @@ export function createSecurityBundle(options: SecurityMiddlewareOptions = {}): S
     next();
   };
 
+  const authMiddleware: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+    if (authRequired) {
+      const candidate = extractRequestToken(req);
+      if (!candidate || !timingSafeTokenMatch(candidate, apiToken)) {
+        res.status(401).json({ error: 'Unauthorized', authRequired: true });
+        return;
+      }
+    }
+    next();
+  };
+
   return {
     status,
     authEnabled: authRequired,
     middleware,
+    authMiddleware,
   };
 }

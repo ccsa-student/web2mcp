@@ -5,13 +5,37 @@ import path from 'node:path';
 import type {
   AppSettings,
   BlueprintRevision,
+  CapturedApiEndpoint,
   HealEvent,
   LlmProviderConfig,
   PublicAppSettings,
   RevisionSource,
   SiteBlueprint,
+  ToolSpec,
 } from '../../shared/types.js';
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
+
+export const MAX_HEAL_EVENTS = 500;
+const FILE_LOCK_STALE_MS = 15_000;
+const FILE_LOCK_MAX_WAIT_MS = 10_000;
+
+export interface UpdateSiteToolMutation {
+  tool: ToolSpec;
+  capturedApis?: CapturedApiEndpoint[];
+  status?: SiteBlueprint['status'];
+  lastHealedAt?: string;
+  lastCheckedAt?: string;
+  clearLastError?: boolean;
+  reason: string;
+  source: RevisionSource;
+  healEventId?: string;
+}
+
+export interface UpdateSiteToolResult {
+  blueprint: SiteBlueprint;
+  fromVersion: number;
+  toVersion: number;
+}
 
 export interface SaveSiteOptions {
   reason?: string;
@@ -41,6 +65,14 @@ export interface BlueprintStore {
   listSites(): Promise<SiteBlueprint[]>;
   getSite(idOrSlug: string): Promise<SiteBlueprint | undefined>;
   saveSite(blueprint: SiteBlueprint, options?: SaveSiteOptions): Promise<SiteBlueprint>;
+  updateSiteToolAtomic(
+    siteId: string,
+    toolName: string,
+    mutator: (
+      latestBlueprint: SiteBlueprint,
+      latestTool: ToolSpec | undefined,
+    ) => UpdateSiteToolMutation | null,
+  ): Promise<UpdateSiteToolResult | undefined>;
   updateSiteStatus(
     siteId: string,
     patch: Partial<Pick<SiteBlueprint, 'status' | 'lastCheckedAt' | 'lastHealedAt' | 'lastError'>>,
@@ -165,13 +197,77 @@ export function createBlueprintStore(
   const resolvedDir = path.resolve(dataDir);
   const sitesFile = path.join(resolvedDir, 'sites.json');
   const revisionsDir = path.join(resolvedDir, 'revisions');
+  const locksDir = path.join(resolvedDir, '.locks');
   const eventsFile = path.join(resolvedDir, 'heal-events.json');
   const settingsFile = path.join(resolvedDir, 'settings.json');
+
+  async function acquireFileLock(key: string): Promise<() => Promise<void>> {
+    await ensureDir(locksDir);
+    const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const lockPath = path.join(locksDir, `${safeKey}.lock`);
+    const startedAt = Date.now();
+    let attempt = 0;
+
+    while (true) {
+      try {
+        const handle = await fsp.open(lockPath, 'wx');
+        try {
+          await handle.writeFile(
+            JSON.stringify({ pid: process.pid, createdAt: Date.now() }),
+            'utf8',
+          );
+        } finally {
+          await handle.close().catch(() => undefined);
+        }
+        return async () => {
+          try {
+            await fsp.unlink(lockPath);
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException)?.code;
+            if (code !== 'ENOENT') {
+              void 0;
+            }
+          }
+        };
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code !== 'EEXIST') {
+          throw err;
+        }
+        try {
+          const stat = await fsp.stat(lockPath);
+          if (Date.now() - stat.mtimeMs > FILE_LOCK_STALE_MS) {
+            await fsp.unlink(lockPath).catch(() => undefined);
+            continue;
+          }
+        } catch (statErr) {
+          const statCode = (statErr as NodeJS.ErrnoException)?.code;
+          if (statCode === 'ENOENT') {
+            continue;
+          }
+        }
+        if (Date.now() - startedAt > FILE_LOCK_MAX_WAIT_MS) {
+          throw new Error(`Timed out waiting for file lock "${safeKey}"`);
+        }
+        const delayMs = Math.min(100, 15 + attempt * 10 + Math.floor(Math.random() * 15));
+        attempt++;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
 
   const locks = new Map<string, Promise<unknown>>();
   function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = locks.get(key) ?? Promise.resolve();
-    const next = prev.then(fn, fn);
+    const runWithFileLock = async (): Promise<T> => {
+      const release = await acquireFileLock(key);
+      try {
+        return await fn();
+      } finally {
+        await release();
+      }
+    };
+    const next = prev.then(runWithFileLock, runWithFileLock);
     const tail = next.then(
       () => undefined,
       () => undefined,
@@ -271,6 +367,83 @@ export function createBlueprintStore(
         }
 
         return deepClone(saved);
+      });
+    },
+
+    async updateSiteToolAtomic(
+      siteId: string,
+      toolName: string,
+      mutator: (
+        latestBlueprint: SiteBlueprint,
+        latestTool: ToolSpec | undefined,
+      ) => UpdateSiteToolMutation | null,
+    ): Promise<UpdateSiteToolResult | undefined> {
+      return withLock('sites', async () => {
+        const sites = await readSitesRaw();
+        const idx = sites.findIndex((s) => s.id === siteId || s.slug === siteId);
+        if (idx < 0) return undefined;
+
+        const current = sites[idx];
+        const toolIdx = current.tools.findIndex((t) => t.name === toolName);
+        const latestTool = toolIdx >= 0 ? deepClone(current.tools[toolIdx]) : undefined;
+        const mutation = mutator(deepClone(current), latestTool);
+        if (!mutation) return undefined;
+
+        const fromVersion = current.version;
+        const toVersion = fromVersion + 1;
+        const now = new Date().toISOString();
+        const updated = deepClone(current);
+        const nextTool = deepClone(mutation.tool);
+        if (toolIdx >= 0) {
+          updated.tools[toolIdx] = nextTool;
+        } else {
+          updated.tools.push(nextTool);
+        }
+
+        if (mutation.capturedApis && mutation.capturedApis.length > 0) {
+          const mergedApis = [...(updated.capturedApis ?? [])];
+          const seen = new Set(mergedApis.map((ep) => `${ep.method} ${ep.url}`));
+          for (const ep of mutation.capturedApis) {
+            if (mergedApis.length >= 30) break;
+            const key = `${ep.method} ${ep.url}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            mergedApis.push(deepClone(ep));
+          }
+          updated.capturedApis = mergedApis;
+        }
+
+        updated.version = toVersion;
+        if (mutation.status !== undefined) {
+          updated.status = mutation.status;
+        }
+        if (mutation.lastHealedAt !== undefined) {
+          updated.lastHealedAt = mutation.lastHealedAt;
+        }
+        if (mutation.lastCheckedAt !== undefined) {
+          updated.lastCheckedAt = mutation.lastCheckedAt;
+        }
+        if (mutation.clearLastError) {
+          delete updated.lastError;
+        }
+        updated.updatedAt = now;
+
+        sites[idx] = updated;
+        await atomicWriteJson(sitesFile, sites);
+
+        await withLock(`rev:${updated.id}`, async () => {
+          await saveRevisionInternal(updated.id, updated, {
+            reason: mutation.reason,
+            source: mutation.source,
+            healEventId: mutation.healEventId,
+          });
+        });
+
+        return {
+          blueprint: deepClone(updated),
+          fromVersion,
+          toVersion,
+        };
       });
     },
 
@@ -384,7 +557,11 @@ export function createBlueprintStore(
         const events = await readEventsRaw();
         const record = deepClone(event);
         events.push(record);
-        await atomicWriteJson(eventsFile, events);
+        const bounded =
+          events.length > MAX_HEAL_EVENTS
+            ? events.slice(events.length - MAX_HEAL_EVENTS)
+            : events;
+        await atomicWriteJson(eventsFile, bounded);
         return deepClone(record);
       });
     },
@@ -442,6 +619,19 @@ export function createBlueprintStore(
             delete nextLlm.apiKey;
           } else {
             nextLlm.apiKey = patch.llm.apiKey.trim();
+          }
+        }
+        if (patch.llm) {
+          const providerChanged =
+            patch.llm.provider !== undefined && patch.llm.provider !== current.llm.provider;
+          if ('baseUrl' in patch.llm) {
+            if (!patch.llm.baseUrl || patch.llm.baseUrl.trim() === '') {
+              delete nextLlm.baseUrl;
+            } else {
+              nextLlm.baseUrl = patch.llm.baseUrl.trim();
+            }
+          } else if (providerChanged) {
+            delete nextLlm.baseUrl;
           }
         }
         const updated: AppSettings = {

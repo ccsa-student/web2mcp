@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
-import { assertSafeUrl, UnsafeUrlError } from './fetcher.js';
+import {
+  assertSafeResolvedUrl,
+  stripHeadersForCrossOrigin,
+  UnsafeUrlError,
+  type DnsLookupFn,
+} from './fetcher.js';
 
 export const DEFAULT_EDGE_EXECUTABLE_PATH =
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -10,6 +15,8 @@ export const DEFAULT_EDGE_EXECUTABLE_PATH =
 const IDLE_CLOSE_MS = 60_000;
 const MAX_JSON_INSPECT_BYTES = 2_000_000;
 const DEFAULT_MAX_CAPTURE = 15;
+const MAX_NAV_REDIRECT_HOPS = 5;
+const NAV_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const SAFE_INLINE_SCHEMES = ['data:', 'blob:', 'about:'];
 
@@ -71,14 +78,31 @@ const HYDRATION_CHECK_EXPR = `(() => {
 interface PlaywrightRequest {
   url(): string;
   method(): string;
+  headers(): Record<string, string>;
+  postDataBuffer?(): Buffer | null;
   isNavigationRequest(): boolean;
   frame(): unknown;
+}
+
+interface PlaywrightApiResponse {
+  url(): string;
+  status(): number;
+  headers(): Record<string, string>;
 }
 
 interface PlaywrightRoute {
   request(): PlaywrightRequest;
   abort(errorCode?: string): Promise<void>;
-  continue(): Promise<void>;
+  continue(options?: { headers?: Record<string, string> }): Promise<void>;
+  fetch(options?: {
+    url?: string;
+    method?: string;
+    postData?: Buffer;
+    maxRedirects?: number;
+    headers?: Record<string, string>;
+    timeout?: number;
+  }): Promise<PlaywrightApiResponse>;
+  fulfill(options: { response: PlaywrightApiResponse }): Promise<void>;
 }
 
 interface PlaywrightResponse {
@@ -137,6 +161,7 @@ export interface HeadlessFetchOptions {
   headers?: Record<string, string>;
   allowLocalhost?: boolean;
   maxCapture?: number;
+  lookupImpl?: DnsLookupFn;
 }
 
 export interface HeadlessFetchResult {
@@ -287,9 +312,13 @@ async function getOrLaunchBrowser(): Promise<PlaywrightBrowser> {
     }
 
     const env = detectHeadlessEnvironment();
+    const args = ['--disable-gpu', '--disable-dev-shm-usage'];
+    if (process.env.WEB2MCP_HEADLESS_NO_SANDBOX === 'true') {
+      args.unshift('--no-sandbox');
+    }
     const launchOptions: Record<string, unknown> = {
       headless: true,
-      args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+      args,
     };
     if (env.browserPath) {
       launchOptions.executablePath = env.browserPath;
@@ -493,9 +522,15 @@ export async function fetchWithHeadlessBrowser(
   rawUrl: string,
   opts: HeadlessFetchOptions = {},
 ): Promise<HeadlessFetchResult> {
-  const parsedInitial = assertSafeUrl(rawUrl, { allowLocalhost: opts.allowLocalhost });
+  const parsedInitial = await assertSafeResolvedUrl(rawUrl, {
+    allowLocalhost: opts.allowLocalhost,
+    lookupImpl: opts.lookupImpl,
+  });
   const timeoutMs = opts.timeoutMs ?? 15000;
   const maxCapture = Math.max(0, Math.min(opts.maxCapture ?? DEFAULT_MAX_CAPTURE, 50));
+  const customHeaderKeys = new Set(
+    Object.keys(opts.headers ?? {}).map((k) => k.toLowerCase()),
+  );
 
   const browser = await getOrLaunchBrowser();
   activeContexts++;
@@ -505,32 +540,46 @@ export async function fetchWithHeadlessBrowser(
   let page: PlaywrightPage | null = null;
 
   try {
-    const contextOptions: { extraHTTPHeaders?: Record<string, string> } = {};
-    if (opts.headers && Object.keys(opts.headers).length > 0) {
-      contextOptions.extraHTTPHeaders = { ...opts.headers };
-    }
-    context = await browser.newContext(contextOptions);
+    context = await browser.newContext({});
     page = await context.newPage();
 
     let ssrfNavigationError: UnsafeUrlError | null = null;
+    let pendingRedirectUrl: string | null = null;
     const mainFrame = page.mainFrame();
+
+    const buildHeadersForUrl = (
+      targetUrl: string,
+      baseHeaders: Record<string, string>,
+    ): Record<string, string> => {
+      let sameOrigin = false;
+      try {
+        sameOrigin = new URL(targetUrl).origin === parsedInitial.origin;
+      } catch {
+        sameOrigin = false;
+      }
+      if (sameOrigin && opts.headers && Object.keys(opts.headers).length > 0) {
+        return { ...baseHeaders, ...opts.headers };
+      }
+      return stripHeadersForCrossOrigin(baseHeaders, customHeaderKeys);
+    };
+
+    const routeFetchTimeoutMs = Math.max(1000, timeoutMs);
 
     await context.route('**/*', async (route) => {
       const req = route.request();
       const reqUrl = req.url();
+      const isMainNavigation = req.isNavigationRequest() && req.frame() === mainFrame;
       if (isSafeInlineUrl(reqUrl)) {
         await route.continue();
         return;
       }
       try {
-        assertSafeUrl(reqUrl, { allowLocalhost: opts.allowLocalhost });
+        await assertSafeResolvedUrl(reqUrl, {
+          allowLocalhost: opts.allowLocalhost,
+          lookupImpl: opts.lookupImpl,
+        });
       } catch (err) {
-        if (
-          err instanceof UnsafeUrlError &&
-          req.isNavigationRequest() &&
-          req.frame() === mainFrame &&
-          !ssrfNavigationError
-        ) {
+        if (err instanceof UnsafeUrlError && isMainNavigation && !ssrfNavigationError) {
           ssrfNavigationError = err;
         }
         try {
@@ -540,10 +589,85 @@ export async function fetchWithHeadlessBrowser(
         }
         return;
       }
+
+      let hopUrl = reqUrl;
+      let hopMethod = req.method();
+      let hopPostData: Buffer | undefined;
       try {
-        await route.continue();
+        const buf = typeof req.postDataBuffer === 'function' ? req.postDataBuffer() : null;
+        if (buf && buf.length > 0) {
+          hopPostData = buf;
+        }
       } catch {
         void 0;
+      }
+      let hopHeaders = buildHeadersForUrl(hopUrl, req.headers());
+
+      try {
+        for (let hop = 0; hop <= MAX_NAV_REDIRECT_HOPS; hop++) {
+          await assertSafeResolvedUrl(hopUrl, {
+            allowLocalhost: opts.allowLocalhost,
+            lookupImpl: opts.lookupImpl,
+          });
+          hopHeaders = buildHeadersForUrl(hopUrl, hopHeaders);
+          const res = await route.fetch({
+            url: hopUrl,
+            method: hopMethod,
+            ...(hopPostData ? { postData: hopPostData } : {}),
+            maxRedirects: 0,
+            headers: hopHeaders,
+            timeout: routeFetchTimeoutMs,
+          });
+          const status = res.status();
+          const location = res.headers().location;
+          if (NAV_REDIRECT_STATUSES.has(status) && location) {
+            if (hop >= MAX_NAV_REDIRECT_HOPS) {
+              await route.abort('failed');
+              return;
+            }
+            const nextUrl = new URL(location, hopUrl).toString();
+            await assertSafeResolvedUrl(nextUrl, {
+              allowLocalhost: opts.allowLocalhost,
+              lookupImpl: opts.lookupImpl,
+            });
+            if (isMainNavigation) {
+              pendingRedirectUrl = nextUrl;
+              await route.abort('aborted');
+              return;
+            }
+            hopHeaders = buildHeadersForUrl(nextUrl, hopHeaders);
+            if (
+              (status === 301 || status === 302 || status === 303) &&
+              hopMethod !== 'GET' &&
+              hopMethod !== 'HEAD'
+            ) {
+              hopMethod = 'GET';
+              hopPostData = undefined;
+            }
+            hopUrl = nextUrl;
+            continue;
+          }
+          await route.fulfill({ response: res });
+          return;
+        }
+        await route.abort('failed');
+      } catch (err) {
+        if (err instanceof UnsafeUrlError) {
+          if (isMainNavigation && !ssrfNavigationError) {
+            ssrfNavigationError = err;
+          }
+          try {
+            await route.abort('blockedbyclient');
+          } catch {
+            void 0;
+          }
+          return;
+        }
+        try {
+          await route.abort('failed');
+        } catch {
+          void 0;
+        }
       }
     });
 
@@ -610,20 +734,43 @@ export async function fetchWithHeadlessBrowser(
     });
 
     let navResponse: PlaywrightResponse | null = null;
-    try {
-      navResponse = await page.goto(parsedInitial.toString(), {
-        waitUntil: 'domcontentloaded',
-        timeout: timeoutMs,
-      });
-    } catch (err) {
+    let currentNavUrl = parsedInitial.toString();
+    let navHops = 0;
+
+    while (true) {
+      pendingRedirectUrl = null;
+      try {
+        navResponse = await page.goto(currentNavUrl, {
+          waitUntil: 'domcontentloaded',
+          timeout: timeoutMs,
+        });
+      } catch (err) {
+        if (ssrfNavigationError) {
+          throw ssrfNavigationError;
+        }
+        if (pendingRedirectUrl) {
+          if (navHops >= MAX_NAV_REDIRECT_HOPS) {
+            throw new Error(`Too many redirects (exceeded ${MAX_NAV_REDIRECT_HOPS} hops)`);
+          }
+          navHops++;
+          currentNavUrl = pendingRedirectUrl;
+          continue;
+        }
+        throw err;
+      }
+
       if (ssrfNavigationError) {
         throw ssrfNavigationError;
       }
-      throw err;
-    }
-
-    if (ssrfNavigationError) {
-      throw ssrfNavigationError;
+      if (pendingRedirectUrl) {
+        if (navHops >= MAX_NAV_REDIRECT_HOPS) {
+          throw new Error(`Too many redirects (exceeded ${MAX_NAV_REDIRECT_HOPS} hops)`);
+        }
+        navHops++;
+        currentNavUrl = pendingRedirectUrl;
+        continue;
+      }
+      break;
     }
 
     const hydrationBudgetMs = Math.min(3000, Math.max(800, Math.floor(timeoutMs * 0.25)));
@@ -644,7 +791,10 @@ export async function fetchWithHeadlessBrowser(
     }
 
     const finalUrl = page.url() || parsedInitial.toString();
-    assertSafeUrl(finalUrl, { allowLocalhost: opts.allowLocalhost });
+    await assertSafeResolvedUrl(finalUrl, {
+      allowLocalhost: opts.allowLocalhost,
+      lookupImpl: opts.lookupImpl,
+    });
 
     const html = await page.content();
     const statusCode = navResponse?.status() ?? 200;

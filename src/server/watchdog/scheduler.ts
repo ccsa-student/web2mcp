@@ -32,6 +32,35 @@ export interface WatchdogScheduler {
   getWatchdogStatus(): Promise<WatchdogStatus>;
 }
 
+function isTransientErrorMessage(message?: string): boolean {
+  if (!message) return false;
+  return /\b(?:HTTP\s*(?:429|5\d{2})|500|502|503|504|429|timeout|timed out|abort(?:ed)?|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|socket hang up|network|fetch failed)\b/i.test(
+    message,
+  );
+}
+
+function isTransientFailure(result: {
+  errorKind?: string;
+  validation?: { failureKind?: string };
+  error?: string;
+}): boolean {
+  if (
+    result.errorKind === 'transient_http' ||
+    result.validation?.failureKind === 'transient_http'
+  ) {
+    return true;
+  }
+  if (
+    result.errorKind === 'dom_drift' ||
+    result.errorKind === 'validation_failed' ||
+    result.errorKind === 'invalid_input' ||
+    result.errorKind === 'not_found'
+  ) {
+    return false;
+  }
+  return isTransientErrorMessage(result.error);
+}
+
 export function createWatchdogScheduler(options: WatchdogSchedulerOptions): WatchdogScheduler {
   let timer: NodeJS.Timeout | undefined;
   let running = false;
@@ -41,6 +70,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
   let nextRunAt: string | undefined;
   let lastResults: HealthCheckResult[] = [];
   let stopped = true;
+  const transientFailureCounts = new Map<string, number>();
 
   function clearTimer(): void {
     if (timer) {
@@ -72,8 +102,11 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
   async function checkSite(site: SiteBlueprint): Promise<HealthCheckResult> {
     const startedAt = Date.now();
     const checkedAt = new Date().toISOString();
+    const previousStatus: SiteStatus = site.status === 'discovering' ? 'healthy' : site.status;
     const toolResults: ToolHealthSummary[] = [];
     let healedAny = false;
+    let anyTransientFailure = false;
+    let anyNonTransientFailure = false;
     let currentSite = site;
 
     for (const tool of site.tools) {
@@ -98,6 +131,13 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         if (result.healed) {
           healedAny = true;
         }
+        if (!result.ok) {
+          if (isTransientFailure(result)) {
+            anyTransientFailure = true;
+          } else {
+            anyNonTransientFailure = true;
+          }
+        }
         toolResults.push({
           toolName: tool.name,
           ok: result.ok,
@@ -111,12 +151,18 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           currentSite = refreshed;
         }
       } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (isTransientErrorMessage(message)) {
+          anyTransientFailure = true;
+        } else {
+          anyNonTransientFailure = true;
+        }
         toolResults.push({
           toolName: tool.name,
           ok: false,
           healed: false,
           itemCount: 0,
-          error: err instanceof Error ? err.message : String(err),
+          error: message,
         });
       }
     }
@@ -125,13 +171,17 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const passed = toolResults.filter((t) => t.ok).length;
     let status: SiteStatus;
     if (total === 0) {
-      status = currentSite.status === 'discovering' ? 'healthy' : currentSite.status;
+      status = previousStatus;
     } else if (passed === total) {
+      transientFailureCounts.set(site.id, 0);
       status = healedAny ? 'healed' : 'healthy';
-    } else if (passed > 0) {
-      status = 'degraded';
+    } else if (anyTransientFailure && !anyNonTransientFailure) {
+      const nextCount = (transientFailureCounts.get(site.id) ?? 0) + 1;
+      transientFailureCounts.set(site.id, nextCount);
+      status = nextCount >= 2 ? 'degraded' : previousStatus;
     } else {
-      status = 'broken';
+      transientFailureCounts.set(site.id, 0);
+      status = passed > 0 ? 'degraded' : 'broken';
     }
 
     const firstError = toolResults.find((t) => !t.ok && t.error)?.error;

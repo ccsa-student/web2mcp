@@ -210,14 +210,6 @@ export function generateOpenApiSpec(
       ],
     };
 
-    const queryParams = tool.params.map((p) => ({
-      name: p.name,
-      in: 'query',
-      required: p.required,
-      description: p.description,
-      schema: toolParamToSchema(p),
-    }));
-
     const bodyProperties: Record<string, unknown> = {};
     const bodyRequired: string[] = [];
     for (const param of tool.params) {
@@ -248,6 +240,12 @@ export function generateOpenApiSpec(
       '404': {
         description: 'Site or tool not found',
       },
+      '405': {
+        description: 'Method not allowed; use POST with application/json',
+      },
+      '415': {
+        description: 'Unsupported media type; use application/json',
+      },
       '502': {
         description: 'Upstream execution failed or DOM drift could not be healed',
         content: {
@@ -259,15 +257,6 @@ export function generateOpenApiSpec(
     };
 
     paths[routePath] = {
-      get: {
-        operationId: `${sanitizeSchemaName(tool.name)}_get`,
-        summary: tool.description || `Execute ${tool.name}`,
-        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using query parameters.${tool.sourceMode ? ` Source mode: ${tool.sourceMode}.` : ''}`,
-        tags: [blueprint.slug],
-        'x-web2mcp-source-mode': tool.sourceMode ?? 'html',
-        parameters: queryParams,
-        responses,
-      },
       post: {
         operationId: `${sanitizeSchemaName(tool.name)}_post`,
         summary: tool.description || `Execute ${tool.name}`,

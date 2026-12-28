@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { assertSafeBindConfig } from './middleware/security.js';
+import { createBlueprintStore } from './store/blueprintStore.js';
 import { loadDotEnv } from './store/envLoader.js';
 
 loadDotEnv();
@@ -12,7 +13,10 @@ const BASE_URL = process.env.PUBLIC_BASE_URL ?? `http://${HOST}:${PORT}`;
 async function main(): Promise<void> {
   assertSafeBindConfig(HOST, process.env);
 
+  const store = createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
+
   const { app, watchdog, close } = createApp({
+    store,
     startWatchdog: false,
     baseUrl: BASE_URL,
     bindHost: HOST,

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import type {
   CapturedApiEndpoint,
@@ -93,29 +93,37 @@ function isMaskedPlaceholder(value: string): boolean {
   return trimmed === '***' || trimmed.includes('***') || trimmed.includes('•••');
 }
 
-function parseQueryParamsForTool(
-  query: Request['query'],
-  tool?: ToolSpec,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, raw] of Object.entries(query)) {
-    if (raw === undefined) continue;
-    const value = Array.isArray(raw) ? raw[0] : raw;
-    if (typeof value !== 'string') {
-      out[key] = value;
-      continue;
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void> | void,
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+function isAllowedInvokeContentType(req: Request): boolean {
+  const rawContentType = req.headers['content-type'];
+  if (rawContentType === undefined) {
+    if (req.headers['transfer-encoding'] !== undefined) {
+      return false;
     }
-    const spec = tool?.params.find((p) => p.name === key);
-    if (spec?.type === 'number') {
-      const n = Number(value);
-      out[key] = Number.isFinite(n) ? n : value;
-    } else if (spec?.type === 'boolean') {
-      out[key] = value === 'true' || value === '1';
-    } else {
-      out[key] = value;
+    const contentLengthHeader = req.headers['content-length'];
+    if (contentLengthHeader !== undefined) {
+      const length = Number.parseInt(contentLengthHeader, 10);
+      if (!Number.isFinite(length) || length > 0) {
+        return false;
+      }
     }
+    return true;
   }
-  return out;
+  const headerValue = Array.isArray(rawContentType) ? rawContentType[0] : rawContentType;
+  const mediaType = headerValue.split(';', 1)[0].trim().toLowerCase();
+  return mediaType === 'application/json';
+}
+
+function handleMethodNotAllowedInvoke(_req: Request, res: Response): void {
+  res.setHeader('Allow', 'POST');
+  res.status(405).json({ error: 'Method Not Allowed. Use POST with application/json.' });
 }
 
 function isLocalLabTarget(url: string): boolean {
@@ -138,6 +146,11 @@ async function handleToolInvocation(
   deps: ApiRouterDeps,
   options: { fromV1Alias?: boolean } = {},
 ): Promise<void> {
+  if (!isAllowedInvokeContentType(req)) {
+    res.status(415).json({ error: 'Unsupported Media Type. Use application/json.' });
+    return;
+  }
+
   const { slug, toolName } = req.params;
   const site = await deps.store.getSite(slug);
   if (!site) {
@@ -160,32 +173,24 @@ async function handleToolInvocation(
   let dryRun = false;
   let allowLocalhostOverride: boolean | undefined;
 
-  if (req.method === 'GET') {
-    params = parseQueryParamsForTool(req.query, tool);
-    if (req.query.dryRun === 'true') {
-      dryRun = true;
-    }
-    if (req.query.skipHealing === 'true' || req.query.autoHeal === 'false') {
-      autoHeal = false;
-    }
+  if (options.fromV1Alias) {
+    params = (
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+    ) as Record<string, unknown>;
   } else {
-    if (options.fromV1Alias) {
-      params = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    } else {
-      const parsed = invokeBodySchema.safeParse(req.body ?? {});
-      if (!parsed.success) {
-        res.status(400).json({ ok: false, error: 'Invalid invocation payload', details: parsed.error.flatten() });
-        return;
-      }
-      params = parsed.data.params ?? {};
-      dryRun = parsed.data.dryRun === true;
-      if (parsed.data.skipHealing === true) {
-        autoHeal = false;
-      } else if (parsed.data.autoHeal !== undefined) {
-        autoHeal = parsed.data.autoHeal;
-      }
-      allowLocalhostOverride = parsed.data.allowLocalhost;
+    const parsed = invokeBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Invalid invocation payload', details: parsed.error.flatten() });
+      return;
     }
+    params = parsed.data.params ?? {};
+    dryRun = parsed.data.dryRun === true;
+    if (parsed.data.skipHealing === true) {
+      autoHeal = false;
+    } else if (parsed.data.autoHeal !== undefined) {
+      autoHeal = parsed.data.autoHeal;
+    }
+    allowLocalhostOverride = parsed.data.allowLocalhost;
   }
 
   const settings = await deps.store.getSettings();
@@ -227,12 +232,12 @@ async function handleToolInvocation(
 export function createApiRouter(deps: ApiRouterDeps): Router {
   const router = Router();
 
-  router.get('/sites', async (_req: Request, res: Response) => {
+  router.get('/sites', asyncHandler(async (_req: Request, res: Response) => {
     const sites = await deps.store.listSites();
     res.json({ sites });
-  });
+  }));
 
-  router.post('/sites', async (req: Request, res: Response) => {
+  router.post('/sites', asyncHandler(async (req: Request, res: Response) => {
     const parsed = siteBlueprintSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid SiteBlueprint payload', details: parsed.error.flatten() });
@@ -248,9 +253,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       source: 'manual',
     });
     res.status(201).json({ site: saved });
-  });
+  }));
 
-  router.post('/sites/discover', async (req: Request, res: Response) => {
+  router.post('/sites/discover', asyncHandler(async (req: Request, res: Response) => {
     const parsed = discoverBodySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid discovery request', details: parsed.error.flatten() });
@@ -294,18 +299,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         error: err instanceof Error ? err.message : 'Discovery failed',
       });
     }
-  });
+  }));
 
-  router.get('/sites/:slug', async (req: Request, res: Response) => {
+  router.get('/sites/:slug', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
       return;
     }
     res.json({ site });
-  });
+  }));
 
-  router.patch('/sites/:slug', async (req: Request, res: Response) => {
+  router.patch('/sites/:slug', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -327,18 +332,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       source: 'manual',
     });
     res.json({ site: saved });
-  });
+  }));
 
-  router.delete('/sites/:slug', async (req: Request, res: Response) => {
+  router.delete('/sites/:slug', asyncHandler(async (req: Request, res: Response) => {
     const deleted = await deps.store.deleteSite(req.params.slug);
     if (!deleted) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
       return;
     }
     res.json({ ok: true, deleted: req.params.slug });
-  });
+  }));
 
-  router.post('/sites/:slug/tools', async (req: Request, res: Response) => {
+  router.post('/sites/:slug/tools', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -385,9 +390,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       source: 'manual',
     });
     res.status(existingIdx >= 0 ? 200 : 201).json({ site: saved, tool });
-  });
+  }));
 
-  router.post('/sites/:slug/tools/from-api', async (req: Request, res: Response) => {
+  router.post('/sites/:slug/tools/from-api', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -474,9 +479,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         directHttpReason: err instanceof Error ? err.message : 'Unknown error',
       });
     }
-  });
+  }));
 
-  router.delete('/sites/:slug/tools/:toolName', async (req: Request, res: Response) => {
+  router.delete('/sites/:slug/tools/:toolName', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -499,17 +504,16 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       source: 'manual',
     });
     res.json({ ok: true, deleted: toolName, site: saved });
-  });
+  }));
 
-  router.get('/sites/:slug/tools/:toolName/invoke', (req: Request, res: Response) => {
-    void handleToolInvocation(req, res, deps);
-  });
+  router.get('/sites/:slug/tools/:toolName/invoke', handleMethodNotAllowedInvoke);
 
-  router.post('/sites/:slug/tools/:toolName/invoke', (req: Request, res: Response) => {
-    void handleToolInvocation(req, res, deps);
-  });
+  router.post(
+    '/sites/:slug/tools/:toolName/invoke',
+    asyncHandler((req: Request, res: Response) => handleToolInvocation(req, res, deps)),
+  );
 
-  router.post('/sites/:slug/check', async (req: Request, res: Response) => {
+  router.post('/sites/:slug/check', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -517,9 +521,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
     const result = await deps.watchdog.checkSite(site);
     res.json(result);
-  });
+  }));
 
-  router.get('/sites/:slug/revisions', async (req: Request, res: Response) => {
+  router.get('/sites/:slug/revisions', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -527,9 +531,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
     const revisions = await deps.store.listRevisions(site.id);
     res.json({ revisions });
-  });
+  }));
 
-  router.get('/sites/:slug/revisions/:version', async (req: Request, res: Response) => {
+  router.get('/sites/:slug/revisions/:version', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -546,9 +550,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     res.json({ revision });
-  });
+  }));
 
-  router.post('/sites/:slug/revisions/:version/rollback', async (req: Request, res: Response) => {
+  router.post('/sites/:slug/revisions/:version/rollback', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -567,9 +571,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     res.json({ site: result.blueprint, revision: result.revision });
-  });
+  }));
 
-  router.get('/sites/:slug/openapi.json', async (req: Request, res: Response) => {
+  router.get('/sites/:slug/openapi.json', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -577,9 +581,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
     const baseUrl = resolveBaseUrl(req, deps.baseUrl);
     res.json(generateOpenApiSpec(site, baseUrl));
-  });
+  }));
 
-  router.get('/sites/:slug/mcp-config', async (req: Request, res: Response) => {
+  router.get('/sites/:slug/mcp-config', asyncHandler(async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
@@ -591,9 +595,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         authEnabled: deps.authEnabled ?? deps.security?.authRequired ?? false,
       }),
     );
-  });
+  }));
 
-  router.get('/heal-events', async (req: Request, res: Response) => {
+  router.get('/heal-events', asyncHandler(async (req: Request, res: Response) => {
     const siteSlug = typeof req.query.siteSlug === 'string' ? req.query.siteSlug : undefined;
     const siteIdQuery = typeof req.query.siteId === 'string' ? req.query.siteId : undefined;
     const toolName = typeof req.query.toolName === 'string' ? req.query.toolName : undefined;
@@ -636,14 +640,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
 
     res.json({ events });
-  });
+  }));
 
-  router.get('/settings', async (_req: Request, res: Response) => {
+  router.get('/settings', asyncHandler(async (_req: Request, res: Response) => {
     const publicSettings = await deps.store.getPublicSettings();
     res.json(publicSettings);
-  });
+  }));
 
-  router.put('/settings', async (req: Request, res: Response) => {
+  router.put('/settings', asyncHandler(async (req: Request, res: Response) => {
     const parsed = updateSettingsRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid settings payload', details: parsed.error.flatten() });
@@ -663,7 +667,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     await deps.watchdog.refreshSchedule();
     const publicSettings = await deps.store.getPublicSettings();
     res.json(publicSettings);
-  });
+  }));
 
   router.get('/runtime/status', (_req: Request, res: Response) => {
     res.json({
@@ -710,27 +714,28 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.type('html').send(html);
   });
 
-  router.get('/watchdog/status', async (_req: Request, res: Response) => {
+  router.get('/watchdog/status', asyncHandler(async (_req: Request, res: Response) => {
     const status = await deps.watchdog.getWatchdogStatus();
     res.json(status);
-  });
+  }));
 
-  router.post('/watchdog/run', async (req: Request, res: Response) => {
+  router.post('/watchdog/run', asyncHandler(async (req: Request, res: Response) => {
     const slug = req.body && typeof req.body.slug === 'string' ? req.body.slug : undefined;
     const results = await deps.watchdog.runCheckNow(slug);
     res.json({ results });
-  });
+  }));
 
   return router;
 }
 
 export function createV1RestRouter(deps: ApiRouterDeps): Router {
   const router = Router();
-  router.get('/:slug/:toolName', (req: Request, res: Response) => {
-    void handleToolInvocation(req, res, deps, { fromV1Alias: true });
-  });
-  router.post('/:slug/:toolName', (req: Request, res: Response) => {
-    void handleToolInvocation(req, res, deps, { fromV1Alias: true });
-  });
+  router.get('/:slug/:toolName', handleMethodNotAllowedInvoke);
+  router.post(
+    '/:slug/:toolName',
+    asyncHandler((req: Request, res: Response) =>
+      handleToolInvocation(req, res, deps, { fromV1Alias: true }),
+    ),
+  );
   return router;
 }

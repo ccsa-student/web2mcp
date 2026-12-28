@@ -80,7 +80,8 @@ export function createDefaultToolExecutor(
 }
 
 export function createApp(options: CreateAppOptions = {}): Web2McpApp {
-  const store = options.store ?? createBlueprintStore();
+  const store =
+    options.store ?? createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
   const discoverSiteFn = options.discoverSiteFn ?? discoverSite;
   const executeToolFn =
     options.executeToolFn ?? createDefaultToolExecutor(store, options.allowLocalhost);
@@ -140,11 +141,12 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     authEnabled: security.authEnabled,
   };
 
-  app.use('/api/v1', createV1RestRouter(apiDeps));
-  app.use('/api', createApiRouter(apiDeps));
+  app.use('/api/v1', security.authMiddleware, createV1RestRouter(apiDeps));
+  app.use('/api', security.authMiddleware, createApiRouter(apiDeps));
 
   app.use(
     '/mcp',
+    security.authMiddleware,
     createMcpHttpRouter({
       store,
       executeToolFn,
@@ -157,11 +159,12 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   if (fs.existsSync(indexHtmlPath)) {
     app.use(express.static(webDistDir));
     app.get('*', (req: Request, res: Response, next: NextFunction) => {
+      const lowerPath = req.path.toLowerCase();
       if (
-        req.path.startsWith('/api') ||
-        req.path.startsWith('/mcp') ||
-        req.path.startsWith('/lab') ||
-        req.path === '/health'
+        lowerPath.startsWith('/api') ||
+        lowerPath.startsWith('/mcp') ||
+        lowerPath.startsWith('/lab') ||
+        lowerPath === '/health'
       ) {
         next();
         return;
@@ -171,14 +174,19 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   }
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/mcp')) {
+    const lowerPath = req.path.toLowerCase();
+    if (lowerPath.startsWith('/api') || lowerPath.startsWith('/mcp')) {
       res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
       return;
     }
     next();
   });
 
-  app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
     const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
     res.status(status).json({
       error: status === 400 && err.type === 'entity.parse.failed'

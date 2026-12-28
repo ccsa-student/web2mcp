@@ -1,4 +1,6 @@
+import dns from 'node:dns';
 import fs from 'node:fs';
+import net from 'node:net';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
 import {
   closeHeadlessBrowser,
@@ -10,7 +12,19 @@ import {
 export { closeHeadlessBrowser, DEFAULT_EDGE_EXECUTABLE_PATH };
 
 const MAX_REDIRECT_HOPS = 5;
+const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
+const SENSITIVE_HEADER_NAMES = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'x-api-key',
+]);
+
+export type DnsLookupFn = (
+  hostname: string,
+  options: { all: true; verbatim: true },
+) => Promise<Array<{ address: string; family: number }>>;
 
 export interface HeadlessAdapter {
   fetchHtml(url: string, options: { timeoutMs: number; headers?: Record<string, string> }): Promise<{
@@ -25,11 +39,13 @@ export interface FetchOptions {
   timeoutMs?: number;
   maxRetries?: number;
   retryDelayMs?: number;
+  maxResponseBytes?: number;
   headers?: Record<string, string>;
   allowLocalhost?: boolean;
   useHeadless?: boolean;
   headlessAdapter?: HeadlessAdapter;
   fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupFn;
 }
 
 export interface FetchResult {
@@ -103,6 +119,9 @@ function extractIpv4FromMappedIpv6(host: string): string | null {
 
 function isIpv6PrivateOrLinkLocal(host: string): { isPrivate: boolean; isLoopback: boolean } {
   const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
+  if (net.isIP(clean) !== 6) {
+    return { isPrivate: false, isLoopback: false };
+  }
   if (clean === '::1' || clean === '0:0:0:0:0:0:0:1') {
     return { isPrivate: false, isLoopback: true };
   }
@@ -111,7 +130,7 @@ function isIpv6PrivateOrLinkLocal(host: string): { isPrivate: boolean; isLoopbac
     clean === '0:0:0:0:0:0:0:0' ||
     clean.startsWith('fc') ||
     clean.startsWith('fd') ||
-    clean.startsWith('fe80') ||
+    /^fe[89ab]/.test(clean) ||
     clean.startsWith('::ffff:')
   ) {
     return { isPrivate: true, isLoopback: false };
@@ -119,11 +138,111 @@ function isIpv6PrivateOrLinkLocal(host: string): { isPrivate: boolean; isLoopbac
   return { isPrivate: false, isLoopback: false };
 }
 
+function assertSafeHostOrIp(
+  candidate: string,
+  label: string,
+  options: { allowLocalhost?: boolean } = {},
+): { isLoopback: boolean } {
+  const host = candidate.toLowerCase();
+  const bareHost = host.replace(/^\[|\]$/g, '');
+
+  if (ALWAYS_BLOCKED_HOSTS.has(host) || ALWAYS_BLOCKED_HOSTS.has(bareHost)) {
+    throw new UnsafeUrlError(`Blocked metadata or unspecified host: "${label}"`);
+  }
+
+  const mappedIpv4 = extractIpv4FromMappedIpv6(host);
+  if (mappedIpv4) {
+    if (ALWAYS_BLOCKED_HOSTS.has(mappedIpv4)) {
+      throw new UnsafeUrlError(`Blocked IPv4-mapped metadata host: "${label}"`);
+    }
+    const mappedCheck = isIpv4InPrivateOrLinkLocalRange(mappedIpv4);
+    if (mappedCheck.isLinkLocal) {
+      throw new UnsafeUrlError(`Blocked IPv4-mapped link-local address: "${label}"`);
+    }
+    if (mappedCheck.isLoopback) {
+      if (!options.allowLocalhost) {
+        throw new UnsafeUrlError(
+          `Localhost access is blocked by default for "${label}". Enable allowLocalhost to access local targets.`,
+        );
+      }
+      return { isLoopback: true };
+    }
+    if (mappedCheck.isPrivate) {
+      throw new UnsafeUrlError(`Blocked IPv4-mapped private network address: "${label}"`);
+    }
+  }
+
+  const ipv4 = isIpv4InPrivateOrLinkLocalRange(bareHost);
+  if (ipv4.isLinkLocal) {
+    throw new UnsafeUrlError(`Blocked link-local address: "${label}"`);
+  }
+
+  const ipv6 = isIpv6PrivateOrLinkLocal(bareHost);
+  const isLoopback =
+    LOOPBACK_HOSTS.has(host) ||
+    LOOPBACK_HOSTS.has(bareHost) ||
+    bareHost.endsWith('.localhost') ||
+    ipv4.isLoopback ||
+    ipv6.isLoopback;
+
+  if (isLoopback) {
+    if (!options.allowLocalhost) {
+      throw new UnsafeUrlError(
+        `Localhost access is blocked by default for "${label}". Enable allowLocalhost to access local targets.`,
+      );
+    }
+    return { isLoopback: true };
+  }
+
+  if (ipv4.isPrivate || ipv6.isPrivate) {
+    throw new UnsafeUrlError(`Blocked private network address: "${label}"`);
+  }
+
+  return { isLoopback: false };
+}
+
 export class UnsafeUrlError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'UnsafeUrlError';
   }
+}
+
+class ResponseTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ResponseTooLargeError';
+  }
+}
+
+export function getSameOriginHeaders(
+  targetUrl: string,
+  allowedOrigin: string,
+  headers?: Record<string, string>,
+): Record<string, string> | undefined {
+  if (!headers || Object.keys(headers).length === 0) {
+    return undefined;
+  }
+  try {
+    return new URL(targetUrl).origin === allowedOrigin ? { ...headers } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function stripHeadersForCrossOrigin(
+  headers: Record<string, string>,
+  customHeaderKeys: Set<string>,
+): Record<string, string> {
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    const lower = key.toLowerCase();
+    if (customHeaderKeys.has(lower) || SENSITIVE_HEADER_NAMES.has(lower)) {
+      continue;
+    }
+    cleaned[key] = value;
+  }
+  return cleaned;
 }
 
 export function assertSafeUrl(
@@ -148,55 +267,36 @@ export function assertSafeUrl(
     throw new UnsafeUrlError('URL hostname is required.');
   }
 
-  if (ALWAYS_BLOCKED_HOSTS.has(host)) {
-    throw new UnsafeUrlError(`Blocked metadata or unspecified host: "${host}"`);
-  }
+  assertSafeHostOrIp(host, host, options);
+  return parsed;
+}
 
-  const mappedIpv4 = extractIpv4FromMappedIpv6(host);
-  if (mappedIpv4) {
-    if (ALWAYS_BLOCKED_HOSTS.has(mappedIpv4)) {
-      throw new UnsafeUrlError(`Blocked IPv4-mapped metadata host: "${host}"`);
-    }
-    const mappedCheck = isIpv4InPrivateOrLinkLocalRange(mappedIpv4);
-    if (mappedCheck.isLinkLocal) {
-      throw new UnsafeUrlError(`Blocked IPv4-mapped link-local address: "${host}"`);
-    }
-    if (mappedCheck.isLoopback) {
-      if (!options.allowLocalhost) {
-        throw new UnsafeUrlError(
-          `Localhost access is blocked by default for "${host}". Enable allowLocalhost to access local targets.`,
-        );
-      }
-      return parsed;
-    }
-    if (mappedCheck.isPrivate) {
-      throw new UnsafeUrlError(`Blocked IPv4-mapped private network address: "${host}"`);
-    }
-  }
+export async function assertSafeResolvedUrl(
+  rawUrl: string,
+  options: { allowLocalhost?: boolean; lookupImpl?: DnsLookupFn } = {},
+): Promise<URL> {
+  const parsed = assertSafeUrl(rawUrl, { allowLocalhost: options.allowLocalhost });
+  const cleanHost = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const isLiteralIp = net.isIP(cleanHost) !== 0;
+  const isAllowedLoopbackName =
+    cleanHost === 'localhost' || cleanHost.endsWith('.localhost');
 
-  const ipv4 = isIpv4InPrivateOrLinkLocalRange(host);
-  if (ipv4.isLinkLocal) {
-    throw new UnsafeUrlError(`Blocked link-local address: "${host}"`);
-  }
-
-  const ipv6 = isIpv6PrivateOrLinkLocal(host);
-  const isLoopback =
-    LOOPBACK_HOSTS.has(host) ||
-    host.endsWith('.localhost') ||
-    ipv4.isLoopback ||
-    ipv6.isLoopback;
-
-  if (isLoopback) {
-    if (!options.allowLocalhost) {
-      throw new UnsafeUrlError(
-        `Localhost access is blocked by default for "${host}". Enable allowLocalhost to access local targets.`,
-      );
-    }
+  if (isLiteralIp || (isAllowedLoopbackName && options.allowLocalhost)) {
     return parsed;
   }
 
-  if (ipv4.isPrivate || ipv6.isPrivate) {
-    throw new UnsafeUrlError(`Blocked private network address: "${host}"`);
+  const lookupFn: DnsLookupFn = options.lookupImpl ?? dns.promises.lookup;
+  const records = await lookupFn(cleanHost, { all: true, verbatim: true });
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new UnsafeUrlError(`DNS lookup returned no addresses for "${cleanHost}"`);
+  }
+
+  for (const record of records) {
+    assertSafeHostOrIp(
+      record.address,
+      `${cleanHost} -> ${record.address}`,
+      { allowLocalhost: options.allowLocalhost },
+    );
   }
 
   return parsed;
@@ -244,6 +344,7 @@ async function tryHeadlessFallback(
       timeoutMs,
       headers: options.headers,
       allowLocalhost: options.allowLocalhost,
+      lookupImpl: options.lookupImpl,
     });
     return { result };
   } catch (err) {
@@ -256,20 +357,85 @@ async function tryHeadlessFallback(
   }
 }
 
+async function readResponseBodyWithLimit(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  const contentLengthHeader = response.headers.get('content-length');
+  if (contentLengthHeader) {
+    const declaredLength = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      if (response.body && typeof response.body.cancel === 'function') {
+        await response.body.cancel().catch(() => undefined);
+      }
+      throw new ResponseTooLargeError(
+        `Response body exceeded maximum allowed size of ${maxBytes} bytes`,
+      );
+    }
+  }
+
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let totalBytes = 0;
+    let result = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            throw new ResponseTooLargeError(
+              `Response body exceeded maximum allowed size of ${maxBytes} bytes`,
+            );
+          }
+          result += decoder.decode(value, { stream: true });
+        }
+      }
+      result += decoder.decode();
+      return result;
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        void 0;
+      }
+    }
+  }
+
+  const text = await response.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new ResponseTooLargeError(
+      `Response body exceeded maximum allowed size of ${maxBytes} bytes`,
+    );
+  }
+  return text;
+}
+
 async function fetchFollowingSafeRedirects(
   initialUrl: string,
   requestHeaders: Record<string, string>,
+  customHeaderKeys: Set<string>,
   signal: AbortSignal,
   allowLocalhost: boolean | undefined,
+  lookupImpl: DnsLookupFn | undefined,
   fetchFn: typeof fetch,
 ): Promise<{ response: Response; finalUrl: string }> {
+  const initialOrigin = new URL(initialUrl).origin;
   let currentUrl = initialUrl;
+  let currentHeaders = { ...requestHeaders };
 
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-    assertSafeUrl(currentUrl, { allowLocalhost });
+    await assertSafeResolvedUrl(currentUrl, { allowLocalhost, lookupImpl });
+    if (new URL(currentUrl).origin !== initialOrigin) {
+      currentHeaders = stripHeadersForCrossOrigin(currentHeaders, customHeaderKeys);
+    }
+
     const response = await fetchFn(currentUrl, {
       method: 'GET',
-      headers: requestHeaders,
+      headers: currentHeaders,
       redirect: 'manual',
       signal,
     });
@@ -280,13 +446,16 @@ async function fetchFollowingSafeRedirects(
         throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
       }
       const nextUrl = new URL(location, currentUrl).toString();
-      assertSafeUrl(nextUrl, { allowLocalhost });
+      await assertSafeResolvedUrl(nextUrl, { allowLocalhost, lookupImpl });
+      if (new URL(nextUrl).origin !== initialOrigin) {
+        currentHeaders = stripHeadersForCrossOrigin(currentHeaders, customHeaderKeys);
+      }
       currentUrl = nextUrl;
       continue;
     }
 
     const finalUrl = response.url || currentUrl;
-    assertSafeUrl(finalUrl, { allowLocalhost });
+    await assertSafeResolvedUrl(finalUrl, { allowLocalhost, lookupImpl });
     return { response, finalUrl };
   }
 
@@ -298,10 +467,14 @@ export async function fetchPage(
   options: FetchOptions = {},
 ): Promise<FetchResult> {
   const startedAt = Date.now();
-  const parsedUrl = assertSafeUrl(rawUrl, { allowLocalhost: options.allowLocalhost });
+  const parsedUrl = await assertSafeResolvedUrl(rawUrl, {
+    allowLocalhost: options.allowLocalhost,
+    lookupImpl: options.lookupImpl,
+  });
   const timeoutMs = options.timeoutMs ?? 12000;
   const maxRetries = options.maxRetries ?? 2;
   const retryDelayMs = options.retryDelayMs ?? 150;
+  const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
 
   let headlessNotice: string | undefined;
@@ -309,7 +482,10 @@ export async function fetchPage(
     try {
       const headless = await tryHeadlessFallback(parsedUrl.toString(), options);
       if (headless.result) {
-        assertSafeUrl(headless.result.finalUrl, { allowLocalhost: options.allowLocalhost });
+        await assertSafeResolvedUrl(headless.result.finalUrl, {
+          allowLocalhost: options.allowLocalhost,
+          lookupImpl: options.lookupImpl,
+        });
         return {
           ok: headless.result.statusCode >= 200 && headless.result.statusCode < 400,
           url: headless.result.finalUrl,
@@ -334,6 +510,9 @@ export async function fetchPage(
     }
   }
 
+  const customHeaderKeys = new Set(
+    Object.keys(options.headers ?? {}).map((k) => k.toLowerCase()),
+  );
   const requestHeaders: Record<string, string> = {
     'user-agent': 'web2mcp/0.1 (+https://github.com/ccsa-student/web2mcp)',
     accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -351,11 +530,12 @@ export async function fetchPage(
       const { response, finalUrl } = await fetchFollowingSafeRedirects(
         parsedUrl.toString(),
         requestHeaders,
+        customHeaderKeys,
         controller.signal,
         options.allowLocalhost,
+        options.lookupImpl,
         fetchFn,
       );
-      clearTimeout(timer);
 
       const statusCode = response.status;
       lastStatusCode = statusCode;
@@ -365,7 +545,7 @@ export async function fetchPage(
         responseHeaders[key.toLowerCase()] = value;
       });
 
-      const body = await response.text();
+      const body = await readResponseBodyWithLimit(response, maxResponseBytes);
       const transient = isTransientHttpStatus(statusCode);
 
       if (transient && attempt < maxRetries) {
@@ -387,9 +567,22 @@ export async function fetchPage(
         ...(headlessNotice ? { headlessNotice } : {}),
       };
     } catch (err) {
-      clearTimeout(timer);
       if (err instanceof UnsafeUrlError) {
         throw err;
+      }
+      if (err instanceof ResponseTooLargeError) {
+        return {
+          ok: false,
+          url: parsedUrl.toString(),
+          statusCode: lastStatusCode,
+          contentType: '',
+          html: '',
+          headers: {},
+          durationMs: Date.now() - startedAt,
+          transientError: false,
+          error: err.message,
+          ...(headlessNotice ? { headlessNotice } : {}),
+        };
       }
       const isAbort = err instanceof Error && err.name === 'AbortError';
       lastError = isAbort
@@ -415,6 +608,8 @@ export async function fetchPage(
         error: lastError,
         ...(headlessNotice ? { headlessNotice } : {}),
       };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

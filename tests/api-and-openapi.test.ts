@@ -167,7 +167,11 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     });
     expect(addToolRes.status).toBe(201);
 
-    const invokeV1 = await fetch(`${baseUrl}/api/v1/api-shop/get_lab_badge`);
+    const invokeV1 = await fetch(`${baseUrl}/api/v1/api-shop/get_lab_badge`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
     expect(invokeV1.status).toBe(200);
     const v1Data = (await invokeV1.json()) as { ok: boolean; data: { badge: string } };
     expect(v1Data.ok).toBe(true);
@@ -193,7 +197,7 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     };
     expect(openapi.openapi).toBe('3.1.0');
     expect(openapi.paths['/api/v1/api-shop/list_products']).toBeDefined();
-    expect(openapi.paths['/api/v1/api-shop/get_lab_badge']?.get).toBeDefined();
+    expect(openapi.paths['/api/v1/api-shop/get_lab_badge']?.get).toBeUndefined();
     expect(openapi.paths['/api/v1/api-shop/get_lab_badge']?.post).toBeDefined();
     expect(openapi.components.schemas.ExecutionEnvelope).toBeDefined();
     expect(openapi.components.schemas.HealEvent).toBeDefined();

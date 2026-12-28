@@ -4,7 +4,6 @@ import type {
   FieldRecipe,
   HealAttempt,
   SelectorDiff,
-  SemanticFingerprint,
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
@@ -31,6 +30,12 @@ import {
   splitIdentifierTokens,
   stripHashedSuffix,
 } from './selectorUtils.js';
+import {
+  computeLengthSimilarity,
+  computeSampleOverlap,
+  expandTokensWithSynonyms,
+  hasFieldCorroboration,
+} from './sharedScoring.js';
 
 export interface Tier2Result {
   succeeded: boolean;
@@ -59,41 +64,25 @@ interface FieldCandidateMatch {
 
 const SKIP_LANDMARKS = new Set(['nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript']);
 
-const TOKEN_SYNONYM_GROUPS: string[][] = [
-  ['title', 'name', 'heading', 'headline', 'product', 'item', 'label', 'subject', 'book', 'model', 'role', 'position', 'job'],
-  ['price', 'cost', 'amount', 'amt', 'fee', 'rate', 'pricing', 'usd', 'eur', 'gbp', 'money', 'msrp', 'salary', 'comp', 'compensation', 'pay'],
-  ['description', 'desc', 'summary', 'excerpt', 'blurb', 'details', 'body', 'copy', 'text', 'bio', 'snippet'],
-  ['category', 'tag', 'tags', 'type', 'genre', 'department', 'dept', 'group', 'section', 'topic', 'kind', 'skills'],
-  ['rating', 'score', 'stars', 'rank', 'review', 'reviews', 'grade'],
-  ['stock', 'status', 'availability', 'inventory', 'state', 'badge', 'in-stock'],
-  ['date', 'time', 'published', 'updated', 'created', 'posted', 'timestamp', 'when'],
-  ['author', 'byline', 'writer', 'seller', 'brand', 'vendor', 'creator', 'publisher', 'company', 'employer', 'org', 'organization'],
-  ['url', 'link', 'href', 'permalink', 'detail', 'action', 'more', 'apply'],
-  ['image', 'img', 'photo', 'thumb', 'thumbnail', 'picture', 'avatar', 'cover', 'media'],
-  ['sku', 'code', 'id', 'ref', 'isbn', 'identifier', 'serial'],
-  ['location', 'city', 'country', 'region', 'address', 'place', 'remote'],
-];
-
-const SYNONYM_LOOKUP = new Map<string, Set<string>>();
-for (const group of TOKEN_SYNONYM_GROUPS) {
-  const groupSet = new Set(group);
-  for (const word of group) {
-    SYNONYM_LOOKUP.set(word, groupSet);
-  }
-}
-
-function expandTokensWithSynonyms(tokens: string[]): string[] {
-  const expanded = new Set<string>();
-  for (const tok of tokens) {
-    const low = tok.toLowerCase();
-    expanded.add(low);
-    const syns = SYNONYM_LOOKUP.get(low);
-    if (syns) {
-      for (const s of syns) expanded.add(s);
-    }
-  }
-  return Array.from(expanded);
-}
+const GENERIC_STRUCTURAL_TAG_TOKENS = new Set([
+  'td',
+  'th',
+  'tr',
+  'dd',
+  'dt',
+  'li',
+  'ul',
+  'ol',
+  'div',
+  'span',
+  'section',
+  'article',
+  'strong',
+  'em',
+  'small',
+  'mark',
+  'body',
+]);
 
 function deepClone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -140,35 +129,6 @@ function computeTagCompatibility(candTag: string, preferredTags: string[]): numb
     return 0.7;
   }
   return 0.25;
-}
-
-function computeLengthSimilarity(values: string[], fp: SemanticFingerprint): number {
-  if (values.length === 0 || fp.lengthAvg <= 0) return 0.5;
-  const avg = values.reduce((s, v) => s + v.length, 0) / values.length;
-  const ratio = Math.min(avg, fp.lengthAvg) / Math.max(avg, fp.lengthAvg);
-  const inBounds = avg >= fp.lengthMin * 0.5 && avg <= Math.max(fp.lengthMax * 2.0, fp.lengthMax + 40);
-  return inBounds ? Math.min(1, ratio * 0.8 + 0.2) : ratio * 0.7;
-}
-
-function computeSampleOverlap(values: string[], sampleValues: string[]): number {
-  if (values.length === 0 || sampleValues.length === 0) return 0;
-  const normalizedSamples = sampleValues.map((s) => s.toLowerCase().trim()).filter(Boolean);
-  const normalizedValues = values.map((v) => v.toLowerCase().trim()).filter(Boolean);
-
-  let exactMatches = 0;
-  for (const v of normalizedValues) {
-    if (normalizedSamples.includes(v)) {
-      exactMatches++;
-    }
-  }
-  if (exactMatches > 0) {
-    return Math.min(1, exactMatches / Math.min(normalizedSamples.length, normalizedValues.length));
-  }
-
-  const sampleWords = new Set(normalizedSamples.flatMap((s) => splitIdentifierTokens(s)));
-  const valWords = new Set(normalizedValues.flatMap((v) => splitIdentifierTokens(v)));
-  if (sampleWords.size === 0 || valWords.size === 0) return 0;
-  return jaccardSimilarity(Array.from(sampleWords), Array.from(valWords)) * 0.8;
 }
 
 function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string {
@@ -448,9 +408,23 @@ function scoreFieldCandidate(
   }
 
   const candTokens = extractElementTokens($, el);
+  const semanticCandTokens = candTokens.filter((t) => !GENERIC_STRUCTURAL_TAG_TOKENS.has(t));
   const fpRawTokens = Array.from(
     new Set([...fp.semanticTokens, ...splitIdentifierTokens(field.name)]),
   );
+  const semanticFpTokens = fpRawTokens.filter((t) => !GENERIC_STRUCTURAL_TAG_TOKENS.has(t));
+
+  const corroborated = hasFieldCorroboration({
+    valueType: field.valueType,
+    candTokens: semanticCandTokens,
+    fpTokens: semanticFpTokens,
+    values,
+    sampleValues: fp.sampleValues,
+  });
+  if (!corroborated) {
+    return 0;
+  }
+
   const exactTokenSim = jaccardSimilarity(candTokens, fpRawTokens);
   const expandedTokenSim = jaccardSimilarity(
     expandTokensWithSynonyms(candTokens),
@@ -458,7 +432,7 @@ function scoreFieldCandidate(
   );
   const tokenScore = Math.max(exactTokenSim, expandedTokenSim * 0.92);
 
-  const lengthScore = computeLengthSimilarity(values, fp);
+  const lengthScore = computeLengthSimilarity(values, fp, 0.5, 2.0);
 
   const candTag = getElementTag(el);
   let tagScore = computeTagCompatibility(candTag, fp.preferredTags);
@@ -468,7 +442,7 @@ function scoreFieldCandidate(
     tagScore *= 0.4;
   }
 
-  const sampleScore = computeSampleOverlap(values, fp.sampleValues);
+  const sampleScore = computeSampleOverlap(values, fp.sampleValues, 0.8);
   const candDepth = getRelativeDepth(el, rootEl);
   const depthScore = 1 / (1 + Math.abs(candDepth - fp.structuralDepth));
 

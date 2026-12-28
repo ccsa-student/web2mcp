@@ -162,11 +162,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     ) {
       setModel(PROVIDER_DEFAULTS[next].model);
     }
-    const isDefaultBaseUrl =
-      !baseUrl.trim() || Object.values(PROVIDER_DEFAULTS).some((d) => d.baseUrl === baseUrl.trim());
-    if (isDefaultBaseUrl) {
-      setBaseUrl(PROVIDER_DEFAULTS[next].baseUrl);
-    }
+    setBaseUrl(PROVIDER_DEFAULTS[next].baseUrl);
+    setApiKeyInput('');
+    setClearApiKey(false);
     if (next === 'openrouter' && prev !== 'openrouter') {
       setProviderOnlyInput(DEFAULT_OPENROUTER_PROVIDER_ONLY.join(', '));
       setAllowFallbacks(false);
@@ -183,7 +181,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         provider: LlmProviderName;
         enabled: boolean;
         model?: string;
-        baseUrl?: string;
+        baseUrl: string;
         timeoutMs: number;
         apiKey?: string;
         reasoningEnabled?: boolean;
@@ -193,7 +191,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         provider,
         enabled: provider === 'none' ? false : llmEnabled,
         model: model.trim() || undefined,
-        baseUrl: baseUrl.trim() || undefined,
+        baseUrl: baseUrl.trim(),
         timeoutMs: Math.max(1000, Number(llmTimeoutMs) || 20000),
       };
 
@@ -427,6 +425,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           type="button"
                           onClick={() => {
                             setModel(preset.model);
+                            setBaseUrl(PROVIDER_DEFAULTS.openrouter.baseUrl);
+                            setApiKeyInput('');
+                            setClearApiKey(false);
                             setProviderOnlyInput(preset.providerOnly.join(', '));
                             setAllowFallbacks(preset.allowFallbacks);
                           }}

@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import { createSiteMcpServer, type McpToolExecutor } from './mcpServerFactory.js';
@@ -9,10 +9,18 @@ export interface McpHttpRouterOptions {
   allowLocalhost?: boolean;
 }
 
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void> | void,
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
 export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
   const router = Router();
 
-  router.all('/:slug', async (req: Request, res: Response) => {
+  router.all('/:slug', asyncHandler(async (req: Request, res: Response) => {
     const slug = req.params.slug;
     const blueprint = await options.store.getSite(slug);
     if (!blueprint) {
@@ -77,7 +85,7 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
         });
       }
     }
-  });
+  }));
 
   return router;
 }

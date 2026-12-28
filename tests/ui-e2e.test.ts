@@ -246,7 +246,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.locator('#playground-tool-select').selectOption('fetch_catalog_api');
       await page.getByText('Direct JSON API').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: 'Invoke Tool' }).click();
-      await page.getByText('10 items').waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
       await saveShot(page, 'ui-v2-desktop-playground-json-api.png');
 
       await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
@@ -332,6 +332,29 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect(await allowFallbacksCheckbox.isChecked()).toBe(false);
       expect(await reasoningCheckbox.isChecked()).toBe(true);
       await saveShot(page, 'ui-v2-desktop-settings-openrouter-security.png');
+
+      await page.getByRole('button', { name: /Save Settings/i }).click();
+      await page.waitForTimeout(300);
+      const savedOr = (await (await fetch(`${baseUrl}/api/settings`)).json()) as {
+        llm: { provider: string; baseUrl?: string };
+      };
+      expect(savedOr.llm.provider).toBe('openrouter');
+      expect(savedOr.llm.baseUrl).toBe('https://openrouter.ai/api/v1');
+
+      await providerSelect.selectOption('openai');
+      const openaiBaseUrlInput = page.locator('form input[type="text"]').nth(1);
+      expect(await openaiBaseUrlInput.inputValue()).toBe('');
+      await page.getByRole('button', { name: /Save Settings/i }).click();
+      await page.waitForTimeout(300);
+      const savedOpenai = (await (await fetch(`${baseUrl}/api/settings`)).json()) as {
+        llm: { provider: string; baseUrl?: string };
+      };
+      expect(savedOpenai.llm.provider).toBe('openai');
+      expect(savedOpenai.llm.baseUrl).toBeUndefined();
+
+      await providerSelect.selectOption('none');
+      await page.getByRole('button', { name: /Save Settings/i }).click();
+      await page.waitForTimeout(200);
     } finally {
       await desktopCtx.close();
     }

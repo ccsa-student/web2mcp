@@ -8,7 +8,12 @@ import type {
   ValueType,
 } from '../../shared/types.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
-import { assertSafeUrl, fetchPage } from './fetcher.js';
+import {
+  assertSafeResolvedUrl,
+  fetchPage,
+  getSameOriginHeaders,
+  type DnsLookupFn,
+} from './fetcher.js';
 import { getRegexHintForType, inferValueType, matchesValueType } from './fingerprint.js';
 import { resolveJsonPath } from './structuredExtractor.js';
 
@@ -19,9 +24,11 @@ export interface JsonItemsArrayMatch {
 
 export interface DirectHttpProbeOptions {
   headers?: Record<string, string>;
+  siteOrigin?: string;
   allowLocalhost?: boolean;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupFn;
 }
 
 export interface DirectHttpProbeResult {
@@ -274,7 +281,10 @@ export async function probeCapturedApiDirectHttp(
   api: CapturedApiEndpoint,
   opts: DirectHttpProbeOptions = {},
 ): Promise<DirectHttpProbeResult> {
-  assertSafeUrl(api.url, { allowLocalhost: opts.allowLocalhost });
+  await assertSafeResolvedUrl(api.url, {
+    allowLocalhost: opts.allowLocalhost,
+    lookupImpl: opts.lookupImpl,
+  });
 
   if (api.method && api.method.toUpperCase() !== 'GET') {
     return {
@@ -284,13 +294,18 @@ export async function probeCapturedApiDirectHttp(
     };
   }
 
+  const effectiveHeaders = opts.siteOrigin
+    ? getSameOriginHeaders(api.url, opts.siteOrigin, opts.headers)
+    : opts.headers;
+
   const fetched = await fetchPage(api.url, {
     useHeadless: false,
-    headers: buildJsonAcceptHeaders(opts.headers),
+    headers: buildJsonAcceptHeaders(effectiveHeaders),
     allowLocalhost: opts.allowLocalhost,
     timeoutMs: opts.timeoutMs ?? 8000,
     maxRetries: 0,
     fetchImpl: opts.fetchImpl,
+    lookupImpl: opts.lookupImpl,
   });
 
   if (fetched.statusCode === 401 || fetched.statusCode === 403) {

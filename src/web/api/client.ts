@@ -292,16 +292,6 @@ export function buildCurlSnippet(
   skipHealing = false,
 ): string {
   const origin = window.location.origin.replace(/\/+$/, '');
-  if (!skipHealing && tool.method === 'GET') {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null && v !== '') {
-        qs.set(k, String(v));
-      }
-    }
-    const queryStr = qs.toString();
-    return `curl -sS "${origin}/api/v1/${encodeURIComponent(slug)}/${encodeURIComponent(tool.name)}${queryStr ? `?${queryStr}` : ''}"`;
-  }
   const body = JSON.stringify({ params, ...(skipHealing ? { skipHealing: true } : {}) }, null, 2);
   return `curl -sS -X POST "${origin}/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(tool.name)}/invoke" \\\n  -H "Content-Type: application/json" \\\n  -d '${body.replace(/'/g, "'\\''")}'`;
 }

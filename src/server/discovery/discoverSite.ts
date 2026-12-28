@@ -8,7 +8,12 @@ import {
   promoteCapturedApiToTool,
 } from './apiPromoter.js';
 import { analyzeDomForTools, buildDetailTool } from './domAnalyzer.js';
-import { fetchPage, getHeadlessEnvironmentStatus, type FetchOptions } from './fetcher.js';
+import {
+  fetchPage,
+  getHeadlessEnvironmentStatus,
+  getSameOriginHeaders,
+  type FetchOptions,
+} from './fetcher.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
@@ -100,6 +105,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     useHeadless: explicitUseHeadless === true,
     headlessAdapter: options.headlessAdapter,
     fetchImpl: options.fetchImpl,
+    lookupImpl: options.lookupImpl,
   });
 
   if (!fetched.ok) {
@@ -127,6 +133,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         useHeadless: true,
         headlessAdapter: options.headlessAdapter,
         fetchImpl: options.fetchImpl,
+        lookupImpl: options.lookupImpl,
       });
       if (headlessFetched.ok && headlessFetched.renderedWithHeadless) {
         fetched = headlessFetched;
@@ -150,11 +157,12 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         const detailFetch = await fetchPage(tool.urlTemplate, {
           timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
           maxRetries: 0,
-          headers: options.headers,
+          headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers),
           allowLocalhost: options.allowLocalhost,
           useHeadless: Boolean(fetched.renderedWithHeadless),
           headlessAdapter: options.headlessAdapter,
           fetchImpl: options.fetchImpl,
+          lookupImpl: options.lookupImpl,
         });
         if (detailFetch.ok && detailFetch.html.length > 0) {
           const $detail = cheerio.load(detailFetch.html);
@@ -210,10 +218,12 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
 
       try {
         const probe = await probeCapturedApiDirectHttp(api, {
-          headers: options.headers,
+          headers: getSameOriginHeaders(api.url, parsedUrl.origin, options.headers),
+          siteOrigin: parsedUrl.origin,
           allowLocalhost: options.allowLocalhost,
           timeoutMs: probeTimeout,
           fetchImpl: options.fetchImpl,
+          lookupImpl: options.lookupImpl,
         });
         api.directHttpVerified = probe.ok;
         api.directHttpStatus = probe.statusCode;
@@ -242,10 +252,12 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
       const targetApi = capturedApis[bestVerifiedIndex];
       try {
         const promoted = await promoteCapturedApiToTool(targetApi, {
-          headers: options.headers,
+          headers: getSameOriginHeaders(targetApi.url, parsedUrl.origin, options.headers),
+          siteOrigin: parsedUrl.origin,
           allowLocalhost: options.allowLocalhost,
           timeoutMs: probeTimeout,
           fetchImpl: options.fetchImpl,
+          lookupImpl: options.lookupImpl,
           existingToolNames: tools.map((t) => t.name),
         });
         capturedApis[bestVerifiedIndex] = promoted.updatedApi;

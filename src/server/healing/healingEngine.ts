@@ -19,7 +19,14 @@ import type {
   ValidationResult,
 } from '../../shared/types.js';
 import { detectPaginationSelector } from '../discovery/domAnalyzer.js';
-import { assertSafeUrl, fetchPage, UnsafeUrlError, type FetchOptions } from '../discovery/fetcher.js';
+import {
+  assertSafeUrl,
+  fetchPage,
+  getSameOriginHeaders,
+  UnsafeUrlError,
+  type DnsLookupFn,
+  type FetchOptions,
+} from '../discovery/fetcher.js';
 import { extractStructuredData } from '../discovery/structuredExtractor.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import {
@@ -227,18 +234,57 @@ function preserveOrHealPagination($: CheerioAPI, originalTool: ToolSpec, repaire
   }
 }
 
+const PAGINATION_AND_SORT_PARAMS = new Set([
+  'limit',
+  'offset',
+  'page',
+  'per_page',
+  'perPage',
+  'maxPages',
+  'cursor',
+  'sort',
+  'order',
+]);
+
+function hasCustomUrlOverride(tool: ToolSpec, params: Record<string, unknown>): boolean {
+  return tool.params.some((param) => {
+    if (param.in !== 'url') return false;
+    const raw = params[param.name];
+    if (typeof raw !== 'string' || raw.trim() === '') return false;
+    return raw.trim() !== tool.urlTemplate.trim();
+  });
+}
+
 function hasActiveSearchFilter(tool: ToolSpec, params: Record<string, unknown>): boolean {
-  if (tool.kind !== 'search') return false;
+  if (tool.kind !== 'search' && tool.sourceMode !== 'json_api') return false;
   const directQuery = params.query ?? params.q ?? params.search;
   if (typeof directQuery === 'string' && directQuery.trim().length > 0) {
     return true;
   }
   for (const param of tool.params) {
-    if (param.type !== 'string') continue;
     if (param.in !== 'query' && param.in !== 'filter') continue;
+    if (PAGINATION_AND_SORT_PARAMS.has(param.name)) continue;
     const val = params[param.name];
     if (typeof val === 'string' && val.trim().length > 0) {
       return true;
+    }
+    if (tool.sourceMode === 'json_api' && (typeof val === 'number' || typeof val === 'boolean')) {
+      return true;
+    }
+  }
+  if (tool.sourceMode === 'json_api') {
+    for (const [key, val] of Object.entries(params)) {
+      if (PAGINATION_AND_SORT_PARAMS.has(key)) continue;
+      if (key === 'url') continue;
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return true;
+      }
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        return true;
+      }
+      if (typeof val === 'boolean') {
+        return true;
+      }
     }
   }
   return false;
@@ -352,19 +398,40 @@ export async function healToolOnHtml(
 
   if (repairedTool && winningTier) {
     preserveOrHealPagination($, tool, repairedTool, url);
-    const nextVersion = blueprint.version + 1;
-    const updatedBlueprint = deepClone(blueprint);
-    const toolIdx = updatedBlueprint.tools.findIndex((t) => t.name === tool.name);
     repairedTool.lastVerifiedAt = now;
+
+    let fromVersion = blueprint.version;
+    let toVersion = blueprint.version + 1;
+    let updatedBlueprint = deepClone(blueprint);
+    const toolIdx = updatedBlueprint.tools.findIndex((t) => t.name === tool.name);
     if (toolIdx >= 0) {
       updatedBlueprint.tools[toolIdx] = repairedTool;
     }
-    updatedBlueprint.version = nextVersion;
+    updatedBlueprint.version = toVersion;
     updatedBlueprint.status = 'healed';
     updatedBlueprint.lastHealedAt = now;
     updatedBlueprint.lastCheckedAt = now;
     updatedBlueprint.updatedAt = now;
     delete updatedBlueprint.lastError;
+
+    const healReason = `Auto-healed "${tool.name}" via Tier ${winningTier} (${winningDiffs.length} selector update(s))`;
+    if (store) {
+      const atomicRes = await store.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
+        tool: repairedTool!,
+        status: 'healed',
+        lastHealedAt: now,
+        lastCheckedAt: now,
+        clearLastError: true,
+        reason: healReason,
+        source: tierToRevisionSource(winningTier!),
+        healEventId: eventId,
+      }));
+      if (atomicRes) {
+        updatedBlueprint = atomicRes.blueprint;
+        fromVersion = atomicRes.fromVersion;
+        toVersion = atomicRes.toVersion;
+      }
+    }
 
     const healEvent: HealEvent = {
       id: eventId,
@@ -374,8 +441,8 @@ export async function healToolOnHtml(
       status: 'healed',
       winningTier,
       confidence: winningConfidence,
-      fromVersion: blueprint.version,
-      toVersion: nextVersion,
+      fromVersion,
+      toVersion,
       triggerReason,
       diffs: winningDiffs,
       attempts,
@@ -384,12 +451,6 @@ export async function healToolOnHtml(
     };
 
     if (store) {
-      await store.saveSite(updatedBlueprint, {
-        reason: `Auto-healed "${tool.name}" via Tier ${winningTier} (${winningDiffs.length} selector update(s))`,
-        source: tierToRevisionSource(winningTier),
-        healEventId: eventId,
-        createRevision: true,
-      });
       await store.appendHealEvent(healEvent);
     }
 
@@ -446,6 +507,7 @@ export interface HealJsonToolDirectOptions {
   timeoutMs?: number;
   headlessAdapter?: FetchOptions['headlessAdapter'];
   fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupFn;
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
 }
@@ -497,6 +559,7 @@ export async function healToolOnJson(
       timeoutMs: options.timeoutMs,
       headlessAdapter: options.headlessAdapter,
       fetchImpl: options.fetchImpl,
+      lookupImpl: options.lookupImpl,
     });
     attempts.push(tier25.attempt);
     if (tier25.capturedApis && tier25.capturedApis.length > 0) {
@@ -558,10 +621,12 @@ export async function healToolOnJson(
   const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
 
   if (repairedTool && winningTier) {
-    const nextVersion = blueprint.version + 1;
-    const updatedBlueprint = deepClone(blueprint);
-    const toolIdx = updatedBlueprint.tools.findIndex((t) => t.name === tool.name);
     repairedTool.lastVerifiedAt = now;
+
+    let fromVersion = blueprint.version;
+    let toVersion = blueprint.version + 1;
+    let updatedBlueprint = deepClone(blueprint);
+    const toolIdx = updatedBlueprint.tools.findIndex((t) => t.name === tool.name);
     if (toolIdx >= 0) {
       updatedBlueprint.tools[toolIdx] = repairedTool;
     }
@@ -570,12 +635,33 @@ export async function healToolOnJson(
       mergeCapturedApis(mergedApis, rediscoveredApis);
       updatedBlueprint.capturedApis = mergedApis;
     }
-    updatedBlueprint.version = nextVersion;
+    updatedBlueprint.version = toVersion;
     updatedBlueprint.status = 'healed';
     updatedBlueprint.lastHealedAt = now;
     updatedBlueprint.lastCheckedAt = now;
     updatedBlueprint.updatedAt = now;
     delete updatedBlueprint.lastError;
+
+    const label = isEndpointGone ? 'Tier 2.5 endpoint rediscovery' : `Tier ${winningTier}`;
+    const healReason = `Auto-healed JSON API "${tool.name}" via ${label} (${winningDiffs.length} update(s))`;
+    if (store) {
+      const atomicRes = await store.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
+        tool: repairedTool!,
+        capturedApis: rediscoveredApis,
+        status: 'healed',
+        lastHealedAt: now,
+        lastCheckedAt: now,
+        clearLastError: true,
+        reason: healReason,
+        source: tierToRevisionSource(winningTier!),
+        healEventId: eventId,
+      }));
+      if (atomicRes) {
+        updatedBlueprint = atomicRes.blueprint;
+        fromVersion = atomicRes.fromVersion;
+        toVersion = atomicRes.toVersion;
+      }
+    }
 
     const healEvent: HealEvent = {
       id: eventId,
@@ -585,8 +671,8 @@ export async function healToolOnJson(
       status: 'healed',
       winningTier,
       confidence: winningConfidence,
-      fromVersion: blueprint.version,
-      toVersion: nextVersion,
+      fromVersion,
+      toVersion,
       triggerReason,
       diffs: winningDiffs,
       attempts,
@@ -595,13 +681,6 @@ export async function healToolOnJson(
     };
 
     if (store) {
-      const label = isEndpointGone ? 'Tier 2.5 endpoint rediscovery' : `Tier ${winningTier}`;
-      await store.saveSite(updatedBlueprint, {
-        reason: `Auto-healed JSON API "${tool.name}" via ${label} (${winningDiffs.length} update(s))`,
-        source: tierToRevisionSource(winningTier),
-        healEventId: eventId,
-        createRevision: true,
-      });
       await store.appendHealEvent(healEvent);
     }
 
@@ -664,10 +743,14 @@ async function executeJsonApiTool(
     timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 12000,
     maxRetries: options.fetchOptions?.maxRetries ?? settings?.maxRetries ?? 2,
     retryDelayMs: options.fetchOptions?.retryDelayMs,
-    headers: buildJsonRequestHeaders(blueprint.headers, options.fetchOptions?.headers),
+    headers: buildJsonRequestHeaders(
+      getSameOriginHeaders(targetUrl, blueprint.origin, blueprint.headers),
+      options.fetchOptions?.headers,
+    ),
     allowLocalhost,
     useHeadless: false,
     fetchImpl: options.fetchOptions?.fetchImpl,
+    lookupImpl: options.fetchOptions?.lookupImpl,
   };
 
   let fetched;
@@ -713,12 +796,13 @@ async function executeJsonApiTool(
         store: persistStore,
         allowLocalhost,
         headers: {
-          ...(blueprint.headers ?? {}),
+          ...(getSameOriginHeaders(blueprint.url, blueprint.origin, blueprint.headers) ?? {}),
           ...(options.fetchOptions?.headers ?? {}),
         },
         timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 15000,
         headlessAdapter: options.fetchOptions?.headlessAdapter,
         fetchImpl: options.fetchOptions?.fetchImpl,
+        lookupImpl: options.fetchOptions?.lookupImpl,
         llmConfig: options.llmConfig ?? settings?.llm,
         llmFetchImpl: options.llmFetchImpl,
       });
@@ -951,12 +1035,13 @@ async function executeJsonApiTool(
     store: persistStore,
     allowLocalhost,
     headers: {
-      ...(blueprint.headers ?? {}),
+      ...(getSameOriginHeaders(blueprint.url, blueprint.origin, blueprint.headers) ?? {}),
       ...(options.fetchOptions?.headers ?? {}),
     },
     timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 12000,
     headlessAdapter: options.fetchOptions?.headlessAdapter,
     fetchImpl: options.fetchOptions?.fetchImpl,
+    lookupImpl: options.fetchOptions?.lookupImpl,
     llmConfig: options.llmConfig ?? settings?.llm,
     llmFetchImpl: options.llmFetchImpl,
   });
@@ -1021,10 +1106,11 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
   const startedAt = Date.now();
   const { blueprint, toolName, params = {}, store } = options;
   const autoHeal = options.skipHealing ? false : (options.autoHeal ?? true);
-  const persistStore = options.dryRun ? undefined : store;
   const now = new Date().toISOString();
 
   const tool = blueprint.tools.find((t) => t.name === toolName);
+  const isCustomUrl = tool ? hasCustomUrlOverride(tool, params) : false;
+  const persistStore = options.dryRun || isCustomUrl ? undefined : store;
   if (!tool) {
     return {
       ok: false,
@@ -1076,13 +1162,14 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     maxRetries: options.fetchOptions?.maxRetries ?? settings?.maxRetries ?? 2,
     retryDelayMs: options.fetchOptions?.retryDelayMs,
     headers: {
-      ...(blueprint.headers ?? {}),
+      ...(getSameOriginHeaders(targetUrl, blueprint.origin, blueprint.headers) ?? {}),
       ...(options.fetchOptions?.headers ?? {}),
     },
     allowLocalhost,
     useHeadless,
     headlessAdapter: options.fetchOptions?.headlessAdapter,
     fetchImpl: options.fetchOptions?.fetchImpl,
+    lookupImpl: options.fetchOptions?.lookupImpl,
   };
 
   let fetched;
@@ -1225,6 +1312,10 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       try {
         nextFetched = await fetchPage(nextUrl, {
           ...baseFetchOptions,
+          headers: {
+            ...(getSameOriginHeaders(nextUrl, blueprint.origin, blueprint.headers) ?? {}),
+            ...(options.fetchOptions?.headers ?? {}),
+          },
           maxRetries: Math.min(baseFetchOptions.maxRetries ?? 1, 1),
         });
       } catch {

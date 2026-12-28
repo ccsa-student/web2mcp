@@ -86,6 +86,66 @@ function hasAnyNonEmptyObjectArray(payload: unknown, depth = 0, visited = new Se
   return false;
 }
 
+export function isExplicitMaintenanceJson(payloadOrText: unknown): boolean {
+  let payload: unknown = payloadOrText;
+  if (typeof payloadOrText === 'string') {
+    const trimmed = payloadOrText.trim();
+    if (!trimmed) return true;
+    try {
+      payload = JSON.parse(trimmed) as unknown;
+    } catch {
+      return true;
+    }
+  }
+
+  if (payload === null || payload === undefined || typeof payload !== 'object') {
+    return true;
+  }
+
+  if (Array.isArray(payload)) {
+    return false;
+  }
+
+  const obj = payload as Record<string, unknown>;
+  if (obj.maintenance === true || obj.offline === true || obj.unavailable === true) {
+    return true;
+  }
+
+  for (const key of ['status', 'state', 'message', 'error', 'detail', 'notice']) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      if (
+        /\bmaintenance\b|\bunavailable\b|\boffline\b|\bdown\b/i.test(val) ||
+        MAINTENANCE_PATTERNS.some((re) => re.test(val))
+      ) {
+        if (!hasAnyNonEmptyObjectArray(payload)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function hasEmptyArrayAtItemsPath(
+  payloadOrText: unknown,
+  itemsJsonPath: string | undefined,
+): boolean {
+  let payload: unknown = payloadOrText;
+  if (typeof payloadOrText === 'string') {
+    const trimmed = payloadOrText.trim();
+    if (!trimmed) return false;
+    try {
+      payload = JSON.parse(trimmed) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  const resolved = resolveJsonPathWithRoot(payload, itemsJsonPath ?? '$');
+  return Array.isArray(resolved) && resolved.length === 0;
+}
+
 export function isLikelyEmptyOrMaintenanceJson(payloadOrText: unknown): boolean {
   let payload: unknown = payloadOrText;
   if (typeof payloadOrText === 'string') {
@@ -106,23 +166,8 @@ export function isLikelyEmptyOrMaintenanceJson(payloadOrText: unknown): boolean 
     return payload.length === 0 || !payload.some((item) => isPlainJsonObject(item) && Object.keys(item).length > 0);
   }
 
-  const obj = payload as Record<string, unknown>;
-  if (obj.maintenance === true || obj.offline === true || obj.unavailable === true) {
+  if (isExplicitMaintenanceJson(payload)) {
     return true;
-  }
-
-  for (const key of ['status', 'state', 'message', 'error', 'detail', 'notice']) {
-    const val = obj[key];
-    if (typeof val === 'string') {
-      if (
-        /\bmaintenance\b|\bunavailable\b|\boffline\b|\bdown\b/i.test(val) ||
-        MAINTENANCE_PATTERNS.some((re) => re.test(val))
-      ) {
-        if (!hasAnyNonEmptyObjectArray(payload)) {
-          return true;
-        }
-      }
-    }
   }
 
   return !hasAnyNonEmptyObjectArray(payload);
@@ -554,6 +599,22 @@ export function validateExtraction(
   const minItems = tool.kind === 'detail' ? 1 : (tool.minItems ?? 1);
 
   if (items.length < minItems) {
+    if (
+      tool.sourceMode === 'json_api' &&
+      items.length === 0 &&
+      options.allowEmptySearch &&
+      !isExplicitMaintenanceJson(html) &&
+      hasEmptyArrayAtItemsPath(html, tool.itemsJsonPath)
+    ) {
+      return {
+        valid: true,
+        failureKind: 'none',
+        itemCount: 0,
+        requiredCoverage: 1,
+        typeAccuracy: 1,
+        issues: [],
+      };
+    }
     const emptyPage =
       tool.sourceMode === 'json_api'
         ? isLikelyEmptyOrMaintenanceJson(html)

@@ -3,7 +3,6 @@ import type {
   FieldRecipe,
   HealAttempt,
   SelectorDiff,
-  SemanticFingerprint,
   ToolSpec,
   ValidationResult,
   ValueType,
@@ -12,7 +11,7 @@ import {
   findAllJsonObjectArrays,
   probeCapturedApiDirectHttp,
 } from '../discovery/apiPromoter.js';
-import type { HeadlessAdapter } from '../discovery/fetcher.js';
+import { getSameOriginHeaders, type DnsLookupFn, type HeadlessAdapter } from '../discovery/fetcher.js';
 import {
   detectHeadlessEnvironment,
   fetchWithHeadlessBrowser,
@@ -29,6 +28,12 @@ import {
   validateExtraction,
 } from './contractValidator.js';
 import { splitIdentifierTokens } from './selectorUtils.js';
+import {
+  computeLengthSimilarity,
+  computeSampleOverlap,
+  expandTokensWithSynonyms,
+  hasFieldCorroboration,
+} from './sharedScoring.js';
 import {
   callLlmChatTurn,
   resolveEffectiveLlmConfig,
@@ -54,6 +59,7 @@ export interface Tier25RediscoveryOptions {
   timeoutMs?: number;
   headlessAdapter?: HeadlessAdapter;
   fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupFn;
 }
 
 export interface Tier25RediscoveryResult extends JsonHealTierResult {
@@ -108,134 +114,6 @@ const COMMON_ITEMS_PATHS = [
   'response.results',
 ];
 
-const JSON_TOKEN_SYNONYM_GROUPS: string[][] = [
-  [
-    'title',
-    'headline',
-    'name',
-    'heading',
-    'label',
-    'subject',
-    'product',
-    'item',
-    'role',
-    'position',
-    'job',
-    'model',
-    'book',
-  ],
-  [
-    'price',
-    'unit_price',
-    'unitprice',
-    'cost',
-    'amount',
-    'amt',
-    'fee',
-    'rate',
-    'pricing',
-    'msrp',
-    'salary',
-    'comp',
-    'compensation',
-    'pay',
-    'usd',
-    'eur',
-    'gbp',
-  ],
-  [
-    'category',
-    'group',
-    'sector',
-    'department',
-    'dept',
-    'genre',
-    'section',
-    'topic',
-    'kind',
-    'type',
-    'tag',
-    'tags',
-    'segment',
-    'division',
-    'skills',
-  ],
-  ['rating', 'stars', 'score', 'rank', 'grade', 'review', 'reviews'],
-  [
-    'url',
-    'link',
-    'href',
-    'permalink',
-    'uri',
-    'path',
-    'detail',
-    'more',
-    'apply',
-  ],
-  [
-    'description',
-    'summary',
-    'blurb',
-    'desc',
-    'excerpt',
-    'details',
-    'body',
-    'copy',
-    'text',
-    'bio',
-    'snippet',
-    'overview',
-    'notes',
-  ],
-  [
-    'image',
-    'img',
-    'photo',
-    'thumb',
-    'thumbnail',
-    'picture',
-    'avatar',
-    'cover',
-    'media',
-  ],
-  ['stock', 'status', 'availability', 'inventory', 'available', 'state', 'badge'],
-  [
-    'date',
-    'time',
-    'published',
-    'updated',
-    'created',
-    'posted',
-    'timestamp',
-    'when',
-  ],
-  [
-    'author',
-    'byline',
-    'writer',
-    'seller',
-    'brand',
-    'vendor',
-    'creator',
-    'publisher',
-    'company',
-    'employer',
-    'org',
-    'organization',
-    'manufacturer',
-  ],
-  ['sku', 'code', 'id', 'ref', 'isbn', 'identifier', 'serial'],
-  ['location', 'city', 'country', 'region', 'address', 'place', 'remote', 'office'],
-];
-
-const JSON_SYNONYM_LOOKUP = new Map<string, Set<string>>();
-for (const group of JSON_TOKEN_SYNONYM_GROUPS) {
-  const groupSet = new Set(group);
-  for (const word of group) {
-    JSON_SYNONYM_LOOKUP.set(word, groupSet);
-  }
-}
-
 function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -252,19 +130,6 @@ function resolvePathAllowingRoot(source: unknown, pathExpr: string): unknown {
   const cleaned = trimmed.replace(/^\$\.?/, '');
   if (!cleaned) return source;
   return resolveJsonPath(source, cleaned);
-}
-
-function expandJsonTokens(tokens: string[]): string[] {
-  const expanded = new Set<string>();
-  for (const tok of tokens) {
-    const low = tok.toLowerCase();
-    expanded.add(low);
-    const syns = JSON_SYNONYM_LOOKUP.get(low);
-    if (syns) {
-      for (const s of syns) expanded.add(s);
-    }
-  }
-  return Array.from(expanded);
 }
 
 function extractKeyTokens(pathExpr: string): string[] {
@@ -287,36 +152,6 @@ function matchesJsonValueType(strVal: string, valueType: ValueType): boolean {
     return true;
   }
   return false;
-}
-
-function computeLengthSimilarity(values: string[], fp: SemanticFingerprint): number {
-  if (values.length === 0 || fp.lengthAvg <= 0) return 0.5;
-  const avg = values.reduce((sum, v) => sum + v.length, 0) / values.length;
-  const ratio = Math.min(avg, fp.lengthAvg) / Math.max(avg, fp.lengthAvg);
-  const inBounds =
-    avg >= fp.lengthMin * 0.45 && avg <= Math.max(fp.lengthMax * 2.2, fp.lengthMax + 40);
-  return inBounds ? Math.min(1, ratio * 0.8 + 0.2) : ratio * 0.7;
-}
-
-function computeSampleSimilarity(values: string[], sampleValues: string[]): number {
-  if (values.length === 0 || sampleValues.length === 0) return 0;
-  const normSamples = sampleValues.map((s) => s.toLowerCase().trim()).filter(Boolean);
-  const normValues = values.map((v) => v.toLowerCase().trim()).filter(Boolean);
-
-  let exactMatches = 0;
-  for (const val of normValues) {
-    if (normSamples.includes(val)) {
-      exactMatches++;
-    }
-  }
-  if (exactMatches > 0) {
-    return Math.min(1, exactMatches / Math.min(normSamples.length, normValues.length));
-  }
-
-  const sampleWords = new Set(normSamples.flatMap((s) => splitIdentifierTokens(s)));
-  const valueWords = new Set(normValues.flatMap((v) => splitIdentifierTokens(v)));
-  if (sampleWords.size === 0 || valueWords.size === 0) return 0;
-  return jaccardSimilarity(Array.from(sampleWords), Array.from(valueWords)) * 0.85;
 }
 
 function collectLeafCandidates(items: Record<string, unknown>[]): JsonLeafCandidate[] {
@@ -447,15 +282,26 @@ function scoreJsonLeafCandidate(field: FieldRecipe, cand: JsonLeafCandidate): nu
     }
   }
 
+  const corroborated = hasFieldCorroboration({
+    valueType: field.valueType,
+    candTokens: cand.tokens,
+    fpTokens,
+    values: cand.values,
+    sampleValues: fp.sampleValues,
+  });
+  if (!corroborated) {
+    return 0;
+  }
+
   const exactTokenSim = jaccardSimilarity(cand.tokens, fpTokens);
   const expandedTokenSim = jaccardSimilarity(
-    expandJsonTokens(cand.tokens),
-    expandJsonTokens(fpTokens),
+    expandTokensWithSynonyms(cand.tokens),
+    expandTokensWithSynonyms(fpTokens),
   );
   const tokenScore = Math.max(exactTokenSim, expandedTokenSim * 0.94);
 
-  const lengthScore = computeLengthSimilarity(cand.values, fp);
-  const sampleScore = computeSampleSimilarity(cand.values, fp.sampleValues);
+  const lengthScore = computeLengthSimilarity(cand.values, fp, 0.45, 2.2);
+  const sampleScore = computeSampleOverlap(cand.values, fp.sampleValues, 0.85);
 
   const baseScore =
     typeScore * 0.34 + tokenScore * 0.36 + lengthScore * 0.14 + sampleScore * 0.16 + regexBonus;
@@ -843,6 +689,7 @@ export async function runTier25EndpointRediscovery(
         timeoutMs,
         headers: options.headers,
         allowLocalhost: options.allowLocalhost,
+        lookupImpl: options.lookupImpl,
       });
       capturedApis = res.capturedApis;
     }
@@ -890,14 +737,26 @@ export async function runTier25EndpointRediscovery(
       }
     | undefined;
 
+  let siteOrigin: string | undefined;
+  try {
+    siteOrigin = new URL(siteUrl).origin;
+  } catch {
+    siteOrigin = undefined;
+  }
+
   for (const endpoint of getEndpoints) {
     let probe;
     try {
+      const endpointHeaders = siteOrigin
+        ? getSameOriginHeaders(endpoint.url, siteOrigin, options.headers)
+        : undefined;
       probe = await probeCapturedApiDirectHttp(endpoint, {
-        headers: options.headers,
+        headers: endpointHeaders,
+        siteOrigin,
         allowLocalhost: options.allowLocalhost,
         timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
         fetchImpl: options.fetchImpl,
+        lookupImpl: options.lookupImpl,
       });
     } catch {
       continue;
