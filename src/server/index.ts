@@ -1,6 +1,9 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { assertSafeBindConfig } from './middleware/security.js';
+import { loadDotEnv } from './store/envLoader.js';
+
+loadDotEnv();
 
 const PORT = Number.parseInt(process.env.PORT ?? '4321', 10);
 const HOST = process.env.HOST ?? '127.0.0.1';

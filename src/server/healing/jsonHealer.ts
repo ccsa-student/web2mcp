@@ -30,8 +30,10 @@ import {
 } from './contractValidator.js';
 import { splitIdentifierTokens } from './selectorUtils.js';
 import {
-  callLlmProvider,
+  callLlmChatTurn,
   resolveEffectiveLlmConfig,
+  type LlmChatMessage,
+  type LlmChatTurnResult,
   type Tier3Options,
 } from './tier3LlmHealer.js';
 
@@ -1090,6 +1092,137 @@ function buildJsonRepairPrompt(tool: ToolSpec, compactJsonSample: string): strin
   ].join('\n');
 }
 
+type JsonProposalEvaluation =
+  | {
+      kind: 'ok';
+      candidateTool: ToolSpec;
+      diffs: SelectorDiff[];
+      validation: ValidationResult;
+      confidence: number;
+    }
+  | {
+      kind: 'declined';
+      reason: string;
+    }
+  | {
+      kind: 'parse_error';
+      reason: string;
+    }
+  | {
+      kind: 'no_changes';
+      reason: string;
+    }
+  | {
+      kind: 'validation_failed';
+      diffs: SelectorDiff[];
+      validation: ValidationResult;
+      reason: string;
+    };
+
+function evaluateJsonProposal(
+  rawResponse: string,
+  tool: ToolSpec,
+  jsonPayload: unknown,
+  rawJsonText: string,
+  baseUrl: string,
+): JsonProposalEvaluation {
+  const proposal = extractJsonProposalFromText(rawResponse);
+  if (!proposal || !Array.isArray(proposal.fields) || proposal.fields.length === 0) {
+    if (proposal && Array.isArray(proposal.fields) && proposal.fields.length === 0 && proposal.reasoning) {
+      return {
+        kind: 'declined',
+        reason: `LLM declined JSON repair: ${proposal.reasoning}`,
+      };
+    }
+    return {
+      kind: 'parse_error',
+      reason: 'LLM returned invalid or empty JSON schema repair proposal',
+    };
+  }
+
+  const candidateTool = deepClone(tool);
+  if (typeof proposal.itemsJsonPath === 'string' && proposal.itemsJsonPath.trim().length > 0) {
+    candidateTool.itemsJsonPath = proposal.itemsJsonPath.trim();
+  }
+
+  for (const proposedField of proposal.fields) {
+    if (!proposedField?.name || !proposedField?.jsonPath) continue;
+    const idx = candidateTool.fields.findIndex((f) => f.name === proposedField.name);
+    if (idx < 0) continue;
+
+    const existing = candidateTool.fields[idx];
+    const nextPath = proposedField.jsonPath.trim();
+    const prevPath = existing.jsonPath || existing.selector;
+    const nextFallbacks =
+      prevPath && prevPath !== nextPath
+        ? Array.from(new Set([prevPath, ...existing.fallbackSelectors])).slice(0, 5)
+        : [...existing.fallbackSelectors];
+
+    candidateTool.fields[idx] = {
+      ...existing,
+      strategy: 'json_api',
+      jsonPath: nextPath,
+      selector: nextPath,
+      fallbackSelectors: nextFallbacks,
+    };
+  }
+
+  const diffs = computeJsonToolDiffs(tool, candidateTool);
+  if (diffs.length === 0) {
+    return {
+      kind: 'no_changes',
+      reason: 'LLM proposal did not modify any broken JSON paths',
+    };
+  }
+
+  const extraction = extractJsonToolData(jsonPayload, candidateTool, baseUrl, {});
+  const validation = validateExtraction(candidateTool, extraction, rawJsonText);
+
+  if (!validation.valid) {
+    return {
+      kind: 'validation_failed',
+      diffs,
+      validation,
+      reason: `LLM JSON proposal rejected by contract validator: ${validation.issues.join('; ')}`,
+    };
+  }
+
+  const reportedConfidence =
+    typeof proposal.confidence === 'number' && proposal.confidence > 0 && proposal.confidence <= 1
+      ? proposal.confidence
+      : 0.82;
+  const confidence = Math.min(
+    0.95,
+    Math.round(
+      (reportedConfidence * 0.5 + validation.requiredCoverage * 0.3 + validation.typeAccuracy * 0.2) *
+        1000,
+    ) / 1000,
+  );
+
+  return {
+    kind: 'ok',
+    candidateTool,
+    diffs,
+    validation,
+    confidence,
+  };
+}
+
+function buildJsonRefinementMessage(
+  evaluation: Exclude<JsonProposalEvaluation, { kind: 'ok' }>,
+): string {
+  const details =
+    evaluation.kind === 'validation_failed'
+      ? `Dry-run validation failed (${evaluation.validation.failureKind}): ${evaluation.validation.issues.join('; ')}`
+      : evaluation.reason;
+  return [
+    'Your previous JSON schema repair proposal failed verification:',
+    details,
+    'Please fix the JSON paths and return ONLY valid STRICT JSON matching:',
+    '{"itemsJsonPath": string, "fields": [{"name": string, "jsonPath": string}], "confidence": number, "reasoning": string}',
+  ].join('\n');
+}
+
 export async function runTier3JsonLlmHealer(
   jsonPayload: unknown,
   tool: ToolSpec,
@@ -1150,15 +1283,15 @@ export async function runTier3JsonLlmHealer(
   const compactSample = buildCompactJsonSample(jsonPayload, 4500);
   const prompt = buildJsonRepairPrompt(tool, compactSample);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const rawJsonText = JSON.stringify(jsonPayload);
+  const messages: LlmChatMessage[] = [
+    { role: 'system', content: 'Return strict JSON schema repair proposals only.' },
+    { role: 'user', content: prompt },
+  ];
 
-  let rawResponse: string;
+  let turn1: LlmChatTurnResult;
   try {
-    rawResponse = await callLlmProvider(
-      llmConfig,
-      prompt,
-      fetchImpl,
-      'Return strict JSON schema repair proposals only.',
-    );
+    turn1 = await callLlmChatTurn(llmConfig, messages, fetchImpl);
   } catch (err) {
     return {
       succeeded: false,
@@ -1175,8 +1308,28 @@ export async function runTier3JsonLlmHealer(
     };
   }
 
-  const proposal = extractJsonProposalFromText(rawResponse);
-  if (!proposal || !Array.isArray(proposal.fields) || proposal.fields.length === 0) {
+  const eval1 = evaluateJsonProposal(turn1.content, tool, jsonPayload, rawJsonText, baseUrl);
+  if (eval1.kind === 'ok') {
+    return {
+      succeeded: true,
+      repairedTool: eval1.candidateTool,
+      diffs: eval1.diffs,
+      validation: eval1.validation,
+      confidence: eval1.confidence,
+      attempt: {
+        tier: 3,
+        strategyName: `llm_json_${llmConfig.provider}`,
+        succeeded: true,
+        confidence: eval1.confidence,
+        durationMs: Date.now() - startedAt,
+        reason: `LLM (${llmConfig.provider}) healed ${eval1.diffs.length} JSON path(s) and passed dry-run validation`,
+        diffs: eval1.diffs,
+        validationSummary: eval1.validation,
+      },
+    };
+  }
+
+  if (eval1.kind === 'declined') {
     return {
       succeeded: false,
       diffs: [],
@@ -1187,66 +1340,35 @@ export async function runTier3JsonLlmHealer(
         succeeded: false,
         confidence: 0,
         durationMs: Date.now() - startedAt,
-        reason: proposal?.reasoning
-          ? `LLM declined JSON repair: ${proposal.reasoning}`
-          : 'LLM returned invalid or empty JSON schema repair proposal',
+        reason: eval1.reason,
       },
     };
   }
 
-  const candidateTool = deepClone(tool);
-  if (typeof proposal.itemsJsonPath === 'string' && proposal.itemsJsonPath.trim().length > 0) {
-    candidateTool.itemsJsonPath = proposal.itemsJsonPath.trim();
-  }
+  const assistantMessage: LlmChatMessage = {
+    role: 'assistant',
+    content: turn1.content,
+    ...(turn1.reasoningDetails !== undefined ? { reasoning_details: turn1.reasoningDetails } : {}),
+  };
+  const refinementMessage: LlmChatMessage = {
+    role: 'user',
+    content: buildJsonRefinementMessage(eval1),
+  };
 
-  for (const proposedField of proposal.fields) {
-    if (!proposedField?.name || !proposedField?.jsonPath) continue;
-    const idx = candidateTool.fields.findIndex((f) => f.name === proposedField.name);
-    if (idx < 0) continue;
-
-    const existing = candidateTool.fields[idx];
-    const nextPath = proposedField.jsonPath.trim();
-    const prevPath = existing.jsonPath || existing.selector;
-    const nextFallbacks =
-      prevPath && prevPath !== nextPath
-        ? Array.from(new Set([prevPath, ...existing.fallbackSelectors])).slice(0, 5)
-        : [...existing.fallbackSelectors];
-
-    candidateTool.fields[idx] = {
-      ...existing,
-      strategy: 'json_api',
-      jsonPath: nextPath,
-      selector: nextPath,
-      fallbackSelectors: nextFallbacks,
-    };
-  }
-
-  const diffs = computeJsonToolDiffs(tool, candidateTool);
-  if (diffs.length === 0) {
-    return {
-      succeeded: false,
-      diffs: [],
-      confidence: 0,
-      attempt: {
-        tier: 3,
-        strategyName: `llm_json_${llmConfig.provider}`,
-        succeeded: false,
-        confidence: 0,
-        durationMs: Date.now() - startedAt,
-        reason: 'LLM proposal did not modify any broken JSON paths',
-      },
-    };
-  }
-
-  const rawJsonText = JSON.stringify(jsonPayload);
-  const extraction = extractJsonToolData(jsonPayload, candidateTool, baseUrl, {});
-  const validation = validateExtraction(candidateTool, extraction, rawJsonText);
-
-  if (!validation.valid) {
+  let turn2: LlmChatTurnResult;
+  try {
+    turn2 = await callLlmChatTurn(
+      llmConfig,
+      [...messages, assistantMessage, refinementMessage],
+      fetchImpl,
+    );
+  } catch (err) {
+    const diffs = eval1.kind === 'validation_failed' ? eval1.diffs : [];
+    const validation = eval1.kind === 'validation_failed' ? eval1.validation : undefined;
     return {
       succeeded: false,
       diffs,
-      validation,
+      ...(validation ? { validation } : {}),
       confidence: 0,
       attempt: {
         tier: 3,
@@ -1254,40 +1376,57 @@ export async function runTier3JsonLlmHealer(
         succeeded: false,
         confidence: 0,
         durationMs: Date.now() - startedAt,
-        reason: `LLM JSON proposal rejected by contract validator: ${validation.issues.join('; ')}`,
-        diffs,
-        validationSummary: validation,
+        reason: `${eval1.reason}; refinement turn failed: ${err instanceof Error ? err.message : String(err)}`,
+        ...(diffs.length > 0 ? { diffs } : {}),
+        ...(validation ? { validationSummary: validation } : {}),
       },
     };
   }
 
-  const reportedConfidence =
-    typeof proposal.confidence === 'number' && proposal.confidence > 0 && proposal.confidence <= 1
-      ? proposal.confidence
-      : 0.82;
-  const confidence = Math.min(
-    0.95,
-    Math.round(
-      (reportedConfidence * 0.5 + validation.requiredCoverage * 0.3 + validation.typeAccuracy * 0.2) *
-        1000,
-    ) / 1000,
-  );
+  const eval2 = evaluateJsonProposal(turn2.content, tool, jsonPayload, rawJsonText, baseUrl);
+  if (eval2.kind === 'ok') {
+    return {
+      succeeded: true,
+      repairedTool: eval2.candidateTool,
+      diffs: eval2.diffs,
+      validation: eval2.validation,
+      confidence: eval2.confidence,
+      attempt: {
+        tier: 3,
+        strategyName: `llm_json_${llmConfig.provider}`,
+        succeeded: true,
+        confidence: eval2.confidence,
+        durationMs: Date.now() - startedAt,
+        reason: `LLM (${llmConfig.provider}) healed ${eval2.diffs.length} JSON path(s) after refinement turn and passed dry-run validation`,
+        diffs: eval2.diffs,
+        validationSummary: eval2.validation,
+      },
+    };
+  }
+
+  const finalEval =
+    eval2.kind === 'validation_failed'
+      ? eval2
+      : eval1.kind === 'validation_failed'
+        ? eval1
+        : eval2;
+  const finalDiffs = finalEval.kind === 'validation_failed' ? finalEval.diffs : [];
+  const finalValidation = finalEval.kind === 'validation_failed' ? finalEval.validation : undefined;
 
   return {
-    succeeded: true,
-    repairedTool: candidateTool,
-    diffs,
-    validation,
-    confidence,
+    succeeded: false,
+    diffs: finalDiffs,
+    ...(finalValidation ? { validation: finalValidation } : {}),
+    confidence: 0,
     attempt: {
       tier: 3,
       strategyName: `llm_json_${llmConfig.provider}`,
-      succeeded: true,
-      confidence,
+      succeeded: false,
+      confidence: 0,
       durationMs: Date.now() - startedAt,
-      reason: `LLM (${llmConfig.provider}) healed ${diffs.length} JSON path(s) and passed dry-run validation`,
-      diffs,
-      validationSummary: validation,
+      reason: eval2.reason,
+      ...(finalDiffs.length > 0 ? { diffs: finalDiffs } : {}),
+      ...(finalValidation ? { validationSummary: finalValidation } : {}),
     },
   };
 }

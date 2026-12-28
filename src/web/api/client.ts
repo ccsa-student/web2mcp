@@ -145,6 +145,9 @@ export interface UpdateSettingsPayload {
     model?: string;
     baseUrl?: string;
     timeoutMs?: number;
+    reasoningEnabled?: boolean;
+    providerOnly?: string[];
+    allowFallbacks?: boolean;
   };
   watchdogIntervalSeconds?: number;
   watchdogEnabled?: boolean;

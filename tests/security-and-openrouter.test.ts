@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { load } from 'cheerio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PublicAppSettings, ToolSpec } from '../src/shared/types.js';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
@@ -12,11 +13,15 @@ import { closeHeadlessBrowser } from '../src/server/discovery/fetcher.js';
 import { runTier3JsonLlmHealer } from '../src/server/healing/jsonHealer.js';
 import {
   callLlmProvider,
+  DEFAULT_OPENROUTER_MODEL,
+  OPENROUTER_PRESET_MODELS,
   OPENROUTER_REFERER,
   OPENROUTER_TITLE,
+  runTier3LlmHealer,
 } from '../src/server/healing/tier3LlmHealer.js';
 import { assertSafeBindConfig } from '../src/server/middleware/security.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { loadDotEnv } from '../src/server/store/envLoader.js';
 
 interface RawHttpResult {
   statusCode: number;
@@ -323,13 +328,25 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
           llm: {
             provider: 'openrouter',
             enabled: true,
-            model: 'google/gemini-2.5-flash',
+            model: DEFAULT_OPENROUTER_MODEL,
+            providerOnly: ['together/spot'],
+            allowFallbacks: false,
+            reasoningEnabled: true,
           },
         }),
       });
       expect(putRes.status).toBe(200);
+      expect(DEFAULT_OPENROUTER_MODEL).toBe('deepseek/deepseek-v4.1-flash-1214');
+      expect(OPENROUTER_PRESET_MODELS).toEqual([
+        'deepseek/deepseek-v4.1-flash-1214',
+        'moonshotai/kimi-k3.2-flash',
+      ]);
       const putJson = (await putRes.json()) as PublicAppSettings;
       expect(putJson.llm.provider).toBe('openrouter');
+      expect(putJson.llm.model).toBe('deepseek/deepseek-v4.1-flash-1214');
+      expect(putJson.llm.providerOnly).toEqual(['together/spot']);
+      expect(putJson.llm.allowFallbacks).toBe(false);
+      expect(putJson.llm.reasoningEnabled).toBe(true);
       expect(putJson.llm.hasApiKey).toBe(true);
       expect(putJson.llm.apiKeyFromEnv).toBe(true);
       expect(JSON.stringify(putJson)).not.toContain(fakeEnvKey);
@@ -341,6 +358,9 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
       const getJson = JSON.parse(getText) as PublicAppSettings;
       expect(getJson.llm.hasApiKey).toBe(true);
       expect(getJson.llm.apiKeyFromEnv).toBe(true);
+      expect(getJson.llm.providerOnly).toEqual(['together/spot']);
+      expect(getJson.llm.allowFallbacks).toBe(false);
+      expect(getJson.llm.reasoningEnabled).toBe(true);
 
       const onDiskSettings = await fsp.readFile(path.join(tmpDir, 'settings.json'), 'utf8');
       expect(onDiskSettings).not.toContain(fakeEnvKey);
@@ -395,7 +415,7 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
         {
           provider: 'openrouter',
           enabled: true,
-          model: 'google/gemini-2.5-flash',
+          model: 'deepseek/deepseek-v4.1-flash-1214',
           apiKey: fakeEnvKey,
         },
         'Repair this recipe',
@@ -409,11 +429,23 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
       expect(capturedCalls[0].headers['HTTP-Referer']).toBe(OPENROUTER_REFERER);
       expect(capturedCalls[0].headers['X-Title']).toBe(OPENROUTER_TITLE);
       expect(capturedCalls[0].headers.authorization).toBe(`Bearer ${fakeEnvKey}`);
+      expect(capturedCalls[0].body.model).toBe('deepseek/deepseek-v4.1-flash-1214');
+      expect(capturedCalls[0].body.reasoning).toEqual({ enabled: true });
+      expect(capturedCalls[0].body.provider).toEqual({
+        only: ['together/spot'],
+        allow_fallbacks: false,
+      });
       expect(capturedCalls[0].body.response_format).toEqual({ type: 'json_object' });
 
       expect(capturedCalls[1].url).toBe('https://openrouter.ai/api/v1/chat/completions');
       expect(capturedCalls[1].headers['HTTP-Referer']).toBe(OPENROUTER_REFERER);
       expect(capturedCalls[1].headers['X-Title']).toBe(OPENROUTER_TITLE);
+      expect(capturedCalls[1].body.model).toBe('deepseek/deepseek-v4.1-flash-1214');
+      expect(capturedCalls[1].body.reasoning).toEqual({ enabled: true });
+      expect(capturedCalls[1].body.provider).toEqual({
+        only: ['together/spot'],
+        allow_fallbacks: false,
+      });
       expect(capturedCalls[1].body.response_format).toBeUndefined();
 
       capturedCalls.length = 0;
@@ -492,7 +524,7 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
           llmConfig: {
             provider: 'openrouter',
             enabled: true,
-            model: 'google/gemini-2.5-flash',
+            model: 'moonshotai/kimi-k3.2-flash',
           },
           fetchImpl: mockOpenRouterFetch,
         },
@@ -508,12 +540,365 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
       );
       expect(capturedCalls).toHaveLength(2);
       expect(capturedCalls[0].headers.authorization).toBe(`Bearer ${fakeEnvKey}`);
+      expect(capturedCalls[0].body.model).toBe('moonshotai/kimi-k3.2-flash');
+      expect(capturedCalls[0].body.reasoning).toEqual({ enabled: true });
+      expect(capturedCalls[0].body.provider).toBeUndefined();
+      expect(capturedCalls[1].body.provider).toBeUndefined();
     } finally {
       if (prevOpenRouterKey === undefined) {
         delete process.env.OPENROUTER_API_KEY;
       } else {
         process.env.OPENROUTER_API_KEY = prevOpenRouterKey;
       }
+    }
+  });
+
+  it('preserves unmodified reasoning_details across multi-turn refinement in both DOM and JSON Tier 3 healers', async () => {
+    const fakeKey = 'sk-or-v1-reasoning-test-key';
+    const expectedReasoningDetails = [
+      { type: 'reasoning.text', text: 'initial reasoning' },
+    ];
+
+    const domRequests: Array<Record<string, unknown>> = [];
+    const domTurn1Content = JSON.stringify({
+      containerSelector: '.wrong-card',
+      fields: [
+        { name: 'title', selector: '.wrong-title' },
+        { name: 'price', selector: '.wrong-price' },
+      ],
+      confidence: 0.72,
+      reasoning: 'First guess',
+    });
+    const domTurn2Content = JSON.stringify({
+      containerSelector: '.catalog-item',
+      fields: [
+        { name: 'title', selector: '.item-heading' },
+        { name: 'price', selector: '.item-amount' },
+      ],
+      confidence: 0.93,
+      reasoning: 'Corrected selectors after validation feedback',
+    });
+
+    const mockDomFetch: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      domRequests.push(body);
+      const isTurn1 = domRequests.length === 1;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: isTurn1
+                ? { content: domTurn1Content, reasoning_details: expectedReasoningDetails }
+                : { content: domTurn2Content },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const html = [
+      '<html><body><main>',
+      '<article class="catalog-item"><h2 class="item-heading">Trail Pack</h2><span class="item-amount">$89.00</span></article>',
+      '<article class="catalog-item"><h2 class="item-heading">Camp Stove</h2><span class="item-amount">$54.50</span></article>',
+      '</main></body></html>',
+    ].join('');
+    const $ = load(html);
+
+    const brokenDomTool: ToolSpec = {
+      id: 't_dom_reason',
+      name: 'list_gear',
+      description: 'List gear items',
+      kind: 'collection',
+      method: 'GET',
+      urlTemplate: 'http://127.0.0.1/gear',
+      containerSelector: '.old-card',
+      minItems: 2,
+      params: [],
+      fields: [
+        {
+          name: 'title',
+          description: 'Title',
+          strategy: 'css',
+          selector: '.old-title',
+          fallbackSelectors: [],
+          valueType: 'text',
+          required: true,
+          fingerprint: {
+            valueType: 'text',
+            lengthMin: 5,
+            lengthMax: 30,
+            lengthAvg: 12,
+            semanticTokens: ['title', 'gear'],
+            preferredTags: ['h2'],
+            attributeHints: [],
+            structuralDepth: 2,
+            sampleValues: ['Trail Pack'],
+          },
+        },
+        {
+          name: 'price',
+          description: 'Price',
+          strategy: 'css',
+          selector: '.old-price',
+          fallbackSelectors: [],
+          valueType: 'price',
+          required: true,
+          fingerprint: {
+            valueType: 'price',
+            lengthMin: 4,
+            lengthMax: 12,
+            lengthAvg: 6,
+            semanticTokens: ['price'],
+            preferredTags: ['span'],
+            attributeHints: [],
+            structuralDepth: 2,
+            sampleValues: ['$89.00'],
+          },
+        },
+      ],
+    };
+
+    const domRes = await runTier3LlmHealer($, html, brokenDomTool, 'http://127.0.0.1/gear', {
+      llmConfig: {
+        provider: 'openrouter',
+        enabled: true,
+        model: 'deepseek/deepseek-v4.1-flash-1214',
+        apiKey: fakeKey,
+        reasoningEnabled: true,
+      },
+      fetchImpl: mockDomFetch,
+    });
+
+    expect(domRes.succeeded).toBe(true);
+    expect(domRes.repairedTool?.containerSelector).toBe('.catalog-item');
+    expect(domRes.repairedTool?.fields.find((f) => f.name === 'title')?.selector).toBe('.item-heading');
+    expect(domRes.repairedTool?.fields.find((f) => f.name === 'price')?.selector).toBe('.item-amount');
+    expect(domRequests).toHaveLength(2);
+    expect(domRequests[0].model).toBe('deepseek/deepseek-v4.1-flash-1214');
+    expect(domRequests[0].reasoning).toEqual({ enabled: true });
+    expect(domRequests[0].provider).toEqual({
+      only: ['together/spot'],
+      allow_fallbacks: false,
+    });
+
+    const domTurn2Messages = domRequests[1].messages as Array<{
+      role: string;
+      content: string;
+      reasoning_details?: unknown;
+    }>;
+    expect(domTurn2Messages).toHaveLength(4);
+    expect(domTurn2Messages[2].role).toBe('assistant');
+    expect(domTurn2Messages[2].content).toBe(domTurn1Content);
+    expect(domTurn2Messages[2].reasoning_details).toEqual(expectedReasoningDetails);
+    expect(domTurn2Messages[3].role).toBe('user');
+    expect(domTurn2Messages[3].content).toContain('Dry-run validation failed');
+
+    const jsonRequests: Array<Record<string, unknown>> = [];
+    const jsonTurn1Content = JSON.stringify({
+      itemsJsonPath: 'missing.path',
+      fields: [
+        { name: 'title', jsonPath: 'bad_title' },
+        { name: 'price', jsonPath: 'bad_price' },
+      ],
+      confidence: 0.7,
+      reasoning: 'First JSON guess',
+    });
+    const jsonTurn2Content = JSON.stringify({
+      itemsJsonPath: 'warehouse.rows',
+      fields: [
+        { name: 'title', jsonPath: 'label' },
+        { name: 'price', jsonPath: 'unit_cost' },
+      ],
+      confidence: 0.94,
+      reasoning: 'Fixed JSON paths after feedback',
+    });
+
+    const mockJsonFetch: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      jsonRequests.push(body);
+      const isTurn1 = jsonRequests.length === 1;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: isTurn1
+                ? { content: jsonTurn1Content, reasoning_details: expectedReasoningDetails }
+                : { content: jsonTurn2Content },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const brokenJsonTool: ToolSpec = {
+      id: 't_json_reason',
+      name: 'fetch_warehouse',
+      description: 'Fetch warehouse items',
+      kind: 'collection',
+      method: 'GET',
+      urlTemplate: 'http://127.0.0.1/api/warehouse',
+      sourceMode: 'json_api',
+      itemsJsonPath: 'items',
+      minItems: 2,
+      params: [],
+      fields: [
+        {
+          name: 'title',
+          description: 'Title',
+          strategy: 'json_api',
+          selector: 'title',
+          jsonPath: 'title',
+          fallbackSelectors: [],
+          valueType: 'text',
+          required: true,
+          fingerprint: {
+            valueType: 'text',
+            lengthMin: 4,
+            lengthMax: 40,
+            lengthAvg: 12,
+            semanticTokens: ['title'],
+            preferredTags: [],
+            attributeHints: ['title'],
+            structuralDepth: 1,
+            sampleValues: ['Solar Lantern'],
+          },
+        },
+        {
+          name: 'price',
+          description: 'Price',
+          strategy: 'json_api',
+          selector: 'price',
+          jsonPath: 'price',
+          fallbackSelectors: [],
+          valueType: 'price',
+          required: true,
+          fingerprint: {
+            valueType: 'price',
+            lengthMin: 2,
+            lengthMax: 10,
+            lengthAvg: 5,
+            semanticTokens: ['price'],
+            preferredTags: [],
+            attributeHints: ['price'],
+            structuralDepth: 1,
+            sampleValues: ['39.99'],
+          },
+        },
+      ],
+    };
+
+    const jsonPayload = {
+      warehouse: {
+        rows: [
+          { label: 'Solar Lantern', unit_cost: 39.99 },
+          { label: 'Insulated Mug', unit_cost: 24.5 },
+        ],
+      },
+    };
+
+    const jsonRes = await runTier3JsonLlmHealer(
+      jsonPayload,
+      brokenJsonTool,
+      'http://127.0.0.1/api/warehouse',
+      {
+        llmConfig: {
+          provider: 'openrouter',
+          enabled: true,
+          model: 'moonshotai/kimi-k3.2-flash',
+          apiKey: fakeKey,
+          providerOnly: [],
+          reasoningEnabled: true,
+        },
+        fetchImpl: mockJsonFetch,
+      },
+    );
+
+    expect(jsonRes.succeeded).toBe(true);
+    expect(jsonRes.repairedTool?.itemsJsonPath).toBe('warehouse.rows');
+    expect(jsonRes.repairedTool?.fields.find((f) => f.name === 'title')?.jsonPath).toBe('label');
+    expect(jsonRes.repairedTool?.fields.find((f) => f.name === 'price')?.jsonPath).toBe('unit_cost');
+    expect(jsonRequests).toHaveLength(2);
+    expect(jsonRequests[0].model).toBe('moonshotai/kimi-k3.2-flash');
+    expect(jsonRequests[0].reasoning).toEqual({ enabled: true });
+    expect(jsonRequests[0].provider).toBeUndefined();
+    expect(jsonRequests[1].provider).toBeUndefined();
+
+    const jsonTurn2Messages = jsonRequests[1].messages as Array<{
+      role: string;
+      content: string;
+      reasoning_details?: unknown;
+    }>;
+    expect(jsonTurn2Messages).toHaveLength(4);
+    expect(jsonTurn2Messages[2].role).toBe('assistant');
+    expect(jsonTurn2Messages[2].content).toBe(jsonTurn1Content);
+    expect(jsonTurn2Messages[2].reasoning_details).toEqual(expectedReasoningDetails);
+    expect(jsonTurn2Messages[3].role).toBe('user');
+    expect(jsonTurn2Messages[3].content).toContain('Dry-run validation failed');
+  });
+
+  it('loads missing keys via loadDotEnv, strips quotes, skips comments and blanks, and never overwrites existing process.env vars', async () => {
+    const envDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-dotenv-'));
+    const envFile = path.join(envDir, '.env');
+    const missingFile = path.join(envDir, '.env.absent');
+    const keys = [
+      'WEB2MCP_DOTENV_EXISTING',
+      'WEB2MCP_DOTENV_PLAIN',
+      'WEB2MCP_DOTENV_DOUBLE',
+      'WEB2MCP_DOTENV_SINGLE',
+      'WEB2MCP_DOTENV_INLINE',
+      'WEB2MCP_DOTENV_EXPORTED',
+    ];
+    const previous = new Map<string, string | undefined>();
+    for (const k of keys) {
+      previous.set(k, process.env[k]);
+      delete process.env[k];
+    }
+
+    process.env.WEB2MCP_DOTENV_EXISTING = 'keep-existing-value';
+
+    try {
+      const missingRes = loadDotEnv(missingFile);
+      expect(missingRes).toEqual({ loaded: 0, path: path.resolve(missingFile), exists: false });
+
+      await fsp.writeFile(
+        envFile,
+        [
+          '',
+          '# comment line to skip',
+          '   # indented comment',
+          'WEB2MCP_DOTENV_EXISTING=should-not-overwrite',
+          'WEB2MCP_DOTENV_PLAIN=plain_value',
+          'WEB2MCP_DOTENV_DOUBLE="double quoted\\nline2"',
+          "WEB2MCP_DOTENV_SINGLE='single quoted value'",
+          'WEB2MCP_DOTENV_INLINE=alpha_val # trailing note',
+          'export WEB2MCP_DOTENV_EXPORTED=exported_value',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const loadedRes = loadDotEnv(envFile);
+      expect(loadedRes.exists).toBe(true);
+      expect(loadedRes.path).toBe(path.resolve(envFile));
+      expect(loadedRes.loaded).toBe(5);
+      expect(process.env.WEB2MCP_DOTENV_EXISTING).toBe('keep-existing-value');
+      expect(process.env.WEB2MCP_DOTENV_PLAIN).toBe('plain_value');
+      expect(process.env.WEB2MCP_DOTENV_DOUBLE).toBe('double quoted\nline2');
+      expect(process.env.WEB2MCP_DOTENV_SINGLE).toBe('single quoted value');
+      expect(process.env.WEB2MCP_DOTENV_INLINE).toBe('alpha_val');
+      expect(process.env.WEB2MCP_DOTENV_EXPORTED).toBe('exported_value');
+    } finally {
+      for (const k of keys) {
+        const prev = previous.get(k);
+        if (prev === undefined) {
+          delete process.env[k];
+        } else {
+          process.env[k] = prev;
+        }
+      }
+      await fsp.rm(envDir, { recursive: true, force: true });
     }
   });
 });

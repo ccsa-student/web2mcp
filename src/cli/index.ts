@@ -6,6 +6,7 @@ import { discoverSite } from '../server/discovery/discoverSite.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
+import { loadDotEnv } from '../server/store/envLoader.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
 
 function printUsage(): void {
@@ -41,6 +42,7 @@ function resolveDataDir(args: string[]): string | undefined {
 }
 
 async function main(): Promise<void> {
+  loadDotEnv();
   const args = process.argv.slice(2);
   const command = args[0];
 

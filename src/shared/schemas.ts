@@ -258,6 +258,9 @@ export const llmProviderConfigSchema = z.object({
   model: z.string().optional(),
   baseUrl: z.string().optional(),
   timeoutMs: z.number().int().positive().optional(),
+  reasoningEnabled: z.boolean().optional(),
+  providerOnly: z.array(z.string()).optional(),
+  allowFallbacks: z.boolean().optional(),
 });
 
 export const appSettingsSchema = z.object({

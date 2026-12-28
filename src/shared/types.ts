@@ -288,6 +288,9 @@ export interface LlmProviderConfig {
   model?: string;
   baseUrl?: string;
   timeoutMs?: number;
+  reasoningEnabled?: boolean;
+  providerOnly?: string[];
+  allowFallbacks?: boolean;
 }
 
 export interface PublicLlmProviderConfig extends Omit<LlmProviderConfig, 'apiKey'> {

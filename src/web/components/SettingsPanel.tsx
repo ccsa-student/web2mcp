@@ -33,13 +33,34 @@ interface SettingsPanelProps {
   onTokenCleared?: () => void;
 }
 
+const OPENROUTER_MODEL_PRESETS = [
+  {
+    model: 'deepseek/deepseek-v4.1-flash-1214',
+    providerOnly: ['together/spot'],
+    allowFallbacks: false,
+  },
+  {
+    model: 'moonshotai/kimi-k3.2-flash',
+    providerOnly: [] as string[],
+    allowFallbacks: true,
+  },
+] as const;
+
+const DEFAULT_OPENROUTER_PROVIDER_ONLY = ['together/spot'];
+
+const parseProviderOnly = (raw: string): string[] =>
+  raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
 const PROVIDER_DEFAULTS: Record<LlmProviderName, { model: string; baseUrl: string; needsKey: boolean; envVar?: string }> = {
   none: { model: '', baseUrl: '', needsKey: false },
   gemini: { model: 'gemini-2.5-flash', baseUrl: '', needsKey: true, envVar: 'GEMINI_API_KEY' },
   openai: { model: 'gpt-4o-mini', baseUrl: '', needsKey: true, envVar: 'OPENAI_API_KEY' },
   anthropic: { model: 'claude-3-5-haiku-latest', baseUrl: '', needsKey: true, envVar: 'ANTHROPIC_API_KEY' },
   openrouter: {
-    model: 'google/gemini-2.5-flash',
+    model: 'deepseek/deepseek-v4.1-flash-1214',
     baseUrl: 'https://openrouter.ai/api/v1',
     needsKey: true,
     envVar: 'OPENROUTER_API_KEY',
@@ -69,6 +90,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearApiKey, setClearApiKey] = useState(false);
   const [llmTimeoutMs, setLlmTimeoutMs] = useState(20000);
+  const [providerOnlyInput, setProviderOnlyInput] = useState(
+    DEFAULT_OPENROUTER_PROVIDER_ONLY.join(', '),
+  );
+  const [allowFallbacks, setAllowFallbacks] = useState(false);
+  const [reasoningEnabled, setReasoningEnabled] = useState(true);
   const [watchdogEnabled, setWatchdogEnabled] = useState(false);
   const [watchdogInterval, setWatchdogInterval] = useState(60);
   const [allowLocalhost, setAllowLocalhost] = useState(true);
@@ -79,9 +105,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setSettings(s);
     setProvider(s.llm.provider);
     setLlmEnabled(s.llm.enabled);
-    setModel(s.llm.model ?? '');
+    const hydratedModel = s.llm.model ?? '';
+    setModel(hydratedModel);
     setBaseUrl(s.llm.baseUrl ?? '');
     setLlmTimeoutMs(s.llm.timeoutMs ?? 20000);
+    setProviderOnlyInput(
+      Array.isArray(s.llm.providerOnly)
+        ? s.llm.providerOnly.join(', ')
+        : s.llm.provider === 'openrouter' &&
+            (!hydratedModel.trim() || hydratedModel.trim().startsWith('deepseek/'))
+          ? DEFAULT_OPENROUTER_PROVIDER_ONLY.join(', ')
+          : '',
+    );
+    setAllowFallbacks(s.llm.allowFallbacks ?? false);
+    setReasoningEnabled(s.llm.reasoningEnabled ?? true);
     setApiKeyInput('');
     setClearApiKey(false);
     setWatchdogEnabled(s.watchdogEnabled);
@@ -115,15 +152,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   }, [loadAll]);
 
   const handleProviderChange = (next: LlmProviderName) => {
+    const prev = provider;
     setProvider(next);
     setLlmEnabled(next !== 'none');
-    if (!model.trim() || Object.values(PROVIDER_DEFAULTS).some((d) => d.model === model)) {
+    if (
+      !model.trim() ||
+      Object.values(PROVIDER_DEFAULTS).some((d) => d.model === model) ||
+      (next === 'openrouter' && model === 'google/gemini-2.5-flash')
+    ) {
       setModel(PROVIDER_DEFAULTS[next].model);
     }
     const isDefaultBaseUrl =
       !baseUrl.trim() || Object.values(PROVIDER_DEFAULTS).some((d) => d.baseUrl === baseUrl.trim());
     if (isDefaultBaseUrl) {
       setBaseUrl(PROVIDER_DEFAULTS[next].baseUrl);
+    }
+    if (next === 'openrouter' && prev !== 'openrouter') {
+      setProviderOnlyInput(DEFAULT_OPENROUTER_PROVIDER_ONLY.join(', '));
+      setAllowFallbacks(false);
+      setReasoningEnabled(true);
     }
   };
 
@@ -139,6 +186,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         baseUrl?: string;
         timeoutMs: number;
         apiKey?: string;
+        reasoningEnabled?: boolean;
+        providerOnly?: string[];
+        allowFallbacks?: boolean;
       } = {
         provider,
         enabled: provider === 'none' ? false : llmEnabled,
@@ -146,6 +196,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         baseUrl: baseUrl.trim() || undefined,
         timeoutMs: Math.max(1000, Number(llmTimeoutMs) || 20000),
       };
+
+      if (provider === 'openrouter') {
+        llmPatch.providerOnly = parseProviderOnly(providerOnlyInput);
+        llmPatch.allowFallbacks = allowFallbacks;
+        llmPatch.reasoningEnabled = reasoningEnabled;
+      } else if (settings?.llm) {
+        if (settings.llm.providerOnly !== undefined) {
+          llmPatch.providerOnly = settings.llm.providerOnly;
+        }
+        if (settings.llm.allowFallbacks !== undefined) {
+          llmPatch.allowFallbacks = settings.llm.allowFallbacks;
+        }
+        if (settings.llm.reasoningEnabled !== undefined) {
+          llmPatch.reasoningEnabled = settings.llm.reasoningEnabled;
+        }
+      }
 
       const trimmedKey = apiKeyInput.trim();
       if (clearApiKey) {
@@ -342,6 +408,94 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     }
                     className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
                   />
+                </div>
+              </div>
+            )}
+
+            {provider === 'openrouter' && (
+              <div className="mt-4 space-y-4 rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-3.5">
+                <div className="min-w-0">
+                  <span className="mb-1.5 block text-xs font-medium text-zinc-400">
+                    Quick-pick Models
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {OPENROUTER_MODEL_PRESETS.map((preset) => {
+                      const active = model.trim() === preset.model;
+                      return (
+                        <button
+                          key={preset.model}
+                          type="button"
+                          onClick={() => {
+                            setModel(preset.model);
+                            setProviderOnlyInput(preset.providerOnly.join(', '));
+                            setAllowFallbacks(preset.allowFallbacks);
+                          }}
+                          className={cn(
+                            'max-w-full rounded-full border px-2.5 py-1 text-left font-mono text-[11px] leading-tight transition [overflow-wrap:anywhere]',
+                            active
+                              ? 'border-violet-500/60 bg-violet-500/20 text-violet-200'
+                              : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-violet-500/40 hover:text-zinc-100',
+                          )}
+                        >
+                          {preset.model}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-medium text-zinc-400">
+                    Provider Routing (only)
+                  </label>
+                  <input
+                    type="text"
+                    value={providerOnlyInput}
+                    onChange={(e) => setProviderOnlyInput(e.target.value)}
+                    placeholder="together/spot (DeepSeek only)"
+                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    Comma-separated OpenRouter provider slugs parsed into a trimmed list on save.
+                    Default <span className="font-mono text-zinc-400">together/spot</span> applies
+                    to DeepSeek only (cleared automatically for Kimi).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                    <input
+                      type="checkbox"
+                      checked={allowFallbacks}
+                      onChange={(e) => setAllowFallbacks(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-600 bg-zinc-900 text-violet-500"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-zinc-200">
+                        Allow Fallbacks
+                      </span>
+                      <span className="block text-[10px] text-zinc-500">
+                        Allow OpenRouter to route to backup providers when needed.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                    <input
+                      type="checkbox"
+                      checked={reasoningEnabled}
+                      onChange={(e) => setReasoningEnabled(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-600 bg-zinc-900 text-violet-500"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-zinc-200">
+                        Reasoning Mode (preserve reasoning_details)
+                      </span>
+                      <span className="block text-[10px] text-zinc-500">
+                        Forward reasoning_details across multi-turn Tier-3 repair turns.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               </div>
             )}

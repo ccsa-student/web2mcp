@@ -27,6 +27,7 @@ interface PlaywrightLocator {
   waitFor(options?: { state?: 'visible' | 'hidden' | 'attached' | 'detached'; timeout?: number }): Promise<void>;
   textContent(options?: { timeout?: number }): Promise<string | null>;
   isVisible(): Promise<boolean>;
+  isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
 }
@@ -291,12 +292,45 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       const providerSelect = page.locator('form select').first();
       await providerSelect.selectOption('openrouter');
-      const modelInput = page.getByPlaceholder('google/gemini-2.5-flash');
+      const modelInput = page.getByPlaceholder('deepseek/deepseek-v4.1-flash-1214');
       await modelInput.waitFor({ state: 'visible', timeout: 10000 });
-      expect(await modelInput.inputValue()).toBe('google/gemini-2.5-flash');
+      expect(await modelInput.inputValue()).toBe('deepseek/deepseek-v4.1-flash-1214');
       const baseUrlInput = page.getByPlaceholder('https://openrouter.ai/api/v1');
       await baseUrlInput.waitFor({ state: 'visible', timeout: 10000 });
       expect(await baseUrlInput.inputValue()).toBe('https://openrouter.ai/api/v1');
+
+      const deepseekChip = page.getByRole('button', {
+        name: 'deepseek/deepseek-v4.1-flash-1214',
+        exact: true,
+      });
+      const kimiChip = page.getByRole('button', {
+        name: 'moonshotai/kimi-k3.2-flash',
+        exact: true,
+      });
+      const providerOnlyInput = page.getByPlaceholder('together/spot');
+      const allowFallbacksCheckbox = page.getByLabel(/Allow Fallbacks/i);
+      const reasoningCheckbox = page.getByLabel(/Reasoning Mode/i);
+
+      await deepseekChip.waitFor({ state: 'visible', timeout: 10000 });
+      await kimiChip.waitFor({ state: 'visible', timeout: 10000 });
+      await providerOnlyInput.waitFor({ state: 'visible', timeout: 10000 });
+      await allowFallbacksCheckbox.waitFor({ state: 'visible', timeout: 10000 });
+      await reasoningCheckbox.waitFor({ state: 'visible', timeout: 10000 });
+
+      expect(await providerOnlyInput.inputValue()).toBe('together/spot');
+      expect(await allowFallbacksCheckbox.isChecked()).toBe(false);
+      expect(await reasoningCheckbox.isChecked()).toBe(true);
+
+      await kimiChip.click();
+      expect(await modelInput.inputValue()).toBe('moonshotai/kimi-k3.2-flash');
+      expect(await providerOnlyInput.inputValue()).toBe('');
+      expect(await allowFallbacksCheckbox.isChecked()).toBe(true);
+
+      await deepseekChip.click();
+      expect(await modelInput.inputValue()).toBe('deepseek/deepseek-v4.1-flash-1214');
+      expect(await providerOnlyInput.inputValue()).toBe('together/spot');
+      expect(await allowFallbacksCheckbox.isChecked()).toBe(false);
+      expect(await reasoningCheckbox.isChecked()).toBe(true);
       await saveShot(page, 'ui-v2-desktop-settings-openrouter-security.png');
     } finally {
       await desktopCtx.close();
@@ -347,7 +381,15 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await openMobileNavAndClick(/Settings/i);
       await mobilePage.getByText('Security & Access').waitFor({ state: 'visible', timeout: 10000 });
       await mobilePage.getByText('Headless Browser Engine').waitFor({ state: 'visible', timeout: 10000 });
-      await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Settings');
+      await mobilePage.locator('form select').first().selectOption('openrouter');
+      await mobilePage.getByRole('button', { name: 'deepseek/deepseek-v4.1-flash-1214', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.getByRole('button', { name: 'moonshotai/kimi-k3.2-flash', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.getByPlaceholder('together/spot').waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.getByLabel(/Allow Fallbacks/i).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.getByLabel(/Reasoning Mode/i).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.waitForTimeout(150);
+      await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Settings OpenRouter');
+      await saveShot(mobilePage, 'ui-openrouter-mobile-390-settings.png');
 
       await mobilePage.getByLabel('Open navigation').click();
       await mobilePage.locator('aside').getByRole('button', { name: 'Discover Site' }).click();
