@@ -93,6 +93,41 @@ function isLikelySpaShell($: cheerio.CheerioAPI, tools: ToolSpec[]): boolean {
   return false;
 }
 
+function hasWeakCollectionDiscovery(tools: ToolSpec[]): boolean {
+  const collectionTools = tools.filter((t) => t.kind === 'collection');
+  if (collectionTools.length === 0) {
+    return true;
+  }
+  const maxItems = Math.max(...collectionTools.map((t) => t.baselineSampleCount ?? 0));
+  return maxItems <= 2;
+}
+
+function scoreDiscoveryPass(
+  tools: ToolSpec[],
+  capturedApis: CapturedApiEndpoint[] | undefined,
+): number {
+  let score = 0;
+  for (const t of tools) {
+    if (t.kind === 'collection') {
+      score += Math.min(t.baselineSampleCount ?? 0, 50) * 10;
+      score += t.fields.length * 15;
+    } else if (t.kind === 'search') {
+      score += 20;
+    } else if (t.kind === 'detail' && t.name !== 'get_page_summary') {
+      score += 10;
+    } else if (t.kind === 'structured') {
+      score += 5;
+    }
+  }
+  if (capturedApis && capturedApis.length > 0) {
+    score += Math.min(capturedApis.length, 5) * 25;
+    if (capturedApis.some((ep) => (ep.itemCountHint ?? 0) >= 2)) {
+      score += 40;
+    }
+  }
+  return score;
+}
+
 export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
   const explicitUseHeadless = options.useHeadless ?? options.renderJs;
 
@@ -118,10 +153,13 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
   let structured = extractStructuredData($, fetched.url);
   let tools = analyzeDomForTools($, fetched.url, structured);
 
+  const spaShell = isLikelySpaShell($, tools);
+  const weakCollection = hasWeakCollectionDiscovery(tools);
+
   if (
     !fetched.renderedWithHeadless &&
     explicitUseHeadless !== false &&
-    isLikelySpaShell($, tools) &&
+    (spaShell || weakCollection) &&
     getHeadlessEnvironmentStatus().ready
   ) {
     try {
@@ -136,10 +174,17 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         lookupImpl: options.lookupImpl,
       });
       if (headlessFetched.ok && headlessFetched.renderedWithHeadless) {
-        fetched = headlessFetched;
-        $ = cheerio.load(fetched.html);
-        structured = extractStructuredData($, fetched.url);
-        tools = analyzeDomForTools($, fetched.url, structured);
+        const $headless = cheerio.load(headlessFetched.html);
+        const headlessStructured = extractStructuredData($headless, headlessFetched.url);
+        const headlessTools = analyzeDomForTools($headless, headlessFetched.url, headlessStructured);
+        const staticScore = scoreDiscoveryPass(tools, fetched.capturedApis);
+        const headlessScore = scoreDiscoveryPass(headlessTools, headlessFetched.capturedApis);
+        if (headlessScore > staticScore || (spaShell && headlessScore >= staticScore)) {
+          fetched = headlessFetched;
+          $ = $headless;
+          structured = headlessStructured;
+          tools = headlessTools;
+        }
       }
     } catch {
       void 0;
@@ -261,6 +306,12 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
           existingToolNames: tools.map((t) => t.name),
         });
         capturedApis[bestVerifiedIndex] = promoted.updatedApi;
+        const primaryDomTool = tools.find(
+          (t) => t.kind === 'collection' && t.sourceMode !== 'json_api',
+        );
+        if (primaryDomTool) {
+          promoted.tool.fallbackToolName = primaryDomTool.name;
+        }
         tools.push(promoted.tool);
       } catch {
         void 0;

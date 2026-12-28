@@ -33,6 +33,7 @@ import {
   applyClientFilters,
   extractJsonToolData,
   extractToolData,
+  isExplicitMaintenanceJson,
   validateExtraction,
   type ExtractionOutput,
 } from './contractValidator.js';
@@ -726,6 +727,75 @@ export async function healToolOnJson(
   };
 }
 
+const NON_JSON_MAINTENANCE_RE =
+  /\b(?:under\s+maintenance|scheduled\s+maintenance|temporarily\s+unavailable|service\s+unavailable|we(?:'ll|\s+will)\s+be\s+right\s+back|site\s+is\s+down|503\s+service)\b/i;
+
+function isLikelyMaintenanceBody(body: string | undefined): boolean {
+  if (!body) return false;
+  const trimmed = body.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isExplicitMaintenanceJson(parsed);
+  } catch {
+    return NON_JSON_MAINTENANCE_RE.test(trimmed);
+  }
+}
+
+async function tryDomFallback(
+  options: ExecuteToolOptions,
+  tool: ToolSpec,
+  allowFallback: boolean,
+  persistStore: BlueprintStore | undefined,
+  startedAt: number,
+  now: string,
+  allowLocalhost: boolean,
+): Promise<ExecutionResult | undefined> {
+  if (!allowFallback || !tool.fallbackToolName) return undefined;
+  const fallbackTool = options.blueprint.tools.find(
+    (t) => t.name === tool.fallbackToolName && t.name !== tool.name,
+  );
+  if (!fallbackTool) return undefined;
+
+  const isCustomUrl = hasCustomUrlOverride(tool, options.params ?? {});
+  const fallbackResult = await executeToolInternal(
+    {
+      blueprint: options.blueprint,
+      toolName: fallbackTool.name,
+      params: options.params ?? {},
+      store: options.store,
+      autoHeal: options.skipHealing ? false : (options.autoHeal ?? true),
+      dryRun: options.dryRun || isCustomUrl,
+      allowLocalhost,
+      llmConfig: options.llmConfig,
+      fetchOptions: options.fetchOptions,
+      llmFetchImpl: options.llmFetchImpl,
+    },
+    false,
+  );
+
+  if (!fallbackResult.ok) {
+    return undefined;
+  }
+
+  if (persistStore && !fallbackResult.healed) {
+    await persistStore.updateSiteStatus(options.blueprint.id, {
+      status: 'healthy',
+      lastCheckedAt: now,
+      lastError: undefined,
+    });
+  }
+
+  return {
+    ...fallbackResult,
+    toolName: tool.name,
+    sourceMode: 'html',
+    fallbackUsed: true,
+    fallbackFromTool: tool.fallbackToolName,
+    durationMs: Date.now() - startedAt,
+  };
+}
+
 async function executeJsonApiTool(
   options: ExecuteToolOptions,
   tool: ToolSpec,
@@ -736,6 +806,7 @@ async function executeJsonApiTool(
   persistStore: BlueprintStore | undefined,
   startedAt: number,
   now: string,
+  allowFallback: boolean,
 ): Promise<ExecutionResult> {
   const { blueprint, toolName, params = {} } = options;
 
@@ -785,6 +856,21 @@ async function executeJsonApiTool(
   }
 
   if (!fetched.ok) {
+    if (fetched.statusCode === 401 || fetched.statusCode === 403) {
+      const fallback = await tryDomFallback(
+        options,
+        tool,
+        allowFallback,
+        persistStore,
+        startedAt,
+        now,
+        allowLocalhost,
+      );
+      if (fallback) {
+        return fallback;
+      }
+    }
+
     if ((fetched.statusCode === 404 || fetched.statusCode === 410) && autoHeal) {
       const triggerReason = `JSON API endpoint returned HTTP ${fetched.statusCode}`;
       const healOutcome = await healToolOnJson({
@@ -849,6 +935,21 @@ async function executeJsonApiTool(
           durationMs: Date.now() - startedAt,
           executedAt: now,
         };
+      }
+
+      if (!isLikelyMaintenanceBody(fetched.html)) {
+        const fallback = await tryDomFallback(
+          options,
+          tool,
+          allowFallback,
+          persistStore,
+          startedAt,
+          now,
+          allowLocalhost,
+        );
+        if (fallback) {
+          return fallback;
+        }
       }
 
       return {
@@ -938,6 +1039,20 @@ async function executeJsonApiTool(
   try {
     jsonPayload = JSON.parse(fetched.html) as unknown;
   } catch {
+    if (!isLikelyMaintenanceBody(fetched.html)) {
+      const fallback = await tryDomFallback(
+        options,
+        tool,
+        allowFallback,
+        persistStore,
+        startedAt,
+        now,
+        allowLocalhost,
+      );
+      if (fallback) {
+        return fallback;
+      }
+    }
     const invalidJsonValidation: ValidationResult = {
       valid: false,
       failureKind: 'empty_page',
@@ -1081,6 +1196,21 @@ async function executeJsonApiTool(
     };
   }
 
+  if (!isExplicitMaintenanceJson(jsonPayload)) {
+    const fallback = await tryDomFallback(
+      options,
+      tool,
+      allowFallback,
+      persistStore,
+      startedAt,
+      now,
+      allowLocalhost,
+    );
+    if (fallback) {
+      return fallback;
+    }
+  }
+
   return {
     ok: false,
     siteId: blueprint.id,
@@ -1103,6 +1233,13 @@ async function executeJsonApiTool(
 }
 
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
+  return executeToolInternal(options, true);
+}
+
+async function executeToolInternal(
+  options: ExecuteToolOptions,
+  allowFallback: boolean,
+): Promise<ExecutionResult> {
   const startedAt = Date.now();
   const { blueprint, toolName, params = {}, store } = options;
   const autoHeal = options.skipHealing ? false : (options.autoHeal ?? true);
@@ -1152,6 +1289,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       persistStore,
       startedAt,
       now,
+      allowFallback,
     );
   }
 

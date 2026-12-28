@@ -91,6 +91,7 @@ export const toolSpecSchema = z.object({
   method: z.enum(['GET', 'POST']),
   urlTemplate: z.string().min(1),
   sourceMode: toolSourceModeSchema.optional(),
+  fallbackToolName: z.string().min(1).optional(),
   itemsJsonPath: z.string().optional(),
   containerSelector: z.string().optional(),
   containerFallbackSelectors: z.array(z.string()).optional(),

@@ -126,6 +126,7 @@ interface PlaywrightPage {
     arg?: unknown,
     options?: { timeout?: number },
   ): Promise<unknown>;
+  evaluate?(expression: string): Promise<unknown>;
   content(): Promise<string>;
   url(): string;
   close(): Promise<void>;
@@ -736,6 +737,7 @@ export async function fetchWithHeadlessBrowser(
     let navResponse: PlaywrightResponse | null = null;
     let currentNavUrl = parsedInitial.toString();
     let navHops = 0;
+    const fetchStartedAt = Date.now();
 
     while (true) {
       pendingRedirectUrl = null;
@@ -782,6 +784,26 @@ export async function fetchWithHeadlessBrowser(
     await page
       .waitForLoadState('networkidle', { timeout: idleBudgetMs })
       .catch(() => undefined);
+
+    const scrollRemainingMs = Math.max(0, timeoutMs - (Date.now() - fetchStartedAt));
+    if (scrollRemainingMs >= 150 && typeof page.evaluate === 'function') {
+      await page
+        .evaluate(
+          'window.scrollTo(0, Math.min((document.body && document.body.scrollHeight) || 0, 1200))',
+        )
+        .catch(() => undefined);
+      const scrollSettleMs = Math.min(250, Math.max(50, scrollRemainingMs - 50));
+      await new Promise<void>((resolve) => setTimeout(resolve, scrollSettleMs));
+      const postScrollIdleMs = Math.min(
+        400,
+        Math.max(0, timeoutMs - (Date.now() - fetchStartedAt)),
+      );
+      if (postScrollIdleMs >= 100) {
+        await page
+          .waitForLoadState('networkidle', { timeout: postScrollIdleMs })
+          .catch(() => undefined);
+      }
+    }
 
     if (captureTasks.length > 0) {
       await Promise.race([

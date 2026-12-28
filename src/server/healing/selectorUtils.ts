@@ -2,11 +2,14 @@ import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 
 const UTILITY_CLASS_PATTERNS = [
-  /^(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)-/,
+  /^(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)(?:-|$)/,
   /^(w|h|min-w|max-w|min-h|max-h)-/,
-  /^(flex|grid|block|inline|hidden|relative|absolute|fixed|sticky)$/,
-  /^(items|justify|content|self|gap|space|col|row)-/,
-  /^(text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow)-/,
+  /^(f[1-6]|h[1-6]|d)$/,
+  /^(flex|grid|block|inline|inline-block|inline-flex|hidden|relative|absolute|fixed|sticky|clearfix|float|position|align|truncate|cursor|pointer|select|hover|focus|tmp|none|octicons?|svg|icon|btn|button|muted|active|selected|primary|secondary|default|small|large|bold|normal|light|dark|left|right|center|top|bottom|width|height|margin|padding|border|rounded|shadow|overflow|box|wrap|wrapper|inner|outer|row|col|view|strong)$/,
+  /^(items|justify|content|self|gap|space|color|float|position|align|d|tmp)-/,
+  /^col-(?:xs|sm|md|lg|xl|xxl|\d+|auto|span|start|end)(?:-|$)/,
+  /^row-(?:cols|gap|reverse|span|start|end|\d+)(?:-|$)/,
+  /^(text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow|cursor|select|flex|grid|outline|ring)-/,
   /^(sm|md|lg|xl|2xl|hover|focus|active|dark):/,
 ];
 

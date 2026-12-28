@@ -80,6 +80,7 @@ export interface ToolSpec {
   method: 'GET' | 'POST';
   urlTemplate: string;
   sourceMode?: ToolSourceMode;
+  fallbackToolName?: string;
   itemsJsonPath?: string;
   containerSelector?: string;
   containerFallbackSelectors?: string[];
@@ -244,6 +245,8 @@ export interface ExecutionResult<T = unknown> {
   toolName: string;
   url: string;
   sourceMode?: ToolSourceMode;
+  fallbackUsed?: boolean;
+  fallbackFromTool?: string;
   statusCode?: number;
   blueprintVersion: number;
   data: T;

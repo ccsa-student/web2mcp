@@ -33,6 +33,25 @@ interface CandidateGroup {
 
 const SKIP_ANCESTOR_TAGS = new Set(['nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript']);
 const STRUCTURAL_CONTAINER_TAGS = new Set(['article', 'li', 'div', 'section', 'tr']);
+const SKIP_CHROME_TOKEN_RE =
+  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
+const CONTENT_CHROME_EXCEPTION_RE =
+  /(?:^|[-_\s])(?:card|item|article|post|product|panel|modal|entry|story|job|repo)-(?:header|footer)(?:$|[-_\s])/i;
+const RICH_CARD_TOKEN_RE =
+  /(?:^|[-_\s])(?:thumbnail|card|product|article|post|entry|listing|job|book|quote|repo|story|result|paper)(?:$|[-_\s])/i;
+const PRICE_TEXT_RE = /[$€£¥]\s?\d/;
+const DOMAIN_STATUS_TOKENS = new Set([
+  'in stock',
+  'out of stock',
+  'retired',
+  'active',
+  'delegated',
+  'open',
+  'closed',
+  'remote',
+  'full-time',
+  'part-time',
+]);
 const RANK_VALUE_RE = /^\s*#?\d+[.)]?\s*$/;
 const TITLE_SYNONYM_TOKENS = new Set([
   'title',
@@ -85,20 +104,81 @@ function toSingularEntity(entity: string): string {
   return entity || 'item';
 }
 
-function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
-  let curr: AnyNode | null = el.parent;
+function isSkippedChromeElement(el: Element): boolean {
+  const role = (el.attribs?.role ?? '').toLowerCase();
+  if (
+    role === 'navigation' ||
+    role === 'banner' ||
+    role === 'contentinfo' ||
+    role === 'menu' ||
+    role === 'menubar' ||
+    role === 'toolbar'
+  ) {
+    return true;
+  }
+  const cls = el.attribs?.class ?? '';
+  const id = el.attribs?.id ?? '';
+  const matchesChrome = (val: string) =>
+    val.length > 0 &&
+    SKIP_CHROME_TOKEN_RE.test(val) &&
+    !CONTENT_CHROME_EXCEPTION_RE.test(val);
+  return matchesChrome(cls) || matchesChrome(id);
+}
+
+function isInsideSkippedLandmark(_$: CheerioAPI, el: Element): boolean {
+  let curr: AnyNode | null = el;
   while (curr) {
     if (curr.type === 'tag') {
-      const tag = getElementTag(curr as Element);
+      const elem = curr as Element;
+      const tag = getElementTag(elem);
       if (SKIP_ANCESTOR_TAGS.has(tag)) return true;
-      const role = ((curr as Element).attribs?.role ?? '').toLowerCase();
-      if (role === 'navigation' || role === 'banner' || role === 'contentinfo') {
-        return true;
-      }
+      if (isSkippedChromeElement(elem)) return true;
     }
     curr = curr.parent;
   }
   return false;
+}
+
+function pluralizeEntity(token: string): string {
+  const lower = token.toLowerCase();
+  if (lower.endsWith('s')) return lower;
+  if (lower.length >= 2 && lower.endsWith('y') && !/[aeiou]y$/.test(lower)) {
+    return `${lower.slice(0, -1)}ies`;
+  }
+  return `${lower}s`;
+}
+
+function buildListParentSelectors(listEl: Element, itemTag: string): string[] {
+  const listTag = getElementTag(listEl);
+  const selectors: string[] = [];
+  let curr: AnyNode | null = listEl.parent;
+  let depth = 0;
+  while (curr && depth < 6) {
+    if (curr.type === 'tag') {
+      const anc = curr as Element;
+      const ancTag = getElementTag(anc);
+      if (anc.attribs?.id && !isHashedClass(anc.attribs.id)) {
+        selectors.push(`#${cssEscapeIdent(anc.attribs.id)} ${listTag} > ${itemTag}`);
+      }
+      const cleanCls = getElementClasses(anc).find(
+        (c) => !isUtilityClass(c) && !isHashedClass(c),
+      );
+      if (cleanCls) {
+        selectors.push(`.${cssEscapeIdent(cleanCls)} ${listTag} > ${itemTag}`);
+      }
+      if (ancTag === 'main' || ancTag === 'article') {
+        selectors.push(`${ancTag} ${listTag} > ${itemTag}`);
+      }
+      depth++;
+    }
+    curr = curr.parent;
+  }
+  selectors.push(`${listTag} > ${itemTag}`);
+  return selectors;
+}
+
+function isBrittleSelector(selector: string): boolean {
+  return selector.includes(':nth-of-type(') || selector.startsWith('html > body');
 }
 
 function getGroupKey(el: Element): string {
@@ -226,27 +306,49 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   }
 
   if (first.parent && first.parent.type === 'tag') {
-    const parentSel = buildCleanSelector($, first.parent as Element);
-    if (parentSel) {
-      candidates.push(`${parentSel} > ${tag}`);
+    const parentEl = first.parent as Element;
+    const parentTag = getElementTag(parentEl);
+    if (tag === 'li' && (parentTag === 'ol' || parentTag === 'ul')) {
+      const parentHasId = Boolean(parentEl.attribs?.id && !isHashedClass(parentEl.attribs.id));
+      const parentHasCleanClass = getElementClasses(parentEl).some(
+        (c) => !isUtilityClass(c) && !isHashedClass(c),
+      );
+      if (parentHasId || parentHasCleanClass) {
+        const parentSel = buildCleanSelector($, parentEl);
+        if (parentSel && !isBrittleSelector(parentSel)) {
+          candidates.push(`${parentSel} > ${tag}`);
+        }
+      }
+      for (const listSel of buildListParentSelectors(parentEl, tag)) {
+        if (!candidates.includes(listSel)) {
+          candidates.push(listSel);
+        }
+      }
+    } else {
+      const parentSel = buildCleanSelector($, parentEl);
+      if (parentSel) {
+        candidates.push(`${parentSel} > ${tag}`);
+      }
     }
   }
 
   candidates.push(tag);
 
   let best = candidates[0];
-  let bestDiff = Number.POSITIVE_INFINITY;
+  let bestScore = Number.POSITIVE_INFINITY;
   for (const cand of candidates) {
     try {
       const matched = $(cand).toArray();
       const coversAll = elements.every((el) => matched.includes(el));
       if (!coversAll) continue;
       const diff = Math.abs(matched.length - elements.length);
-      if (diff < bestDiff) {
-        bestDiff = diff;
+      const brittlePenalty = isBrittleSelector(cand) ? 1000 : 0;
+      const score = diff + brittlePenalty;
+      if (score < bestScore) {
+        bestScore = score;
         best = cand;
       }
-      if (diff === 0 && !fallbacks.includes(cand)) {
+      if (diff === 0 && !isBrittleSelector(cand) && !fallbacks.includes(cand)) {
         fallbacks.push(cand);
       }
     } catch {
@@ -308,6 +410,16 @@ function inferEntityName(elements: Element[], url: string): string {
     'packages',
     'story',
     'stories',
+    'category',
+    'categories',
+    'company',
+    'companies',
+    'country',
+    'countries',
+    'paper',
+    'papers',
+    'quote',
+    'quotes',
     'tool',
     'tools',
     'catalog',
@@ -315,7 +427,7 @@ function inferEntityName(elements: Element[], url: string): string {
 
   for (const [tok] of ranked) {
     if (knownEntities.includes(tok)) {
-      return tok.endsWith('s') ? tok : `${tok}s`;
+      return pluralizeEntity(tok);
     }
   }
 
@@ -323,7 +435,7 @@ function inferEntityName(elements: Element[], url: string): string {
     const pathname = new URL(url).pathname.toLowerCase();
     for (const entity of knownEntities) {
       if (pathname.includes(entity)) {
-        return entity.endsWith('s') ? entity : `${entity}s`;
+        return pluralizeEntity(entity);
       }
     }
   } catch {
@@ -339,39 +451,49 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
   $('table').each((_, tableEl) => {
     if (isInsideSkippedLandmark($, tableEl)) return;
     const $table = $(tableEl);
-    const directTbodyRows = $table.children('tbody').children('tr').toArray();
-    const directRows =
-      directTbodyRows.length >= 2
-        ? directTbodyRows
-        : $table.children('tr').toArray();
+    const tbodyList = $table.children('tbody').toArray();
+    const rowParents: Array<{ parentKey: string; rows: Element[] }> =
+      tbodyList.length > 0
+        ? tbodyList.map((tb, idx) => ({
+            parentKey: `tbody:${idx}`,
+            rows: $(tb).children('tr').toArray(),
+          }))
+        : [{ parentKey: 'table', rows: $table.children('tr').toArray() }];
 
-    const dataRows = directRows.filter((tr) => {
-      const $directCells = $(tr).children('td');
-      if ($directCells.length < 2) return false;
-      if ($directCells.find('table').length > 0) return false;
-      const rowText = $(tr).text().replace(/\s+/g, ' ').trim();
-      return rowText.length >= 4;
-    });
-
-    if (dataRows.length < 2) return;
-
-    const rowBuckets = new Map<string, Element[]>();
-    for (const tr of dataRows) {
-      const cellCount = $(tr).children('td').length;
-      const key = `${getGroupKey(tr)}|cols:${cellCount}`;
-      const list = rowBuckets.get(key) ?? [];
-      list.push(tr);
-      rowBuckets.set(key, list);
-    }
-
-    const hasTableHeaders = $table.children('thead').find('th').length >= 2 ||
+    const hasTableHeaders =
+      $table.children('thead').find('th').length >= 2 ||
       $table.children('tbody').children('tr').first().children('th').length >= 2;
 
-    for (const bucketRows of rowBuckets.values()) {
+    const rowBuckets = new Map<string, { rows: Element[]; tdCount: number }>();
+
+    for (const { parentKey, rows } of rowParents) {
+      if (rows.length < 2) continue;
+      for (const tr of rows) {
+        const $directCells = $(tr).children('td');
+        if ($directCells.length < 2) continue;
+        if ($directCells.find('table').length > 0) continue;
+        const nonEmptyTdCount = $directCells
+          .toArray()
+          .filter((td) => {
+            const txt = $(td).text().replace(/\s+/g, ' ').trim();
+            return txt.length > 0 || $(td).find('img, a[href], input, button').length > 0;
+          }).length;
+        if (nonEmptyTdCount < 2) continue;
+        const rowText = $(tr).text().replace(/\s+/g, ' ').trim();
+        if (rowText.length < 4) continue;
+
+        const key = `${parentKey}|cols:${nonEmptyTdCount}`;
+        const existing = rowBuckets.get(key) ?? { rows: [], tdCount: nonEmptyTdCount };
+        existing.rows.push(tr);
+        rowBuckets.set(key, existing);
+      }
+    }
+
+    for (const { rows: bucketRows, tdCount } of rowBuckets.values()) {
       if (bucketRows.length < 2) continue;
       const avgCells =
         bucketRows.reduce((sum, tr) => sum + $(tr).children('td').length, 0) / bucketRows.length;
-      if (avgCells < 2) continue;
+      if (avgCells < 2 || tdCount < 2) continue;
 
       const avgTextLen =
         bucketRows.reduce((sum, tr) => sum + $(tr).text().replace(/\s+/g, ' ').trim().length, 0) /
@@ -379,14 +501,17 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
       if (avgTextLen < 12) continue;
 
       const { primary, fallbacks } = buildGroupSelector($, bucketRows);
-      const hasSemanticRowClass = getElementClasses(bucketRows[0]).some(
-        (c) => !isUtilityClass(c) && !isHashedClass(c),
+      const hasSharedSemanticRowClass = getElementClasses(bucketRows[0]).some(
+        (c) =>
+          !isUtilityClass(c) &&
+          !isHashedClass(c) &&
+          bucketRows.every((el) => getElementClasses(el).includes(c)),
       );
       const score =
         Math.min(bucketRows.length, 30) * 4 +
         Math.min(avgCells, 8) * 6 +
         (hasTableHeaders ? 18 : 0) +
-        (hasSemanticRowClass ? 14 : 0);
+        (hasSharedSemanticRowClass ? 14 : 0);
 
       groups.push({
         containerSelector: primary,
@@ -397,6 +522,55 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
         entityHint: inferEntityName([tableEl, ...bucketRows], url),
       });
     }
+  });
+
+  $('dl').each((_, dlEl) => {
+    if (isInsideSkippedLandmark($, dlEl)) return;
+    const dds = $(dlEl)
+      .children('dd')
+      .toArray()
+      .filter((c): c is Element => {
+        if (c.type !== 'tag') return false;
+        const text = $(c).text().replace(/\s+/g, ' ').trim();
+        return text.length >= 12;
+      });
+    if (dds.length < 2) return;
+
+    const first = dds[0];
+    const subElCount = $(first)
+      .find('div, p, span, a, strong, em, time, code, li')
+      .length;
+    const avgTextLen =
+      dds.reduce((sum, el) => sum + $(el).text().replace(/\s+/g, ' ').trim().length, 0) /
+      dds.length;
+    if (subElCount < 1 && avgTextLen < 25) return;
+
+    const dlSel = buildCleanSelector($, dlEl);
+    const primary = dlSel && !isBrittleSelector(dlSel) ? `${dlSel} > dd` : 'dl > dd';
+    const fallbacks = ['dl > dd', 'dl dd'].filter((sel) => sel !== primary);
+
+    const hasLinks =
+      dds.filter((dd) => $(dd).find('a[href]').length > 0).length / dds.length >= 0.5;
+    const hasRichMeta =
+      $(first).find('.list-title, .meta, [class*="title"], [class*="author"], h1, h2, h3, h4')
+        .length > 0;
+    const hasDtSiblings = $(dlEl).children('dt').length >= dds.length * 0.8;
+    const score =
+      Math.min(dds.length, 30) * 3.5 +
+      Math.min(subElCount, 12) * 5 +
+      (avgTextLen >= 25 && avgTextLen <= 1500 ? 15 : 0) +
+      (hasLinks ? 10 : 0) +
+      (hasRichMeta ? 18 : 0) +
+      (hasDtSiblings ? 8 : 0);
+
+    groups.push({
+      containerSelector: primary,
+      containerFallbackSelectors: fallbacks,
+      elements: dds,
+      kind: 'list',
+      score,
+      entityHint: inferEntityName([dlEl, ...dds], url),
+    });
   });
 
   $('body, main, section, div, ul, ol').each((_, parentEl) => {
@@ -411,6 +585,7 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
     for (const child of children) {
       const tag = getElementTag(child);
       if (tag === 'tr') continue;
+      if (isSkippedChromeElement(child)) continue;
       const text = $(child).text().replace(/\s+/g, ' ').trim();
       if (text.length < 8) continue;
       const key = getGroupKey(child);
@@ -423,6 +598,7 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
       if (elems.length < 2) continue;
 
       const first = elems[0];
+      const firstTag = getElementTag(first);
       const subElCount = $(first)
         .find('h1, h2, h3, h4, h5, p, span, a, img, time, strong, small, dd, li')
         .length;
@@ -439,13 +615,58 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
       if (allJustLinks) continue;
       if (subElCount < 1 && avgTextLen < 25) continue;
 
+      const firstCls = first.attribs?.class ?? '';
+      const hasRichClass = RICH_CARD_TOKEN_RE.test(firstCls);
+      const hasPrice = elems.some((el) => PRICE_TEXT_RE.test($(el).text()));
+      const hasImage = elems.some((el) => $(el).find('img[src]').length > 0);
+      const hasDescription = elems.some((el) => $(el).find('p').length > 0);
+
+      const totalText = elems
+        .reduce((sum, el) => sum + $(el).text().replace(/\s+/g, ' ').trim().length, 0);
+      const linkText = elems
+        .reduce(
+          (sum, el) =>
+            sum +
+            $(el)
+              .find('a')
+              .toArray()
+              .reduce((ls, a) => ls + $(a).text().replace(/\s+/g, ' ').trim().length, 0),
+          0,
+        );
+      const isNavHeavy =
+        totalText > 0 &&
+        linkText / totalText >= 0.85 &&
+        !hasPrice &&
+        !hasImage &&
+        !hasDescription &&
+        !hasHeading &&
+        !hasRichClass;
+
+      const wrapsNestedCardGrid =
+        firstTag === 'div' &&
+        elems.length <= 3 &&
+        elems.some(
+          (el) =>
+            $(el).find('.thumbnail, .card, article, .product, [class*="card"], [class*="product"]')
+              .length >= 3,
+        );
+      const isGiantLayoutWrapper =
+        firstTag === 'div' && elems.length <= 3 && avgTextLen > 1500;
+
       const { primary, fallbacks } = buildGroupSelector($, elems);
       const score =
         Math.min(elems.length, 30) * 3 +
         Math.min(subElCount, 12) * 5 +
         (hasHeading ? 15 : 0) +
         (avgTextLen >= 25 && avgTextLen <= 1200 ? 12 : 0) +
-        (getElementTag(first) === 'article' ? 10 : 0);
+        (firstTag === 'article' ? 10 : 0) +
+        (hasRichClass ? 18 : 0) +
+        (hasPrice ? 16 : 0) +
+        (hasImage ? 10 : 0) +
+        (hasDescription ? 8 : 0) -
+        (isNavHeavy ? 45 : 0) -
+        (wrapsNestedCardGrid ? 80 : 0) -
+        (isGiantLayoutWrapper ? 60 : 0);
 
       groups.push({
         containerSelector: primary,
@@ -540,12 +761,90 @@ function chooseFieldName(
     'wrap',
     'wrapper',
     'inner',
+    'outer',
     'content',
     'body',
     'header',
     'footer',
     'product',
     'listing',
+    'color',
+    'tmp',
+    'none',
+    'view',
+    'strong',
+    'btn',
+    'button',
+    'link',
+    'icon',
+    'svg',
+    'flex',
+    'grid',
+    'box',
+    'block',
+    'inline',
+    'hidden',
+    'clearfix',
+    'float',
+    'position',
+    'align',
+    'muted',
+    'active',
+    'selected',
+    'primary',
+    'secondary',
+    'default',
+    'small',
+    'large',
+    'bold',
+    'normal',
+    'light',
+    'dark',
+    'left',
+    'right',
+    'center',
+    'top',
+    'bottom',
+    'width',
+    'height',
+    'margin',
+    'padding',
+    'border',
+    'rounded',
+    'shadow',
+    'overflow',
+    'truncate',
+    'cursor',
+    'pointer',
+    'select',
+    'hover',
+    'focus',
+    'octicons',
+    'octicon',
+    'f1',
+    'f2',
+    'f3',
+    'f4',
+    'f5',
+    'f6',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'px',
+    'py',
+    'mx',
+    'my',
+    'mt',
+    'mb',
+    'ml',
+    'mr',
+    'pt',
+    'pb',
+    'pl',
+    'pr',
   ]);
   for (const tok of tokens) {
     if (!genericStopwords.has(tok) && tok.length >= 3) {
@@ -812,7 +1111,60 @@ function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     }
   }
 
-  return fields;
+  return pruneConstantFillerFields($, fields, rows);
+}
+
+function isConstantFillerSeries(
+  values: string[],
+  valueType: ValueType,
+  totalItems: number,
+): boolean {
+  if (totalItems < 4 || values.length === 0) return false;
+  if (valueType === 'url' || valueType === 'image' || valueType === 'price') {
+    return false;
+  }
+  const counts = new Map<string, number>();
+  for (const val of values) {
+    counts.set(val, (counts.get(val) ?? 0) + 1);
+  }
+  let topVal = '';
+  let topCount = 0;
+  for (const [val, count] of counts.entries()) {
+    if (count > topCount) {
+      topCount = count;
+      topVal = val;
+    }
+  }
+  if (topVal.length === 0 || topVal.length > 24) return false;
+  if (topCount / totalItems < 0.9) return false;
+  return !DOMAIN_STATUS_TOKENS.has(topVal.toLowerCase());
+}
+
+function pruneConstantFillerFields(
+  $: CheerioAPI,
+  fields: FieldRecipe[],
+  elements: Element[],
+): FieldRecipe[] {
+  if (elements.length < 4 || fields.length <= 1) return fields;
+  const kept = fields.filter((field) => {
+    if (field.valueType === 'url' || field.valueType === 'image' || field.valueType === 'price') {
+      return true;
+    }
+    const values: string[] = [];
+    for (const el of elements) {
+      try {
+        const $m = $(el).find(field.selector).first();
+        if ($m.length === 0) continue;
+        const raw = field.attribute ? ($m.attr(field.attribute) ?? '') : $m.text();
+        const val = raw.replace(/\s+/g, ' ').trim();
+        if (val) values.push(val);
+      } catch {
+        void 0;
+      }
+    }
+    return !isConstantFillerSeries(values, field.valueType, elements.length);
+  });
+  return kept.length > 0 ? kept : fields;
 }
 
 function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
@@ -828,7 +1180,33 @@ function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
       const t = getElementTag(c);
       return !['strong', 'em', 'b', 'i', 'small', 'mark', 'abbr', 'br'].includes(t);
     });
-  return childBlockTags.length === 0;
+  if (childBlockTags.length === 0) {
+    return true;
+  }
+  const directText = $(el)
+    .contents()
+    .toArray()
+    .filter((n) => n.type === 'text')
+    .map((n) => (n as unknown as { data?: string }).data ?? '')
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (directText.length >= 2) {
+    const onlyDescriptors = childBlockTags.every((c) => {
+      const t = getElementTag(c);
+      if (t !== 'span') return false;
+      const cls = (c.attribs?.class ?? '').toLowerCase();
+      const txt = $(c).text().replace(/\s+/g, ' ').trim();
+      return (
+        txt.length <= 24 &&
+        (cls.includes('descriptor') || cls.includes('label') || txt.endsWith(':'))
+      );
+    });
+    if (onlyDescriptors) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] {
@@ -900,14 +1278,17 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
               ),
             );
           if (!allGenericCta) {
-            seenValueSignatures.add(valSig);
-            usedSelectors.add(selKey);
             const rawTokens = extractElementTokens($, el);
             const valueType = inferValueType(values, {
               attribute: attr,
               tagName: tag,
               tokens: rawTokens,
             });
+            if (!attr && isConstantFillerSeries(values, valueType, containers.length)) {
+              continue;
+            }
+            seenValueSignatures.add(valSig);
+            usedSelectors.add(selKey);
             const isRank = !attr && isRankValueSeries(values);
             const tokens = isRank
               ? rawTokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t))
