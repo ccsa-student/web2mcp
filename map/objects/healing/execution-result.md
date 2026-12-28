@@ -1,0 +1,53 @@
+---
+type: object
+cluster: healing
+universe: live
+status: verified
+verified: 2026-12-28
+branch: main
+entity: src/shared/types.ts
+description: Unified response envelope returned by tool execution across REST, MCP, CLI, and Watchdog
+---
+
+# ExecutionResult
+
+An **Execution Envelope** (code: `ExecutionResult`, OpenAPI schema: `ExecutionEnvelope`) is the uniform result returned by `executeTool` across REST `/invoke`, `/api/v1/:slug/:toolName`, MCP tool calls, CLI `invoke`, and the Watchdog scheduler.
+
+## Why this shape
+
+Every caller needs both the extracted `data` and machine-readable trust signals (`ok`, `validation`, `healed`, `sourceMode`, `fallbackUsed`, `errorKind`) so MCP agents, REST clients, and the Watchdog can tell transient outages (`transient_http`) apart from unhealable structural drift (`dom_drift`) or legitimate zero-match searches (`ok: true, itemCount: 0`).
+
+## Shape
+
+- Identity & payload: `ok`, `siteId`, `toolName`, `url`, `blueprintVersion`, `data`, `itemCount`, `durationMs`, `executedAt`
+- Mode & provenance: `sourceMode?: 'html' | 'json_api'`, `fallbackUsed?: boolean`, `fallbackFromTool?: string`, `pagesFetched?: number`, `statusCode?: number`, `capturedApis?: CapturedApiEndpoint[]`
+- Healing & validation: `healed: boolean`, `healEvent?: HealEvent`, `validation: ValidationResult` (`valid`, `failureKind`, `requiredCoverage`, `typeAccuracy`, `issues`)
+- Failure classification: `error?: string`, `errorKind?: 'transient_http' | 'dom_drift' | 'validation_failed' | 'invalid_input' | 'not_found'`
+
+Citations: `src/shared/types.ts:236-264`, `src/server/healing/healingEngine.ts:1235`, `src/server/openapi/generator.ts:132`
+
+## Connected to
+
+- **owns:** `ValidationResult`, optional [heal-event.md](heal-event.md)
+- **owned-by:** transient (returned per invocation, not persisted directly)
+- **joins:** [site-blueprint.md](../blueprint/site-blueprint.md) (by `siteId` + `blueprintVersion`), [tool-spec.md](../blueprint/tool-spec.md) (by `toolName`)
+- **looks-like-but-is-not:** `HealthCheckResult` (`src/shared/types.ts:276`) — a health check aggregates multiple `ToolHealthSummary` outcomes for a site.
+
+## If you change this
+
+- **Hits:** `src/server/healing/healingEngine.ts:1235`, `src/server/routes/apiRouter.ts:144` (`handleToolInvocation` HTTP status mapping), `src/server/mcp/mcpServerFactory.ts:179`, `src/server/openapi/generator.ts:132`, `src/server/watchdog/scheduler.ts:44`, `src/web/components/ToolPlayground.tsx`
+- **Does not hit:** `src/server/store/blueprintStore.ts` (never persisted to disk)
+
+## Surfaces
+
+| Surface | Role |
+|---|---|
+| `executeTool` (`src/server/healing/healingEngine.ts:1235`) | produces |
+| `apiRouter.ts` / `createV1RestRouter` | serializes JSON & maps `errorKind` to HTTP `200`/`400`/`404`/`502` |
+| `mcpServerFactory.ts` | returns JSON text content & sets `isError: !result.ok` |
+| `scheduler.ts` (`createWatchdogScheduler`) | reads `ok`, `healed`, `errorKind` to compute `SiteStatus` |
+
+## See
+
+- Source: `src/shared/types.ts`
+- Producer: `src/server/healing/healingEngine.ts`

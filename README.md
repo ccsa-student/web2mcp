@@ -2,6 +2,8 @@
 
 Turn any website into a self-healing **MCP server** (Streamable HTTP & stdio), **REST API**, and **OpenAPI 3.1** specification — with automatic headless SPA rendering, direct XHR-to-JSON-API promotion, multi-tier JSON & DOM self-healing (including Tier 2.5 endpoint rediscovery), multi-page pagination, localhost security & optional Bearer auth, a built-in **Drift Lab**, and a dark-mode **Studio UI**.
 
+> **Agent & Maintainer Map**: Start at [AGENTS.md](AGENTS.md) and the ICM System Map in [map/AGENTS.md](map/AGENTS.md) (with change-impact routing in [map/effects/CONTEXT.md](map/effects/CONTEXT.md)) before editing code.
+
 ## Architecture
 
 1. **Discovery & Direct API Promotion Engine (`src/server/discovery/`)**

@@ -1,7 +1,14 @@
 import http from 'node:http';
+import * as cheerio from 'cheerio';
+import type { Element } from 'domhandler';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ExecutionResult, SiteBlueprint } from '../src/shared/types.js';
+import type { CapturedApiEndpoint, ExecutionResult, SiteBlueprint } from '../src/shared/types.js';
+import {
+  isNonPrimaryApiCandidate,
+  scoreCapturedApiForPromotion,
+} from '../src/server/discovery/apiPromoter.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { buildGroupSelector } from '../src/server/discovery/domAnalyzer.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/fetcher.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 
@@ -477,5 +484,285 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     expect(firstRowValues).not.toContain('authored by');
     expect(firstRowValues).not.toContain('Star');
     expect(firstRowValues).toContain('In stock');
+  });
+
+  it('prefers same-origin primary catalog API over larger third-party APIs and skips non-primary widgets over a real DOM list', async () => {
+    const pageUrl = 'https://catalog.example/models';
+    const html = `<!doctype html>
+<html>
+  <head><title>Model Catalog</title></head>
+  <body>
+    <main>
+      <div class="models-grid">
+        <article class="model-card">
+          <h2 class="title"><a href="/models/alpha">Alpha 1</a></h2>
+          <span class="price">$1.00</span>
+        </article>
+        <article class="model-card">
+          <h2 class="title"><a href="/models/beta">Beta 2</a></h2>
+          <span class="price">$2.00</span>
+        </article>
+        <article class="model-card">
+          <h2 class="title"><a href="/models/gamma">Gamma 3</a></h2>
+          <span class="price">$3.00</span>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const thirdPartyUrl = 'https://cdn.other.example/meta/models';
+    const announcementsUrl = 'https://catalog.example/api/v1/announcements';
+    const filtersUrl = 'https://catalog.example/api/v1/provider-filters';
+    const primaryUrl = 'https://catalog.example/api/v1/models';
+
+    const thirdPartyItems = Array.from({ length: 120 }, (_, i) => ({
+      name: `meta-item-${i}`,
+      id: i,
+    }));
+    const announcementItems = Array.from({ length: 7 }, (_, i) => ({
+      id: i,
+      message: `Announcement ${i}`,
+      variant: 'info',
+    }));
+    const filterItems = Array.from({ length: 80 }, (_, i) => ({
+      name: `provider-${i}`,
+      displayName: `Provider ${i}`,
+    }));
+    const primaryItems = Array.from({ length: 12 }, (_, i) => ({
+      id: `m-${i}`,
+      name: `Model ${i}`,
+      provider: 'example',
+      price: `$${i + 1}.00`,
+      contextLength: 128000,
+    }));
+
+    expect(isNonPrimaryApiCandidate({ url: thirdPartyUrl })).toBe(true);
+    expect(isNonPrimaryApiCandidate({ url: announcementsUrl })).toBe(true);
+    expect(isNonPrimaryApiCandidate({ url: filtersUrl })).toBe(true);
+    expect(isNonPrimaryApiCandidate({ url: primaryUrl })).toBe(false);
+    expect(
+      scoreCapturedApiForPromotion({ url: primaryUrl }, primaryItems.length, 5, pageUrl),
+    ).toBeGreaterThan(
+      scoreCapturedApiForPromotion({ url: thirdPartyUrl }, thirdPartyItems.length, 2, pageUrl),
+    );
+    expect(
+      scoreCapturedApiForPromotion({ url: primaryUrl }, primaryItems.length, 5, pageUrl),
+    ).toBeGreaterThan(
+      scoreCapturedApiForPromotion({ url: filtersUrl }, filterItems.length, 2, pageUrl),
+    );
+
+    const makeJsonFetch = (responses: Record<string, unknown>): typeof fetch =>
+      (async (input: string | URL | Request) => {
+        const target = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (target in responses) {
+          return new Response(JSON.stringify(responses[target]), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response('Not found', { status: 404 });
+      }) as typeof fetch;
+
+    const fakeLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const capturedAll: CapturedApiEndpoint[] = [
+      { url: thirdPartyUrl, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 120, itemsJsonPath: 'items' },
+      { url: announcementsUrl, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 7, itemsJsonPath: 'data' },
+      { url: filtersUrl, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 80, itemsJsonPath: 'data' },
+      { url: primaryUrl, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 12, itemsJsonPath: 'data' },
+    ];
+
+    const bp = await discoverSite({
+      url: pageUrl,
+      slug: 'rank-models-test',
+      useHeadless: true,
+      lookupImpl: fakeLookup as never,
+      fetchImpl: makeJsonFetch({
+        [thirdPartyUrl]: { items: thirdPartyItems },
+        [announcementsUrl]: { data: announcementItems },
+        [filtersUrl]: { data: filterItems },
+        [primaryUrl]: { data: primaryItems },
+      }),
+      headlessAdapter: {
+        fetchHtml: async () => ({
+          html,
+          finalUrl: pageUrl,
+          statusCode: 200,
+          capturedApis: capturedAll,
+        }),
+      },
+    });
+
+    const apiTools = bp.tools.filter((t) => t.sourceMode === 'json_api');
+    expect(apiTools).toHaveLength(1);
+    expect(apiTools[0].urlTemplate).toBe(primaryUrl);
+    expect(apiTools[0].fallbackToolName).toBeDefined();
+    expect(bp.capturedApis?.some((a) => a.url === thirdPartyUrl)).toBe(true);
+    expect(bp.capturedApis?.some((a) => a.url === announcementsUrl)).toBe(true);
+    expect(bp.capturedApis?.some((a) => a.url === filtersUrl)).toBe(true);
+
+    const bpWidgetsOnly = await discoverSite({
+      url: pageUrl,
+      slug: 'widgets-only-test',
+      useHeadless: true,
+      lookupImpl: fakeLookup as never,
+      fetchImpl: makeJsonFetch({
+        [announcementsUrl]: { data: announcementItems },
+        [filtersUrl]: { data: filterItems },
+      }),
+      headlessAdapter: {
+        fetchHtml: async () => ({
+          html,
+          finalUrl: pageUrl,
+          statusCode: 200,
+          capturedApis: [
+            { url: announcementsUrl, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 7, itemsJsonPath: 'data' },
+            { url: filtersUrl, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 80, itemsJsonPath: 'data' },
+          ],
+        }),
+      },
+    });
+
+    expect(bpWidgetsOnly.tools.some((t) => t.sourceMode === 'json_api')).toBe(false);
+    expect(bpWidgetsOnly.tools.some((t) => t.kind === 'collection' && t.sourceMode !== 'json_api')).toBe(true);
+    expect(bpWidgetsOnly.capturedApis?.every((a) => a.directHttpVerified === true)).toBe(true);
+  });
+
+  it('avoids bare div/span container selectors and unwraps bootstrap column wrappers to .card/.thumbnail', async () => {
+    const $grid = cheerio.load(`<!doctype html>
+<html>
+  <body>
+    <div class="col-lg-9">
+      <div class="row">
+        <div class="col-md-4 col-xl-4 col-lg-4">
+          <div class="card thumbnail">
+            <div class="product-wrapper card-body">
+              <img class="img-fluid" src="/img/1.png" alt="Laptop 1" />
+              <div class="caption">
+                <h4 class="price">$999.99</h4>
+                <h4><a href="/product/1" class="title">ThinkPad X1</a></h4>
+                <p class="description">Ultralight business laptop</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4 col-xl-4 col-lg-4">
+          <div class="card thumbnail">
+            <div class="product-wrapper card-body">
+              <img class="img-fluid" src="/img/2.png" alt="Laptop 2" />
+              <div class="caption">
+                <h4 class="price">$649.00</h4>
+                <h4><a href="/product/2" class="title">Pavilion 15</a></h4>
+                <p class="description">Everyday home laptop</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4 col-xl-4 col-lg-4">
+          <div class="card thumbnail">
+            <div class="product-wrapper card-body">
+              <img class="img-fluid" src="/img/3.png" alt="Laptop 3" />
+              <div class="caption">
+                <h4 class="price">$1299.00</h4>
+                <h4><a href="/product/3" class="title">Latitude Pro</a></h4>
+                <p class="description">Enterprise workstation laptop</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="unrelated">noise</div>
+    <div class="unrelated-two">more noise</div>
+  </body>
+</html>`);
+
+    const cols = $grid('.col-md-4').toArray() as Element[];
+    const colSelector = buildGroupSelector($grid, cols);
+    expect(colSelector.primary).not.toBe('div');
+    expect(colSelector.primary).toMatch(/col-md-4|row/);
+
+    const $spans = cheerio.load(`<!doctype html>
+<html>
+  <body>
+    <div class="meta-bar"><span>One</span><span>Two</span><span>Three</span></div>
+    <span class="badge">extra</span>
+  </body>
+</html>`);
+    const spans = $spans('.meta-bar > span').toArray() as Element[];
+    const spanSelector = buildGroupSelector($spans, spans);
+    expect(spanSelector.primary).not.toBe('span');
+
+    const wsHtml = $grid.html();
+    const bp = await discoverSite({
+      url: 'https://shop.example/allinone',
+      slug: 'bootstrap-grid-test',
+      lookupImpl: (async () => [{ address: '93.184.216.34', family: 4 }]) as never,
+      fetchImpl: (async () =>
+        new Response(wsHtml, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        })) as typeof fetch,
+    });
+    const listTool = bp.tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.containerSelector).not.toBe('div');
+    expect(listTool?.containerSelector).toMatch(/^\.(?:card|thumbnail)$/);
+    expect(listTool?.baselineSampleCount).toBe(3);
+
+    const arxWrappedHtml = `<!doctype html>
+<html>
+  <head><title>cs.AI recent</title></head>
+  <body>
+    <div class="flex-wrap-footer">
+      <main>
+        <div id="dlpage">
+          <dl id="articles">
+            <dt><a href="/abs/2612.00001">arXiv:2612.00001</a></dt>
+            <dd>
+              <div class="meta">
+                <div class="list-title"><span class="descriptor">Title:</span> Paper Alpha</div>
+                <div class="list-authors"><a href="/a/1">Alice A</a></div>
+                <div class="list-subjects">Artificial Intelligence (cs.AI)</div>
+              </div>
+            </dd>
+            <dt><a href="/abs/2612.00002">arXiv:2612.00002</a></dt>
+            <dd>
+              <div class="meta">
+                <div class="list-title"><span class="descriptor">Title:</span> Paper Beta</div>
+                <div class="list-authors"><a href="/a/2">Bob B</a></div>
+                <div class="list-subjects">Machine Learning (cs.LG)</div>
+              </div>
+            </dd>
+            <dt><a href="/abs/2612.00003">arXiv:2612.00003</a></dt>
+            <dd>
+              <div class="meta">
+                <div class="list-title"><span class="descriptor">Title:</span> Paper Gamma</div>
+                <div class="list-authors"><a href="/a/3">Carol C</a></div>
+                <div class="list-subjects">Robotics (cs.RO)</div>
+              </div>
+            </dd>
+          </dl>
+        </div>
+      </main>
+      <footer><a href="/about">About</a></footer>
+    </div>
+  </body>
+</html>`;
+    const arxBp = await discoverSite({
+      url: 'https://arxiv.example/list/cs.AI/recent',
+      slug: 'arxiv-wrapper-test',
+      lookupImpl: (async () => [{ address: '93.184.216.34', family: 4 }]) as never,
+      fetchImpl: (async () =>
+        new Response(arxWrappedHtml, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        })) as typeof fetch,
+    });
+    const arxTool = arxBp.tools.find((t) => t.kind === 'collection');
+    expect(arxTool).toBeDefined();
+    expect(arxTool?.containerSelector).toBe('#articles > dd');
+    expect(arxTool?.baselineSampleCount).toBe(3);
   });
 });

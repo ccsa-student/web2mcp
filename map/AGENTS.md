@@ -1,0 +1,28 @@
+# web2mcp System Map — Catalog
+
+Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `src/` is the source of truth; cards cite `path:line` and never duplicate specs.
+
+## Product Name ↔ Code Name Collisions
+
+| Product / UI / README term | Actual code / type / path |
+|---|---|
+| **Drift Lab** | `src/server/lab/driftLabRouter.ts` (`createDriftLabController`, `/lab/shop`, `/lab/jobs`, `/lab/spa`) |
+| **Studio UI** | `src/web/` (React + Vite + Tailwind app, built to `dist/web/`) |
+| **Direct JSON API** | `ToolSpec.sourceMode === 'json_api'` (`src/shared/types.ts`, `src/server/discovery/apiPromoter.ts`) |
+| **Tier 2.5** (Endpoint Rediscovery) | `runTier25EndpointRediscovery` in `src/server/healing/jsonHealer.ts` |
+| **Clean REST Alias** | `createV1RestRouter` (`/api/v1/:slug/:toolName`) in `src/server/routes/apiRouter.ts` |
+| **Unlock Studio** modal | `WEB2MCP_API_TOKEN` auth gate (`src/server/middleware/security.ts`, `src/web/App.tsx`) |
+| **Using env key** pill | `PublicLlmProviderConfig.apiKeyFromEnv` (`src/server/store/blueprintStore.ts`, `src/server/store/envLoader.ts`) |
+| **Hybrid Fallback** | `ToolSpec.fallbackToolName` JSON-to-DOM fallback in `src/server/healing/healingEngine.ts` |
+
+## 2-Hop Routing
+
+| If you need to understand… | Open |
+|---|---|
+| What a change will hit (and external consumers) | [effects/CONTEXT.md](effects/CONTEXT.md) |
+| Blueprints, tools, field recipes, captured XHR APIs | [objects/blueprint/_index.md](objects/blueprint/_index.md) |
+| Heal events, execution envelopes, immutable revisions | [objects/healing/_index.md](objects/healing/_index.md) |
+| Settings, JSON persistence store, security, Drift Lab | [objects/runtime/_index.md](objects/runtime/_index.md) |
+| Discovery, healing execution, MCP/REST serving, promotion, rollback | [processes/_index.md](processes/_index.md) |
+| How to walk, universes, and rebuild/verify scripts | [CONTEXT.md](CONTEXT.md) |
+| Card schema and verification rules | [_meta/schema.md](_meta/schema.md) |

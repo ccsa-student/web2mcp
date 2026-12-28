@@ -1,0 +1,37 @@
+# web2mcp — Agent Entry Point
+
+`web2mcp` turns any website into a self-healing **MCP server** (Streamable HTTP & stdio), **REST API** (`/api/v1/:slug/:toolName`), and **OpenAPI 3.1** spec, with a built-in Drift Lab and dark-mode Studio UI.
+
+## Where Everything Lives
+
+- `src/shared/` — Shared TypeScript types (`types.ts`) and Zod schemas (`schemas.ts`)
+- `src/server/` — Express app, discovery/ranking, multi-tier DOM/JSON healing, MCP, OpenAPI, store, security, watchdog, Drift Lab
+- `src/cli/` — CLI binary (`serve`, `discover`, `serve-mcp`, `check`, `invoke`)
+- `src/web/` — React + Vite + Tailwind Studio UI
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, Drift Lab, UI E2E, zero-comments guard)
+- `map/` — ICM System Map (nouns, verbs, and change-impact index)
+- `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
+
+## Where to Go
+
+| Task | Start here |
+|---|---|
+| Understand the system, clusters, and product-vs-code names | [map/AGENTS.md](map/AGENTS.md) |
+| Check what a planned edit will hit (and outside consumers) | [map/effects/CONTEXT.md](map/effects/CONTEXT.md) |
+| Browse object (noun) cards | [map/objects/CONTEXT.md](map/objects/CONTEXT.md) |
+| Trace end-to-end flows (verb cards) | [map/processes/CONTEXT.md](map/processes/CONTEXT.md) |
+| Map conventions, universes, and verification commands | [map/CONTEXT.md](map/CONTEXT.md) |
+
+## Hard Invariants
+
+1. **Zero code comments**: `tests/no-comments.test.ts` fails if any comment exists in `src/**`, `tests/**`, or root JS/TS config files (`vite.config.ts`, `vitest.config.ts`, `tailwind.config.js`, `postcss.config.js`). Markdown under `map/**` and copied Python scripts in `map/_tools/` are exempt.
+2. **Generated indexes**: Never hand-edit `map/**/_index.md`; rebuild with `python -I map/_tools/index.py <folder>`.
+3. **Windows PowerShell 5.1**: Use `npm.cmd` / `npx.cmd` and `;` instead of `&&`/`||`.
+
+## Key Commands
+
+- Build server + Studio UI: `npm.cmd run build`
+- Typecheck server + web: `npm.cmd run typecheck`
+- Run full test suite: `npm.cmd test`
+- Check zero-comments guard: `npx.cmd vitest run tests/no-comments.test.ts`
+- Verify map links: `python -I map/_tools/links.py .`

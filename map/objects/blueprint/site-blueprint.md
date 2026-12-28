@@ -1,0 +1,53 @@
+---
+type: object
+cluster: blueprint
+universe: live
+status: verified
+verified: 2026-12-28
+branch: main
+entity: src/shared/types.ts
+description: Top-level discovered site record holding tools, origin, status, version, and captured APIs
+---
+
+# SiteBlueprint
+
+A **Site** (code: `SiteBlueprint`) is the top-level versioned contract for a website, owning its discovered tools, captured XHR APIs, structured data summary, and health metadata.
+
+## Why this shape
+
+Separating site-level identity (`id`, `slug`, `origin`, `headers`, `useHeadless`) from per-tool extraction recipes (`tools[]`) allows concurrent healing of individual tools via `updateSiteToolAtomic` without overwriting sibling tools or origin-scoped header rules.
+
+## Shape
+
+- Identity & routing: `id`, `slug`, `name`, `url`, `origin`, `status` (`SiteStatus`), `version` (monotonic integer)
+- Execution flags: `allowLocalhost`, `useHeadless`, `renderedWithHeadless`, `headers` (scoped strictly to `origin`)
+- Owned collections: `tools: ToolSpec[]`, `capturedApis?: CapturedApiEndpoint[]`, `structuredData?: StructuredDataSummary`
+- Timestamps: `createdAt`, `updatedAt`, `lastCheckedAt`, `lastHealedAt`, `lastError`
+
+Citations: `src/shared/types.ts:139-159`, `src/shared/schemas.ts:142-163`
+
+## Connected to
+
+- **owns:** [tool-spec.md](tool-spec.md), [captured-api-endpoint.md](captured-api-endpoint.md)
+- **owned-by:** [blueprint-store.md](../runtime/blueprint-store.md) (`data/sites.json`)
+- **joins:** [blueprint-revision.md](../healing/blueprint-revision.md) (by `siteId` + `version`), [heal-event.md](../healing/heal-event.md) (by `siteId`)
+- **looks-like-but-is-not:** [blueprint-revision.md](../healing/blueprint-revision.md) — a revision is an immutable historical snapshot of a `SiteBlueprint`, never mutated in place.
+
+## If you change this
+
+- **Hits:** `src/shared/schemas.ts:142` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:302` (`saveSite`, `updateSiteToolAtomic`), `src/server/openapi/generator.ts:89`, `src/server/mcp/mcpServerFactory.ts:251`, `src/web/components/BlueprintInspector.tsx`
+- **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
+
+## Surfaces
+
+| Surface | Role |
+|---|---|
+| `discoverSite` (`src/server/discovery/discoverSite.ts:133`) | writes initial v1 blueprint |
+| `apiRouter` (`src/server/routes/apiRouter.ts:229`) | reads / creates / patches / deletes |
+| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:251`) | reads tools & exposes `site://<slug>/spec` |
+| `BlueprintInspector.tsx` (`src/web/components/BlueprintInspector.tsx`) | reads & triggers tool edits/promotions |
+
+## See
+
+- Source: `src/shared/types.ts`
+- Schema: `src/shared/schemas.ts`

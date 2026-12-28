@@ -137,6 +137,104 @@ const PRIMARY_SEMANTIC_TOKENS = new Set([
   'id',
 ]);
 
+const NON_PRIMARY_API_RE =
+  /(announcement|banner|notice|filter|facet|config|metadata|meta|telemetry|ingest|analytics|clerk|environment|status|health|uptime)/i;
+
+const NON_CONTENT_PATH_TOKENS = new Set([
+  'api',
+  'v1',
+  'v2',
+  'v3',
+  'v4',
+  'v5',
+  'public',
+  'private',
+  'frontend',
+  'backend',
+  'rest',
+  'json',
+  'list',
+  'recent',
+  'all',
+  'new',
+  'index',
+  'find',
+  'search',
+  'query',
+  'get',
+  'fetch',
+  'data',
+  'page',
+  'items',
+  'test',
+  'sites',
+  'en',
+]);
+
+function normalizePathKeyword(token: string): string {
+  if (token.length >= 4 && token.endsWith('s') && !token.endsWith('ss') && !token.endsWith('us')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+function extractPathKeywords(rawUrl: string): Set<string> {
+  const keywords = new Set<string>();
+  try {
+    const parsed = new URL(rawUrl);
+    for (const seg of parsed.pathname.split('/')) {
+      const cleaned = seg.replace(/\.[a-z0-9]+$/i, '');
+      for (const tok of splitIdentifierTokens(cleaned)) {
+        if (tok.length >= 3 && !NON_CONTENT_PATH_TOKENS.has(tok)) {
+          keywords.add(normalizePathKeyword(tok));
+        }
+      }
+    }
+  } catch {
+    void 0;
+  }
+  return keywords;
+}
+
+export function isNonPrimaryApiCandidate(api: { url: string; itemsJsonPath?: string }): boolean {
+  if (NON_PRIMARY_API_RE.test(api.url)) return true;
+  if (api.itemsJsonPath && NON_PRIMARY_API_RE.test(api.itemsJsonPath)) return true;
+  return false;
+}
+
+export function scoreCapturedApiForPromotion(
+  api: { url: string; itemsJsonPath?: string },
+  itemCount: number,
+  sampleKeyCount: number,
+  pageUrl: string,
+): number {
+  let score = Math.min(itemCount, 100) * 2 + Math.min(sampleKeyCount, 15) * 15;
+
+  let sameOrigin = false;
+  try {
+    sameOrigin = new URL(api.url).origin === new URL(pageUrl).origin;
+  } catch {
+    sameOrigin = false;
+  }
+  score += sameOrigin ? 400 : -250;
+
+  const pageKeywords = extractPathKeywords(pageUrl);
+  const apiKeywords = extractPathKeywords(api.url);
+  let sharedCount = 0;
+  for (const kw of pageKeywords) {
+    if (apiKeywords.has(kw)) {
+      sharedCount++;
+    }
+  }
+  score += Math.min(sharedCount, 3) * 220;
+
+  if (isNonPrimaryApiCandidate(api)) {
+    score -= 900;
+  }
+
+  return score;
+}
+
 const PLAIN_NUMBER_RE = /^[+-]?\d+(?:\.\d+)?$/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

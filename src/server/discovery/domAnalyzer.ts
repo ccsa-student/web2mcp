@@ -37,6 +37,8 @@ const SKIP_CHROME_TOKEN_RE =
   /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
 const CONTENT_CHROME_EXCEPTION_RE =
   /(?:^|[-_\s])(?:card|item|article|post|product|panel|modal|entry|story|job|repo)-(?:header|footer)(?:$|[-_\s])/i;
+const LAYOUT_WRAPPER_CHROME_RE =
+  /(?:^|[-_\s])(?:wrap(?:per)?|layout|shell)-(?:footer|header)|(?:footer|header)-(?:wrap(?:per)?|layout|shell)(?:$|[-_\s])/i;
 const RICH_CARD_TOKEN_RE =
   /(?:^|[-_\s])(?:thumbnail|card|product|article|post|entry|listing|job|book|quote|repo|story|result|paper)(?:$|[-_\s])/i;
 const PRICE_TEXT_RE = /[$€£¥]\s?\d/;
@@ -121,18 +123,29 @@ function isSkippedChromeElement(el: Element): boolean {
   const matchesChrome = (val: string) =>
     val.length > 0 &&
     SKIP_CHROME_TOKEN_RE.test(val) &&
-    !CONTENT_CHROME_EXCEPTION_RE.test(val);
+    !CONTENT_CHROME_EXCEPTION_RE.test(val) &&
+    !LAYOUT_WRAPPER_CHROME_RE.test(val);
   return matchesChrome(cls) || matchesChrome(id);
 }
 
-function isInsideSkippedLandmark(_$: CheerioAPI, el: Element): boolean {
+function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
   let curr: AnyNode | null = el;
+  let crossedMain = false;
   while (curr) {
     if (curr.type === 'tag') {
       const elem = curr as Element;
       const tag = getElementTag(elem);
       if (SKIP_ANCESTOR_TAGS.has(tag)) return true;
-      if (isSkippedChromeElement(elem)) return true;
+      if (!crossedMain && isSkippedChromeElement(elem)) {
+        if (tag === 'main' || $(elem).find('main').length > 0) {
+          crossedMain = true;
+        } else {
+          return true;
+        }
+      }
+      if (tag === 'main') {
+        crossedMain = true;
+      }
     }
     curr = curr.parent;
   }
@@ -194,7 +207,7 @@ function getGroupKey(el: Element): string {
   return `${tag}|${classes.join('.')}|${role}|${itemType}`;
 }
 
-function buildGroupSelector($: CheerioAPI, elements: Element[]): {
+export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   primary: string;
   fallbacks: string[];
 } {
@@ -264,17 +277,33 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     };
   }
 
-  const firstClasses = getElementClasses(first).filter((c) => !isUtilityClass(c));
+  const allFirstClasses = getElementClasses(first);
+  const firstClasses = allFirstClasses.filter((c) => !isUtilityClass(c));
   const sharedCleanClasses = firstClasses.filter(
     (c) =>
       !isHashedClass(c) &&
       elements.every((el) => getElementClasses(el).includes(c)),
   );
+  const sharedUtilityClasses = allFirstClasses.filter(
+    (c) =>
+      isUtilityClass(c) &&
+      !isHashedClass(c) &&
+      elements.every((el) => getElementClasses(el).includes(c)),
+  );
 
   const candidates: string[] = [];
-  if (sharedCleanClasses.length > 0) {
-    candidates.push(`.${cssEscapeIdent(sharedCleanClasses[0])}`);
-    candidates.push(`${tag}.${cssEscapeIdent(sharedCleanClasses[0])}`);
+  const utilityOnlyCandidates = new Set<string>();
+  const addCandidate = (cand: string, isUtilityOnly = false) => {
+    if (!cand || candidates.includes(cand)) return;
+    candidates.push(cand);
+    if (isUtilityOnly) {
+      utilityOnlyCandidates.add(cand);
+    }
+  };
+
+  for (const cls of sharedCleanClasses) {
+    addCandidate(`.${cssEscapeIdent(cls)}`);
+    addCandidate(`${tag}.${cssEscapeIdent(cls)}`);
   }
 
   for (const cls of firstClasses) {
@@ -287,8 +316,8 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
         getElementClasses(el).some((other) => stripHashedSuffix(other) === prefix),
       )
     ) {
-      candidates.push(`${tag}[class*="${prefix}"]`);
-      candidates.push(`[class*="${prefix}"]`);
+      addCandidate(`${tag}[class*="${prefix}"]`);
+      addCandidate(`[class*="${prefix}"]`);
     }
   }
 
@@ -296,13 +325,13 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     first.attribs?.['data-testid'] &&
     elements.every((el) => el.attribs?.['data-testid'] === first.attribs['data-testid'])
   ) {
-    candidates.push(`[data-testid="${first.attribs['data-testid']}"]`);
+    addCandidate(`[data-testid="${first.attribs['data-testid']}"]`);
   }
   if (
     first.attribs?.itemtype &&
     elements.every((el) => el.attribs?.itemtype === first.attribs.itemtype)
   ) {
-    candidates.push(`[itemtype="${first.attribs.itemtype}"]`);
+    addCandidate(`[itemtype="${first.attribs.itemtype}"]`);
   }
 
   if (first.parent && first.parent.type === 'tag') {
@@ -316,23 +345,49 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
       if (parentHasId || parentHasCleanClass) {
         const parentSel = buildCleanSelector($, parentEl);
         if (parentSel && !isBrittleSelector(parentSel)) {
-          candidates.push(`${parentSel} > ${tag}`);
+          addCandidate(`${parentSel} > ${tag}`);
         }
       }
       for (const listSel of buildListParentSelectors(parentEl, tag)) {
-        if (!candidates.includes(listSel)) {
-          candidates.push(listSel);
-        }
+        addCandidate(listSel);
       }
     } else {
       const parentSel = buildCleanSelector($, parentEl);
       if (parentSel) {
-        candidates.push(`${parentSel} > ${tag}`);
+        addCandidate(`${parentSel} > ${tag}`);
+      }
+      const parentCleanClasses = getElementClasses(parentEl).filter(
+        (c) => !isUtilityClass(c) && !isHashedClass(c),
+      );
+      const parentUtilityClasses = getElementClasses(parentEl).filter(
+        (c) => isUtilityClass(c) && !isHashedClass(c),
+      );
+      if (parentCleanClasses.length > 0 && sharedUtilityClasses.length > 0) {
+        addCandidate(
+          `${parentTag}.${cssEscapeIdent(parentCleanClasses[0])} > ${tag}.${cssEscapeIdent(sharedUtilityClasses[0])}`,
+          true,
+        );
+      }
+      if (parentUtilityClasses.length > 0 && sharedUtilityClasses.length > 0) {
+        addCandidate(
+          `${parentTag}.${cssEscapeIdent(parentUtilityClasses[0])} > ${tag}.${cssEscapeIdent(sharedUtilityClasses[0])}`,
+          true,
+        );
+      }
+      if (parentUtilityClasses.length > 0) {
+        addCandidate(`${parentTag}.${cssEscapeIdent(parentUtilityClasses[0])} > ${tag}`, true);
       }
     }
   }
 
-  candidates.push(tag);
+  for (const cls of sharedUtilityClasses) {
+    addCandidate(`${tag}.${cssEscapeIdent(cls)}`, true);
+    addCandidate(`.${cssEscapeIdent(cls)}`, true);
+  }
+
+  addCandidate(tag);
+
+  const isBareGeneric = (sel: string) => sel === 'div' || sel === 'span';
 
   let best = candidates[0];
   let bestScore = Number.POSITIVE_INFINITY;
@@ -342,13 +397,15 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
       const coversAll = elements.every((el) => matched.includes(el));
       if (!coversAll) continue;
       const diff = Math.abs(matched.length - elements.length);
-      const brittlePenalty = isBrittleSelector(cand) ? 1000 : 0;
-      const score = diff + brittlePenalty;
+      const brittlePenalty = isBrittleSelector(cand) ? 500 : 0;
+      const barePenalty = isBareGeneric(cand) ? 2000 : 0;
+      const utilityPenalty = utilityOnlyCandidates.has(cand) ? 5 : 0;
+      const score = diff * 10 + brittlePenalty + barePenalty + utilityPenalty;
       if (score < bestScore) {
         bestScore = score;
         best = cand;
       }
-      if (diff === 0 && !isBrittleSelector(cand) && !fallbacks.includes(cand)) {
+      if (diff === 0 && !isBrittleSelector(cand) && !isBareGeneric(cand) && !fallbacks.includes(cand)) {
         fallbacks.push(cand);
       }
     } catch {
@@ -357,7 +414,7 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   }
 
   for (const cand of candidates) {
-    if (cand !== best && !fallbacks.includes(cand)) {
+    if (cand !== best && !isBareGeneric(cand) && !fallbacks.includes(cand)) {
       fallbacks.push(cand);
     }
   }
@@ -594,8 +651,51 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
       buckets.set(key, list);
     }
 
-    for (const elems of buckets.values()) {
-      if (elems.length < 2) continue;
+    for (const rawElems of buckets.values()) {
+      if (rawElems.length < 2) continue;
+
+      let elems = rawElems;
+      let probeElems = rawElems;
+      for (let unwrapDepth = 0; unwrapDepth < 2; unwrapDepth++) {
+        const head = probeElems[0];
+        if (getElementTag(head) !== 'div') break;
+        const hasSharedClean = getElementClasses(head).some(
+          (c) =>
+            !isUtilityClass(c) &&
+            !isHashedClass(c) &&
+            probeElems.every((el) => getElementClasses(el).includes(c)),
+        );
+        if (hasSharedClean) break;
+        const singleChildren: Element[] = [];
+        let canUnwrap = true;
+        for (const el of probeElems) {
+          const elChildren = $(el).children().toArray();
+          if (elChildren.length !== 1 || elChildren[0].type !== 'tag') {
+            canUnwrap = false;
+            break;
+          }
+          const onlyChild = elChildren[0] as Element;
+          if (!STRUCTURAL_CONTAINER_TAGS.has(getElementTag(onlyChild)) || isSkippedChromeElement(onlyChild)) {
+            canUnwrap = false;
+            break;
+          }
+          singleChildren.push(onlyChild);
+        }
+        if (!canUnwrap) break;
+        const childTag = getElementTag(singleChildren[0]);
+        if (!singleChildren.every((c) => getElementTag(c) === childTag)) break;
+        probeElems = singleChildren;
+        const childSharedClean = getElementClasses(singleChildren[0]).some(
+          (c) =>
+            !isUtilityClass(c) &&
+            !isHashedClass(c) &&
+            singleChildren.every((el) => getElementClasses(el).includes(c)),
+        );
+        if (childSharedClean) {
+          elems = singleChildren;
+          break;
+        }
+      }
 
       const first = elems[0];
       const firstTag = getElementTag(first);

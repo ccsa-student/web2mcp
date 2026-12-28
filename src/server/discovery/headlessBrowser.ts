@@ -13,7 +13,7 @@ export const DEFAULT_EDGE_EXECUTABLE_PATH =
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
 const IDLE_CLOSE_MS = 60_000;
-const MAX_JSON_INSPECT_BYTES = 2_000_000;
+const MAX_JSON_INSPECT_BYTES = 10_000_000;
 const DEFAULT_MAX_CAPTURE = 15;
 const MAX_NAV_REDIRECT_HOPS = 5;
 const NAV_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);

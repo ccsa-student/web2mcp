@@ -4,8 +4,10 @@ import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from '../../shared/
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
   compactSampleItems,
+  isNonPrimaryApiCandidate,
   probeCapturedApiDirectHttp,
   promoteCapturedApiToTool,
+  scoreCapturedApiForPromotion,
 } from './apiPromoter.js';
 import { analyzeDomForTools, buildDetailTool } from './domAnalyzer.js';
 import {
@@ -253,8 +255,14 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
 
   if (capturedApis && capturedApis.length > 0) {
     let bestVerifiedIndex = -1;
-    let bestVerifiedScore = -1;
+    let bestVerifiedScore = Number.NEGATIVE_INFINITY;
     const probeTimeout = Math.min(options.timeoutMs ?? 8000, 8000);
+    const hasRealDomList = tools.some(
+      (t) =>
+        t.kind === 'collection' &&
+        t.sourceMode !== 'json_api' &&
+        (t.baselineSampleCount ?? 0) >= 2,
+    );
 
     for (let idx = 0; idx < capturedApis.length; idx++) {
       const api = capturedApis[idx];
@@ -278,7 +286,15 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
           api.itemCountHint = probe.items.length;
           api.sampleItems = compactSampleItems(probe.items, 3, 240);
           api.sampleKeys = Object.keys(probe.items[0]).slice(0, 12);
-          const score = probe.items.length * 10 + api.sampleKeys.length;
+          if (hasRealDomList && isNonPrimaryApiCandidate(api)) {
+            continue;
+          }
+          const score = scoreCapturedApiForPromotion(
+            api,
+            probe.items.length,
+            api.sampleKeys.length,
+            fetched.url,
+          );
           if (score > bestVerifiedScore) {
             bestVerifiedScore = score;
             bestVerifiedIndex = idx;

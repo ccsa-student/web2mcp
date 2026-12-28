@@ -1,0 +1,50 @@
+---
+type: object
+cluster: healing
+universe: live
+status: verified
+verified: 2026-12-28
+branch: main
+entity: src/shared/types.ts
+description: Immutable versioned snapshot of a SiteBlueprint supporting forward-version rollback
+---
+
+# BlueprintRevision
+
+A **Revision** (code: `BlueprintRevision`) is an immutable snapshot of a `SiteBlueprint` at a specific `version`, written on discovery, manual edit, self-heal, or rollback.
+
+## Why this shape
+
+Rolling back creates a new forward version (`maxVersion + 1`, `source: 'rollback'`) instead of deleting history, so version numbers remain strictly monotonic, earlier heal events stay valid, and an operator can always undo a rollback.
+
+## Shape
+
+- Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback`)
+- Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
+
+Citations: `src/shared/types.ts:161-177`, `src/shared/schemas.ts:165-188`, `src/server/store/blueprintStore.ts:264-289`, `src/server/store/blueprintStore.ts:461-499`
+
+## Connected to
+
+- **owns:** snapshot of [site-blueprint.md](../blueprint/site-blueprint.md)
+- **owned-by:** [blueprint-store.md](../runtime/blueprint-store.md) (`data/revisions/<siteId>.json`)
+- **joins:** [heal-event.md](heal-event.md) (by `healEventId`)
+- **looks-like-but-is-not:** [site-blueprint.md](../blueprint/site-blueprint.md) — `sites.json` holds only the active head; `revisions/<siteId>.json` holds the full version chain.
+
+## If you change this
+
+- **Hits:** `src/server/store/blueprintStore.ts:264` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:505` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
+- **Does not hit:** `src/server/healing/healingEngine.ts` (delegates revision creation to `store.updateSiteToolAtomic`) or `src/server/mcp/mcpServerFactory.ts`
+
+## Surfaces
+
+| Surface | Role |
+|---|---|
+| `blueprintStore.ts` (`saveSite`, `updateSiteToolAtomic`, `rollbackSite`) | writes immutable revision entries |
+| `apiRouter.ts` (`GET .../revisions`, `POST .../rollback`) | reads list/single & triggers rollback |
+| `HealTimeline.tsx` | displays version history & rollback button |
+
+## See
+
+- Source: `src/shared/types.ts`
+- Store: `src/server/store/blueprintStore.ts`

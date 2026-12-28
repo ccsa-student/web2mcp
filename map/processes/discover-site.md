@@ -1,0 +1,52 @@
+---
+type: process
+universe: live
+status: verified
+verified: 2026-12-28
+branch: main
+description: Discover a website via HTTP/Playwright, analyze DOM/structured data, probe XHR APIs, and save a v1 blueprint
+consumes: [../objects/runtime/app-settings.md, ../objects/runtime/blueprint-store.md]
+produces: [../objects/blueprint/site-blueprint.md, ../objects/blueprint/tool-spec.md, ../objects/blueprint/field-recipe.md, ../objects/blueprint/captured-api-endpoint.md, ../objects/healing/blueprint-revision.md]
+---
+
+# discover-site
+
+Fetches a target URL (upgrading automatically to headless Playwright + Edge for JS SPAs), analyzes DOM collections/search/detail pages and structured data, probes captured XHR JSON endpoints for direct HTTP promotion, and persists a v1 `SiteBlueprint`.
+
+## Input → Movement → Output
+
+Input: a validated `url` (plus optional `name`, `slug`, `headers`, `allowLocalhost`, `useHeadless`) from `POST /api/sites/discover` or `web2mcp discover`.
+Movement: `discoverSite` fetches static HTML, detects empty SPA shells or weak collections and re-fetches via Playwright + Edge when ready, runs `extractStructuredData` and `analyzeDomForTools` (including linked detail-page discovery), probes captured XHR JSON endpoints over plain HTTP, and auto-promotes the best verified GET JSON endpoint linked to the primary DOM tool via `fallbackToolName`.
+Output: a saved v1 `SiteBlueprint` and initial `discovery` `BlueprintRevision` in `BlueprintStore`.
+
+## Why this shape
+
+Comparing static HTTP and headless passes (keeping whichever scores higher) avoids launching Chromium on static HTML sites while still discovering client-rendered SPAs, and auto-promoting verified GET JSON APIs turns slow browser scrapes into fast `json_api` calls with automatic DOM fallback.
+
+## Steps
+
+1. Validate request and resolve `allowLocalhost` (exempting local `/lab/*` targets) in `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:249-299`) or CLI `discover` (`src/cli/index.ts:82-112`).
+2. Fetch initial page with SSRF/DNS-rebinding protection (`assertSafeResolvedUrl`) and streaming size/timeout caps via `fetchPage` (`src/server/discovery/fetcher.ts:465`) inside `discoverSite` (`src/server/discovery/discoverSite.ts:133`).
+3. If the static HTML looks like an empty SPA shell or yields weak collections and `detectHeadlessEnvironment().ready` (`src/server/discovery/headlessBrowser.ts:263`), re-fetch via `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:522`), capturing up to 15 XHR JSON endpoints (up to 10 MB per response).
+4. Extract JSON-LD, OpenGraph, meta, hydration, and feeds via `extractStructuredData` (`src/server/discovery/structuredExtractor.ts:41`), and detect repeating collections (using `buildGroupSelector`, `src/server/discovery/domAnalyzer.ts:210`), search forms, pagination (`detectPaginationSelector`, `src/server/discovery/domAnalyzer.ts:1511`), and detail tools (`buildDetailTool`, `src/server/discovery/domAnalyzer.ts:1614`) via `analyzeDomForTools` (`src/server/discovery/domAnalyzer.ts:1838`).
+5. Compute `SemanticFingerprint` per container and field (`buildSemanticFingerprint`, `src/server/discovery/fingerprint.ts:125`).
+6. Probe captured GET JSON endpoints via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:378`), rank candidates with `scoreCapturedApiForPromotion` and gate non-primary endpoints with `isNonPrimaryApiCandidate` (`src/server/discovery/apiPromoter.ts:199-205`), and auto-promote the best verified primary endpoint via `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:781`), linking `fallbackToolName` to the primary DOM collection tool.
+7. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:302`).
+
+## If you change this
+
+- **Hits:** `src/server/discovery/discoverSite.ts`, `src/server/discovery/domAnalyzer.ts`, `src/server/discovery/apiPromoter.ts`, `src/server/discovery/headlessBrowser.ts`, `tests/discovery.test.ts`, `tests/hybrid-and-discovery.test.ts`, `tests/headless-spa.test.ts`
+- **Does not hit:** `src/server/healing/tier1Fallback.ts`, `src/server/healing/tier2Synthesizer.ts`, or `src/server/healing/tier3LlmHealer.ts` (healers run at execution time, not discovery)
+
+## Surfaces
+
+| Surface | Role |
+|---|---|
+| `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:249`) | HTTP trigger |
+| `web2mcp discover <url>` (`src/cli/index.ts:82`) | CLI trigger |
+| `DiscoverModal.tsx` (`src/web/components/DiscoverModal.tsx`) | Studio UI trigger |
+
+## See
+
+- Objects: [site-blueprint.md](../objects/blueprint/site-blueprint.md), [tool-spec.md](../objects/blueprint/tool-spec.md), [field-recipe.md](../objects/blueprint/field-recipe.md), [captured-api-endpoint.md](../objects/blueprint/captured-api-endpoint.md)
+- Source: `src/server/discovery/discoverSite.ts`
