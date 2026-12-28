@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 import http from 'node:http';
-import { createApp } from '../server/app.js';
+import path from 'node:path';
+import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
-import { createDefaultToolExecutor } from '../server/app.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
 
 function printUsage(): void {
   console.error(`web2mcp CLI
 
 Usage:
-  web2mcp serve [--port 4321] [--host 127.0.0.1]
-  web2mcp discover <url> [--name "Site Name"] [--slug my-site] [--allow-localhost] [--headless]
-  web2mcp serve-mcp <slug>
-  web2mcp check <slug>
-  web2mcp invoke <slug> <tool> [jsonParams] [--no-heal]
+  web2mcp serve [--port 4321] [--host 127.0.0.1] [--data-dir <path>]
+  web2mcp discover <url> [--name "Site Name"] [--slug my-site] [--allow-localhost] [--headless] [--data-dir <path>]
+  web2mcp serve-mcp <slug> [--data-dir <path>]
+  web2mcp check <slug> [--data-dir <path>]
+  web2mcp invoke <slug> <tool> [jsonParams] [--no-heal] [--dry-run] [--data-dir <path>]
 `);
 }
 
@@ -31,6 +31,14 @@ function hasFlag(args: string[], flag: string): boolean {
   return args.includes(flag);
 }
 
+function resolveDataDir(args: string[]): string | undefined {
+  const fromFlag = getFlagValue(args, '--data-dir');
+  if (fromFlag) return path.resolve(fromFlag);
+  const fromEnv = process.env.WEB2MCP_DATA_DIR;
+  if (fromEnv && fromEnv.trim().length > 0) return path.resolve(fromEnv.trim());
+  return undefined;
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const command = args[0];
@@ -40,7 +48,8 @@ async function main(): Promise<void> {
     process.exit(command ? 0 : 1);
   }
 
-  const store = createBlueprintStore();
+  const dataDir = resolveDataDir(args);
+  const store = createBlueprintStore(dataDir);
 
   switch (command) {
     case 'serve': {
@@ -155,9 +164,11 @@ async function main(): Promise<void> {
         process.exit(1);
       }
       const autoHeal = !hasFlag(args, '--no-heal');
+      const dryRun = hasFlag(args, '--dry-run');
       const executor = createDefaultToolExecutor(store);
       const result = await executor(site, toolName, params, {
         autoHeal,
+        dryRun,
         allowLocalhost: site.allowLocalhost,
       });
       console.log(JSON.stringify(result, null, 2));

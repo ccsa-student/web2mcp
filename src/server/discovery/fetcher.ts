@@ -3,6 +3,9 @@ import fs from 'node:fs';
 export const DEFAULT_EDGE_EXECUTABLE_PATH =
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
+const MAX_REDIRECT_HOPS = 5;
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
+
 export interface HeadlessAdapter {
   fetchHtml(url: string, options: { timeoutMs: number; headers?: Record<string, string> }): Promise<{
     html: string;
@@ -72,6 +75,23 @@ function isIpv4InPrivateOrLinkLocalRange(host: string): {
   return { isPrivate, isLoopback, isLinkLocal };
 }
 
+function extractIpv4FromMappedIpv6(host: string): string | null {
+  const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
+  const dotted = /^(?:::ffff:|0:0:0:0:0:ffff:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(clean);
+  if (dotted) {
+    return dotted[1];
+  }
+  const hexPair = /^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(clean);
+  if (hexPair) {
+    const hi = Number.parseInt(hexPair[1], 16);
+    const lo = Number.parseInt(hexPair[2], 16);
+    if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+      return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    }
+  }
+  return null;
+}
+
 function isIpv6PrivateOrLinkLocal(host: string): { isPrivate: boolean; isLoopback: boolean } {
   const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
   if (clean === '::1' || clean === '0:0:0:0:0:0:0:1') {
@@ -79,13 +99,11 @@ function isIpv6PrivateOrLinkLocal(host: string): { isPrivate: boolean; isLoopbac
   }
   if (
     clean === '::' ||
+    clean === '0:0:0:0:0:0:0:0' ||
     clean.startsWith('fc') ||
     clean.startsWith('fd') ||
     clean.startsWith('fe80') ||
-    clean.startsWith('::ffff:127.') ||
-    clean.startsWith('::ffff:169.254.') ||
-    clean.startsWith('::ffff:10.') ||
-    clean.startsWith('::ffff:192.168.')
+    clean.startsWith('::ffff:')
   ) {
     return { isPrivate: true, isLoopback: false };
   }
@@ -123,6 +141,28 @@ export function assertSafeUrl(
 
   if (ALWAYS_BLOCKED_HOSTS.has(host)) {
     throw new UnsafeUrlError(`Blocked metadata or unspecified host: "${host}"`);
+  }
+
+  const mappedIpv4 = extractIpv4FromMappedIpv6(host);
+  if (mappedIpv4) {
+    if (ALWAYS_BLOCKED_HOSTS.has(mappedIpv4)) {
+      throw new UnsafeUrlError(`Blocked IPv4-mapped metadata host: "${host}"`);
+    }
+    const mappedCheck = isIpv4InPrivateOrLinkLocalRange(mappedIpv4);
+    if (mappedCheck.isLinkLocal) {
+      throw new UnsafeUrlError(`Blocked IPv4-mapped link-local address: "${host}"`);
+    }
+    if (mappedCheck.isLoopback) {
+      if (!options.allowLocalhost) {
+        throw new UnsafeUrlError(
+          `Localhost access is blocked by default for "${host}". Enable allowLocalhost to access local targets.`,
+        );
+      }
+      return parsed;
+    }
+    if (mappedCheck.isPrivate) {
+      throw new UnsafeUrlError(`Blocked IPv4-mapped private network address: "${host}"`);
+    }
   }
 
   const ipv4 = isIpv4InPrivateOrLinkLocalRange(host);
@@ -180,7 +220,6 @@ async function tryHeadlessFallback(
     return { result };
   }
 
-  // Attempt optional dynamic import of playwright-core without hard dependency
   try {
     const moduleName = 'playwright-core';
     const pw = (await import(moduleName)) as {
@@ -201,7 +240,8 @@ async function tryHeadlessFallback(
     };
     if (!pw?.chromium) {
       return {
-        notice: 'Headless mode requested, but playwright-core chromium launcher was unavailable; fell back to standard HTTP fetch.',
+        notice:
+          'Headless mode requested, but playwright-core chromium launcher was unavailable; fell back to standard HTTP fetch.',
       };
     }
     const edgeStatus = getHeadlessEnvironmentStatus();
@@ -232,6 +272,43 @@ async function tryHeadlessFallback(
         'Headless Edge mode requested, but optional dependency "playwright-core" is not installed; fell back to fast HTTP fetch.',
     };
   }
+}
+
+async function fetchFollowingSafeRedirects(
+  initialUrl: string,
+  requestHeaders: Record<string, string>,
+  signal: AbortSignal,
+  allowLocalhost: boolean | undefined,
+  fetchFn: typeof fetch,
+): Promise<{ response: Response; finalUrl: string }> {
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    assertSafeUrl(currentUrl, { allowLocalhost });
+    const response = await fetchFn(currentUrl, {
+      method: 'GET',
+      headers: requestHeaders,
+      redirect: 'manual',
+      signal,
+    });
+
+    const location = response.headers.get('location');
+    if (REDIRECT_STATUS_CODES.has(response.status) && location) {
+      if (hop >= MAX_REDIRECT_HOPS) {
+        throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
+      }
+      const nextUrl = new URL(location, currentUrl).toString();
+      assertSafeUrl(nextUrl, { allowLocalhost });
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    const finalUrl = response.url || currentUrl;
+    assertSafeUrl(finalUrl, { allowLocalhost });
+    return { response, finalUrl };
+  }
+
+  throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
 }
 
 export async function fetchPage(
@@ -282,16 +359,14 @@ export async function fetchPage(
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await fetchFn(parsedUrl.toString(), {
-        method: 'GET',
-        headers: requestHeaders,
-        redirect: 'follow',
-        signal: controller.signal,
-      });
+      const { response, finalUrl } = await fetchFollowingSafeRedirects(
+        parsedUrl.toString(),
+        requestHeaders,
+        controller.signal,
+        options.allowLocalhost,
+        fetchFn,
+      );
       clearTimeout(timer);
-
-      const finalUrl = response.url || parsedUrl.toString();
-      assertSafeUrl(finalUrl, { allowLocalhost: options.allowLocalhost });
 
       const statusCode = response.status;
       lastStatusCode = statusCode;

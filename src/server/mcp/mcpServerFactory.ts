@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z, type ZodTypeAny } from 'zod';
 import type {
@@ -12,13 +15,12 @@ export type McpToolExecutor = (
   site: SiteBlueprint,
   toolName: string,
   params: Record<string, unknown>,
-  options?: { autoHeal?: boolean; allowLocalhost?: boolean },
+  options?: { autoHeal?: boolean; allowLocalhost?: boolean; dryRun?: boolean },
 ) => Promise<ExecutionResult>;
 
 export interface McpServerFactoryOptions {
   store: BlueprintStore;
   executeToolFn: McpToolExecutor;
-  /** Default allowLocalhost passed when invoking tools (falls back to site.allowLocalhost). */
   allowLocalhost?: boolean;
 }
 
@@ -38,6 +40,11 @@ export interface McpClientConfigs {
   antigravity: {
     mcpServers: Record<string, unknown>;
   };
+}
+
+function resolveProjectRoot(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(currentDir, '..', '..', '..');
 }
 
 export function buildZodInputShape(params: ToolParam[]): Record<string, ZodTypeAny> {
@@ -75,14 +82,26 @@ export function buildZodInputShape(params: ToolParam[]): Record<string, ZodTypeA
 export function buildMcpClientConfigs(
   slug: string,
   baseUrl = 'http://127.0.0.1:4321',
+  dataDir?: string,
 ): McpClientConfigs {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const streamableHttpUrl = `${cleanBase}/mcp/${encodeURIComponent(slug)}`;
   const serverKey = `web2mcp-${slug}`;
-  const stdioCommand = {
-    command: 'npx',
-    args: ['tsx', 'src/cli/index.ts', 'serve-mcp', slug],
-  };
+
+  const projectRoot = resolveProjectRoot();
+  const distCliPath = path.join(projectRoot, 'dist', 'cli', 'index.js');
+  const srcCliPath = path.join(projectRoot, 'src', 'cli', 'index.ts');
+  const resolvedDataDir = dataDir ? path.resolve(dataDir) : path.join(projectRoot, 'data');
+
+  const stdioCommand = fs.existsSync(distCliPath)
+    ? {
+        command: 'node',
+        args: [distCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir],
+      }
+    : {
+        command: 'npx',
+        args: ['tsx', srcCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir],
+      };
 
   return {
     slug,
@@ -226,12 +245,10 @@ export function createSiteMcpServer(
     version: `${blueprint.version}.0.0`,
   });
 
-  // Register every discovered/custom tool
   for (const tool of blueprint.tools) {
     registerBlueprintTool(server, blueprint.slug, tool, options);
   }
 
-  // Resource: live blueprint spec
   server.registerResource(
     'spec',
     `site://${blueprint.slug}/spec`,
@@ -254,7 +271,6 @@ export function createSiteMcpServer(
     },
   );
 
-  // Resource: live health summary
   server.registerResource(
     'health',
     `site://${blueprint.slug}/health`,
@@ -289,7 +305,6 @@ export function createSiteMcpServer(
     },
   );
 
-  // Resource: recent heal events for this site
   server.registerResource(
     'heal-log',
     `site://${blueprint.slug}/heal-log`,

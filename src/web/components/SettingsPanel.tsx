@@ -40,7 +40,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
   const [runningWatchdog, setRunningWatchdog] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Editable form fields
   const [provider, setProvider] = useState<LlmProviderName>('none');
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [model, setModel] = useState('');
@@ -107,8 +106,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
     setSaving(true);
     setError(null);
     try {
-      // Never send masked key placeholder back to server.
-      // Only include apiKey when user explicitly typed a new key OR clicked Clear.
       const llmPatch: {
         provider: LlmProviderName;
         enabled: boolean;
@@ -185,8 +182,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <form onSubmit={handleSave} className="space-y-5 xl:col-span-8">
-          {/* Tier 3 LLM Card */}
+        <form onSubmit={handleSave} className="min-w-0 space-y-5 xl:col-span-8">
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -303,7 +299,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
             )}
           </div>
 
-          {/* Fetch & Watchdog Card */}
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
             <div className="mb-4 flex items-center gap-2">
               <Settings className="h-4 w-4 text-emerald-400" />
@@ -414,8 +409,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
           </div>
         </form>
 
-        {/* Live Watchdog Status */}
-        <div className="xl:col-span-4">
+        <div className="min-w-0 xl:col-span-4">
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">

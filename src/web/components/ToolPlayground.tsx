@@ -114,7 +114,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     return site.tools.find((t) => t.name === selectedToolName) ?? site.tools[0];
   }, [site, selectedToolName]);
 
-  // Reset tool selection when site changes
   useEffect(() => {
     if (!site) {
       setSelectedToolName('');
@@ -133,9 +132,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     void api.getMcpConfig(site.slug).then(setMcpConfig).catch(() => {
       setMcpConfig(buildDefaultMcpConfigs(site.slug));
     });
-  }, [site?.slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [site?.slug]);
 
-  // Initialize default param values when active tool changes
   useEffect(() => {
     if (!activeTool) {
       setParamValues({});
@@ -154,9 +152,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setParamValues(defaults);
     setResult(null);
     setError(null);
-  }, [activeTool?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeTool?.id]);
 
-  // Lazy load OpenAPI when tab selected
   useEffect(() => {
     if (snippetTab === 'openapi' && site && !openApiJson && !loadingOpenApi) {
       setLoadingOpenApi(true);
@@ -197,12 +194,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         skipHealing,
       });
       setResult(res);
-      // Refresh site metadata in case self-healing bumped version or status
       try {
         const refreshed = await api.getSite(site.slug);
         onSiteUpdated(refreshed);
       } catch {
-        // non-fatal
+        void 0;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Tool invocation failed');
@@ -257,7 +253,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       case 'antigravity':
         return JSON.stringify(effectiveMcp.antigravity, null, 2);
       case 'openapi':
-        return openApiJson ? JSON.stringify(openApiJson, null, 2) : '// Loading OpenAPI 3.1 spec...';
+        return openApiJson ? JSON.stringify(openApiJson, null, 2) : 'Loading OpenAPI 3.1 spec...';
     }
   })();
 
@@ -267,11 +263,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         title={`${site.name} — Playground`}
         subtitle={`${site.url} · Blueprint v${site.version}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={site.status} />
-            <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-400">
-              MCP: /mcp/{site.slug}
-            </span>
+            <CopyButton
+              text={effectiveMcp.streamableHttpUrl}
+              label={`MCP: /mcp/${site.slug}`}
+              size="xs"
+              className="font-mono text-[11px] text-zinc-300"
+            />
           </div>
         }
       />
@@ -284,8 +283,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          {/* Left: Tool Selector & Input Form */}
-          <div className="space-y-4 xl:col-span-5">
+          <div className="min-w-0 space-y-4 xl:col-span-5">
             <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
               <div className="mb-3 flex items-center justify-between">
                 <label
@@ -326,7 +324,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               )}
             </div>
 
-            {/* Params Form */}
             <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
               <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Input Parameters
@@ -388,7 +385,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 </div>
               )}
 
-              {/* Skip Healing Toggle + Run */}
               <div className="mt-4 space-y-3 border-t border-zinc-800 pt-4">
                 <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5">
                   <div>
@@ -429,7 +425,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               </div>
             </div>
 
-            {/* Integration Snippets */}
             <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -490,19 +485,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 </div>
               )}
 
-              <div className="relative">
+              <div className="relative min-w-0">
                 <div className="absolute right-2 top-2 z-10">
                   <CopyButton text={snippetContent} size="xs" />
                 </div>
-                <pre className="max-h-56 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-300">
+                <pre className="max-h-56 max-w-full overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-300">
                   {loadingOpenApi && snippetTab === 'openapi' ? 'Loading OpenAPI 3.1 schema…' : snippetContent}
                 </pre>
               </div>
             </div>
           </div>
 
-          {/* Right: Live Result & Healing Report */}
-          <div className="space-y-4 xl:col-span-7">
+          <div className="min-w-0 space-y-4 xl:col-span-7">
             {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
             {!result && !running && (
@@ -535,7 +529,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
             {result && !running && (
               <div className="space-y-4">
-                {/* Summary Strip */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2.5">
                     {result.ok ? (
@@ -597,7 +590,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </div>
                 </div>
 
-                {/* Healing Banner */}
                 {result.healed && result.healEvent && (
                   <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -657,7 +649,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </div>
                 )}
 
-                {/* Honest Failure Details */}
                 {!result.ok && (
                   <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4">
                     <div className="flex items-start gap-2.5">
@@ -678,7 +669,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </div>
                 )}
 
-                {/* Validation Metrics */}
                 {result.validation && (
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
@@ -708,8 +698,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </div>
                 )}
 
-                {/* Data View */}
-                <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80">
+                <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80">
                   <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
                     <span className="font-mono text-[11px] text-zinc-400">
                       {viewMode === 'table'

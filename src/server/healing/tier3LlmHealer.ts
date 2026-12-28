@@ -380,7 +380,6 @@ export async function runTier3LlmHealer(
     };
   }
 
-  // Strictly dry-run validate every LLM proposal against Cheerio + contractValidator
   const extraction = extractToolData(html, candidateTool, baseUrl, {}, $);
   const validation = validateExtraction(candidateTool, extraction, html);
 

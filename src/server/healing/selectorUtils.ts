@@ -11,11 +11,11 @@ const UTILITY_CLASS_PATTERNS = [
 ];
 
 const HASHED_CLASS_PATTERNS = [
-  /^sc-[a-zA-Z0-9]{5,}$/, // styled-components
-  /^css-[a-z0-9]{5,}$/, // Emotion
-  /^jsx-[0-9]{5,}$/, // styled-jsx
-  /^_[a-zA-Z0-9]{6,}$/, // generic leading underscore hash
-  /^[a-zA-Z]{1,3}[0-9a-f]{5,}$/, // short prefix + hex hash
+  /^sc-[a-zA-Z0-9]{5,}$/,
+  /^css-[a-z0-9]{5,}$/,
+  /^jsx-[0-9]{5,}$/,
+  /^_[a-zA-Z0-9]{6,}$/,
+  /^[a-zA-Z]{1,3}[0-9a-f]{5,}$/,
 ];
 
 const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
@@ -27,7 +27,6 @@ function looksLikeRandomHash(token: string): boolean {
   const hasLetter = /[a-zA-Z]/.test(token);
   const isHex = /^[0-9a-fA-F]{5,}$/.test(token);
   const hasMixedCase = /[a-z]/.test(token) && /[A-Z]/.test(token);
-  // Purely lowercase common words like "card", "item", "price", "title", "list", "info" are NOT hashes
   if (!hasDigit && !hasMixedCase) return false;
   return isHex || (hasDigit && hasLetter) || (hasMixedCase && token.length >= 6);
 }
@@ -46,7 +45,6 @@ export function isHashedClass(cls: string): boolean {
   if (suffixMatch && looksLikeRandomHash(suffixMatch[2])) {
     return true;
   }
-  // Also catch dash-separated trailing random hash like "card-x8f2a9" or "item-9a4b2c"
   const dashMatch = /^([a-zA-Z][a-zA-Z0-9-]{2,40})-([a-zA-Z0-9]{5,12})$/.exec(trimmed);
   if (dashMatch && looksLikeRandomHash(dashMatch[2])) {
     return true;
@@ -58,10 +56,6 @@ export function isUtilityClass(cls: string): boolean {
   return UTILITY_CLASS_PATTERNS.some((re) => re.test(cls.trim()));
 }
 
-/**
- * Strips hashed CSS-in-JS suffixes like `product-card_x8f2a` -> `product-card`.
- * Returns null if the entire class is an opaque hash (like `css-1ab2cd` or `sc-bdVaJa`).
- */
 export function stripHashedSuffix(cls: string): string | null {
   const trimmed = cls.trim();
   if (!trimmed) return null;
@@ -113,10 +107,6 @@ export function getElementClasses(el: Element): string[] {
     .filter(Boolean);
 }
 
-/**
- * Extracts normalized semantic tokens from an element's attributes, cleaned class names,
- * and contextual cues (like table column header <th> or nearby <label>).
- */
 export function extractElementTokens($: CheerioAPI, el: Element): string[] {
   const tokenSet = new Set<string>();
   const addTokens = (val?: string) => {
@@ -158,22 +148,23 @@ export function extractElementTokens($: CheerioAPI, el: Element): string[] {
     }
   }
 
-  // If element is a table cell (<td>), pull semantic tokens from its matching column <th>
   if (tag === 'td') {
     const $el = $(el);
     const colIdx = $el.index();
     const $table = $el.closest('table');
     if ($table.length > 0 && colIdx >= 0) {
-      const $th = $table.find('thead th, tr:first-child th').eq(colIdx);
-      if ($th.length > 0) {
-        addTokens($th.text());
-        addTokens($th.attr('data-field'));
-        addTokens($th.attr('data-col'));
+      const $th = $table.children('thead').find('th').eq(colIdx);
+      const $fallbackTh =
+        $th.length > 0 ? $th : $table.children('tbody').children('tr').first().children('th').eq(colIdx);
+      const $header = $th.length > 0 ? $th : $fallbackTh;
+      if ($header.length > 0) {
+        addTokens($header.text());
+        addTokens($header.attr('data-field'));
+        addTokens($header.attr('data-col'));
       }
     }
   }
 
-  // If element is inside a <dl> (<dd>), pull preceding <dt> text
   if (tag === 'dd') {
     const $dt = $(el).prev('dt');
     if ($dt.length > 0) {
@@ -181,7 +172,6 @@ export function extractElementTokens($: CheerioAPI, el: Element): string[] {
     }
   }
 
-  // Check if a sibling or parent has a clear short label (e.g., <span class="label">Price:</span>)
   const $prev = $(el).prev();
   if ($prev.length > 0) {
     const prevClasses = ($prev.attr('class') ?? '').toLowerCase();
@@ -264,11 +254,6 @@ function testSelectorMatchesWithin(
   }
 }
 
-/**
- * Generates a clean, resilient CSS selector for `el` (relative to `rootEl` if provided).
- * Avoids hashed CSS-in-JS class names and favors semantic attributes, clean classes,
- * or stable class-prefix / structural selectors.
- */
 export function buildCleanSelector(
   $: CheerioAPI,
   el: Element,
@@ -278,7 +263,6 @@ export function buildCleanSelector(
   const attrs = el.attribs ?? {};
   const candidates: string[] = [];
 
-  // 1. Explicit test/schema attributes (highest durability)
   if (attrs['data-testid']) {
     candidates.push(`[data-testid="${attrs['data-testid']}"]`);
   }
@@ -292,21 +276,18 @@ export function buildCleanSelector(
     candidates.push(`#${cssEscapeIdent(attrs.id)}`);
   }
 
-  // 2. Clean non-hashed semantic class
   const semanticClass = getPreferredSemanticClass(el);
   if (semanticClass) {
     candidates.push(`${tag}.${cssEscapeIdent(semanticClass)}`);
     candidates.push(`.${cssEscapeIdent(semanticClass)}`);
   }
 
-  // 3. Stable prefix from hashed CSS-in-JS class (e.g. price_x8f2a -> [class*="price"])
   const prefix = getStableClassPrefix(el);
   if (prefix) {
     candidates.push(`${tag}[class*="${prefix}"]`);
     candidates.push(`[class*="${prefix}"]`);
   }
 
-  // 4. Semantic attributes
   if (attrs.role) {
     candidates.push(`${tag}[role="${attrs.role}"]`);
   }
@@ -314,7 +295,6 @@ export function buildCleanSelector(
     candidates.push(`${tag}[aria-label="${attrs['aria-label']}"]`);
   }
 
-  // 5. Table cell column position
   if (tag === 'td') {
     const colIdx = $(el).index() + 1;
     if (colIdx > 0) {
@@ -322,12 +302,10 @@ export function buildCleanSelector(
     }
   }
 
-  // 6. Pure semantic tag (e.g. h2, h3, time, img, a)
   if (['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a', 'p', 'strong', 'em'].includes(tag)) {
     candidates.push(tag);
   }
 
-  // Prefer the first candidate that uniquely matches the target within rootEl
   for (const cand of candidates) {
     const res = testSelectorMatchesWithin($, cand, el, rootEl);
     if (res.matchesTarget && res.count === 1) {
@@ -335,7 +313,6 @@ export function buildCleanSelector(
     }
   }
 
-  // Try combining with parent semantic selector for uniqueness
   if (el.parent && el.parent.type === 'tag' && el.parent !== rootEl) {
     const parentEl = el.parent as Element;
     const parentTag = getElementTag(parentEl);
@@ -356,7 +333,6 @@ export function buildCleanSelector(
     }
   }
 
-  // Fallback: first candidate that matches target (even if >1, e.g. container selector)
   for (const cand of candidates) {
     const res = testSelectorMatchesWithin($, cand, el, rootEl);
     if (res.matchesTarget && res.count > 0) {
@@ -364,7 +340,6 @@ export function buildCleanSelector(
     }
   }
 
-  // Structural nth-of-type path relative to rootEl
   const pathParts: string[] = [];
   let curr: AnyNode | null = el;
   let guard = 0;
@@ -389,9 +364,6 @@ export function buildCleanSelector(
   return pathParts.join(' > ') || tag;
 }
 
-/**
- * Generates an ordered list of fallback CSS selectors for an element.
- */
 export function buildFallbackSelectors(
   $: CheerioAPI,
   el: Element,
@@ -441,10 +413,6 @@ export function buildFallbackSelectors(
   return Array.from(set).slice(0, 5);
 }
 
-/**
- * Produces a compact, sanitized HTML skeleton for Tier 3 LLM healing prompts.
- * Removes scripts/styles/svgs/comments and truncates verbose text nodes.
- */
 export function buildDomSkeleton($: CheerioAPI, maxChars = 6000): string {
   const ALLOWED_ATTRS = new Set([
     'id',
@@ -495,6 +463,9 @@ export function buildDomSkeleton($: CheerioAPI, maxChars = 6000): string {
 
   function walk(node: AnyNode, depth: number): boolean {
     if (depth > 14) return true;
+    if (node.type === 'script' || node.type === 'style' || node.type === 'comment') {
+      return true;
+    }
     if (node.type === 'text') {
       const text = (node as unknown as { data?: string }).data?.replace(/\s+/g, ' ').trim() ?? '';
       if (!text) return true;
@@ -526,13 +497,9 @@ export function buildDomSkeleton($: CheerioAPI, maxChars = 6000): string {
     if (!append(openTag)) return false;
 
     const children = el.children ?? [];
-    // Cap repetitive siblings in skeleton to keep prompt concise while showing repeating pattern
     const maxChildren = 12;
     for (let i = 0; i < Math.min(children.length, maxChildren); i++) {
       if (!walk(children[i], depth + 1)) return false;
-    }
-    if (children.length > maxChildren) {
-      if (!append(`<!-- +${children.length - maxChildren} more -->`)) return false;
     }
 
     if (!['img', 'input', 'br', 'hr'].includes(tag)) {

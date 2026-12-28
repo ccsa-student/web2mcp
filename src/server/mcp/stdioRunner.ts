@@ -9,16 +9,13 @@ export function createStdioToolExecutor(store: BlueprintStore): McpToolExecutor 
       blueprint: site,
       toolName,
       params,
-      store,
+      store: opts?.dryRun ? undefined : store,
       autoHeal: opts?.autoHeal ?? true,
+      dryRun: opts?.dryRun,
       allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost,
     });
 }
 
-/**
- * Starts a stdio MCP server for the given site slug.
- * IMPORTANT: Never write logs to stdout; stdout carries MCP JSON-RPC frames only.
- */
 export async function runStdioMcp(
   slug: string,
   store: BlueprintStore = createBlueprintStore(),

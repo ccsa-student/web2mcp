@@ -85,7 +85,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [confirmDeleteSite, setConfirmDeleteSite] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Add Custom Tool Modal state
   const [showAddTool, setShowAddTool] = useState(false);
   const [toolName, setToolName] = useState('');
   const [toolDesc, setToolDesc] = useState('');
@@ -103,7 +102,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     setExpandedTools(new Set(site.tools.slice(0, 2).map((t) => t.id)));
     setToolUrlTemplate(site.url);
     setError(null);
-  }, [site?.slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [site?.slug]);
 
   if (!site) {
     return (
@@ -311,7 +310,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-      {/* Metadata Card */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -409,7 +407,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           </form>
         )}
 
-        {/* Structured data summary */}
         {site.structuredData && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-800/70 pt-3 text-[11px] text-zinc-400">
             <span className="inline-flex items-center gap-1 font-medium text-zinc-300">
@@ -438,7 +435,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         )}
       </div>
 
-      {/* Tools List */}
       <div className="space-y-3">
         {site.tools.map((tool) => {
           const open = expandedTools.has(tool.id);
@@ -512,7 +508,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     </div>
                   </div>
 
-                  {/* Field Recipes */}
                   <div>
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                       <Code2 className="h-3.5 w-3.5" />
@@ -560,7 +555,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                             )}
                           </div>
 
-                          {/* Fingerprint */}
                           <div className="mt-2.5 border-t border-zinc-800/80 pt-2">
                             <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-zinc-500">
                               <ShieldCheck className="h-3 w-3 text-emerald-500/80" />
@@ -612,7 +606,6 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         })}
       </div>
 
-      {/* Add Custom Tool Modal */}
       <Modal
         open={showAddTool}
         onClose={() => setShowAddTool(false)}

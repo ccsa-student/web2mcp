@@ -75,18 +75,33 @@ function deepClone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
+function hasActiveSearchFilter(tool: ToolSpec, params: Record<string, unknown>): boolean {
+  if (tool.kind !== 'search') return false;
+  const directQuery = params.query ?? params.q ?? params.search;
+  if (typeof directQuery === 'string' && directQuery.trim().length > 0) {
+    return true;
+  }
+  for (const param of tool.params) {
+    if (param.type !== 'string') continue;
+    if (param.in !== 'query' && param.in !== 'filter') continue;
+    const val = params[param.name];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildToolRequestUrl(
   tool: ToolSpec,
   params: Record<string, unknown> = {},
 ): string {
-  // Explicit URL override param (e.g. for detail pages)
   const urlParam = tool.params.find((p) => p.in === 'url');
   if (urlParam && typeof params[urlParam.name] === 'string' && params[urlParam.name]) {
     return String(params[urlParam.name]);
   }
 
   let template = tool.urlTemplate;
-  // Substitute {param} placeholders in path/template
   for (const param of tool.params) {
     if (param.in === 'path') {
       const val = params[param.name] ?? param.defaultValue;
@@ -139,7 +154,6 @@ export async function healToolOnHtml(
   let winningValidation: ValidationResult | undefined;
   let winningConfidence = 0;
 
-  // Tier 1: Fallback selectors + structured metadata
   const tier1 = runTier1Fallback($, html, tool, url, structured);
   attempts.push(tier1.attempt);
   if (tier1.succeeded && tier1.repairedTool) {
@@ -150,7 +164,6 @@ export async function healToolOnHtml(
     winningConfidence = tier1.confidence;
   }
 
-  // Tier 2: Zero-API-key deterministic semantic fingerprint DOM re-synthesis
   if (!repairedTool) {
     const tier2 = runTier2Synthesizer($, html, tool, url);
     attempts.push(tier2.attempt);
@@ -163,7 +176,6 @@ export async function healToolOnHtml(
     }
   }
 
-  // Tier 3: Optional LLM repair (if configured and enabled)
   if (!repairedTool) {
     const effectiveLlmConfig: LlmProviderConfig =
       options.llmConfig ??
@@ -239,7 +251,6 @@ export async function healToolOnHtml(
     };
   }
 
-  // All healing tiers failed (e.g., maintenance / empty page or irreconcilable change)
   const failedEvent: HealEvent = {
     id: eventId,
     siteId: blueprint.id,
@@ -349,8 +360,6 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     };
   }
 
-  // Distinguish transient HTTP failures (5xx, 429, 408, timeout, network) from DOM drift:
-  // NEVER mutate the blueprint on transient upstream errors!
   if (!fetched.ok) {
     const validation = validateExtraction(
       tool,
@@ -407,11 +416,12 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     };
   }
 
-  // Run primary extraction & contract validation
   const $ = cheerio.load(fetched.html);
   const extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+  const allowEmptySearch = hasActiveSearchFilter(tool, params);
   const validation = validateExtraction(tool, extraction, fetched.html, {
     httpStatus: fetched.statusCode,
+    allowEmptySearch,
   });
 
   if (validation.valid) {
@@ -441,7 +451,6 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     };
   }
 
-  // Contract validation failed -> DOM drift detected!
   if (!autoHeal) {
     return {
       ok: false,
@@ -476,7 +485,6 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
   });
 
   if (healOutcome.healed && healOutcome.updatedTool && healOutcome.updatedBlueprint) {
-    // Re-extract with user's original params (limit, query filter, etc.)
     const healedExtraction = extractToolData(
       fetched.html,
       healOutcome.updatedTool,
@@ -540,7 +548,6 @@ export async function checkSiteHealth(
   let allTransient = true;
 
   for (const tool of currentBlueprint.tools) {
-    // Re-read latest blueprint in case a previous tool healed and bumped version
     if (options.store) {
       const fresh = await options.store.getSite(currentBlueprint.id);
       if (fresh) currentBlueprint = fresh;

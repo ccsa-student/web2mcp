@@ -151,7 +151,6 @@ describe('BlueprintStore', () => {
       const revEntries = await fsp.readdir(path.join(tmpDir, 'revisions'));
       expect(revEntries.filter((f) => f.endsWith('.tmp'))).toHaveLength(0);
 
-      // Re-open store against same directory
       const freshStore = createBlueprintStore(tmpDir);
       const loaded = await freshStore.getSite(bp.id);
       expect(loaded).toBeDefined();
@@ -203,23 +202,19 @@ describe('BlueprintStore', () => {
       const bp2 = makeBlueprint({ id: 'site_b', slug: 'beta', name: 'Beta' });
 
       const saved1 = await store.saveSite(bp1);
-      // Ensure distinct updatedAt for deterministic sort order
       await new Promise((r) => setTimeout(r, 15));
       const saved2 = await store.saveSite(bp2);
 
       expect(siteBlueprintSchema.safeParse(saved1).success).toBe(true);
       expect(siteBlueprintSchema.safeParse(saved2).success).toBe(true);
 
-      // Lookup by id and slug
       expect((await store.getSite('site_a'))?.slug).toBe('alpha');
       expect((await store.getSite('beta'))?.id).toBe('site_b');
       expect(await store.getSite('nonexistent')).toBeUndefined();
 
-      // List returns newest updatedAt first
       const list = await store.listSites();
       expect(list.map((s) => s.id)).toEqual(['site_b', 'site_a']);
 
-      // Update status & clear lastError
       const degraded = await store.updateSiteStatus('alpha', {
         status: 'degraded',
         lastError: 'HTTP 503',
@@ -236,7 +231,6 @@ describe('BlueprintStore', () => {
       expect(recovered?.lastError).toBeUndefined();
       expect(await store.updateSiteStatus('missing', { status: 'broken' })).toBeUndefined();
 
-      // Delete removes site and its revision file
       const revFile = path.join(tmpDir, 'revisions', 'site_a.json');
       expect(fs.existsSync(revFile)).toBe(true);
       expect(await store.deleteSite('alpha')).toBe(true);
@@ -262,7 +256,6 @@ describe('BlueprintStore', () => {
       });
       await store.saveSite(v1, { source: 'discovery', reason: 'Initial discovery' });
 
-      // Attempting to overwrite v1 revision must preserve the original immutable v1 snapshot
       const tamperedV1 = makeBlueprint({
         id: 'site_rev',
         slug: 'rev-shop',
@@ -276,7 +269,6 @@ describe('BlueprintStore', () => {
       expect(existingRev1.blueprint.tools[0].containerSelector).toBe('article.v1-card');
       expect(existingRev1.source).toBe('discovery');
 
-      // Save v2 from healing
       const v2 = makeBlueprint({
         id: 'site_rev',
         slug: 'rev-shop',
@@ -297,7 +289,6 @@ describe('BlueprintStore', () => {
         expect(blueprintRevisionSchema.safeParse(rev).success).toBe(true);
       }
 
-      // Roll back to v1 -> produces v3 with v1 blueprint content
       const rolled = await store.rollbackSite('rev-shop', 1, 'Revert bad selector');
       expect(rolled).toBeDefined();
       expect(rolled?.blueprint.version).toBe(3);
@@ -306,7 +297,6 @@ describe('BlueprintStore', () => {
       expect(rolled?.revision.source).toBe('rollback');
       expect(rolled?.revision.reason).toBe('Revert bad selector');
 
-      // Current site reflects v3, and revisions 1, 2, 3 all remain intact
       const current = await store.getSite('site_rev');
       expect(current?.version).toBe(3);
       expect(current?.tools[0].containerSelector).toBe('article.v1-card');
@@ -317,7 +307,6 @@ describe('BlueprintStore', () => {
         'div.v2-tile',
       );
 
-      // Unknown site or version returns undefined
       expect(await store.rollbackSite('site_rev', 99)).toBeUndefined();
       expect(await store.rollbackSite('unknown_site', 1)).toBeUndefined();
     });
@@ -356,28 +345,23 @@ describe('BlueprintStore', () => {
         await store.appendHealEvent(ev);
       }
 
-      // Default ordering: newest first
       const all = await store.listHealEvents();
       expect(all.map((e) => e.id)).toEqual(['heal_3', 'heal_2', 'heal_1']);
 
-      // Filter by siteId
       expect((await store.listHealEvents({ siteId: 'site_1' })).map((e) => e.id)).toEqual([
         'heal_2',
         'heal_1',
       ]);
 
-      // Filter by toolName
       expect((await store.listHealEvents({ toolName: 'list_items' })).map((e) => e.id)).toEqual([
         'heal_3',
         'heal_1',
       ]);
 
-      // Filter by status
       expect((await store.listHealEvents({ status: 'failed' })).map((e) => e.id)).toEqual([
         'heal_2',
       ]);
 
-      // Combined filters + limit
       expect(
         (await store.listHealEvents({ siteId: 'site_1', status: 'healed', limit: 1 })).map(
           (e) => e.id,
@@ -399,18 +383,17 @@ describe('BlueprintStore', () => {
       expect(maskApiKey('123456')).toBe('***');
       expect(maskApiKey('sk-proj-secret987654')).toBe('sk-***654');
 
-      // Initial defaults
       const initial = await store.getSettings();
       expect(appSettingsSchema.safeParse(initial).success).toBe(true);
       expect(initial.llm.provider).toBe('none');
       expect(initial.llm.enabled).toBe(false);
+      expect(initial.allowLocalhost).toBe(false);
 
       const initialPublic = await store.getPublicSettings();
       expect(initialPublic.llm.hasApiKey).toBe(false);
       expect(initialPublic.llm.apiKeyMasked).toBeUndefined();
       expect('apiKey' in initialPublic.llm).toBe(false);
 
-      // Save an API key (with surrounding whitespace)
       await store.updateSettings({
         llm: {
           provider: 'openai',
@@ -431,7 +414,6 @@ describe('BlueprintStore', () => {
       expect(JSON.stringify(pub)).not.toContain('sk-test-secret-xyz999');
       expect(maskSettings(full)).toEqual(pub);
 
-      // Updating other LLM fields WITHOUT passing apiKey MUST preserve existing apiKey
       await store.updateSettings({
         llm: {
           model: 'gpt-4.1-mini',
@@ -446,7 +428,6 @@ describe('BlueprintStore', () => {
       expect(afterPartial.maxRetries).toBe(4);
       expect(afterPartial.watchdogIntervalSeconds).toBe(45);
 
-      // Explicitly passing empty string clears the stored apiKey
       await store.updateSettings({
         llm: {
           apiKey: '',

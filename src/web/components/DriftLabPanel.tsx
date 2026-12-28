@@ -133,8 +133,8 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
       setBaselineHtml(base);
       setActiveHtml(curr);
     } catch {
-      setBaselineHtml('<!-- Preview unavailable -->');
-      setActiveHtml('<!-- Preview unavailable -->');
+      setBaselineHtml('Preview unavailable');
+      setActiveHtml('Preview unavailable');
     } finally {
       setLoadingPreview(false);
     }
@@ -212,7 +212,7 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
         const refreshed = await api.getSite(targetSite.slug);
         onSiteUpdated(refreshed);
       } catch {
-        // non-fatal
+        void 0;
       }
 
       if (res.healed) {
@@ -259,7 +259,6 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
 
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-      {/* Target Site Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1">
           <button
@@ -324,7 +323,6 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
         </div>
       </div>
 
-      {/* Mutation Version Switcher */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {(['v1', 'v2', 'v3', 'v4'] as LabVersion[]).map((ver) => {
           const meta = VERSION_META[ver];
@@ -360,7 +358,6 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
         })}
       </div>
 
-      {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/70 p-4">
         <div>
           <div className="text-xs font-semibold text-zinc-100">
@@ -397,7 +394,6 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
         </div>
       </div>
 
-      {/* Before / After Live Outcomes */}
       {(demoNoHealResult || demoResult) && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {demoNoHealResult && (
@@ -491,9 +487,8 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
         </div>
       )}
 
-      {/* Side-by-Side HTML Preview Diff */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
           <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/70 px-3 py-2">
             <span className="font-mono text-[11px] font-semibold text-emerald-300">
               Baseline HTML (v1)
@@ -515,7 +510,7 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
           </pre>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
           <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/70 px-3 py-2">
             <span className="font-mono text-[11px] font-semibold text-sky-300">
               Active HTML ({activeVersion} — {VERSION_META[activeVersion].title})

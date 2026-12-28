@@ -77,7 +77,6 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     let currentSite = site;
 
     for (const tool of site.tools) {
-      // Skip tools that require explicit user input with no default value during passive watchdog sweeps
       const defaultParams: Record<string, unknown> = {};
       let missingRequired = false;
       for (const param of tool.params) {
@@ -107,7 +106,6 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           ...(result.error ? { error: result.error } : {}),
           ...(result.healEvent ? { healEventId: result.healEvent.id } : {}),
         });
-        // Refresh blueprint from store in case healing bumped its version
         const refreshed = await options.store.getSite(currentSite.id);
         if (refreshed) {
           currentSite = refreshed;

@@ -9,13 +9,6 @@ export interface McpHttpRouterOptions {
   allowLocalhost?: boolean;
 }
 
-/**
- * Mounts stateless Streamable HTTP MCP endpoints at `/mcp/:slug`.
- *
- * Stateless per-request transports avoid session leaks, automatically pick up
- * newly healed blueprint revisions on every call, and work cleanly with both
- * simple curl/HTTP clients and full MCP SDK clients.
- */
 export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
   const router = Router();
 
@@ -35,7 +28,6 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
     }
 
     if (req.method === 'DELETE') {
-      // Stateless transport holds no persistent session state to tear down.
       res.status(200).json({ ok: true, message: 'Stateless MCP endpoint; no session to close.' });
       return;
     }

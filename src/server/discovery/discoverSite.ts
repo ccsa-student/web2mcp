@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import type { SiteBlueprint } from '../../shared/types.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
-import { analyzeDomForTools } from './domAnalyzer.js';
+import { analyzeDomForTools, buildDetailTool } from './domAnalyzer.js';
 import { fetchPage, type FetchOptions } from './fetcher.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
@@ -62,8 +62,45 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
 
   const now = new Date().toISOString();
 
-  // Baseline verification run for each discovered tool
-  for (const tool of tools) {
+  for (let i = 0; i < tools.length; i++) {
+    const tool = tools[i];
+
+    if (tool.kind === 'detail' && tool.urlTemplate !== fetched.url) {
+      try {
+        const detailFetch = await fetchPage(tool.urlTemplate, {
+          timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
+          maxRetries: 0,
+          headers: options.headers,
+          allowLocalhost: options.allowLocalhost,
+          fetchImpl: options.fetchImpl,
+        });
+        if (detailFetch.ok && detailFetch.html.length > 0) {
+          const $detail = cheerio.load(detailFetch.html);
+          const refined = buildDetailTool($detail, detailFetch.url, tool.name, tool.params);
+          if (refined && refined.fields.length > 0) {
+            tool.fields = refined.fields;
+          }
+          const detailExtraction = extractToolData(
+            detailFetch.html,
+            tool,
+            detailFetch.url,
+            {},
+            $detail,
+          );
+          const detailValidation = validateExtraction(tool, detailExtraction, detailFetch.html, {
+            httpStatus: detailFetch.statusCode,
+          });
+          tool.baselineSampleCount = detailExtraction.rawItemCount;
+          if (detailValidation.valid) {
+            tool.lastVerifiedAt = now;
+          }
+        }
+      } catch {
+        void 0;
+      }
+      continue;
+    }
+
     const extraction = extractToolData(fetched.html, tool, fetched.url, {}, $);
     const validation = validateExtraction(tool, extraction, fetched.html, {
       httpStatus: fetched.statusCode,

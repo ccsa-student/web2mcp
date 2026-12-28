@@ -52,7 +52,7 @@ export function extractStructuredData(
       const parsed = JSON.parse(raw) as unknown;
       collectJsonLdItems(parsed, jsonLdBlocks);
     } catch {
-      // Ignore malformed JSON-LD script blocks
+      void 0;
     }
   });
 
@@ -94,7 +94,7 @@ export function extractStructuredData(
     try {
       nextData = JSON.parse(nextScript) as unknown;
     } catch {
-      // ignore malformed hydration JSON
+      void 0;
     }
   }
 
@@ -104,7 +104,7 @@ export function extractStructuredData(
     try {
       nuxtData = JSON.parse(nuxtScript) as unknown;
     } catch {
-      // ignore malformed hydration JSON
+      void 0;
     }
   } else {
     $('script').each((_, el) => {
@@ -115,7 +115,7 @@ export function extractStructuredData(
         try {
           nuxtData = JSON.parse(match[1]) as unknown;
         } catch {
-          // ignore non-JSON JS object literal
+          void 0;
         }
       }
     });
@@ -162,12 +162,6 @@ export function extractStructuredData(
   };
 }
 
-/**
- * Resolves a simple dot/bracket path against a JSON object, e.g.:
- * - `offers.price`
- * - `itemListElement[0].name`
- * - `props.pageProps.products`
- */
 export function resolveJsonPath(source: unknown, pathExpr: string): unknown {
   if (source === null || source === undefined || !pathExpr) return undefined;
   const normalized = pathExpr.replace(/\[(\d+)\]/g, '.$1').replace(/^\./, '');
@@ -178,7 +172,6 @@ export function resolveJsonPath(source: unknown, pathExpr: string): unknown {
     if (Array.isArray(curr)) {
       const idx = Number.parseInt(seg, 10);
       if (Number.isNaN(idx)) {
-        // Map across array elements if non-numeric property requested
         const mapped = curr
           .map((item) =>
             item && typeof item === 'object' ? (item as Record<string, unknown>)[seg] : undefined,

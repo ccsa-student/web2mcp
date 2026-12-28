@@ -233,7 +233,6 @@ export const appSettingsSchema = z.object({
 
 export const labVersionSchema = z.enum(['v1', 'v2', 'v3', 'v4']);
 
-// API Request / Response Schemas
 export const discoverSiteRequestSchema = z.object({
   url: z.string().url(),
   name: z.string().min(1).max(120).optional(),

@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** @type {import('tailwindcss').Config} */
 export default {
   content: [
     path.resolve(__dirname, 'src/web/index.html'),

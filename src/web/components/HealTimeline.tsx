@@ -169,9 +169,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Main Event Timeline */}
-        <div className="space-y-4 xl:col-span-8">
-          {/* Filters */}
+        <div className="min-w-0 space-y-4 xl:col-span-8">
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-3">
             <select
               aria-label="Filter by site"
@@ -288,7 +286,6 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             v{ev.fromVersion}
                             {ev.toVersion ? ` → v${ev.toVersion}` : ''}
                           </span>
-                          {/* Confidence Meter */}
                           <span className="inline-flex items-center gap-1.5">
                             <span>conf</span>
                             <span className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
@@ -317,7 +314,6 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                     {expanded && (
                       <div className="space-y-4 border-t border-zinc-800/80 bg-zinc-950/60 p-4">
-                        {/* Side-by-side Selector Diffs */}
                         {ev.diffs.length > 0 && (
                           <div>
                             <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -355,7 +351,6 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           </div>
                         )}
 
-                        {/* Validation Summary */}
                         {ev.validationSummary && (
                           <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
                             <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -381,7 +376,6 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           </div>
                         )}
 
-                        {/* Attempt Waterfall */}
                         {ev.attempts.length > 0 && (
                           <div>
                             <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -425,8 +419,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
           )}
         </div>
 
-        {/* Blueprint Revision History Panel */}
-        <div className="xl:col-span-4">
+        <div className="min-w-0 xl:col-span-4">
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">

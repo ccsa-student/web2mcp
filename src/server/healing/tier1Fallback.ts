@@ -89,7 +89,6 @@ export function runTier1Fallback(
   const diffs: SelectorDiff[] = [];
   let usedStructuredFallback = false;
 
-  // 1. Check / repair containerSelector using containerFallbackSelectors
   if (candidateTool.kind === 'collection' || candidateTool.kind === 'search') {
     const minItems = candidateTool.minItems ?? 1;
     let currentCount = 0;
@@ -116,13 +115,12 @@ export function runTier1Fallback(
             break;
           }
         } catch {
-          // skip invalid selector
+          void 0;
         }
       }
     }
   }
 
-  // Gather scopes to test fields against
   const scopes: ReturnType<CheerioAPI>[] = [];
   if (candidateTool.kind === 'collection' || candidateTool.kind === 'search') {
     if (candidateTool.containerSelector) {
@@ -131,7 +129,7 @@ export function runTier1Fallback(
           scopes.push($(el));
         });
       } catch {
-        // invalid selector
+        void 0;
       }
     }
   } else if (candidateTool.kind === 'detail') {
@@ -147,7 +145,6 @@ export function runTier1Fallback(
     }
   }
 
-  // 2. Check / repair individual fields via fallbackSelectors & structured data fallbacks
   for (let i = 0; i < candidateTool.fields.length; i++) {
     const field = candidateTool.fields[i];
     const currentEval = evaluateFieldOnScopes($, scopes, field, structured, baseUrl);
@@ -157,7 +154,6 @@ export function runTier1Fallback(
 
     let repaired = false;
 
-    // 2a. Try CSS fallbackSelectors
     for (const fallbackSel of field.fallbackSelectors) {
       const testField: FieldRecipe = { ...field, selector: fallbackSel };
       const res = evaluateFieldOnScopes($, scopes, testField, structured, baseUrl);
@@ -179,7 +175,6 @@ export function runTier1Fallback(
 
     if (repaired) continue;
 
-    // 2b. Try structured metadata fallbacks (JSON-LD / OpenGraph) for detail/structured tools
     if (candidateTool.kind === 'detail' || candidateTool.kind === 'structured') {
       const jsonPaths = [
         ...(field.jsonPath ? [field.jsonPath] : []),
@@ -263,7 +258,6 @@ export function runTier1Fallback(
     };
   }
 
-  // Strictly dry-run validate the repaired tool
   const extraction = extractToolData(html, candidateTool, baseUrl, {}, $);
   const validation = validateExtraction(candidateTool, extraction, html);
 

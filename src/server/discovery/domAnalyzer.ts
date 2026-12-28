@@ -7,9 +7,11 @@ import type {
   ToolSpec,
   ValueType,
 } from '../../shared/types.js';
+import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
   buildCleanSelector,
   buildFallbackSelectors,
+  cssEscapeIdent,
   extractElementTokens,
   getElementClasses,
   getElementTag,
@@ -55,6 +57,16 @@ function toSnakeCase(raw: string): string {
     .replace(/_+/g, '_');
 }
 
+function toSingularEntity(entity: string): string {
+  if (entity.endsWith('ies') && entity.length > 4) {
+    return `${entity.slice(0, -3)}y`;
+  }
+  if (entity.endsWith('s') && entity.length > 2) {
+    return entity.slice(0, -1);
+  }
+  return entity || 'item';
+}
+
 function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
   let curr: AnyNode | null = el.parent;
   while (curr) {
@@ -92,7 +104,6 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   const tag = getElementTag(first);
   const fallbacks: string[] = [];
 
-  // Special handling for table rows
   if (tag === 'tr') {
     const $table = $(first).closest('table');
     const tableNode = $table[0];
@@ -101,15 +112,60 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
         ? buildCleanSelector($, tableNode as Element)
         : 'table';
     const inTbody = $(first).parent().prop('tagName')?.toLowerCase() === 'tbody';
-    const primary = inTbody ? `${tableSelector} tbody tr` : `${tableSelector} tr`;
-    fallbacks.push('table tbody tr', 'tbody tr', 'table tr');
+    const firstClasses = getElementClasses(first).filter((c) => !isUtilityClass(c));
+    const sharedCleanClasses = firstClasses.filter(
+      (c) => !isHashedClass(c) && elements.every((el) => getElementClasses(el).includes(c)),
+    );
+
+    const trCandidates: string[] = [];
+    if (sharedCleanClasses.length > 0) {
+      const clsSel = `tr.${cssEscapeIdent(sharedCleanClasses[0])}`;
+      trCandidates.push(clsSel);
+      if (inTbody) {
+        trCandidates.push(`${tableSelector} > tbody > ${clsSel}`);
+      } else {
+        trCandidates.push(`${tableSelector} > ${clsSel}`);
+      }
+    }
+    if (inTbody) {
+      trCandidates.push(`${tableSelector} > tbody > tr`);
+      trCandidates.push(`${tableSelector} tbody tr`);
+    } else {
+      trCandidates.push(`${tableSelector} > tr`);
+      trCandidates.push(`${tableSelector} tr`);
+    }
+    trCandidates.push('table > tbody > tr', 'tbody > tr', 'table tr');
+
+    let best = trCandidates[0];
+    let bestDiff = Number.POSITIVE_INFINITY;
+    for (const cand of trCandidates) {
+      try {
+        const matched = $(cand).toArray();
+        const coversAll = elements.every((el) => matched.includes(el));
+        if (!coversAll) continue;
+        const diff = Math.abs(matched.length - elements.length);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = cand;
+          if (diff === 0) break;
+        }
+      } catch {
+        void 0;
+      }
+    }
+
+    for (const cand of trCandidates) {
+      if (cand !== best && !fallbacks.includes(cand)) {
+        fallbacks.push(cand);
+      }
+    }
+
     return {
-      primary,
-      fallbacks: Array.from(new Set(fallbacks.filter((f) => f !== primary))),
+      primary: best,
+      fallbacks: fallbacks.slice(0, 4),
     };
   }
 
-  // Prefer shared clean semantic class across all group elements
   const firstClasses = getElementClasses(first).filter((c) => !isUtilityClass(c));
   const sharedCleanClasses = firstClasses.filter(
     (c) =>
@@ -119,11 +175,10 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
 
   const candidates: string[] = [];
   if (sharedCleanClasses.length > 0) {
-    candidates.push(`.${sharedCleanClasses[0]}`);
-    candidates.push(`${tag}.${sharedCleanClasses[0]}`);
+    candidates.push(`.${cssEscapeIdent(sharedCleanClasses[0])}`);
+    candidates.push(`${tag}.${cssEscapeIdent(sharedCleanClasses[0])}`);
   }
 
-  // Shared stable prefix of hashed classes
   for (const cls of firstClasses) {
     const prefix = stripHashedSuffix(cls);
     if (
@@ -139,7 +194,6 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     }
   }
 
-  // Shared data-testid or itemprop or itemtype
   if (
     first.attribs?.['data-testid'] &&
     elements.every((el) => el.attribs?.['data-testid'] === first.attribs['data-testid'])
@@ -153,7 +207,6 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     candidates.push(`[itemtype="${first.attribs.itemtype}"]`);
   }
 
-  // Parent-scoped tag selector
   if (first.parent && first.parent.type === 'tag') {
     const parentSel = buildCleanSelector($, first.parent as Element);
     if (parentSel) {
@@ -163,7 +216,6 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
 
   candidates.push(tag);
 
-  // Choose candidate that best matches this exact set of elements
   let best = candidates[0];
   let bestDiff = Number.POSITIVE_INFINITY;
   for (const cand of candidates) {
@@ -180,7 +232,7 @@ function buildGroupSelector($: CheerioAPI, elements: Element[]): {
         fallbacks.push(cand);
       }
     } catch {
-      // ignore
+      void 0;
     }
   }
 
@@ -257,7 +309,7 @@ function inferEntityName(elements: Element[], url: string): string {
       }
     }
   } catch {
-    // ignore
+    void 0;
   }
 
   return 'items';
@@ -266,37 +318,69 @@ function inferEntityName(elements: Element[], url: string): string {
 function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[] {
   const groups: CandidateGroup[] = [];
 
-  // 1. Detect HTML data tables
   $('table').each((_, tableEl) => {
     if (isInsideSkippedLandmark($, tableEl)) return;
     const $table = $(tableEl);
-    const bodyRows = $table.find('tbody tr').toArray();
-    const rows =
-      bodyRows.length >= 2
-        ? bodyRows
-        : $table
-            .find('tr')
-            .toArray()
-            .filter((tr) => $(tr).find('td').length >= 2);
-    if (rows.length < 2) return;
+    const directTbodyRows = $table.children('tbody').children('tr').toArray();
+    const directRows =
+      directTbodyRows.length >= 2
+        ? directTbodyRows
+        : $table.children('tr').toArray();
 
-    const avgCells =
-      rows.reduce((sum, tr) => sum + $(tr).find('td').length, 0) / rows.length;
-    if (avgCells < 2) return;
-
-    const { primary, fallbacks } = buildGroupSelector($, rows);
-    const score = rows.length * 4 + avgCells * 6 + 15;
-    groups.push({
-      containerSelector: primary,
-      containerFallbackSelectors: fallbacks,
-      elements: rows,
-      kind: 'table',
-      score,
-      entityHint: inferEntityName([tableEl, ...rows], url),
+    const dataRows = directRows.filter((tr) => {
+      const $directCells = $(tr).children('td');
+      if ($directCells.length < 2) return false;
+      if ($directCells.find('table').length > 0) return false;
+      const rowText = $(tr).text().replace(/\s+/g, ' ').trim();
+      return rowText.length >= 4;
     });
+
+    if (dataRows.length < 2) return;
+
+    const rowBuckets = new Map<string, Element[]>();
+    for (const tr of dataRows) {
+      const cellCount = $(tr).children('td').length;
+      const key = `${getGroupKey(tr)}|cols:${cellCount}`;
+      const list = rowBuckets.get(key) ?? [];
+      list.push(tr);
+      rowBuckets.set(key, list);
+    }
+
+    const hasTableHeaders = $table.children('thead').find('th').length >= 2 ||
+      $table.children('tbody').children('tr').first().children('th').length >= 2;
+
+    for (const bucketRows of rowBuckets.values()) {
+      if (bucketRows.length < 2) continue;
+      const avgCells =
+        bucketRows.reduce((sum, tr) => sum + $(tr).children('td').length, 0) / bucketRows.length;
+      if (avgCells < 2) continue;
+
+      const avgTextLen =
+        bucketRows.reduce((sum, tr) => sum + $(tr).text().replace(/\s+/g, ' ').trim().length, 0) /
+        bucketRows.length;
+      if (avgTextLen < 12) continue;
+
+      const { primary, fallbacks } = buildGroupSelector($, bucketRows);
+      const hasSemanticRowClass = getElementClasses(bucketRows[0]).some(
+        (c) => !isUtilityClass(c) && !isHashedClass(c),
+      );
+      const score =
+        Math.min(bucketRows.length, 30) * 4 +
+        Math.min(avgCells, 8) * 6 +
+        (hasTableHeaders ? 18 : 0) +
+        (hasSemanticRowClass ? 14 : 0);
+
+      groups.push({
+        containerSelector: primary,
+        containerFallbackSelectors: fallbacks,
+        elements: bucketRows,
+        kind: 'table',
+        score,
+        entityHint: inferEntityName([tableEl, ...bucketRows], url),
+      });
+    }
   });
 
-  // 2. Detect repeating sibling groups (cards, articles, list items)
   $('body, main, section, div, ul, ol').each((_, parentEl) => {
     if (isInsideSkippedLandmark($, parentEl)) return;
     const children = $(parentEl)
@@ -308,7 +392,7 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
     const buckets = new Map<string, Element[]>();
     for (const child of children) {
       const tag = getElementTag(child);
-      if (tag === 'tr') continue; // handled in tables
+      if (tag === 'tr') continue;
       const text = $(child).text().replace(/\s+/g, ' ').trim();
       if (text.length < 8) continue;
       const key = getGroupKey(child);
@@ -320,7 +404,6 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
     for (const elems of buckets.values()) {
       if (elems.length < 2) continue;
 
-      // Measure internal richness: distinct meaningful child elements & text diversity
       const first = elems[0];
       const subElCount = $(first)
         .find('h1, h2, h3, h4, h5, p, span, a, img, time, strong, small, dd, li')
@@ -330,7 +413,6 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
         elems.reduce((sum, el) => sum + $(el).text().replace(/\s+/g, ' ').trim().length, 0) /
         elems.length;
 
-      // Reject thin nav-link lists where every item is just a single short <a>
       const allJustLinks = elems.every((el) => {
         const childrenCount = $(el).children().length;
         const hasSingleLink = $(el).children('a').length === 1 && childrenCount === 1;
@@ -358,7 +440,6 @@ function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[
     }
   });
 
-  // Deduplicate by containerSelector and sort by descending score
   const bySelector = new Map<string, CandidateGroup>();
   for (const g of groups) {
     const existing = bySelector.get(g.containerSelector);
@@ -392,7 +473,6 @@ function chooseFieldName(
     if (res) return res;
   }
 
-  // Match against well-known semantic field names first
   for (const pattern of KNOWN_FIELD_PATTERNS) {
     if (tokens.some((tok) => pattern.tokens.includes(tok))) {
       const res = tryName(pattern.name);
@@ -425,7 +505,6 @@ function chooseFieldName(
     if (res) return res;
   }
 
-  // Try first clean semantic token
   const genericStopwords = new Set([
     'div',
     'span',
@@ -457,7 +536,6 @@ function chooseFieldName(
     }
   }
 
-  // Fallback numbered field
   let idx = 1;
   while (usedNames.has(`field_${idx}`)) idx++;
   const fallback = `field_${idx}`;
@@ -468,12 +546,23 @@ function chooseFieldName(
 function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const firstRow = rows[0];
   const $table = $(firstRow).closest('table');
-  const headers = $table
-    .find('thead th, tr:first-child th')
+  const theadHeaders = $table
+    .children('thead')
+    .find('th')
     .toArray()
     .map((th) => $(th).text().replace(/\s+/g, ' ').trim());
+  const firstRowHeaders =
+    theadHeaders.length > 0
+      ? theadHeaders
+      : $table
+          .children('tbody')
+          .children('tr')
+          .first()
+          .children('th')
+          .toArray()
+          .map((th) => $(th).text().replace(/\s+/g, ' ').trim());
 
-  const firstCells = $(firstRow).find('td').toArray();
+  const firstCells = $(firstRow).children('td').toArray();
   const fields: FieldRecipe[] = [];
   const usedNames = new Set<string>();
 
@@ -483,7 +572,7 @@ function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     const values: string[] = [];
 
     for (const row of rows) {
-      const $cell = $(row).find('td').eq(colIdx);
+      const $cell = $(row).children('td').eq(colIdx);
       if ($cell.length > 0) {
         cellElements.push($cell[0]);
         const text = $cell.text().replace(/\s+/g, ' ').trim();
@@ -492,11 +581,19 @@ function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     }
 
     if (values.length === 0) continue;
-    const headerText = headers[colIdx] || undefined;
+    const coverage = values.length / rows.length;
+    if (coverage < 0.5) continue;
+
+    const headerText = firstRowHeaders[colIdx] || undefined;
     const firstCell = cellElements[0];
     const tokens = extractElementTokens($, firstCell);
     const valueType = inferValueType(values, { tagName: 'td', tokens });
-    const name = chooseFieldName(tokens, valueType, 'td', usedNames, headerText);
+    const $primaryLink = $(firstCell).find('a[href]').first();
+    const implicitHint =
+      !headerText && $primaryLink.length > 0 && values.some((v) => v.length >= 15)
+        ? 'title'
+        : headerText;
+    const name = chooseFieldName(tokens, valueType, 'td', usedNames, implicitHint);
     const primarySel = buildCleanSelector($, firstCell, firstRow);
     const fallbacks = buildFallbackSelectors($, firstCell, primarySel, firstRow);
     if (!fallbacks.includes(colSelector) && primarySel !== colSelector) {
@@ -516,24 +613,24 @@ function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       selector: primarySel,
       fallbackSelectors: fallbacks,
       valueType,
-      required: values.length / rows.length >= 0.85,
+      required: coverage >= 0.85,
       fingerprint,
     });
 
-    // If this cell also contains a primary link, capture its href as url field
-    const $link = $(firstCell).find('a[href]').first();
-    if ($link.length > 0 && !usedNames.has('url')) {
+    if ($primaryLink.length > 0 && !usedNames.has('url')) {
       const linkEls: Element[] = [];
       const linkVals: string[] = [];
       for (const row of rows) {
-        const $rowLink = $(row).find('td').eq(colIdx).find('a[href]').first();
+        const $rowLink = $(row).children('td').eq(colIdx).find('a[href]').first();
         if ($rowLink.length > 0) {
-          linkEls.push($rowLink[0]);
           const href = $rowLink.attr('href')?.trim();
-          if (href) linkVals.push(href);
+          if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+            linkEls.push($rowLink[0]);
+            linkVals.push(href);
+          }
         }
       }
-      if (linkVals.length > 0) {
+      if (linkVals.length > 0 && linkVals.length / rows.length >= 0.6) {
         usedNames.add('url');
         const linkSel = buildCleanSelector($, linkEls[0], firstRow);
         fields.push({
@@ -587,7 +684,6 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
     .find('h1, h2, h3, h4, h5, a[href], img[src], time, p, span, strong, small, div, dd')
     .toArray();
 
-  // Order candidates so headings, prices, semantic elements come first
   descendants.sort((a, b) => {
     const priority = (el: Element) => {
       const t = getElementTag(el);
@@ -609,7 +705,6 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
     const selector = buildCleanSelector($, el, firstContainer);
     if (!selector) continue;
 
-    // 1. Text / datetime extraction (skip img)
     if (tag !== 'img') {
       const attr = tag === 'time' && el.attribs?.datetime ? 'datetime' : undefined;
       const selKey = `${selector}|${attr ?? 'text'}`;
@@ -626,14 +721,13 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
               if (clean) values.push(clean);
             }
           } catch {
-            // ignore
+            void 0;
           }
         }
 
         const valSig = values.slice(0, 3).join('||');
         const coverage = values.length / containers.length;
         if (values.length > 0 && coverage >= 0.4 && !seenValueSignatures.has(valSig)) {
-          // Skip button/action labels like "View Details", "Buy Now", "Add to Cart"
           const allGenericCta =
             tag === 'a' &&
             values.every((v) =>
@@ -675,7 +769,6 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
       }
     }
 
-    // 2. Link href extraction
     if (tag === 'a' && el.attribs?.href && !usedNames.has('url')) {
       const selKey = `${selector}|href`;
       if (!usedSelectors.has(selKey)) {
@@ -692,7 +785,7 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
               }
             }
           } catch {
-            // ignore
+            void 0;
           }
         }
         if (values.length / containers.length >= 0.6) {
@@ -719,7 +812,6 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
       }
     }
 
-    // 3. Image src extraction
     if (tag === 'img' && el.attribs?.src && !usedNames.has('image')) {
       const selKey = `${selector}|src`;
       if (!usedSelectors.has(selKey)) {
@@ -734,7 +826,7 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
               values.push(src);
             }
           } catch {
-            // ignore
+            void 0;
           }
         }
         if (values.length / containers.length >= 0.6) {
@@ -809,8 +901,18 @@ function detectSearchForm($: CheerioAPI, baseUrl: string): {
   return undefined;
 }
 
-function buildDetailTool($: CheerioAPI, url: string): ToolSpec | undefined {
-  const $root = $('main').first().length > 0 ? $('main').first() : $('article').first().length > 0 ? $('article').first() : $('body');
+export function buildDetailTool(
+  $: CheerioAPI,
+  url: string,
+  toolName = 'get_page_detail',
+  params: ToolParam[] = [],
+): ToolSpec | undefined {
+  const $root =
+    $('main').first().length > 0
+      ? $('main').first()
+      : $('article').first().length > 0
+        ? $('article').first()
+        : $('body');
   const rootEl = $root[0];
   if (!rootEl) return undefined;
 
@@ -839,7 +941,6 @@ function buildDetailTool($: CheerioAPI, url: string): ToolSpec | undefined {
     }
   }
 
-  // Look for prominent detail paragraphs or semantic fields
   const candidates = $root.find('[itemprop], [data-testid], p, time, span[class], div[class]').toArray();
   for (const el of candidates) {
     if (fields.length >= 6) break;
@@ -879,13 +980,87 @@ function buildDetailTool($: CheerioAPI, url: string): ToolSpec | undefined {
 
   return {
     id: `tool_${crypto.randomUUID().slice(0, 8)}`,
-    name: 'get_page_detail',
+    name: toolName,
     description: 'Extract primary details from the page',
     kind: 'detail',
     method: 'GET',
     urlTemplate: url,
-    params: [],
+    params,
     fields,
+  };
+}
+
+function buildLinkedDetailToolStub(
+  entity: string,
+  sampleUrl: string,
+  collectionFields: FieldRecipe[],
+): ToolSpec {
+  const singular = toSingularEntity(entity);
+  const detailFields: FieldRecipe[] = [
+    {
+      name: 'title',
+      description: 'Primary item heading',
+      strategy: 'css',
+      selector: 'h1',
+      fallbackSelectors: ['article h1', 'main h1', 'h2', 'title'],
+      jsonPath: 'name',
+      valueType: 'text',
+      required: true,
+      fingerprint: {
+        valueType: 'text',
+        lengthMin: 4,
+        lengthMax: 160,
+        lengthAvg: 36,
+        semanticTokens: ['title', 'heading', 'name', singular],
+        preferredTags: ['h1', 'h2'],
+        attributeHints: [],
+        structuralDepth: 2,
+        sampleValues:
+          collectionFields.find((f) => f.name === 'title')?.fingerprint.sampleValues ?? [],
+      },
+    },
+    {
+      name: 'description',
+      description: 'Primary item description text',
+      strategy: 'css',
+      selector: 'article p, main p',
+      fallbackSelectors: ['p', '[itemprop="description"]'],
+      jsonPath: 'description',
+      valueType: 'text',
+      required: false,
+      fingerprint: {
+        valueType: 'text',
+        lengthMin: 15,
+        lengthMax: 800,
+        lengthAvg: 120,
+        semanticTokens: ['description', 'summary', 'details'],
+        preferredTags: ['p', 'div'],
+        attributeHints: [],
+        structuralDepth: 2,
+        sampleValues:
+          collectionFields.find((f) => f.name === 'description')?.fingerprint.sampleValues ?? [],
+      },
+    },
+  ];
+
+  return {
+    id: `tool_${crypto.randomUUID().slice(0, 8)}`,
+    name: `get_${singular}_detail`,
+    description: `Fetch detailed fields for a single ${singular} page URL`,
+    kind: 'detail',
+    method: 'GET',
+    urlTemplate: sampleUrl,
+    params: [
+      {
+        name: 'url',
+        type: 'string',
+        description: `Target ${singular} detail page URL`,
+        required: false,
+        defaultValue: sampleUrl,
+        in: 'url',
+      },
+    ],
+    fields: detailFields,
   };
 }
 
@@ -957,116 +1132,189 @@ export function analyzeDomForTools(
 ): ToolSpec[] {
   const tools: ToolSpec[] = [];
   const usedToolNames = new Set<string>();
+  const rawHtml = $.html();
 
   const collections = detectRepeatingCollections($, url);
   const paginationSelector = detectPaginationSelector($);
 
-  if (collections.length > 0) {
-    const primary = collections[0];
+  let selectedPrimary: {
+    group: CandidateGroup;
+    fields: FieldRecipe[];
+    itemCount: number;
+  } | undefined;
+
+  let bestValidatedScore = Number.NEGATIVE_INFINITY;
+  let fallbackPrimary: {
+    group: CandidateGroup;
+    fields: FieldRecipe[];
+    itemCount: number;
+  } | undefined;
+
+  for (const candidate of collections.slice(0, 6)) {
     const fields =
-      primary.kind === 'table'
-        ? extractTableFields($, primary.elements)
-        : extractListFields($, primary.elements);
+      candidate.kind === 'table'
+        ? extractTableFields($, candidate.elements)
+        : extractListFields($, candidate.elements);
+    if (fields.length === 0) continue;
 
-    if (fields.length > 0) {
-      const entity = primary.entityHint || 'items';
-      const listName = `list_${entity}`;
-      usedToolNames.add(listName);
+    if (!fallbackPrimary) {
+      fallbackPrimary = { group: candidate, fields, itemCount: candidate.elements.length };
+    }
 
-      const listParams: ToolParam[] = [
-        {
-          name: 'limit',
-          type: 'number',
-          description: 'Maximum number of items to return',
-          required: false,
-          in: 'filter',
-        },
-        {
-          name: 'query',
-          type: 'string',
-          description: 'Optional text filter across item fields',
-          required: false,
-          in: 'filter',
-        },
-      ];
+    const probeTool: ToolSpec = {
+      id: 'probe',
+      name: 'probe',
+      description: 'probe',
+      kind: 'collection',
+      method: 'GET',
+      urlTemplate: url,
+      containerSelector: candidate.containerSelector,
+      minItems: 1,
+      params: [],
+      fields,
+    };
 
-      if (fields.some((f) => f.name === 'category')) {
-        listParams.push({
-          name: 'category',
-          type: 'string',
-          description: 'Filter items by category',
-          required: false,
-          in: 'filter',
-        });
-      }
-
-      const containerFingerprint = buildSemanticFingerprint(
-        $,
-        primary.elements.slice(0, 6),
-        primary.elements.slice(0, 6).map((el) => $(el).text().replace(/\s+/g, ' ').trim()),
-        { fieldName: entity, valueType: 'text' },
-      );
-
-      const listTool: ToolSpec = {
-        id: `tool_${crypto.randomUUID().slice(0, 8)}`,
-        name: listName,
-        description: `List ${entity} extracted from ${url}`,
-        kind: 'collection',
-        method: 'GET',
-        urlTemplate: url,
-        containerSelector: primary.containerSelector,
-        containerFallbackSelectors: primary.containerFallbackSelectors,
-        containerFingerprint,
-        ...(paginationSelector ? { paginationSelector } : {}),
-        minItems: 1,
-        params: listParams,
-        fields,
-        baselineSampleCount: primary.elements.length,
-      };
-      tools.push(listTool);
-
-      // Search tool (either backed by detected search form or query filter over collection)
-      const searchForm = detectSearchForm($, url);
-      const searchName = `search_${entity}`;
-      if (!usedToolNames.has(searchName)) {
-        usedToolNames.add(searchName);
-        tools.push({
-          id: `tool_${crypto.randomUUID().slice(0, 8)}`,
-          name: searchName,
-          description: `Search ${entity} matching a keyword query`,
-          kind: 'search',
-          method: 'GET',
-          urlTemplate: searchForm?.actionUrl ?? url,
-          containerSelector: primary.containerSelector,
-          containerFallbackSelectors: primary.containerFallbackSelectors,
-          containerFingerprint,
-          minItems: 1,
-          params: [
-            {
-              name: 'query',
-              type: 'string',
-              description: 'Search keyword query',
-              required: false,
-              defaultValue: '',
-              in: searchForm ? 'query' : 'filter',
-              ...(searchForm ? { queryParamName: searchForm.queryParamName } : {}),
-            },
-            {
-              name: 'limit',
-              type: 'number',
-              description: 'Maximum number of results to return',
-              required: false,
-              in: 'filter',
-            },
-          ],
-          fields: JSON.parse(JSON.stringify(fields)) as FieldRecipe[],
-          baselineSampleCount: primary.elements.length,
-        });
+    const extraction = extractToolData(rawHtml, probeTool, url, {}, $);
+    const validation = validateExtraction(probeTool, extraction, rawHtml);
+    if (validation.valid) {
+      const rankScore =
+        candidate.score +
+        validation.requiredCoverage * 35 +
+        validation.typeAccuracy * 25 +
+        Math.min(fields.length, 6) * 5;
+      if (rankScore > bestValidatedScore) {
+        bestValidatedScore = rankScore;
+        selectedPrimary = {
+          group: candidate,
+          fields,
+          itemCount: extraction.rawItemCount,
+        };
       }
     }
   }
 
-  // If no collection was found, add a detail page tool
+  const chosen = selectedPrimary ?? fallbackPrimary;
+
+  if (chosen) {
+    const { group: primary, fields } = chosen;
+    const entity = primary.entityHint || 'items';
+    const listName = `list_${entity}`;
+    usedToolNames.add(listName);
+
+    const listParams: ToolParam[] = [
+      {
+        name: 'limit',
+        type: 'number',
+        description: 'Maximum number of items to return',
+        required: false,
+        in: 'filter',
+      },
+      {
+        name: 'query',
+        type: 'string',
+        description: 'Optional text filter across item fields',
+        required: false,
+        in: 'filter',
+      },
+    ];
+
+    if (fields.some((f) => f.name === 'category')) {
+      listParams.push({
+        name: 'category',
+        type: 'string',
+        description: 'Filter items by category',
+        required: false,
+        in: 'filter',
+      });
+    }
+
+    const containerFingerprint = buildSemanticFingerprint(
+      $,
+      primary.elements.slice(0, 6),
+      primary.elements.slice(0, 6).map((el) => $(el).text().replace(/\s+/g, ' ').trim()),
+      { fieldName: entity, valueType: 'text' },
+    );
+
+    const listTool: ToolSpec = {
+      id: `tool_${crypto.randomUUID().slice(0, 8)}`,
+      name: listName,
+      description: `List ${entity} extracted from ${url}`,
+      kind: 'collection',
+      method: 'GET',
+      urlTemplate: url,
+      containerSelector: primary.containerSelector,
+      containerFallbackSelectors: primary.containerFallbackSelectors,
+      containerFingerprint,
+      ...(paginationSelector ? { paginationSelector } : {}),
+      minItems: 1,
+      params: listParams,
+      fields,
+      baselineSampleCount: chosen.itemCount,
+    };
+    tools.push(listTool);
+
+    const searchForm = detectSearchForm($, url);
+    const searchName = `search_${entity}`;
+    if (!usedToolNames.has(searchName)) {
+      usedToolNames.add(searchName);
+      tools.push({
+        id: `tool_${crypto.randomUUID().slice(0, 8)}`,
+        name: searchName,
+        description: `Search ${entity} matching a keyword query`,
+        kind: 'search',
+        method: 'GET',
+        urlTemplate: searchForm?.actionUrl ?? url,
+        containerSelector: primary.containerSelector,
+        containerFallbackSelectors: primary.containerFallbackSelectors,
+        containerFingerprint,
+        minItems: 1,
+        params: [
+          {
+            name: 'query',
+            type: 'string',
+            description: 'Search keyword query',
+            required: false,
+            defaultValue: '',
+            in: searchForm ? 'query' : 'filter',
+            ...(searchForm ? { queryParamName: searchForm.queryParamName } : {}),
+          },
+          {
+            name: 'limit',
+            type: 'number',
+            description: 'Maximum number of results to return',
+            required: false,
+            in: 'filter',
+          },
+        ],
+        fields: JSON.parse(JSON.stringify(fields)) as FieldRecipe[],
+        baselineSampleCount: chosen.itemCount,
+      });
+    }
+
+    const urlField = fields.find((f) => f.valueType === 'url');
+    const firstRawHref = urlField?.fingerprint.sampleValues[0];
+    if (firstRawHref) {
+      let resolvedHref: string | undefined;
+      try {
+        const parsedBase = new URL(url);
+        const parsedItem = new URL(firstRawHref, url);
+        if (parsedItem.origin === parsedBase.origin && parsedItem.href !== parsedBase.href) {
+          resolvedHref = parsedItem.toString();
+        }
+      } catch {
+        resolvedHref = undefined;
+      }
+
+      if (resolvedHref) {
+        const detailStub = buildLinkedDetailToolStub(entity, resolvedHref, fields);
+        if (!usedToolNames.has(detailStub.name)) {
+          usedToolNames.add(detailStub.name);
+          tools.push(detailStub);
+        }
+      }
+    }
+  }
+
   if (tools.length === 0) {
     const detailTool = buildDetailTool($, url);
     if (detailTool) {
@@ -1074,13 +1322,11 @@ export function analyzeDomForTools(
     }
   }
 
-  // Always add structured data tool if page exposes JSON-LD / OpenGraph / meta / hydration
   const structuredTool = buildStructuredTool(url, structured);
   if (structuredTool && !usedToolNames.has(structuredTool.name)) {
     tools.push(structuredTool);
   }
 
-  // Absolute fallback: ensure at least one tool exists for any valid HTML page
   if (tools.length === 0) {
     const titleText = $('title').first().text().trim() || 'Untitled page';
     tools.push({

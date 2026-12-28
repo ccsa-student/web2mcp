@@ -154,7 +154,6 @@ export function extractFieldFromScope(
     }
   }
 
-  // Default: 'css' or 'attribute'
   const rawValues = extractCssValue($, $scope, field.selector, field.attribute, field.multiple);
   if (rawValues.length === 0) return undefined;
 
@@ -177,7 +176,6 @@ function applyClientFilters(
   if (typeof rawQuery === 'string' && rawQuery.trim().length > 0) {
     const q = rawQuery.trim().toLowerCase();
     const queryParam = tool.params.find((p) => p.name === 'query' || p.name === 'q');
-    // Apply client-side substring filtering if query param is a filter (or fallback when server returns full list)
     if (!queryParam || queryParam.in === 'filter' || tool.kind === 'search') {
       filtered = filtered.filter((item) =>
         Object.values(item).some(
@@ -187,7 +185,6 @@ function applyClientFilters(
     }
   }
 
-  // Generic filter params matching field names (e.g. category)
   for (const param of tool.params) {
     if (param.in !== 'filter') continue;
     if (['query', 'q', 'search', 'limit', 'offset'].includes(param.name)) continue;
@@ -258,7 +255,7 @@ export function extractToolData(
           $scope = $found;
         }
       } catch {
-        // invalid selector leaves root scope
+        void 0;
       }
     }
     const record: Record<string, unknown> = {};
@@ -279,7 +276,6 @@ export function extractToolData(
     };
   }
 
-  // Collection / Search tool
   const rawItems: Record<string, unknown>[] = [];
   if (tool.containerSelector) {
     let $containers: Cheerio<AnyNode>;
@@ -305,7 +301,6 @@ export function extractToolData(
       }
     });
   } else {
-    // Fallback if no containerSelector was provided on a collection tool
     const record: Record<string, unknown> = {};
     let hasAny = false;
     for (const field of tool.fields) {
@@ -348,7 +343,7 @@ export function validateExtraction(
   tool: ToolSpec,
   extraction: ExtractionOutput,
   html: string,
-  options: { httpStatus?: number; transientHttpError?: boolean } = {},
+  options: { httpStatus?: number; transientHttpError?: boolean; allowEmptySearch?: boolean } = {},
 ): ValidationResult {
   if (options.transientHttpError) {
     return {
@@ -384,6 +379,16 @@ export function validateExtraction(
 
   if (items.length < minItems) {
     const emptyPage = isLikelyEmptyOrMaintenancePage(html);
+    if (!emptyPage && items.length === 0 && options.allowEmptySearch) {
+      return {
+        valid: true,
+        failureKind: 'none',
+        itemCount: 0,
+        requiredCoverage: 1,
+        typeAccuracy: 1,
+        issues: [],
+      };
+    }
     const failureKind: ValidationFailureKind = emptyPage ? 'empty_page' : 'empty_collection';
     issues.push(
       emptyPage
@@ -427,7 +432,6 @@ export function validateExtraction(
 
   const requiredCoverage = requiredTotal > 0 ? requiredHits / requiredTotal : 1;
 
-  // Type & sanity checks on extracted values
   let typedChecks = 0;
   let typedPasses = 0;
 

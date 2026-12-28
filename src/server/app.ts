@@ -47,15 +47,24 @@ export function createDefaultToolExecutor(
   store: BlueprintStore,
   defaultAllowLocalhost?: boolean,
 ): McpToolExecutor {
-  return (site, toolName, params, opts) =>
-    executeTool({
+  return async (site, toolName, params, opts) => {
+    const isDryRun = opts?.dryRun === true;
+    const settings = await store.getSettings();
+    return executeTool({
       blueprint: site,
       toolName,
       params,
-      store,
+      store: isDryRun ? undefined : store,
       autoHeal: opts?.autoHeal ?? true,
+      dryRun: isDryRun,
       allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
+      llmConfig: settings.llm,
+      fetchOptions: {
+        timeoutMs: settings.defaultTimeoutMs,
+        maxRetries: settings.maxRetries,
+      },
     });
+  };
 }
 
 export function createApp(options: CreateAppOptions = {}): Web2McpApp {
@@ -84,7 +93,6 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   app.use(cors());
   app.use(express.json({ limit: '2mb' }));
 
-  // Health endpoint
   app.get('/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
@@ -95,7 +103,6 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     });
   });
 
-  // Built-in mutating Drift Lab sites (/lab/shop, /lab/jobs)
   app.use('/lab', driftLab.router);
 
   const apiDeps = {
@@ -107,13 +114,9 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     baseUrl: options.baseUrl,
   };
 
-  // Clean REST API alias (/api/v1/:slug/:toolName) — mount before /api so it matches cleanly
   app.use('/api/v1', createV1RestRouter(apiDeps));
-
-  // Studio & management REST API (/api/*)
   app.use('/api', createApiRouter(apiDeps));
 
-  // Streamable HTTP MCP transport (/mcp/:slug)
   app.use(
     '/mcp',
     createMcpHttpRouter({
@@ -123,7 +126,6 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     }),
   );
 
-  // Serve built Studio Web UI if present
   const webDistDir = options.webDistDir ?? path.resolve(process.cwd(), 'dist', 'web');
   const indexHtmlPath = path.join(webDistDir, 'index.html');
   if (fs.existsSync(indexHtmlPath)) {
@@ -142,7 +144,6 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     });
   }
 
-  // Fallback JSON 404 for unknown API/MCP routes
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/mcp')) {
       res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
@@ -151,7 +152,6 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     next();
   });
 
-  // Global error handler (including malformed JSON body errors)
   app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
     res.status(status).json({

@@ -127,7 +127,6 @@ function computeTagCompatibility(candTag: string, preferredTags: string[]): numb
   if (preferredTags.length === 0) return 0.5;
   if (preferredTags.includes(candTag)) return 1.0;
   const candFamily = getTagFamily(candTag);
-  // Table <-> card conversions map headings/spans/p into td and vice versa
   if (candFamily === 'cell' || preferredTags.some((t) => getTagFamily(t) === 'cell')) {
     return 0.65;
   }
@@ -147,7 +146,6 @@ function computeLengthSimilarity(values: string[], fp: SemanticFingerprint): num
   if (values.length === 0 || fp.lengthAvg <= 0) return 0.5;
   const avg = values.reduce((s, v) => s + v.length, 0) / values.length;
   const ratio = Math.min(avg, fp.lengthAvg) / Math.max(avg, fp.lengthAvg);
-  // Bonus if within min..max bounds with margin
   const inBounds = avg >= fp.lengthMin * 0.5 && avg <= Math.max(fp.lengthMax * 2.0, fp.lengthMax + 40);
   return inBounds ? Math.min(1, ratio * 0.8 + 0.2) : ratio * 0.7;
 }
@@ -167,7 +165,6 @@ function computeSampleOverlap(values: string[], sampleValues: string[]): number 
     return Math.min(1, exactMatches / Math.min(normalizedSamples.length, normalizedValues.length));
   }
 
-  // Partial word overlap across sample values
   const sampleWords = new Set(normalizedSamples.flatMap((s) => splitIdentifierTokens(s)));
   const valWords = new Set(normalizedValues.flatMap((v) => splitIdentifierTokens(v)));
   if (sampleWords.size === 0 || valWords.size === 0) return 0;
@@ -186,13 +183,40 @@ function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string
         ? buildCleanSelector($, tableNode as Element)
         : 'table';
     const inTbody = $(first).parent().prop('tagName')?.toLowerCase() === 'tbody';
-    return inTbody ? `${tableSel} tbody tr` : `${tableSel} tr`;
+    const firstClasses = getElementClasses(first).filter((c) => !isUtilityClass(c));
+    const sharedClean = firstClasses.filter(
+      (c) => !isHashedClass(c) && elements.every((el) => getElementClasses(el).includes(c)),
+    );
+    const trCandidates: string[] = [];
+    if (sharedClean.length > 0) {
+      trCandidates.push(`tr.${cssEscapeIdent(sharedClean[0])}`);
+    }
+    trCandidates.push(
+      inTbody ? `${tableSel} > tbody > tr` : `${tableSel} > tr`,
+      inTbody ? `${tableSel} tbody tr` : `${tableSel} tr`,
+    );
+    let bestTr = trCandidates[0];
+    let bestTrDiff = Number.POSITIVE_INFINITY;
+    for (const cand of trCandidates) {
+      try {
+        const matched = $(cand).toArray();
+        if (!elements.every((el) => matched.includes(el))) continue;
+        const diff = Math.abs(matched.length - elements.length);
+        if (diff < bestTrDiff) {
+          bestTrDiff = diff;
+          bestTr = cand;
+          if (diff === 0) break;
+        }
+      } catch {
+        void 0;
+      }
+    }
+    return bestTr;
   }
 
   const firstClasses = getElementClasses(first).filter((c) => !isUtilityClass(c));
   const candidates: string[] = [];
 
-  // Shared clean semantic class
   for (const cls of firstClasses) {
     if (!isHashedClass(cls) && elements.every((el) => getElementClasses(el).includes(cls))) {
       candidates.push(`${tag}.${cssEscapeIdent(cls)}`);
@@ -200,7 +224,6 @@ function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string
     }
   }
 
-  // Shared stable prefix of hashed CSS-in-JS class (e.g. listing_x8f2a -> [class*="listing"])
   for (const cls of firstClasses) {
     const prefix = stripHashedSuffix(cls);
     if (
@@ -216,7 +239,6 @@ function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string
     }
   }
 
-  // Shared data-testid / data-role / itemtype / role
   for (const attr of ['data-testid', 'data-role', 'data-type', 'itemtype', 'role']) {
     const val = first.attribs?.[attr];
     if (val && elements.every((el) => el.attribs?.[attr] === val)) {
@@ -225,7 +247,6 @@ function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string
     }
   }
 
-  // Parent-scoped child selector
   if (first.parent && first.parent.type === 'tag') {
     const parentSel = buildCleanSelector($, first.parent as Element);
     if (parentSel) {
@@ -249,7 +270,7 @@ function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string
         if (diff === 0) break;
       }
     } catch {
-      // skip invalid
+      void 0;
     }
   }
   return best;
@@ -267,24 +288,40 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
     groups.push({ selector, elements, kind });
   };
 
-  // 1. Table row groups
   $('table').each((_, tableEl) => {
     if (isInsideSkippedLandmark(tableEl)) return;
     const $table = $(tableEl);
-    const tbodyRows = $table.find('tbody tr').toArray();
-    const rows =
-      tbodyRows.length >= 2
-        ? tbodyRows
-        : $table
-            .find('tr')
-            .toArray()
-            .filter((tr) => $(tr).find('td').length >= 2);
-    if (rows.length >= 2) {
-      registerGroup(rows, 'table');
+    const directTbodyRows = $table.children('tbody').children('tr').toArray();
+    const directRows =
+      directTbodyRows.length >= 2 ? directTbodyRows : $table.children('tr').toArray();
+    const dataRows = directRows.filter((tr) => {
+      const $cells = $(tr).children('td');
+      return $cells.length >= 2 && $cells.find('table').length === 0;
+    });
+    if (dataRows.length < 2) return;
+
+    const rowBuckets = new Map<string, Element[]>();
+    for (const tr of dataRows) {
+      const clsSig = getElementClasses(tr)
+        .filter((c) => !isUtilityClass(c))
+        .map((c) => stripHashedSuffix(c) ?? '')
+        .filter(Boolean)
+        .sort()
+        .slice(0, 2)
+        .join('.');
+      const key = `${clsSig}|cols:${$(tr).children('td').length}`;
+      const list = rowBuckets.get(key) ?? [];
+      list.push(tr);
+      rowBuckets.set(key, list);
+    }
+
+    for (const bucket of rowBuckets.values()) {
+      if (bucket.length >= 2) {
+        registerGroup(bucket, 'table');
+      }
     }
   });
 
-  // 2. Repeating sibling element groups
   $('body, main, section, div, ul, ol').each((_, parentEl) => {
     if (isInsideSkippedLandmark(parentEl)) return;
     const children = $(parentEl)
@@ -297,7 +334,6 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
       );
     if (children.length < 2) return;
 
-    // Group by tag + cleaned class prefix
     const buckets = new Map<string, Element[]>();
     for (const child of children) {
       const text = $(child).text().replace(/\s+/g, ' ').trim();
@@ -318,15 +354,16 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
 
     for (const elems of buckets.values()) {
       if (elems.length < 2) continue;
-      // Ignore trivial nav link lists
       const allThinLinks = elems.every(
-        (el) => $(el).children().length === 1 && $(el).children('a').length === 1 && $(el).text().trim().length < 35,
+        (el) =>
+          $(el).children().length === 1 &&
+          $(el).children('a').length === 1 &&
+          $(el).text().trim().length < 35,
       );
       if (allThinLinks) continue;
 
       registerGroup(elems, 'list');
 
-      // Also unwrap single-child wrapper divs (common in v1->v2 wrapper-div drift!)
       let innerElems = elems;
       for (let depth = 0; depth < 3; depth++) {
         const unwrapped: Element[] = [];
@@ -380,7 +417,6 @@ function scoreFieldCandidate(
   const fp = field.fingerprint;
   if (values.length === 0 || coverage < 0.4) return 0;
 
-  // 1. ValueType compatibility (0.35)
   const typeMatchCount = values.filter((v) => matchesValueType(v, field.valueType)).length;
   const typeMatchRatio = typeMatchCount / values.length;
 
@@ -388,14 +424,12 @@ function scoreFieldCandidate(
     return 0;
   }
 
-  // Prevent specialized values (e.g. pure price or raw URL) from hijacking generic text fields
   let typeScore = typeMatchRatio;
   if (field.valueType === 'text') {
     const inferred = inferValueType(values, { attribute, tagName: getElementTag(el) });
     if (['price', 'url', 'image', 'email'].includes(inferred)) {
       typeScore = 0.15;
     } else if (inferred === 'date' || inferred === 'number') {
-      // Allow only if field tokens mention date/number/rating/stock/sku
       const fpTokens = new Set([...fp.semanticTokens, ...splitIdentifierTokens(field.name)]);
       const expectsNumOrDate = [
         'rating',
@@ -413,7 +447,6 @@ function scoreFieldCandidate(
     }
   }
 
-  // 2. Semantic token similarity with synonym expansion (0.30)
   const candTokens = extractElementTokens($, el);
   const fpRawTokens = Array.from(
     new Set([...fp.semanticTokens, ...splitIdentifierTokens(field.name)]),
@@ -425,10 +458,8 @@ function scoreFieldCandidate(
   );
   const tokenScore = Math.max(exactTokenSim, expandedTokenSim * 0.92);
 
-  // 3. Length similarity (0.15)
   const lengthScore = computeLengthSimilarity(values, fp);
 
-  // 4. Tag & attribute compatibility (0.12)
   const candTag = getElementTag(el);
   let tagScore = computeTagCompatibility(candTag, fp.preferredTags);
   if (field.attribute && attribute === field.attribute) {
@@ -437,7 +468,6 @@ function scoreFieldCandidate(
     tagScore *= 0.4;
   }
 
-  // 5. Sample overlap + depth proximity (0.08 + bonus up to 0.15)
   const sampleScore = computeSampleOverlap(values, fp.sampleValues);
   const candDepth = getRelativeDepth(el, rootEl);
   const depthScore = 1 / (1 + Math.abs(candDepth - fp.structuralDepth));
@@ -449,7 +479,6 @@ function scoreFieldCandidate(
     tagScore * 0.12 +
     depthScore * 0.08;
 
-  // Coverage scaling + sample-value overlap boost (capped at 1.0)
   const score = Math.min(1, baseScore * (0.75 + 0.25 * coverage) + sampleScore * 0.18);
   return score;
 }
@@ -504,7 +533,7 @@ function gatherCandidateSelectorsInScopes(
           }
         }
       } catch {
-        // invalid selector
+        void 0;
       }
     }
     if (values.length === 0) return;
@@ -551,7 +580,6 @@ function matchFieldsToScopes(
   const pool = gatherCandidateSelectorsInScopes($, scopes, isCollection);
   const firstScope = isCollection ? scopes[0] : undefined;
 
-  // Compute full score matrix of (fieldIndex, candidateIndex)
   interface Pair {
     fieldIdx: number;
     candIdx: number;
@@ -563,10 +591,13 @@ function matchFieldsToScopes(
     const field = tool.fields[fIdx];
     for (let cIdx = 0; cIdx < pool.length; cIdx++) {
       const cand = pool[cIdx];
-      // Enforce attribute compatibility for url/image fields
       if (field.valueType === 'url' && cand.attribute !== 'href') continue;
       if (field.valueType === 'image' && cand.attribute !== 'src') continue;
-      if (field.valueType !== 'url' && field.valueType !== 'image' && (cand.attribute === 'href' || cand.attribute === 'src')) {
+      if (
+        field.valueType !== 'url' &&
+        field.valueType !== 'image' &&
+        (cand.attribute === 'href' || cand.attribute === 'src')
+      ) {
         continue;
       }
 
@@ -597,7 +628,6 @@ function matchFieldsToScopes(
     }
   }
 
-  // Greedy bipartite assignment by highest score first
   pairs.sort((a, b) => b.match.score - a.match.score);
 
   const assignedField = new Map<number, FieldCandidateMatch>();
@@ -676,7 +706,6 @@ export function runTier2Synthesizer(
 ): Tier2Result {
   const startedAt = Date.now();
 
-  // Never hallucinate on empty or maintenance pages (e.g. Drift Lab v4)
   if (isLikelyEmptyOrMaintenancePage(html, $)) {
     return {
       succeeded: false,
@@ -721,7 +750,6 @@ export function runTier2Synthesizer(
   if (tool.kind === 'collection' || tool.kind === 'search') {
     const groups = collectCandidateContainerGroups($);
 
-    // Pre-rank groups by rough structural plausibility & item count proximity
     const baselineCount = tool.baselineSampleCount ?? 0;
     const rankedGroups = groups
       .map((g) => {

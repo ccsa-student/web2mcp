@@ -73,7 +73,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   },
   watchdogIntervalSeconds: 60,
   watchdogEnabled: false,
-  allowLocalhost: true,
+  allowLocalhost: false,
   defaultTimeoutMs: 12000,
   maxRetries: 2,
   updatedAt: new Date(0).toISOString(),
@@ -132,13 +132,12 @@ async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
     }
   }
 
-  // Cleanup temp file on failure
   try {
     if (fs.existsSync(tmpPath)) {
       await fsp.unlink(tmpPath);
     }
   } catch {
-    // ignore cleanup error
+    void 0;
   }
   throw lastErr;
 }
@@ -165,7 +164,6 @@ export function createBlueprintStore(
   const eventsFile = path.join(resolvedDir, 'heal-events.json');
   const settingsFile = path.join(resolvedDir, 'settings.json');
 
-  // Simple in-process lock queue per key to avoid concurrent read-modify-write races
   const locks = new Map<string, Promise<unknown>>();
   function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = locks.get(key) ?? Promise.resolve();
@@ -308,7 +306,7 @@ export function createBlueprintStore(
             await fsp.unlink(revPath);
           }
         } catch {
-          // ignore if missing
+          void 0;
         }
         return true;
       });
@@ -398,7 +396,6 @@ export function createBlueprintStore(
       if (filter.status) {
         events = events.filter((e) => e.status === filter.status);
       }
-      // Return newest first
       events.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
       if (filter.limit !== undefined && filter.limit >= 0) {
         events = events.slice(0, filter.limit);
@@ -436,7 +433,6 @@ export function createBlueprintStore(
           ...current.llm,
           ...(patch.llm ?? {}),
         };
-        // If caller explicitly passed empty string for apiKey, clear it; if omitted, keep existing
         if (patch.llm && 'apiKey' in patch.llm) {
           if (!patch.llm.apiKey || patch.llm.apiKey.trim() === '') {
             delete nextLlm.apiKey;

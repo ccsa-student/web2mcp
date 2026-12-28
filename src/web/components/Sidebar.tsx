@@ -51,7 +51,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const sidebarContent = (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/95">
-      {/* Brand */}
       <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3.5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
@@ -76,7 +75,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* Primary CTA */}
       <div className="px-3 pt-3">
         <button
           type="button"
@@ -91,7 +89,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* Navigation Tabs */}
       <nav aria-label="Studio sections" className="mt-4 px-2.5">
         <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
           Workspace
@@ -128,7 +125,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </ul>
       </nav>
 
-      {/* Registered Sites */}
       <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-zinc-800/80 px-2.5 pt-3">
         <div className="mb-2 flex items-center justify-between px-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -193,7 +189,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Footer hint */}
       <div className="border-t border-zinc-800/80 px-4 py-2.5 text-[10px] text-zinc-500">
         <div className="flex items-center justify-between font-mono">
           <span>MCP + REST</span>
@@ -205,10 +200,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop */}
       <div className="hidden h-full lg:flex">{sidebarContent}</div>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div

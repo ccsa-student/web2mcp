@@ -93,7 +93,6 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
       subtitle="Inspect HTML, JSON-LD, hydration data, and repeating collections to synthesize MCP tools."
       maxWidth="max-w-xl"
     >
-      {/* Quick-Launch Presets */}
       <div className="mb-5 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
         <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
           <FlaskConical className="h-3.5 w-3.5" />
@@ -186,7 +185,6 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
           </div>
         </div>
 
-        {/* Custom headers */}
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-xs font-medium text-zinc-300">Custom HTTP Headers</span>
@@ -242,7 +240,6 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
           )}
         </div>
 
-        {/* Options */}
         <div className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 sm:grid-cols-2">
           <label className="flex cursor-pointer items-start gap-2.5">
             <input

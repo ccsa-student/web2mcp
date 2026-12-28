@@ -489,7 +489,7 @@ export const api = {
         const parsed = JSON.parse(text) as Record<string, unknown>;
         if (typeof parsed.html === 'string') return parsed.html;
       } catch {
-        // fall through to raw text
+        void 0;
       }
     }
     return text;

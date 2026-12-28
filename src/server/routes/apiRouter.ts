@@ -145,11 +145,15 @@ async function handleToolInvocation(
 
   let params: Record<string, unknown> = {};
   let autoHeal = true;
+  let dryRun = false;
   let allowLocalhostOverride: boolean | undefined;
 
   if (req.method === 'GET') {
     params = parseQueryParamsForTool(req.query, tool);
-    if (req.query.skipHealing === 'true' || req.query.autoHeal === 'false' || req.query.dryRun === 'true') {
+    if (req.query.dryRun === 'true') {
+      dryRun = true;
+    }
+    if (req.query.skipHealing === 'true' || req.query.autoHeal === 'false') {
       autoHeal = false;
     }
   } else {
@@ -162,7 +166,8 @@ async function handleToolInvocation(
         return;
       }
       params = parsed.data.params ?? {};
-      if (parsed.data.skipHealing === true || parsed.data.dryRun === true) {
+      dryRun = parsed.data.dryRun === true;
+      if (parsed.data.skipHealing === true) {
         autoHeal = false;
       } else if (parsed.data.autoHeal !== undefined) {
         autoHeal = parsed.data.autoHeal;
@@ -180,6 +185,7 @@ async function handleToolInvocation(
   try {
     const result: ExecutionResult = await deps.executeToolFn(site, tool.name, params, {
       autoHeal,
+      dryRun,
       allowLocalhost: effectiveAllowLocalhost,
     });
 
@@ -208,8 +214,6 @@ async function handleToolInvocation(
 
 export function createApiRouter(deps: ApiRouterDeps): Router {
   const router = Router();
-
-  // ---- Sites CRUD & Discovery ----
 
   router.get('/sites', async (_req: Request, res: Response) => {
     const sites = await deps.store.listSites();
@@ -322,8 +326,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json({ ok: true, deleted: req.params.slug });
   });
 
-  // ---- Tools Management & Invocation ----
-
   router.post('/sites/:slug/tools', async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
@@ -406,8 +408,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     void handleToolInvocation(req, res, deps);
   });
 
-  // ---- Health Check ----
-
   router.post('/sites/:slug/check', async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
@@ -417,8 +417,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     const result = await deps.watchdog.checkSite(site);
     res.json(result);
   });
-
-  // ---- Revisions & Rollback ----
 
   router.get('/sites/:slug/revisions', async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
@@ -470,8 +468,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json({ site: result.blueprint, revision: result.revision });
   });
 
-  // ---- OpenAPI 3.1 & MCP Client Configs ----
-
   router.get('/sites/:slug/openapi.json', async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
@@ -489,10 +485,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const baseUrl = resolveBaseUrl(req, deps.baseUrl);
-    res.json(buildMcpClientConfigs(site.slug, baseUrl));
+    res.json(buildMcpClientConfigs(site.slug, baseUrl, deps.store.dataDir));
   });
-
-  // ---- Heal Events ----
 
   router.get('/heal-events', async (req: Request, res: Response) => {
     const siteSlug = typeof req.query.siteSlug === 'string' ? req.query.siteSlug : undefined;
@@ -539,8 +533,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json({ events });
   });
 
-  // ---- Settings (API keys always masked) ----
-
   router.get('/settings', async (_req: Request, res: Response) => {
     const publicSettings = await deps.store.getPublicSettings();
     res.json(publicSettings);
@@ -556,7 +548,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     const patch = { ...parsed.data };
     if (patch.llm && 'apiKey' in patch.llm) {
       const rawKey = patch.llm.apiKey;
-      // Never overwrite a stored secret with a masked placeholder sent back by the UI
       if (typeof rawKey === 'string' && isMaskedPlaceholder(rawKey)) {
         const { apiKey: _ignored, ...restLlm } = patch.llm;
         patch.llm = restLlm;
@@ -568,8 +559,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     const publicSettings = await deps.store.getPublicSettings();
     res.json(publicSettings);
   });
-
-  // ---- Drift Lab Control ----
 
   router.get('/lab/state', (_req: Request, res: Response) => {
     res.json(deps.driftLab.getLabState());
@@ -604,8 +593,6 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     const html = deps.driftLab.getLabRawHtml(site as LabSite, versionParsed.data);
     res.type('html').send(html);
   });
-
-  // ---- Watchdog Control ----
 
   router.get('/watchdog/status', async (_req: Request, res: Response) => {
     const status = await deps.watchdog.getWatchdogStatus();

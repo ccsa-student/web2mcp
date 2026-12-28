@@ -119,7 +119,6 @@ export function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar (primarily mobile + subtle active context) */}
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-950/90 px-4 backdrop-blur lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -163,7 +162,6 @@ export function App() {
           </div>
         </header>
 
-        {/* Main Workspace */}
         <main className="studio-grid-bg min-h-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8">
           <div className="mx-auto max-w-6xl space-y-5">
             {globalError && (

@@ -53,7 +53,7 @@ export const LAB_VERSIONS: LabVersionInfo[] = [
 
 function svgThumb(label: string, bg: string, accent: string): string {
   const safe = label.replace(/[<>&"']/g, '');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect width="240" height="160" rx="12" fill="${bg}"/><circle cx="195" cy="36" r="24" fill="${accent}" opacity="0.28"/><rect x="20" y="96" width="140" height="10" rx="5" fill="${accent}" opacity="0.7"/><text x="20" y="132" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="14" font-weight="600">${safe}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect width="240" height="160" rx="12" fill="${bg}"/><circle cx="195" cy="40" r="24" fill="${accent}" opacity="0.28"/><rect x="20" y="68" width="140" height="10" rx="5" fill="${accent}" opacity="0.75"/><text x="20" y="106" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="16" font-weight="600">${safe}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
@@ -313,9 +313,9 @@ const LAB_PAGE_STYLE = `
   .search-form { display: flex; gap: 8px; }
   .search-form input { background: #18181b; border: 1px solid #3f3f46; color: #fafafa; padding: 8px 12px; border-radius: 8px; min-width: 220px; }
   .search-form button { background: #10b981; color: #052e16; border: 0; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-  .product-grid, .openings-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .product-grid, .Grid_list__v3k7m, .openings-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
   .product-card, .Card_root__x9f2a, .role-tile { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-  .product-image, .Media_img__q5n8r { width: 100%; height: 140px; object-fit: cover; border-radius: 8px; background: #0f172a; }
+  .product-image, .Media_img__q5n8r { width: 100%; height: 140px; object-fit: contain; border-radius: 8px; background: #0f172a; padding: 6px; box-sizing: border-box; }
   a { color: #38bdf8; text-decoration: none; }
   a:hover { text-decoration: underline; }
   table { width: 100%; border-collapse: collapse; background: #18181b; border: 1px solid #27272a; border-radius: 12px; overflow: hidden; }
@@ -429,7 +429,6 @@ export function renderShopListHtml(version: LabVersion, products: LabProduct[], 
       .join('\n');
     body = `<div class="Grid_outer__z8w2p"><div class="Grid_list__v3k7m" aria-label="Product catalog">\n${cards}\n</div></div>`;
   } else {
-    // v3: Structural rewrite — cards become a table with reordered fields and changed tags
     const rows = products
       .map(
         (p) => `<tr class="row-item" data-catalog-entry="${escapeHtml(p.id)}">
@@ -562,7 +561,6 @@ ${rows}
   </tbody>
 </table></div>`;
   } else {
-    // v3: Structural rewrite — table becomes a card grid with reordered fields & changed tags
     const cards = jobs
       .map(
         (j) => `<article class="role-tile" data-opening="${escapeHtml(j.id)}">
