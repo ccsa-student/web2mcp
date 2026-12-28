@@ -1,0 +1,484 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  KeyRound,
+  Loader2,
+  Play,
+  Save,
+  Settings,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import type { LlmProviderName, PublicAppSettings } from '../../shared/types';
+import { api, type WatchdogStatus } from '../api/client';
+import {
+  cn,
+  ErrorBanner,
+  formatDuration,
+  formatRelativeTime,
+  SectionHeader,
+} from './ui';
+
+interface SettingsPanelProps {
+  onToast: (tone: 'success' | 'error' | 'info' | 'warning', title: string, desc?: string) => void;
+  onSitesChanged: () => void;
+}
+
+const PROVIDER_DEFAULTS: Record<LlmProviderName, { model: string; baseUrl: string; needsKey: boolean }> = {
+  none: { model: '', baseUrl: '', needsKey: false },
+  gemini: { model: 'gemini-2.5-flash', baseUrl: '', needsKey: true },
+  openai: { model: 'gpt-4o-mini', baseUrl: '', needsKey: true },
+  anthropic: { model: 'claude-3-5-haiku-latest', baseUrl: '', needsKey: true },
+  ollama: { model: 'qwen2.5-coder:7b', baseUrl: 'http://127.0.0.1:11434', needsKey: false },
+};
+
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesChanged }) => {
+  const [settings, setSettings] = useState<PublicAppSettings | null>(null);
+  const [watchdog, setWatchdog] = useState<WatchdogStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [runningWatchdog, setRunningWatchdog] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Editable form fields
+  const [provider, setProvider] = useState<LlmProviderName>('none');
+  const [llmEnabled, setLlmEnabled] = useState(false);
+  const [model, setModel] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [clearApiKey, setClearApiKey] = useState(false);
+  const [llmTimeoutMs, setLlmTimeoutMs] = useState(20000);
+  const [watchdogEnabled, setWatchdogEnabled] = useState(false);
+  const [watchdogInterval, setWatchdogInterval] = useState(60);
+  const [allowLocalhost, setAllowLocalhost] = useState(true);
+  const [defaultTimeoutMs, setDefaultTimeoutMs] = useState(12000);
+  const [maxRetries, setMaxRetries] = useState(2);
+
+  const hydrate = (s: PublicAppSettings) => {
+    setSettings(s);
+    setProvider(s.llm.provider);
+    setLlmEnabled(s.llm.enabled);
+    setModel(s.llm.model ?? '');
+    setBaseUrl(s.llm.baseUrl ?? '');
+    setLlmTimeoutMs(s.llm.timeoutMs ?? 20000);
+    setApiKeyInput('');
+    setClearApiKey(false);
+    setWatchdogEnabled(s.watchdogEnabled);
+    setWatchdogInterval(s.watchdogIntervalSeconds);
+    setAllowLocalhost(s.allowLocalhost);
+    setDefaultTimeoutMs(s.defaultTimeoutMs);
+    setMaxRetries(s.maxRetries);
+  };
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [s, w] = await Promise.all([
+        api.getSettings(),
+        api.getWatchdogStatus().catch(() => null),
+      ]);
+      hydrate(s);
+      setWatchdog(w);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load settings');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const handleProviderChange = (next: LlmProviderName) => {
+    setProvider(next);
+    setLlmEnabled(next !== 'none');
+    if (!model.trim() || Object.values(PROVIDER_DEFAULTS).some((d) => d.model === model)) {
+      setModel(PROVIDER_DEFAULTS[next].model);
+    }
+    if (next === 'ollama' && !baseUrl.trim()) {
+      setBaseUrl(PROVIDER_DEFAULTS.ollama.baseUrl);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      // Never send masked key placeholder back to server.
+      // Only include apiKey when user explicitly typed a new key OR clicked Clear.
+      const llmPatch: {
+        provider: LlmProviderName;
+        enabled: boolean;
+        model?: string;
+        baseUrl?: string;
+        timeoutMs: number;
+        apiKey?: string;
+      } = {
+        provider,
+        enabled: provider === 'none' ? false : llmEnabled,
+        model: model.trim() || undefined,
+        baseUrl: baseUrl.trim() || undefined,
+        timeoutMs: Math.max(1000, Number(llmTimeoutMs) || 20000),
+      };
+
+      const trimmedKey = apiKeyInput.trim();
+      if (clearApiKey) {
+        llmPatch.apiKey = '';
+      } else if (trimmedKey.length > 0 && !trimmedKey.includes('***')) {
+        llmPatch.apiKey = trimmedKey;
+      }
+
+      const updated = await api.updateSettings({
+        llm: llmPatch,
+        watchdogEnabled,
+        watchdogIntervalSeconds: Math.max(5, Number(watchdogInterval) || 60),
+        allowLocalhost,
+        defaultTimeoutMs: Math.max(1000, Number(defaultTimeoutMs) || 12000),
+        maxRetries: Math.min(5, Math.max(0, Number(maxRetries) || 0)),
+      });
+      hydrate(updated);
+      const w = await api.getWatchdogStatus().catch(() => null);
+      if (w) setWatchdog(w);
+      onToast('success', 'Settings saved');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRunWatchdog = async () => {
+    setRunningWatchdog(true);
+    setError(null);
+    try {
+      const res = await api.runWatchdogNow();
+      const w = res.status ?? (await api.getWatchdogStatus().catch(() => null));
+      if (w) setWatchdog(w);
+      onSitesChanged();
+      const count = res.results?.length ?? w?.lastSummary?.checkedCount ?? 0;
+      onToast('success', 'Watchdog cycle complete', `Checked ${count} registered site(s).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Watchdog run failed');
+    } finally {
+      setRunningWatchdog(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20 text-xs text-zinc-400">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading settings…
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Settings"
+        subtitle="Configure optional Tier-3 LLM self-healing, watchdog auto-checks, and HTTP fetch defaults. Tiers 1 & 2 work with zero API keys."
+      />
+
+      {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <form onSubmit={handleSave} className="space-y-5 xl:col-span-8">
+          {/* Tier 3 LLM Card */}
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-violet-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">Tier-3 LLM Repair Provider</h2>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                <input
+                  type="checkbox"
+                  disabled={provider === 'none'}
+                  checked={provider !== 'none' && llmEnabled}
+                  onChange={(e) => setLlmEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-violet-500"
+                />
+                Enabled
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">Provider</label>
+                <select
+                  value={provider}
+                  onChange={(e) => handleProviderChange(e.target.value as LlmProviderName)}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-violet-500 focus:outline-none"
+                >
+                  <option value="none">None (Tiers 1 & 2 deterministic only)</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="ollama">Ollama (Local)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">Model</label>
+                <input
+                  type="text"
+                  disabled={provider === 'none'}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder={PROVIDER_DEFAULTS[provider].model || 'model name'}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 disabled:opacity-40 focus:border-violet-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {provider !== 'none' && (
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-xs font-medium text-zinc-400">
+                    <KeyRound className="h-3 w-3" /> API Key
+                    {settings?.llm.hasApiKey && !clearApiKey && (
+                      <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                        Configured
+                      </span>
+                    )}
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      value={apiKeyInput}
+                      onChange={(e) => {
+                        setApiKeyInput(e.target.value);
+                        if (clearApiKey) setClearApiKey(false);
+                      }}
+                      autoComplete="new-password"
+                      placeholder={
+                        clearApiKey
+                          ? 'Key will be cleared on save'
+                          : settings?.llm.hasApiKey
+                            ? settings.llm.apiKeyMasked ?? 'Configured (leave blank to keep)'
+                            : PROVIDER_DEFAULTS[provider].needsKey
+                              ? 'Enter API key…'
+                              : 'Optional for Ollama'
+                      }
+                      className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                    />
+                    {settings?.llm.hasApiKey && !clearApiKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClearApiKey(true);
+                          setApiKeyInput('');
+                        }}
+                        title="Clear saved API key"
+                        className="rounded-md border border-zinc-700 bg-zinc-800 px-2.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    Keys are never returned unmasked. Leave blank to keep the stored key.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-400">
+                    Base URL <span className="text-zinc-500">(Ollama / custom)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder={
+                      provider === 'ollama'
+                        ? 'http://127.0.0.1:11434'
+                        : 'Default provider endpoint'
+                    }
+                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Fetch & Watchdog Card */}
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <Settings className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-sm font-semibold text-zinc-100">Watchdog & Fetching</h2>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <input
+                  type="checkbox"
+                  checked={watchdogEnabled}
+                  onChange={(e) => setWatchdogEnabled(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-emerald-500"
+                />
+                <span>
+                  <span className="block text-xs font-medium text-zinc-200">
+                    Enable Auto-Check Watchdog
+                  </span>
+                  <span className="block text-[10px] text-zinc-500">
+                    Periodically probe registered sites and auto-heal drifted selectors.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <input
+                  type="checkbox"
+                  checked={allowLocalhost}
+                  onChange={(e) => setAllowLocalhost(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-emerald-500"
+                />
+                <span>
+                  <span className="block text-xs font-medium text-zinc-200">
+                    Allow Localhost Targets
+                  </span>
+                  <span className="block text-[10px] text-zinc-500">
+                    Required for Drift Lab & local development servers.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Watchdog Interval (s)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={86400}
+                  value={watchdogInterval}
+                  onChange={(e) => setWatchdogInterval(Number(e.target.value))}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  Fetch Timeout (ms)
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  max={120000}
+                  step={500}
+                  value={defaultTimeoutMs}
+                  onChange={(e) => setDefaultTimeoutMs(Number(e.target.value))}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">Max Retries</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  value={maxRetries}
+                  onChange={(e) => setMaxRetries(Number(e.target.value))}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  LLM Timeout (ms)
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  max={120000}
+                  step={1000}
+                  value={llmTimeoutMs}
+                  onChange={(e) => setLlmTimeoutMs(Number(e.target.value))}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              Save Settings
+            </button>
+          </div>
+        </form>
+
+        {/* Live Watchdog Status */}
+        <div className="xl:col-span-4">
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-sky-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">Watchdog Status</h2>
+              </div>
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase',
+                  watchdog?.running
+                    ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                    : watchdog?.enabled
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-zinc-700 bg-zinc-800 text-zinc-400',
+                )}
+              >
+                {watchdog?.running ? 'running' : watchdog?.enabled ? 'active' : 'paused'}
+              </span>
+            </div>
+
+            <dl className="space-y-2.5 text-xs">
+              <div className="flex justify-between border-b border-zinc-800/70 pb-2">
+                <dt className="text-zinc-400">Interval</dt>
+                <dd className="font-mono text-zinc-200">{watchdog?.intervalSeconds ?? watchdogInterval}s</dd>
+              </div>
+              <div className="flex justify-between border-b border-zinc-800/70 pb-2">
+                <dt className="text-zinc-400">Last Run</dt>
+                <dd className="font-mono text-zinc-200">
+                  {formatRelativeTime(watchdog?.lastRunAt)}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-zinc-800/70 pb-2">
+                <dt className="text-zinc-400">Next Run</dt>
+                <dd className="font-mono text-zinc-200">
+                  {watchdog?.nextRunAt ? new Date(watchdog.nextRunAt).toLocaleTimeString() : '—'}
+                </dd>
+              </div>
+              {watchdog?.lastSummary && (
+                <div className="flex justify-between">
+                  <dt className="text-zinc-400">Last Duration</dt>
+                  <dd className="font-mono text-zinc-200">
+                    {formatDuration(watchdog.lastSummary.durationMs)}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <button
+              type="button"
+              disabled={runningWatchdog}
+              onClick={() => void handleRunWatchdog()}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-50"
+            >
+              {runningWatchdog ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {runningWatchdog ? 'Running Watchdog…' : 'Run Watchdog Now'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

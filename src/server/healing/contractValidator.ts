@@ -1,0 +1,492 @@
+import * as cheerio from 'cheerio';
+import type { Cheerio, CheerioAPI } from 'cheerio';
+import type { AnyNode } from 'domhandler';
+import type {
+  FieldRecipe,
+  ToolSpec,
+  ValidationFailureKind,
+  ValidationResult,
+} from '../../shared/types.js';
+import { matchesValueType } from '../discovery/fingerprint.js';
+import {
+  extractStructuredData,
+  resolveJsonPath,
+  type ExtractedStructuredData,
+} from '../discovery/structuredExtractor.js';
+
+export interface ExtractionOutput {
+  data: unknown;
+  items: Record<string, unknown>[];
+  rawItemCount: number;
+  structured: ExtractedStructuredData;
+}
+
+const MAINTENANCE_PATTERNS = [
+  /\bunder\s+maintenance\b/i,
+  /\bscheduled\s+maintenance\b/i,
+  /\btemporarily\s+unavailable\b/i,
+  /\bservice\s+unavailable\b/i,
+  /\bwe(?:'ll|\s+will)\s+be\s+right\s+back\b/i,
+  /\bsite\s+is\s+down\b/i,
+  /\bcoming\s+soon\b/i,
+  /\b503\s+service\b/i,
+];
+
+function resolveUrlMaybe(val: string, baseUrl: string): string {
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  try {
+    return new URL(trimmed, baseUrl).toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unknown {
+  const trimmed = raw.replace(/\s+/g, ' ').trim();
+  if (!trimmed) return undefined;
+
+  if (field.transform === 'url' || field.valueType === 'url' || field.valueType === 'image') {
+    return resolveUrlMaybe(trimmed, baseUrl);
+  }
+  if (field.transform === 'lowercase') {
+    return trimmed.toLowerCase();
+  }
+  if (field.transform === 'uppercase') {
+    return trimmed.toUpperCase();
+  }
+  if (field.transform === 'number') {
+    const cleaned = trimmed.replace(/[^0-9.+-]/g, '');
+    const parsed = Number.parseFloat(cleaned);
+    return Number.isNaN(parsed) ? trimmed : parsed;
+  }
+  return trimmed;
+}
+
+function extractCssValue(
+  $: CheerioAPI,
+  $scope: Cheerio<AnyNode>,
+  selector: string,
+  attribute: string | undefined,
+  multiple: boolean | undefined,
+): string[] {
+  if (!selector) return [];
+  let $matches: Cheerio<AnyNode>;
+  try {
+    if (selector === ':scope' || selector === '.') {
+      $matches = $scope;
+    } else {
+      $matches = $scope.find(selector);
+      if ($matches.length === 0 && $scope.is(selector)) {
+        $matches = $scope;
+      }
+    }
+  } catch {
+    return [];
+  }
+
+  if ($matches.length === 0) return [];
+
+  const results: string[] = [];
+  const limit = multiple ? $matches.length : 1;
+  for (let i = 0; i < Math.min($matches.length, limit); i++) {
+    const $el = $matches.eq(i);
+    let val = '';
+    if (attribute) {
+      val = $el.attr(attribute) ?? '';
+    } else {
+      val = $el.text();
+    }
+    const normalized = val.replace(/\s+/g, ' ').trim();
+    if (normalized) {
+      results.push(normalized);
+    }
+  }
+  return results;
+}
+
+export function extractFieldFromScope(
+  $: CheerioAPI,
+  $scope: Cheerio<AnyNode>,
+  field: FieldRecipe,
+  structured: ExtractedStructuredData,
+  baseUrl: string,
+): unknown {
+  if (field.strategy === 'jsonld') {
+    const pathExpr = field.jsonPath || field.selector;
+    for (const block of structured.jsonLdBlocks) {
+      const val = resolveJsonPath(block, pathExpr);
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        if (Array.isArray(val)) {
+          return field.multiple ? val : val[0];
+        }
+        return typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
+      }
+    }
+    return undefined;
+  }
+
+  if (field.strategy === 'opengraph') {
+    const key = field.jsonPath || field.selector;
+    const val = structured.openGraph[key] ?? structured.metaTags[key];
+    return val ? applyTransform(val, field, baseUrl) : undefined;
+  }
+
+  if (field.strategy === 'hydration') {
+    const pathExpr = field.jsonPath || field.selector;
+    const source = structured.nextData ?? structured.nuxtData;
+    const val = resolveJsonPath(source, pathExpr);
+    if (val === undefined || val === null) return undefined;
+    return typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
+  }
+
+  if (field.strategy === 'regex') {
+    try {
+      const re = new RegExp(field.selector, 'i');
+      const m = re.exec($scope.text());
+      const raw = m?.[1] ?? m?.[0];
+      return raw ? applyTransform(raw, field, baseUrl) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Default: 'css' or 'attribute'
+  const rawValues = extractCssValue($, $scope, field.selector, field.attribute, field.multiple);
+  if (rawValues.length === 0) return undefined;
+
+  if (field.multiple) {
+    return rawValues
+      .map((v) => applyTransform(v, field, baseUrl))
+      .filter((v) => v !== undefined);
+  }
+  return applyTransform(rawValues[0], field, baseUrl);
+}
+
+function applyClientFilters(
+  items: Record<string, unknown>[],
+  tool: ToolSpec,
+  params: Record<string, unknown> = {},
+): Record<string, unknown>[] {
+  let filtered = items;
+
+  const rawQuery = params.query ?? params.q ?? params.search;
+  if (typeof rawQuery === 'string' && rawQuery.trim().length > 0) {
+    const q = rawQuery.trim().toLowerCase();
+    const queryParam = tool.params.find((p) => p.name === 'query' || p.name === 'q');
+    // Apply client-side substring filtering if query param is a filter (or fallback when server returns full list)
+    if (!queryParam || queryParam.in === 'filter' || tool.kind === 'search') {
+      filtered = filtered.filter((item) =>
+        Object.values(item).some(
+          (v) => v !== undefined && v !== null && String(v).toLowerCase().includes(q),
+        ),
+      );
+    }
+  }
+
+  // Generic filter params matching field names (e.g. category)
+  for (const param of tool.params) {
+    if (param.in !== 'filter') continue;
+    if (['query', 'q', 'search', 'limit', 'offset'].includes(param.name)) continue;
+    const val = params[param.name];
+    if (val === undefined || val === null || val === '') continue;
+    const needle = String(val).toLowerCase();
+    filtered = filtered.filter((item) => {
+      const fieldVal = item[param.name];
+      if (fieldVal === undefined || fieldVal === null) return false;
+      return String(fieldVal).toLowerCase().includes(needle);
+    });
+  }
+
+  const offset = typeof params.offset === 'number' && params.offset > 0 ? Math.floor(params.offset) : 0;
+  const limit = typeof params.limit === 'number' && params.limit > 0 ? Math.floor(params.limit) : undefined;
+
+  if (offset > 0 || limit !== undefined) {
+    filtered = filtered.slice(offset, limit !== undefined ? offset + limit : undefined);
+  }
+
+  return filtered;
+}
+
+export function extractToolData(
+  html: string,
+  tool: ToolSpec,
+  baseUrl: string,
+  params: Record<string, unknown> = {},
+  preloadedCheerio?: CheerioAPI,
+): ExtractionOutput {
+  const $ = preloadedCheerio ?? cheerio.load(html);
+  const structured = extractStructuredData($, baseUrl);
+
+  if (tool.kind === 'structured') {
+    const record: Record<string, unknown> = {};
+    for (const field of tool.fields) {
+      const val = extractFieldFromScope($, $.root(), field, structured, baseUrl);
+      if (val !== undefined) {
+        record[field.name] = val;
+      }
+    }
+    const payload = {
+      ...record,
+      openGraph: structured.openGraph,
+      metaTags: structured.metaTags,
+      jsonLd: structured.jsonLdBlocks,
+      feeds: structured.feeds,
+    };
+    const hasContent =
+      Object.keys(record).length > 0 ||
+      Object.keys(structured.openGraph).length > 0 ||
+      structured.jsonLdBlocks.length > 0 ||
+      Object.keys(structured.metaTags).length > 0;
+    return {
+      data: payload,
+      items: hasContent ? [record] : [],
+      rawItemCount: hasContent ? 1 : 0,
+      structured,
+    };
+  }
+
+  if (tool.kind === 'detail') {
+    let $scope: Cheerio<AnyNode> = $.root();
+    if (tool.containerSelector) {
+      try {
+        const $found = $(tool.containerSelector).first();
+        if ($found.length > 0) {
+          $scope = $found;
+        }
+      } catch {
+        // invalid selector leaves root scope
+      }
+    }
+    const record: Record<string, unknown> = {};
+    let populatedCount = 0;
+    for (const field of tool.fields) {
+      const val = extractFieldFromScope($, $scope, field, structured, baseUrl);
+      if (val !== undefined && val !== '') {
+        record[field.name] = val;
+        populatedCount++;
+      }
+    }
+    const items = populatedCount > 0 ? [record] : [];
+    return {
+      data: populatedCount > 0 ? record : null,
+      items,
+      rawItemCount: items.length,
+      structured,
+    };
+  }
+
+  // Collection / Search tool
+  const rawItems: Record<string, unknown>[] = [];
+  if (tool.containerSelector) {
+    let $containers: Cheerio<AnyNode>;
+    try {
+      $containers = $(tool.containerSelector);
+    } catch {
+      $containers = $([]);
+    }
+
+    $containers.each((_, el) => {
+      const $item = $(el);
+      const record: Record<string, unknown> = {};
+      let hasAny = false;
+      for (const field of tool.fields) {
+        const val = extractFieldFromScope($, $item, field, structured, baseUrl);
+        if (val !== undefined && val !== '') {
+          record[field.name] = val;
+          hasAny = true;
+        }
+      }
+      if (hasAny) {
+        rawItems.push(record);
+      }
+    });
+  } else {
+    // Fallback if no containerSelector was provided on a collection tool
+    const record: Record<string, unknown> = {};
+    let hasAny = false;
+    for (const field of tool.fields) {
+      const val = extractFieldFromScope($, $.root(), field, structured, baseUrl);
+      if (val !== undefined && val !== '') {
+        record[field.name] = val;
+        hasAny = true;
+      }
+    }
+    if (hasAny) rawItems.push(record);
+  }
+
+  const filteredItems = applyClientFilters(rawItems, tool, params);
+  return {
+    data: filteredItems,
+    items: rawItems,
+    rawItemCount: rawItems.length,
+    structured,
+  };
+}
+
+export function isLikelyEmptyOrMaintenancePage(html: string, $?: CheerioAPI): boolean {
+  if (!html || html.trim().length < 60) {
+    return true;
+  }
+  const doc = $ ?? cheerio.load(html);
+  const bodyClone = doc('body').clone();
+  bodyClone.find('script, style, noscript').remove();
+  const visibleText = bodyClone.text().replace(/\s+/g, ' ').trim();
+  if (visibleText.length < 25) {
+    return true;
+  }
+  if (visibleText.length < 600 && MAINTENANCE_PATTERNS.some((re) => re.test(visibleText))) {
+    return true;
+  }
+  return false;
+}
+
+export function validateExtraction(
+  tool: ToolSpec,
+  extraction: ExtractionOutput,
+  html: string,
+  options: { httpStatus?: number; transientHttpError?: boolean } = {},
+): ValidationResult {
+  if (options.transientHttpError) {
+    return {
+      valid: false,
+      failureKind: 'transient_http',
+      itemCount: 0,
+      requiredCoverage: 0,
+      typeAccuracy: 0,
+      issues: [
+        options.httpStatus
+          ? `Transient HTTP error (${options.httpStatus})`
+          : 'Transient network or timeout error',
+      ],
+    };
+  }
+
+  const issues: string[] = [];
+  const items = extraction.items;
+
+  if (tool.kind === 'structured') {
+    const valid = extraction.rawItemCount > 0;
+    return {
+      valid,
+      failureKind: valid ? 'none' : 'empty_page',
+      itemCount: extraction.rawItemCount,
+      requiredCoverage: valid ? 1 : 0,
+      typeAccuracy: valid ? 1 : 0,
+      issues: valid ? [] : ['No structured metadata found on page'],
+    };
+  }
+
+  const minItems = tool.kind === 'detail' ? 1 : (tool.minItems ?? 1);
+
+  if (items.length < minItems) {
+    const emptyPage = isLikelyEmptyOrMaintenancePage(html);
+    const failureKind: ValidationFailureKind = emptyPage ? 'empty_page' : 'empty_collection';
+    issues.push(
+      emptyPage
+        ? 'Target page appears empty or in maintenance mode'
+        : `Expected at least ${minItems} item(s) using "${tool.containerSelector ?? 'root'}", got ${items.length}`,
+    );
+    return {
+      valid: false,
+      failureKind,
+      itemCount: items.length,
+      requiredCoverage: 0,
+      typeAccuracy: 0,
+      issues,
+    };
+  }
+
+  const requiredFields = tool.fields.filter((f) => f.required);
+  const checkedRequiredFields = requiredFields.length > 0 ? requiredFields : tool.fields;
+
+  let requiredHits = 0;
+  const requiredTotal = checkedRequiredFields.length * items.length;
+
+  for (const field of checkedRequiredFields) {
+    let fieldHits = 0;
+    for (const item of items) {
+      const val = item[field.name];
+      if (val !== undefined && val !== null && String(val).trim().length > 0) {
+        fieldHits++;
+        requiredHits++;
+      }
+    }
+    const fieldRatio = items.length > 0 ? fieldHits / items.length : 0;
+    if (fieldHits === 0) {
+      issues.push(`Required field "${field.name}" matched 0/${items.length} items`);
+    } else if (fieldRatio < 0.6) {
+      issues.push(
+        `Required field "${field.name}" only matched ${fieldHits}/${items.length} items`,
+      );
+    }
+  }
+
+  const requiredCoverage = requiredTotal > 0 ? requiredHits / requiredTotal : 1;
+
+  // Type & sanity checks on extracted values
+  let typedChecks = 0;
+  let typedPasses = 0;
+
+  for (const field of tool.fields) {
+    let fieldMismatchCount = 0;
+    let fieldPresentCount = 0;
+    const maxSaneLength =
+      field.fingerprint.lengthMax > 0
+        ? Math.max(400, field.fingerprint.lengthMax * 8)
+        : 2000;
+
+    for (const item of items) {
+      const val = item[field.name];
+      if (val === undefined || val === null) continue;
+      const strVal = Array.isArray(val) ? val.map(String).join(' ') : String(val).trim();
+      if (!strVal) continue;
+      fieldPresentCount++;
+      typedChecks++;
+
+      const typeOk = matchesValueType(strVal, field.valueType);
+      const lengthOk = strVal.length <= maxSaneLength;
+      if (typeOk && lengthOk) {
+        typedPasses++;
+      } else {
+        fieldMismatchCount++;
+      }
+    }
+
+    if (fieldPresentCount > 0 && fieldMismatchCount / fieldPresentCount > 0.4) {
+      issues.push(
+        `Field "${field.name}" failed valueType "${field.valueType}" check on ${fieldMismatchCount}/${fieldPresentCount} items`,
+      );
+    }
+  }
+
+  const typeAccuracy = typedChecks > 0 ? typedPasses / typedChecks : 1;
+
+  let failureKind: ValidationFailureKind = 'none';
+  const hasCompletelyMissingRequired = checkedRequiredFields.some((field) =>
+    items.every((item) => {
+      const val = item[field.name];
+      return val === undefined || val === null || String(val).trim().length === 0;
+    }),
+  );
+
+  if (hasCompletelyMissingRequired || requiredCoverage < 0.7) {
+    failureKind = 'missing_required_fields';
+  } else if (typeAccuracy < 0.7) {
+    failureKind = 'type_mismatch';
+  }
+
+  const valid = failureKind === 'none';
+
+  return {
+    valid,
+    failureKind,
+    itemCount: items.length,
+    requiredCoverage: Math.round(requiredCoverage * 1000) / 1000,
+    typeAccuracy: Math.round(typeAccuracy * 1000) / 1000,
+    issues,
+  };
+}

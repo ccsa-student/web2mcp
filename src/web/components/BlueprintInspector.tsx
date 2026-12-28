@@ -1,0 +1,875 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Database,
+  Edit3,
+  Layers,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import type {
+  ExtractionStrategy,
+  FieldRecipe,
+  SiteBlueprint,
+  ToolKind,
+  ToolSpec,
+  ValueType,
+} from '../../shared/types';
+import { api } from '../api/client';
+import {
+  cn,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  Modal,
+  SectionHeader,
+  StatusBadge,
+  ValueTypeBadge,
+} from './ui';
+
+interface BlueprintInspectorProps {
+  site: SiteBlueprint | null;
+  onSiteUpdated: (site: SiteBlueprint) => void;
+  onSiteDeleted: (slug: string) => void;
+  onToast: (tone: 'success' | 'error' | 'info' | 'warning', title: string, desc?: string) => void;
+  onOpenDiscover: () => void;
+}
+
+interface DraftField {
+  name: string;
+  description: string;
+  selector: string;
+  attribute: string;
+  strategy: ExtractionStrategy;
+  valueType: ValueType;
+  required: boolean;
+  fallbackSelectors: string;
+}
+
+function emptyDraftField(): DraftField {
+  return {
+    name: '',
+    description: '',
+    selector: '',
+    attribute: '',
+    strategy: 'css',
+    valueType: 'text',
+    required: true,
+    fallbackSelectors: '',
+  };
+}
+
+export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
+  site,
+  onSiteUpdated,
+  onSiteDeleted,
+  onToast,
+  onOpenDiscover,
+}) => {
+  const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [metaName, setMetaName] = useState('');
+  const [metaDesc, setMetaDesc] = useState('');
+  const [metaAllowLocal, setMetaAllowLocal] = useState(true);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [toolToDelete, setToolToDelete] = useState<string | null>(null);
+  const [confirmDeleteSite, setConfirmDeleteSite] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Add Custom Tool Modal state
+  const [showAddTool, setShowAddTool] = useState(false);
+  const [toolName, setToolName] = useState('');
+  const [toolDesc, setToolDesc] = useState('');
+  const [toolKind, setToolKind] = useState<ToolKind>('collection');
+  const [toolUrlTemplate, setToolUrlTemplate] = useState('');
+  const [toolContainer, setToolContainer] = useState('');
+  const [toolFields, setToolFields] = useState<DraftField[]>([emptyDraftField()]);
+  const [savingTool, setSavingTool] = useState(false);
+
+  useEffect(() => {
+    if (!site) return;
+    setMetaName(site.name);
+    setMetaDesc(site.description);
+    setMetaAllowLocal(Boolean(site.allowLocalhost));
+    setExpandedTools(new Set(site.tools.slice(0, 2).map((t) => t.id)));
+    setToolUrlTemplate(site.url);
+    setError(null);
+  }, [site?.slug]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!site) {
+    return (
+      <EmptyState
+        icon={<Layers className="h-5 w-5" />}
+        title="No site blueprint selected"
+        description="Select a registered site from the sidebar or discover a new website to inspect its extraction recipes and semantic fingerprints."
+        action={
+          <button
+            type="button"
+            onClick={onOpenDiscover}
+            className="rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+          >
+            Discover Site
+          </button>
+        }
+      />
+    );
+  }
+
+  const toggleTool = (id: string) => {
+    setExpandedTools((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleSaveMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingMeta(true);
+    setError(null);
+    try {
+      const updated = await api.updateSite(site.slug, {
+        name: metaName.trim() || site.name,
+        description: metaDesc.trim(),
+        allowLocalhost: metaAllowLocal,
+      });
+      onSiteUpdated(updated);
+      setEditingMeta(false);
+      onToast('success', 'Site metadata saved');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update site metadata');
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
+  const handleRunHealthCheck = async () => {
+    setChecking(true);
+    setError(null);
+    try {
+      const check = await api.checkSite(site.slug);
+      const updated = await api.getSite(site.slug);
+      onSiteUpdated(updated);
+      onToast(
+        check.status === 'healthy' || check.status === 'healed' ? 'success' : 'warning',
+        `Health check: ${check.status}`,
+        check.healedAny
+          ? 'One or more drifted tools were auto-healed.'
+          : `Checked ${check.toolResults.length} tools in ${check.durationMs}ms.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Health check failed');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleDeleteTool = async () => {
+    if (!toolToDelete) return;
+    setDeleting(true);
+    try {
+      const updated = await api.deleteTool(site.slug, toolToDelete);
+      onSiteUpdated(updated);
+      onToast('success', `Removed tool "${toolToDelete}"`);
+      setToolToDelete(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete tool');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteSite = async () => {
+    setDeleting(true);
+    try {
+      await api.deleteSite(site.slug);
+      onSiteDeleted(site.slug);
+      onToast('success', `Deleted site "${site.name}"`);
+      setConfirmDeleteSite(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete site');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleCreateCustomTool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = toolName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!cleanName) {
+      setError('Tool name is required (letters, numbers, underscores).');
+      return;
+    }
+    const validFields: FieldRecipe[] = toolFields
+      .filter((f) => f.name.trim() && f.selector.trim())
+      .map((f) => {
+        const cleanFieldName = f.name.trim().replace(/\s+/g, '_');
+        return {
+          name: cleanFieldName,
+          description: f.description.trim() || `Extracted ${cleanFieldName}`,
+          strategy: f.strategy,
+          selector: f.selector.trim(),
+          attribute: f.attribute.trim() || undefined,
+          fallbackSelectors: f.fallbackSelectors
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          valueType: f.valueType,
+          required: f.required,
+          fingerprint: {
+            valueType: f.valueType,
+            lengthMin: 1,
+            lengthMax: 240,
+            lengthAvg: 32,
+            semanticTokens: cleanFieldName.split('_').filter(Boolean),
+            preferredTags: [],
+            attributeHints: f.attribute.trim() ? [f.attribute.trim()] : [],
+            structuralDepth: 2,
+            sampleValues: [],
+          },
+        };
+      });
+
+    if (validFields.length === 0) {
+      setError('Add at least one field recipe with a name and CSS selector.');
+      return;
+    }
+
+    const newTool: ToolSpec = {
+      id: `custom-${cleanName}-${Date.now()}`,
+      name: cleanName,
+      description: toolDesc.trim() || `Custom extraction tool for ${site.name}`,
+      kind: toolKind,
+      method: 'GET',
+      urlTemplate: toolUrlTemplate.trim() || site.url,
+      containerSelector: toolContainer.trim() || undefined,
+      minItems: toolKind === 'collection' ? 1 : undefined,
+      params: [],
+      fields: validFields,
+    };
+
+    setSavingTool(true);
+    setError(null);
+    try {
+      const updated = await api.saveTool(site.slug, newTool, `Added custom tool ${cleanName}`);
+      onSiteUpdated(updated);
+      setShowAddTool(false);
+      setToolName('');
+      setToolDesc('');
+      setToolContainer('');
+      setToolFields([emptyDraftField()]);
+      setExpandedTools((prev) => new Set([...prev, newTool.id]));
+      onToast('success', `Custom tool "${cleanName}" saved`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save custom tool');
+    } finally {
+      setSavingTool(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title={`${site.name} — Blueprint`}
+        subtitle={`Version v${site.version} · ${site.tools.length} tools · Updated ${new Date(site.updatedAt).toLocaleString()}`}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void handleRunHealthCheck()}
+              disabled={checking}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', checking && 'animate-spin')} />
+              Run Health Check
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddTool(true)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Custom Tool
+            </button>
+          </>
+        }
+      />
+
+      {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+
+      {/* Metadata Card */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-zinc-100">{site.name}</h2>
+              <StatusBadge status={site.status} />
+              <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                v{site.version}
+              </span>
+              {site.allowLocalhost && (
+                <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                  localhost allowed
+                </span>
+              )}
+            </div>
+            <div className="mt-1 font-mono text-xs text-zinc-400">{site.url}</div>
+            {site.description && <p className="mt-1.5 text-xs text-zinc-400">{site.description}</p>}
+            {site.lastError && (
+              <div className="mt-2 rounded border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-300">
+                Last error: {site.lastError}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingMeta((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700"
+            >
+              <Edit3 className="h-3.5 w-3.5" /> Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteSite(true)}
+              className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete Site
+            </button>
+          </div>
+        </div>
+
+        {editingMeta && (
+          <form
+            onSubmit={handleSaveMeta}
+            className="mt-4 space-y-3 border-t border-zinc-800 pt-4"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-400">Display Name</label>
+                <input
+                  type="text"
+                  value={metaName}
+                  onChange={(e) => setMetaName(e.target.value)}
+                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-end">
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={metaAllowLocal}
+                    onChange={(e) => setMetaAllowLocal(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-900 text-emerald-500"
+                  />
+                  Allow localhost / loopback targets
+                </label>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Description</label>
+              <textarea
+                rows={2}
+                value={metaDesc}
+                onChange={(e) => setMetaDesc(e.target.value)}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingMeta(false)}
+                className="rounded-md border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingMeta}
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {savingMeta ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save Changes
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Structured data summary */}
+        {site.structuredData && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-800/70 pt-3 text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-1 font-medium text-zinc-300">
+              <Database className="h-3 w-3 text-emerald-400" /> Structured Signals:
+            </span>
+            <span className="rounded bg-zinc-800/80 px-2 py-0.5 font-mono">
+              JSON-LD: {site.structuredData.jsonLdCount}
+              {site.structuredData.jsonLdTypes.length > 0
+                ? ` (${site.structuredData.jsonLdTypes.join(', ')})`
+                : ''}
+            </span>
+            <span className="rounded bg-zinc-800/80 px-2 py-0.5 font-mono">
+              OG Tags: {Object.keys(site.structuredData.openGraph).length}
+            </span>
+            {site.structuredData.hasNextData && (
+              <span className="rounded border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 font-mono text-sky-300">
+                __NEXT_DATA__
+              </span>
+            )}
+            {site.structuredData.hasNuxtData && (
+              <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-300">
+                __NUXT__
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Tools List */}
+      <div className="space-y-3">
+        {site.tools.map((tool) => {
+          const open = expandedTools.has(tool.id);
+          return (
+            <div
+              key={tool.id}
+              className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/50"
+            >
+              <div className="flex items-center gap-3 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => toggleTool(tool.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
+                  {open ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-zinc-500" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+                  )}
+                  <span className="truncate font-mono text-sm font-semibold text-zinc-100">
+                    {tool.name}
+                  </span>
+                  <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                    {tool.kind}
+                  </span>
+                  <span className="text-xs text-zinc-500">
+                    {tool.fields.length} {tool.fields.length === 1 ? 'field' : 'fields'}
+                  </span>
+                  {tool.params.length > 0 && (
+                    <span className="text-xs text-zinc-500">
+                      · {tool.params.length} {tool.params.length === 1 ? 'param' : 'params'}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolToDelete(tool.name)}
+                  aria-label={`Delete tool ${tool.name}`}
+                  className="rounded p-1.5 text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {open && (
+                <div className="space-y-4 border-t border-zinc-800/80 bg-zinc-950/40 p-4">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        URL Template
+                      </div>
+                      <div className="mt-1 break-all font-mono text-xs text-zinc-200">
+                        {tool.urlTemplate}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Container Selector
+                      </div>
+                      <div className="mt-1 break-all font-mono text-xs text-emerald-300">
+                        {tool.containerSelector || '(document root)'}
+                      </div>
+                      {tool.containerFallbackSelectors && tool.containerFallbackSelectors.length > 0 && (
+                        <div className="mt-1.5 text-[10px] text-zinc-500">
+                          Fallbacks:{' '}
+                          <span className="font-mono text-zinc-400">
+                            {tool.containerFallbackSelectors.join(', ')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Field Recipes */}
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      <Code2 className="h-3.5 w-3.5" />
+                      Field Recipes & Semantic Fingerprints
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                      {tool.fields.map((field) => (
+                        <div
+                          key={field.name}
+                          className="rounded-lg border border-zinc-800 bg-zinc-950/90 p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-zinc-100">
+                                {field.name}
+                              </span>
+                              {field.required && (
+                                <span className="rounded bg-rose-500/15 px-1 py-0.5 font-mono text-[9px] uppercase text-rose-300">
+                                  req
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                                {field.strategy}
+                              </span>
+                              <ValueTypeBadge type={field.valueType} />
+                            </div>
+                          </div>
+
+                          <div className="mt-2 space-y-1 font-mono text-[11px]">
+                            <div className="break-all text-emerald-300">
+                              {field.selector || '(none)'}
+                              {field.attribute && (
+                                <span className="ml-1.5 text-sky-300">@{field.attribute}</span>
+                              )}
+                            </div>
+                            {field.jsonPath && (
+                              <div className="text-violet-300">jsonPath: {field.jsonPath}</div>
+                            )}
+                            {field.fallbackSelectors.length > 0 && (
+                              <div className="text-[10px] text-zinc-500">
+                                fallbacks: {field.fallbackSelectors.join(' | ')}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Fingerprint */}
+                          <div className="mt-2.5 border-t border-zinc-800/80 pt-2">
+                            <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-zinc-500">
+                              <ShieldCheck className="h-3 w-3 text-emerald-500/80" />
+                              Fingerprint
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                                len {field.fingerprint.lengthMin}–{field.fingerprint.lengthMax}
+                              </span>
+                              {field.fingerprint.regexHint && (
+                                <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90">
+                                  /{field.fingerprint.regexHint}/
+                                </span>
+                              )}
+                              {field.fingerprint.preferredTags.slice(0, 3).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-sky-300/90"
+                                >
+                                  &lt;{tag}&gt;
+                                </span>
+                              ))}
+                              {field.fingerprint.semanticTokens.slice(0, 5).map((tok) => (
+                                <span
+                                  key={tok}
+                                  className="rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                                >
+                                  #{tok}
+                                </span>
+                              ))}
+                            </div>
+                            {field.fingerprint.sampleValues.length > 0 && (
+                              <div className="mt-1.5 truncate text-[10px] text-zinc-500">
+                                samples:{' '}
+                                <span className="font-mono text-zinc-400">
+                                  {field.fingerprint.sampleValues.slice(0, 2).join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Add Custom Tool Modal */}
+      <Modal
+        open={showAddTool}
+        onClose={() => setShowAddTool(false)}
+        title="Add Custom Tool"
+        subtitle={`Define a custom extraction recipe on ${site.name}.`}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleCreateCustomTool} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">
+                Tool Name <span className="text-rose-400">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={toolName}
+                onChange={(e) => setToolName(e.target.value)}
+                placeholder="list_featured_items"
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">Tool Kind</label>
+              <select
+                value={toolKind}
+                onChange={(e) => setToolKind(e.target.value as ToolKind)}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              >
+                <option value="collection">collection (list/table)</option>
+                <option value="detail">detail (single page)</option>
+                <option value="search">search</option>
+                <option value="structured">structured</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-300">Description</label>
+            <input
+              type="text"
+              value={toolDesc}
+              onChange={(e) => setToolDesc(e.target.value)}
+              placeholder="Extracts featured products from the landing page"
+              className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">URL Template</label>
+              <input
+                type="text"
+                required
+                value={toolUrlTemplate}
+                onChange={(e) => setToolUrlTemplate(e.target.value)}
+                placeholder={site.url}
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">
+                Container Selector
+              </label>
+              <input
+                type="text"
+                value={toolContainer}
+                onChange={(e) => setToolContainer(e.target.value)}
+                placeholder=".product-card"
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                Field Recipes
+              </span>
+              <button
+                type="button"
+                onClick={() => setToolFields((prev) => [...prev, emptyDraftField()])}
+                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-emerald-400 hover:bg-emerald-500/10"
+              >
+                <Plus className="h-3 w-3" /> Add Field
+              </button>
+            </div>
+
+            {toolFields.map((f, idx) => (
+              <div
+                key={idx}
+                className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3"
+              >
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    required
+                    value={f.name}
+                    onChange={(e) =>
+                      setToolFields((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)),
+                      )
+                    }
+                    placeholder="field_name (e.g. title)"
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={f.selector}
+                    onChange={(e) =>
+                      setToolFields((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, selector: e.target.value } : row,
+                        ),
+                      )
+                    }
+                    placeholder="CSS selector (e.g. h2)"
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    value={f.attribute}
+                    onChange={(e) =>
+                      setToolFields((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, attribute: e.target.value } : row,
+                        ),
+                      )
+                    }
+                    placeholder="attr (optional, e.g. href)"
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={f.valueType}
+                    onChange={(e) =>
+                      setToolFields((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, valueType: e.target.value as ValueType } : row,
+                        ),
+                      )
+                    }
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                  >
+                    <option value="text">text</option>
+                    <option value="price">price</option>
+                    <option value="url">url</option>
+                    <option value="image">image</option>
+                    <option value="number">number</option>
+                    <option value="date">date</option>
+                    <option value="email">email</option>
+                    <option value="boolean">boolean</option>
+                    <option value="currency">currency</option>
+                  </select>
+                  <select
+                    value={f.strategy}
+                    onChange={(e) =>
+                      setToolFields((prev) =>
+                        prev.map((row, i) =>
+                          i === idx
+                            ? { ...row, strategy: e.target.value as ExtractionStrategy }
+                            : row,
+                        ),
+                      )
+                    }
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                  >
+                    <option value="css">css</option>
+                    <option value="attribute">attribute</option>
+                    <option value="jsonld">jsonld</option>
+                    <option value="opengraph">opengraph</option>
+                    <option value="hydration">hydration</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={f.fallbackSelectors}
+                    onChange={(e) =>
+                      setToolFields((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, fallbackSelectors: e.target.value } : row,
+                        ),
+                      )
+                    }
+                    placeholder="fallback selectors (comma-separated)"
+                    className="min-w-[160px] flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                  />
+                  <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={f.required}
+                      onChange={(e) =>
+                        setToolFields((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, required: e.target.checked } : row,
+                          ),
+                        )
+                      }
+                    />
+                    req
+                  </label>
+                  {toolFields.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setToolFields((prev) => prev.filter((_, i) => i !== idx))}
+                      className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-zinc-800 pt-4">
+            <button
+              type="button"
+              onClick={() => setShowAddTool(false)}
+              className="rounded-md border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs text-zinc-200 hover:bg-zinc-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingTool}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {savingTool && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Save Custom Tool
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(toolToDelete)}
+        title="Delete Tool"
+        description={`Remove "${toolToDelete}" from ${site.name}? A new blueprint revision will be saved so you can roll back later.`}
+        confirmLabel="Delete Tool"
+        danger
+        busy={deleting}
+        onConfirm={() => void handleDeleteTool()}
+        onCancel={() => setToolToDelete(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteSite}
+        title="Delete Site"
+        description={`Permanently remove "${site.name}" (/${site.slug}) and its MCP endpoint?`}
+        confirmLabel="Delete Site"
+        danger
+        busy={deleting}
+        onConfirm={() => void handleDeleteSite()}
+        onCancel={() => setConfirmDeleteSite(false)}
+      />
+    </div>
+  );
+};

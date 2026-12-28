@@ -1,0 +1,536 @@
+import type {
+  BlueprintRevision,
+  ExecutionResult,
+  HealEvent,
+  HealTier,
+  HealthCheckResult,
+  LabSiteState,
+  LabVersion,
+  LlmProviderName,
+  PublicAppSettings,
+  SiteBlueprint,
+  ToolSpec,
+} from '../../shared/types';
+
+export type LabSiteKey = 'shop' | 'jobs';
+
+export interface DiscoverSitePayload {
+  url: string;
+  name?: string;
+  slug?: string;
+  headers?: Record<string, string>;
+  allowLocalhost?: boolean;
+  renderJs?: boolean;
+  useHeadless?: boolean;
+}
+
+export interface InvokeToolPayload {
+  params: Record<string, unknown>;
+  skipHealing?: boolean;
+  autoHeal?: boolean;
+  dryRun?: boolean;
+}
+
+export interface McpConfigResponse {
+  streamableHttpUrl: string;
+  stdioCommand: string;
+  claudeDesktop: unknown;
+  cursor: unknown;
+  antigravity: unknown;
+}
+
+export interface WatchdogStatus {
+  running: boolean;
+  enabled: boolean;
+  intervalSeconds: number;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  lastSummary?: {
+    checkedCount?: number;
+    healedCount?: number;
+    degradedCount?: number;
+    failedCount?: number;
+    durationMs?: number;
+    results?: HealthCheckResult[];
+  };
+}
+
+export interface UpdateSettingsPayload {
+  llm?: {
+    provider?: LlmProviderName;
+    enabled?: boolean;
+    apiKey?: string;
+    model?: string;
+    baseUrl?: string;
+    timeoutMs?: number;
+  };
+  watchdogIntervalSeconds?: number;
+  watchdogEnabled?: boolean;
+  allowLocalhost?: boolean;
+  defaultTimeoutMs?: number;
+  maxRetries?: number;
+}
+
+export interface HealEventsFilter {
+  siteSlug?: string;
+  limit?: number;
+  tier?: HealTier | '';
+  outcome?: HealEvent['status'] | '';
+}
+
+export interface LabStateMap {
+  shop: LabSiteState;
+  jobs: LabSiteState;
+}
+
+export class ApiError extends Error {
+  status: number;
+  details?: unknown;
+
+  constructor(message: string, status: number, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.details = details;
+  }
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (init?.body !== undefined && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const res = await fetch(url, { ...init, headers });
+  const text = await res.text();
+  let parsed: unknown = undefined;
+  if (text.trim().length > 0) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      if (typeof obj.error === 'string') msg = obj.error;
+      else if (typeof obj.message === 'string') msg = obj.message;
+      else if (obj.error && typeof obj.error === 'object' && typeof (obj.error as Record<string, unknown>).message === 'string') {
+        msg = String((obj.error as Record<string, unknown>).message);
+      }
+    } else if (typeof parsed === 'string' && parsed.trim().length > 0 && parsed.length < 240) {
+      msg = parsed.trim();
+    }
+    throw new ApiError(msg, res.status, parsed);
+  }
+
+  return parsed as T;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function unwrapArray<T>(payload: unknown, keys: string[]): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  const rec = asRecord(payload);
+  if (!rec) return [];
+  for (const key of keys) {
+    if (Array.isArray(rec[key])) return rec[key] as T[];
+  }
+  return [];
+}
+
+function unwrapObject<T>(payload: unknown, keys: string[]): T {
+  const rec = asRecord(payload);
+  if (rec) {
+    for (const key of keys) {
+      const inner = rec[key];
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+        return inner as T;
+      }
+    }
+  }
+  return payload as T;
+}
+
+export function buildDefaultMcpConfigs(slug: string, baseUrl = window.location.origin): McpConfigResponse {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const streamableHttpUrl = `${cleanBase}/mcp/${slug}`;
+  const stdioCommand = `web2mcp serve-mcp ${slug}`;
+  return {
+    streamableHttpUrl,
+    stdioCommand,
+    claudeDesktop: {
+      mcpServers: {
+        [`web2mcp-${slug}`]: {
+          command: 'npx',
+          args: ['web2mcp', 'serve-mcp', slug],
+        },
+      },
+    },
+    cursor: {
+      mcpServers: {
+        [`web2mcp-${slug}`]: {
+          url: streamableHttpUrl,
+        },
+      },
+    },
+    antigravity: {
+      mcpServers: {
+        [`web2mcp-${slug}`]: {
+          serverUrl: streamableHttpUrl,
+        },
+      },
+    },
+  };
+}
+
+export function buildCurlSnippet(
+  slug: string,
+  tool: ToolSpec,
+  params: Record<string, unknown>,
+  skipHealing = false,
+): string {
+  const origin = window.location.origin.replace(/\/+$/, '');
+  if (!skipHealing && tool.method === 'GET') {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== '') {
+        qs.set(k, String(v));
+      }
+    }
+    const queryStr = qs.toString();
+    return `curl -sS "${origin}/api/v1/${encodeURIComponent(slug)}/${encodeURIComponent(tool.name)}${queryStr ? `?${queryStr}` : ''}"`;
+  }
+  const body = JSON.stringify({ params, ...(skipHealing ? { skipHealing: true } : {}) }, null, 2);
+  return `curl -sS -X POST "${origin}/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(tool.name)}/invoke" \\\n  -H "Content-Type: application/json" \\\n  -d '${body.replace(/'/g, "'\\''")}'`;
+}
+
+function normalizeLabSiteState(site: LabSiteKey, raw: unknown): LabSiteState {
+  const fallback: LabSiteState = {
+    activeVersion: 'v1',
+    availableVersions: [
+      { version: 'v1', label: 'v1 Baseline', description: 'Clean semantic HTML markup' },
+      { version: 'v2', label: 'v2 Hashed Classes', description: 'CSS-in-JS hashed class names & wrapper divs' },
+      { version: 'v3', label: 'v3 Structural Rewrite', description: 'Rewritten DOM layout & reordered fields' },
+      { version: 'v4', label: 'v4 Maintenance Page', description: 'Empty maintenance page — honest failure test' },
+    ],
+    updatedAt: new Date().toISOString(),
+    siteUrl: `${window.location.origin}/lab/${site}`,
+  };
+  const rec = asRecord(raw);
+  if (!rec) return fallback;
+  const activeVersion = (rec.activeVersion ?? rec.version ?? 'v1') as LabVersion;
+  const availableVersions = Array.isArray(rec.availableVersions) && rec.availableVersions.length > 0
+    ? (rec.availableVersions as LabSiteState['availableVersions'])
+    : fallback.availableVersions;
+  return {
+    activeVersion,
+    availableVersions,
+    updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : fallback.updatedAt,
+    siteUrl: typeof rec.siteUrl === 'string' ? rec.siteUrl : fallback.siteUrl,
+  };
+}
+
+export const api = {
+  async listSites(): Promise<SiteBlueprint[]> {
+    const res = await requestJson<unknown>('/api/sites');
+    return unwrapArray<SiteBlueprint>(res, ['sites', 'items', 'data']);
+  },
+
+  async getSite(slug: string): Promise<SiteBlueprint> {
+    const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}`);
+    return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint', 'data']);
+  },
+
+  async discoverSite(payload: DiscoverSitePayload): Promise<SiteBlueprint> {
+    const body = {
+      ...payload,
+      useHeadless: payload.useHeadless ?? payload.renderJs ?? false,
+    };
+    const res = await requestJson<unknown>('/api/sites/discover', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint', 'data']);
+  },
+
+  async updateSite(
+    slug: string,
+    patch: Partial<Pick<SiteBlueprint, 'name' | 'description' | 'url' | 'allowLocalhost' | 'headers'>>,
+  ): Promise<SiteBlueprint> {
+    const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint', 'data']);
+  },
+
+  async deleteSite(slug: string): Promise<void> {
+    await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async saveTool(slug: string, tool: ToolSpec, reason?: string): Promise<SiteBlueprint> {
+    const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/tools`, {
+      method: 'POST',
+      body: JSON.stringify({ tool, reason }),
+    });
+    const rec = asRecord(res);
+    if (rec && (rec.site || rec.blueprint)) {
+      return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint']);
+    }
+    if (rec && Array.isArray(rec.tools) && typeof rec.slug === 'string') {
+      return res as SiteBlueprint;
+    }
+    return this.getSite(slug);
+  },
+
+  async deleteTool(slug: string, toolName: string): Promise<SiteBlueprint> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(toolName)}`,
+      { method: 'DELETE' },
+    );
+    const rec = asRecord(res);
+    if (rec && (rec.site || rec.blueprint)) {
+      return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint']);
+    }
+    if (rec && Array.isArray(rec.tools) && typeof rec.slug === 'string') {
+      return res as SiteBlueprint;
+    }
+    return this.getSite(slug);
+  },
+
+  async invokeTool(
+    slug: string,
+    toolName: string,
+    payload: InvokeToolPayload,
+  ): Promise<ExecutionResult> {
+    const res = await fetch(
+      `/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(toolName)}/invoke`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          params: payload.params,
+          skipHealing: payload.skipHealing,
+          autoHeal: payload.autoHeal ?? (payload.skipHealing !== undefined ? !payload.skipHealing : true),
+          dryRun: payload.dryRun,
+        }),
+      },
+    );
+    const text = await res.text();
+    let parsed: unknown = undefined;
+    if (text.trim().length > 0) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+    const candidate = unwrapObject<Record<string, unknown>>(parsed, ['result', 'execution']);
+    if (
+      candidate &&
+      typeof candidate === 'object' &&
+      typeof candidate.ok === 'boolean' &&
+      'validation' in candidate
+    ) {
+      return candidate as unknown as ExecutionResult;
+    }
+    if (!res.ok) {
+      const msg =
+        candidate && typeof candidate.error === 'string'
+          ? candidate.error
+          : `Request failed (${res.status})`;
+      throw new ApiError(msg, res.status, parsed);
+    }
+    return candidate as unknown as ExecutionResult;
+  },
+
+  async checkSite(slug: string): Promise<HealthCheckResult> {
+    const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/check`, {
+      method: 'POST',
+    });
+    return unwrapObject<HealthCheckResult>(res, ['result', 'check', 'health']);
+  },
+
+  async listRevisions(slug: string): Promise<BlueprintRevision[]> {
+    const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/revisions`);
+    return unwrapArray<BlueprintRevision>(res, ['revisions', 'items', 'data']);
+  },
+
+  async rollbackRevision(slug: string, version: number, reason?: string): Promise<SiteBlueprint> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/revisions/${version}/rollback`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ version, reason }),
+      },
+    );
+    return unwrapObject<SiteBlueprint>(res, ['blueprint', 'site', 'data']);
+  },
+
+  async getOpenApi(slug: string): Promise<Record<string, unknown>> {
+    return requestJson<Record<string, unknown>>(
+      `/api/sites/${encodeURIComponent(slug)}/openapi.json`,
+    );
+  },
+
+  async getMcpConfig(slug: string): Promise<McpConfigResponse> {
+    const defaults = buildDefaultMcpConfigs(slug);
+    try {
+      const raw = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/mcp-config`);
+      const rec = asRecord(raw);
+      if (!rec) return defaults;
+      const inner = asRecord(rec.configs) ?? rec;
+      return {
+        streamableHttpUrl:
+          typeof rec.streamableHttpUrl === 'string'
+            ? rec.streamableHttpUrl
+            : typeof inner.streamableHttpUrl === 'string'
+              ? inner.streamableHttpUrl
+              : typeof rec.httpUrl === 'string'
+                ? rec.httpUrl
+                : defaults.streamableHttpUrl,
+        stdioCommand:
+          typeof rec.stdioCommand === 'string'
+            ? rec.stdioCommand
+            : asRecord(rec.stdioCommand) && typeof asRecord(rec.stdioCommand)?.command === 'string'
+              ? [
+                  String(asRecord(rec.stdioCommand)?.command),
+                  ...(Array.isArray(asRecord(rec.stdioCommand)?.args)
+                    ? (asRecord(rec.stdioCommand)?.args as unknown[]).map(String)
+                    : []),
+                ].join(' ')
+              : typeof inner.stdioCommand === 'string'
+                ? inner.stdioCommand
+                : defaults.stdioCommand,
+        claudeDesktop: inner.claudeDesktop ?? inner.claude ?? defaults.claudeDesktop,
+        cursor: inner.cursor ?? defaults.cursor,
+        antigravity: inner.antigravity ?? defaults.antigravity,
+      };
+    } catch {
+      return defaults;
+    }
+  },
+
+  async listHealEvents(filter: HealEventsFilter = {}): Promise<HealEvent[]> {
+    const qs = new URLSearchParams();
+    if (filter.siteSlug) qs.set('siteSlug', filter.siteSlug);
+    if (filter.limit) qs.set('limit', String(filter.limit));
+    if (filter.tier) qs.set('tier', String(filter.tier));
+    if (filter.outcome) qs.set('outcome', filter.outcome);
+    const query = qs.toString();
+    const res = await requestJson<unknown>(`/api/heal-events${query ? `?${query}` : ''}`);
+    return unwrapArray<HealEvent>(res, ['events', 'healEvents', 'items', 'data']);
+  },
+
+  async getSettings(): Promise<PublicAppSettings> {
+    const res = await requestJson<unknown>('/api/settings');
+    return unwrapObject<PublicAppSettings>(res, ['settings', 'data']);
+  },
+
+  async updateSettings(patch: UpdateSettingsPayload): Promise<PublicAppSettings> {
+    const res = await requestJson<unknown>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    return unwrapObject<PublicAppSettings>(res, ['settings', 'data']);
+  },
+
+  async getLabState(): Promise<LabStateMap> {
+    const raw = await requestJson<unknown>('/api/lab/state');
+    const rec = asRecord(raw);
+    const inner = asRecord(rec?.sites) ?? asRecord(rec?.state) ?? rec;
+    return {
+      shop: normalizeLabSiteState('shop', inner?.shop),
+      jobs: normalizeLabSiteState('jobs', inner?.jobs),
+    };
+  },
+
+  async setLabVersion(site: LabSiteKey, version: LabVersion): Promise<LabStateMap> {
+    const raw = await requestJson<unknown>('/api/lab/state', {
+      method: 'POST',
+      body: JSON.stringify({ site, version }),
+    });
+    const rec = asRecord(raw);
+    const mapRec = asRecord(rec?.all) ?? asRecord(rec?.sites) ?? (rec?.shop && rec?.jobs ? rec : undefined);
+    if (mapRec) {
+      return {
+        shop: normalizeLabSiteState('shop', mapRec.shop),
+        jobs: normalizeLabSiteState('jobs', mapRec.jobs),
+      };
+    }
+    return this.getLabState();
+  },
+
+  async getLabPreviewHtml(site: LabSiteKey, version: LabVersion): Promise<string> {
+    const res = await fetch(`/api/lab/preview/${site}/${version}`);
+    const text = await res.text();
+    if (!res.ok) {
+      throw new ApiError(`Failed to load preview (${res.status})`, res.status, text);
+    }
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      try {
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        if (typeof parsed.html === 'string') return parsed.html;
+      } catch {
+        // fall through to raw text
+      }
+    }
+    return text;
+  },
+
+  async getWatchdogStatus(): Promise<WatchdogStatus> {
+    const raw = await requestJson<unknown>('/api/watchdog/status');
+    const rec = asRecord(raw);
+    const inner = asRecord(rec?.status) ?? rec ?? {};
+    const lastResults = Array.isArray(inner.lastResults)
+      ? (inner.lastResults as HealthCheckResult[])
+      : undefined;
+    const rawSummary = asRecord(inner.lastSummary) as WatchdogStatus['lastSummary'] | undefined;
+    const lastSummary: WatchdogStatus['lastSummary'] =
+      rawSummary ??
+      (lastResults
+        ? {
+            checkedCount: lastResults.length,
+            healedCount: lastResults.filter((r) => r.healedAny).length,
+            degradedCount: lastResults.filter((r) => r.status === 'degraded' || r.status === 'broken').length,
+            durationMs: lastResults.reduce((acc, r) => acc + (r.durationMs || 0), 0),
+            results: lastResults,
+          }
+        : undefined);
+    return {
+      running: Boolean(inner.running),
+      enabled: Boolean(inner.enabled ?? inner.watchdogEnabled),
+      intervalSeconds: Number(inner.intervalSeconds ?? inner.watchdogIntervalSeconds ?? 60),
+      lastRunAt: typeof inner.lastRunAt === 'string' ? inner.lastRunAt : undefined,
+      nextRunAt: typeof inner.nextRunAt === 'string' ? inner.nextRunAt : undefined,
+      lastSummary,
+    };
+  },
+
+  async runWatchdogNow(): Promise<{ status?: WatchdogStatus; results?: HealthCheckResult[] }> {
+    const raw = await requestJson<unknown>('/api/watchdog/run', { method: 'POST' });
+    const rec = asRecord(raw);
+    const results = unwrapArray<HealthCheckResult>(raw, ['results', 'checks']);
+    return {
+      results,
+      status: rec?.status ? (rec.status as WatchdogStatus) : undefined,
+    };
+  },
+};

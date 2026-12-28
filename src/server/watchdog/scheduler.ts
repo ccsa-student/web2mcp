@@ -1,0 +1,242 @@
+import type {
+  HealthCheckResult,
+  SiteBlueprint,
+  SiteStatus,
+  ToolHealthSummary,
+} from '../../shared/types.js';
+import type { BlueprintStore } from '../store/blueprintStore.js';
+import type { McpToolExecutor } from '../mcp/mcpServerFactory.js';
+
+export interface WatchdogStatus {
+  enabled: boolean;
+  running: boolean;
+  intervalSeconds: number;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  lastResults: HealthCheckResult[];
+}
+
+export interface WatchdogSchedulerOptions {
+  store: BlueprintStore;
+  executeToolFn: McpToolExecutor;
+  allowLocalhost?: boolean;
+  onCheckComplete?: (results: HealthCheckResult[]) => void;
+}
+
+export interface WatchdogScheduler {
+  start(): Promise<void>;
+  stop(): void;
+  refreshSchedule(): Promise<void>;
+  runCheckNow(slugOrId?: string): Promise<HealthCheckResult[]>;
+  checkSite(site: SiteBlueprint): Promise<HealthCheckResult>;
+  getWatchdogStatus(): Promise<WatchdogStatus>;
+}
+
+export function createWatchdogScheduler(options: WatchdogSchedulerOptions): WatchdogScheduler {
+  let timer: NodeJS.Timeout | undefined;
+  let running = false;
+  let enabled = false;
+  let intervalSeconds = 60;
+  let lastRunAt: string | undefined;
+  let nextRunAt: string | undefined;
+  let lastResults: HealthCheckResult[] = [];
+  let stopped = true;
+
+  function clearTimer(): void {
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    nextRunAt = undefined;
+  }
+
+  function scheduleNext(seconds: number): void {
+    clearTimer();
+    if (stopped || !enabled) return;
+    const ms = Math.max(5, seconds) * 1000;
+    nextRunAt = new Date(Date.now() + ms).toISOString();
+    timer = setTimeout(() => {
+      void (async () => {
+        try {
+          await runCheckNow();
+        } catch (err) {
+          console.error('[watchdog] scheduled check failed:', err);
+        } finally {
+          await refreshSchedule();
+        }
+      })();
+    }, ms);
+    timer.unref?.();
+  }
+
+  async function checkSite(site: SiteBlueprint): Promise<HealthCheckResult> {
+    const startedAt = Date.now();
+    const checkedAt = new Date().toISOString();
+    const toolResults: ToolHealthSummary[] = [];
+    let healedAny = false;
+    let currentSite = site;
+
+    for (const tool of site.tools) {
+      // Skip tools that require explicit user input with no default value during passive watchdog sweeps
+      const defaultParams: Record<string, unknown> = {};
+      let missingRequired = false;
+      for (const param of tool.params) {
+        if (param.defaultValue !== undefined) {
+          defaultParams[param.name] = param.defaultValue;
+        } else if (param.required) {
+          missingRequired = true;
+        }
+      }
+      if (missingRequired) {
+        continue;
+      }
+
+      try {
+        const result = await options.executeToolFn(currentSite, tool.name, defaultParams, {
+          autoHeal: true,
+          allowLocalhost: options.allowLocalhost ?? currentSite.allowLocalhost,
+        });
+        if (result.healed) {
+          healedAny = true;
+        }
+        toolResults.push({
+          toolName: tool.name,
+          ok: result.ok,
+          healed: result.healed,
+          itemCount: result.itemCount,
+          ...(result.error ? { error: result.error } : {}),
+          ...(result.healEvent ? { healEventId: result.healEvent.id } : {}),
+        });
+        // Refresh blueprint from store in case healing bumped its version
+        const refreshed = await options.store.getSite(currentSite.id);
+        if (refreshed) {
+          currentSite = refreshed;
+        }
+      } catch (err) {
+        toolResults.push({
+          toolName: tool.name,
+          ok: false,
+          healed: false,
+          itemCount: 0,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    const total = toolResults.length;
+    const passed = toolResults.filter((t) => t.ok).length;
+    let status: SiteStatus;
+    if (total === 0) {
+      status = currentSite.status === 'discovering' ? 'healthy' : currentSite.status;
+    } else if (passed === total) {
+      status = healedAny ? 'healed' : 'healthy';
+    } else if (passed > 0) {
+      status = 'degraded';
+    } else {
+      status = 'broken';
+    }
+
+    const firstError = toolResults.find((t) => !t.ok && t.error)?.error;
+    const updated = await options.store.updateSiteStatus(currentSite.id, {
+      status,
+      lastCheckedAt: checkedAt,
+      ...(healedAny ? { lastHealedAt: checkedAt } : {}),
+      ...(firstError ? { lastError: firstError } : { lastError: undefined }),
+    });
+
+    return {
+      siteId: currentSite.id,
+      siteName: currentSite.name,
+      status,
+      checkedAt,
+      durationMs: Date.now() - startedAt,
+      blueprintVersion: updated?.version ?? currentSite.version,
+      healedAny,
+      toolResults,
+    };
+  }
+
+  async function runCheckNow(slugOrId?: string): Promise<HealthCheckResult[]> {
+    if (running && !slugOrId) {
+      return lastResults;
+    }
+
+    running = true;
+    try {
+      const sites = slugOrId
+        ? (() => [] as SiteBlueprint[])()
+        : await options.store.listSites();
+
+      const targets = slugOrId
+        ? await (async () => {
+            const single = await options.store.getSite(slugOrId);
+            return single ? [single] : [];
+          })()
+        : sites;
+
+      const results: HealthCheckResult[] = [];
+      for (const site of targets) {
+        const res = await checkSite(site);
+        results.push(res);
+      }
+
+      lastRunAt = new Date().toISOString();
+      if (!slugOrId) {
+        lastResults = results;
+      } else if (results.length > 0) {
+        const updatedMap = new Map(lastResults.map((r) => [r.siteId, r]));
+        for (const r of results) {
+          updatedMap.set(r.siteId, r);
+        }
+        lastResults = Array.from(updatedMap.values());
+      }
+
+      options.onCheckComplete?.(results);
+      return results;
+    } finally {
+      running = false;
+    }
+  }
+
+  async function refreshSchedule(): Promise<void> {
+    const settings = await options.store.getSettings();
+    enabled = settings.watchdogEnabled;
+    intervalSeconds = settings.watchdogIntervalSeconds;
+    if (!stopped && enabled) {
+      scheduleNext(intervalSeconds);
+    } else {
+      clearTimer();
+    }
+  }
+
+  async function start(): Promise<void> {
+    stopped = false;
+    await refreshSchedule();
+  }
+
+  function stop(): void {
+    stopped = true;
+    clearTimer();
+  }
+
+  async function getWatchdogStatus(): Promise<WatchdogStatus> {
+    const settings = await options.store.getSettings();
+    return {
+      enabled: settings.watchdogEnabled,
+      running,
+      intervalSeconds: settings.watchdogIntervalSeconds,
+      ...(lastRunAt ? { lastRunAt } : {}),
+      ...(nextRunAt ? { nextRunAt } : {}),
+      lastResults,
+    };
+  }
+
+  return {
+    start,
+    stop,
+    refreshSchedule,
+    runCheckNow,
+    checkSite,
+    getWatchdogStatus,
+  };
+}

@@ -1,0 +1,519 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  History,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  XCircle,
+} from 'lucide-react';
+import type {
+  BlueprintRevision,
+  HealEvent,
+  HealTier,
+  SiteBlueprint,
+} from '../../shared/types';
+import { api } from '../api/client';
+import {
+  cn,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  formatDuration,
+  formatRelativeTime,
+  SectionHeader,
+  TierBadge,
+} from './ui';
+
+interface HealTimelineProps {
+  sites: SiteBlueprint[];
+  activeSite: SiteBlueprint | null;
+  onSiteUpdated: (site: SiteBlueprint) => void;
+  onToast: (tone: 'success' | 'error' | 'info' | 'warning', title: string, desc?: string) => void;
+}
+
+const SOURCE_LABELS: Record<BlueprintRevision['source'], string> = {
+  discovery: 'Discovery',
+  heal_tier1: 'Tier 1 Heal',
+  heal_tier2: 'Tier 2 Heal',
+  heal_tier3: 'Tier 3 Heal',
+  manual: 'Manual Edit',
+  rollback: 'Rollback',
+};
+
+export const HealTimeline: React.FC<HealTimelineProps> = ({
+  sites,
+  activeSite,
+  onSiteUpdated,
+  onToast,
+}) => {
+  const [filterSite, setFilterSite] = useState<string>('');
+  const [filterTier, setFilterTier] = useState<HealTier | ''>('');
+  const [filterOutcome, setFilterOutcome] = useState<HealEvent['status'] | ''>('');
+  const [events, setEvents] = useState<HealEvent[]>([]);
+  const [revisions, setRevisions] = useState<BlueprintRevision[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState(false);
+  const [loadingRevisions, setLoadingRevisions] = useState(false);
+  const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<BlueprintRevision | null>(null);
+  const [rollingBack, setRollingBack] = useState(false);
+
+  const loadEvents = useCallback(async () => {
+    setLoadingEvents(true);
+    setError(null);
+    try {
+      const data = await api.listHealEvents({
+        siteSlug: filterSite || undefined,
+        tier: filterTier || undefined,
+        outcome: filterOutcome || undefined,
+        limit: 100,
+      });
+      setEvents(data);
+      if (data.length > 0) {
+        setExpandedEvents((prev) => (prev.size === 0 ? new Set([data[0].id]) : prev));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load self-heal events');
+    } finally {
+      setLoadingEvents(false);
+    }
+  }, [filterSite, filterTier, filterOutcome]);
+
+  const loadRevisions = useCallback(async () => {
+    if (!activeSite) {
+      setRevisions([]);
+      return;
+    }
+    setLoadingRevisions(true);
+    try {
+      const data = await api.listRevisions(activeSite.slug);
+      setRevisions(data.sort((a, b) => b.version - a.version));
+    } catch {
+      setRevisions([]);
+    } finally {
+      setLoadingRevisions(false);
+    }
+  }, [activeSite]);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  useEffect(() => {
+    void loadRevisions();
+  }, [loadRevisions, activeSite?.version]);
+
+  const toggleEvent = (id: string) => {
+    setExpandedEvents((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleRollback = async () => {
+    if (!activeSite || !rollbackTarget) return;
+    setRollingBack(true);
+    setError(null);
+    try {
+      const updated = await api.rollbackRevision(
+        activeSite.slug,
+        rollbackTarget.version,
+        `Rolled back to v${rollbackTarget.version} via Studio UI`,
+      );
+      onSiteUpdated(updated);
+      setRollbackTarget(null);
+      onToast(
+        'success',
+        `Rolled back to v${rollbackTarget.version}`,
+        `Active blueprint is now v${updated.version}.`,
+      );
+      await Promise.all([loadRevisions(), loadEvents()]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rollback failed');
+    } finally {
+      setRollingBack(false);
+    }
+  };
+
+  const siteLookup = new Map(sites.map((s) => [s.id, s]));
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Self-Heal Log & Revisions"
+        subtitle="Audit every automatic selector repair, side-by-side diff, failed attempt, and blueprint rollback."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              void loadEvents();
+              void loadRevisions();
+            }}
+            disabled={loadingEvents}
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', loadingEvents && 'animate-spin')} />
+            Refresh
+          </button>
+        }
+      />
+
+      {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Main Event Timeline */}
+        <div className="space-y-4 xl:col-span-8">
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-3">
+            <select
+              aria-label="Filter by site"
+              value={filterSite}
+              onChange={(e) => setFilterSite(e.target.value)}
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="">All Sites</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.slug}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by tier"
+              value={filterTier}
+              onChange={(e) =>
+                setFilterTier(e.target.value ? (Number(e.target.value) as HealTier) : '')
+              }
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="">All Tiers</option>
+              <option value="1">Tier 1 Fallback</option>
+              <option value="2">Tier 2 Deterministic</option>
+              <option value="3">Tier 3 LLM</option>
+            </select>
+
+            <select
+              aria-label="Filter by outcome"
+              value={filterOutcome}
+              onChange={(e) => setFilterOutcome(e.target.value as HealEvent['status'] | '')}
+              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="">All Outcomes</option>
+              <option value="healed">Healed</option>
+              <option value="failed">Failed</option>
+              <option value="transient_error">Transient Error</option>
+            </select>
+
+            <span className="ml-auto font-mono text-[11px] text-zinc-500">
+              {events.length} {events.length === 1 ? 'event' : 'events'}
+            </span>
+          </div>
+
+          {loadingEvents && events.length === 0 ? (
+            <div className="flex items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/40 py-14 text-xs text-zinc-400">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading self-heal events…
+            </div>
+          ) : events.length === 0 ? (
+            <EmptyState
+              icon={<Activity className="h-5 w-5" />}
+              title="No self-healing events yet"
+              description="Open the Drift Lab, mutate a site from v1 to v2 or v3, and run a tool to see live Tier 1–3 selector repair diffs recorded here."
+            />
+          ) : (
+            <div className="space-y-3">
+              {events.map((ev) => {
+                const expanded = expandedEvents.has(ev.id);
+                const site = siteLookup.get(ev.siteId);
+                const statusIcon =
+                  ev.status === 'healed' ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  ) : ev.status === 'transient_error' ? (
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                  ) : (
+                    <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                  );
+                const confidencePct = Math.round(Math.max(0, Math.min(1, ev.confidence)) * 100);
+
+                return (
+                  <div
+                    key={ev.id}
+                    className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/55"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleEvent(ev.id)}
+                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-zinc-900/80"
+                    >
+                      <div className="mt-0.5">{statusIcon}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-zinc-100">
+                            {ev.toolName}
+                          </span>
+                          {site && (
+                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                              {site.name}
+                            </span>
+                          )}
+                          {ev.winningTier && <TierBadge tier={ev.winningTier} short />}
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono text-[10px] uppercase',
+                              ev.status === 'healed'
+                                ? 'bg-emerald-500/10 text-emerald-300'
+                                : ev.status === 'transient_error'
+                                  ? 'bg-amber-500/10 text-amber-300'
+                                  : 'bg-rose-500/10 text-rose-300',
+                            )}
+                          >
+                            {ev.status.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-400">{ev.triggerReason}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+                          <span className="inline-flex items-center gap-1 font-mono">
+                            <Clock className="h-3 w-3" /> {formatRelativeTime(ev.timestamp)}
+                          </span>
+                          <span className="font-mono">{formatDuration(ev.durationMs)}</span>
+                          <span className="font-mono">
+                            v{ev.fromVersion}
+                            {ev.toVersion ? ` → v${ev.toVersion}` : ''}
+                          </span>
+                          {/* Confidence Meter */}
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>conf</span>
+                            <span className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
+                              <span
+                                className={cn(
+                                  'block h-full rounded-full',
+                                  confidencePct >= 75
+                                    ? 'bg-emerald-400'
+                                    : confidencePct >= 45
+                                      ? 'bg-amber-400'
+                                      : 'bg-rose-400',
+                                )}
+                                style={{ width: `${confidencePct}%` }}
+                              />
+                            </span>
+                            <span className="font-mono text-zinc-300">{confidencePct}%</span>
+                          </span>
+                        </div>
+                      </div>
+                      {expanded ? (
+                        <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-zinc-500" />
+                      ) : (
+                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-500" />
+                      )}
+                    </button>
+
+                    {expanded && (
+                      <div className="space-y-4 border-t border-zinc-800/80 bg-zinc-950/60 p-4">
+                        {/* Side-by-side Selector Diffs */}
+                        {ev.diffs.length > 0 && (
+                          <div>
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                              Selector Diffs ({ev.diffs.length})
+                            </div>
+                            <div className="space-y-2">
+                              {ev.diffs.map((d, idx) => (
+                                <div
+                                  key={idx}
+                                  className="rounded-lg border border-zinc-800 bg-zinc-950 p-2.5"
+                                >
+                                  <div className="mb-1.5 flex items-center justify-between text-[10px] text-zinc-400">
+                                    <span className="font-mono font-medium uppercase">
+                                      {d.target === 'container'
+                                        ? 'Container'
+                                        : `Field: ${d.fieldName}`}
+                                    </span>
+                                    {d.beforeStrategy && d.afterStrategy && (
+                                      <span className="font-mono text-zinc-500">
+                                        {d.beforeStrategy} → {d.afterStrategy}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-1.5 font-mono text-[11px] md:grid-cols-2">
+                                    <div className="diff-line-del overflow-x-auto rounded px-2 py-1">
+                                      - {d.before || '(empty)'}
+                                    </div>
+                                    <div className="diff-line-add overflow-x-auto rounded px-2 py-1">
+                                      + {d.after}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Validation Summary */}
+                        {ev.validationSummary && (
+                          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                              Validation Summary
+                            </div>
+                            <div className="flex flex-wrap gap-4 font-mono text-xs text-zinc-300">
+                              <span>items: {ev.validationSummary.itemCount}</span>
+                              <span>
+                                required: {Math.round(ev.validationSummary.requiredCoverage * 100)}%
+                              </span>
+                              <span>
+                                type acc: {Math.round(ev.validationSummary.typeAccuracy * 100)}%
+                              </span>
+                              <span>kind: {ev.validationSummary.failureKind}</span>
+                            </div>
+                            {ev.validationSummary.issues.length > 0 && (
+                              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-rose-300/90">
+                                {ev.validationSummary.issues.map((issue, idx) => (
+                                  <li key={idx}>{issue}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Attempt Waterfall */}
+                        {ev.attempts.length > 0 && (
+                          <div>
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                              Tier Attempts
+                            </div>
+                            <div className="space-y-1.5">
+                              {ev.attempts.map((a, idx) => (
+                                <div
+                                  key={idx}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-xs"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <TierBadge tier={a.tier} short />
+                                    <span className="font-mono text-[11px] text-zinc-200">
+                                      {a.strategyName}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        'text-[11px] font-medium',
+                                        a.succeeded ? 'text-emerald-400' : 'text-rose-400',
+                                      )}
+                                    >
+                                      {a.succeeded ? 'succeeded' : 'rejected'}
+                                    </span>
+                                  </div>
+                                  <div className="font-mono text-[10px] text-zinc-500">
+                                    {Math.round(a.confidence * 100)}% · {formatDuration(a.durationMs)}
+                                  </div>
+                                  <div className="w-full text-[11px] text-zinc-400">{a.reason}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Blueprint Revision History Panel */}
+        <div className="xl:col-span-4">
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+                  Revision History
+                </h2>
+              </div>
+              {activeSite && (
+                <span className="font-mono text-[10px] text-zinc-400">/{activeSite.slug}</span>
+              )}
+            </div>
+
+            {!activeSite ? (
+              <p className="text-xs text-zinc-500">
+                Select a site in the sidebar to inspect and roll back its blueprint revisions.
+              </p>
+            ) : loadingRevisions && revisions.length === 0 ? (
+              <div className="flex items-center py-6 text-xs text-zinc-400">
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Loading revisions…
+              </div>
+            ) : revisions.length === 0 ? (
+              <p className="text-xs text-zinc-500">No revisions recorded yet.</p>
+            ) : (
+              <div className="relative space-y-2.5 before:absolute before:bottom-3 before:left-[11px] before:top-3 before:w-px before:bg-zinc-800">
+                {revisions.map((rev) => {
+                  const isCurrent = rev.version === activeSite.version;
+                  return (
+                    <div key={rev.id} className="relative pl-7">
+                      <span
+                        className={cn(
+                          'absolute left-1.5 top-2 h-2.5 w-2.5 rounded-full border-2 border-zinc-950',
+                          isCurrent ? 'bg-emerald-400' : 'bg-zinc-600',
+                        )}
+                      />
+                      <div
+                        className={cn(
+                          'rounded-lg border p-3',
+                          isCurrent
+                            ? 'border-emerald-500/30 bg-emerald-500/5'
+                            : 'border-zinc-800 bg-zinc-950/60',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-xs font-semibold text-zinc-100">
+                              v{rev.version}
+                            </span>
+                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                              {SOURCE_LABELS[rev.source] ?? rev.source}
+                            </span>
+                          </div>
+                          {isCurrent ? (
+                            <span className="text-[10px] font-medium text-emerald-400">Active</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setRollbackTarget(rev)}
+                              className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-200"
+                            >
+                              <RotateCcw className="h-2.5 w-2.5" /> Rollback
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-snug text-zinc-400">{rev.reason}</p>
+                        <div className="mt-1.5 font-mono text-[10px] text-zinc-500">
+                          {formatRelativeTime(rev.createdAt)} · {rev.blueprint.tools.length} tools
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(rollbackTarget)}
+        title={`Rollback to v${rollbackTarget?.version}`}
+        description={`Restore ${activeSite?.name}'s blueprint to revision v${rollbackTarget?.version} (${rollbackTarget?.reason}). A new revision snapshot will be created so history remains immutable.`}
+        confirmLabel="Rollback Blueprint"
+        busy={rollingBack}
+        onConfirm={() => void handleRollback()}
+        onCancel={() => setRollbackTarget(null)}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,633 @@
+import crypto from 'node:crypto';
+import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
+import type {
+  ExecutionResult,
+  HealEvent,
+  SiteBlueprint,
+  ToolSpec,
+} from '../../shared/types.js';
+import {
+  labVersionSchema,
+  siteBlueprintSchema,
+  toolSpecSchema,
+  updateSettingsRequestSchema,
+  updateToolRecipeRequestSchema,
+} from '../../shared/schemas.js';
+import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
+import { UnsafeUrlError } from '../discovery/fetcher.js';
+import type { DriftLabController, LabSite } from '../lab/driftLabRouter.js';
+import { buildMcpClientConfigs, type McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import { generateOpenApiSpec } from '../openapi/generator.js';
+import type { BlueprintStore } from '../store/blueprintStore.js';
+import type { WatchdogScheduler } from '../watchdog/scheduler.js';
+
+export type DiscoverSiteFn = (options: DiscoverSiteOptions) => Promise<SiteBlueprint>;
+
+export interface ApiRouterDeps {
+  store: BlueprintStore;
+  discoverSiteFn: DiscoverSiteFn;
+  executeToolFn: McpToolExecutor;
+  driftLab: DriftLabController;
+  watchdog: WatchdogScheduler;
+  baseUrl?: string;
+}
+
+const discoverBodySchema = z.object({
+  url: z.string().url(),
+  name: z.string().min(1).max(120).optional(),
+  slug: z
+    .string()
+    .min(2)
+    .max(64)
+    .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens')
+    .optional(),
+  allowLocalhost: z.boolean().optional(),
+  headers: z.record(z.string()).optional(),
+  useHeadless: z.boolean().optional(),
+  renderJs: z.boolean().optional(),
+});
+
+const patchSiteSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  description: z.string().max(1000).optional(),
+  allowLocalhost: z.boolean().optional(),
+  headers: z.record(z.string()).optional(),
+  status: z.enum(['healthy', 'healed', 'degraded', 'broken', 'discovering']).optional(),
+});
+
+const invokeBodySchema = z.object({
+  params: z.record(z.unknown()).optional(),
+  autoHeal: z.boolean().optional(),
+  skipHealing: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+  allowLocalhost: z.boolean().optional(),
+});
+
+const setLabStateBodySchema = z.object({
+  site: z.enum(['shop', 'jobs']),
+  version: labVersionSchema,
+});
+
+function resolveBaseUrl(req: Request, fallback?: string): string {
+  if (fallback) return fallback.replace(/\/+$/, '');
+  const proto = req.protocol || 'http';
+  const host = req.get('host') || '127.0.0.1:4321';
+  return `${proto}://${host}`;
+}
+
+function isMaskedPlaceholder(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed === '***' || trimmed.includes('***') || trimmed.includes('•••');
+}
+
+function parseQueryParamsForTool(
+  query: Request['query'],
+  tool?: ToolSpec,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(query)) {
+    if (raw === undefined) continue;
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (typeof value !== 'string') {
+      out[key] = value;
+      continue;
+    }
+    const spec = tool?.params.find((p) => p.name === key);
+    if (spec?.type === 'number') {
+      const n = Number(value);
+      out[key] = Number.isFinite(n) ? n : value;
+    } else if (spec?.type === 'boolean') {
+      out[key] = value === 'true' || value === '1';
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function isLocalLabTarget(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const isLoopback =
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '::1' ||
+      parsed.hostname === '[::1]';
+    return isLoopback && parsed.pathname.startsWith('/lab/');
+  } catch {
+    return false;
+  }
+}
+
+async function handleToolInvocation(
+  req: Request,
+  res: Response,
+  deps: ApiRouterDeps,
+  options: { fromV1Alias?: boolean } = {},
+): Promise<void> {
+  const { slug, toolName } = req.params;
+  const site = await deps.store.getSite(slug);
+  if (!site) {
+    res.status(404).json({ ok: false, error: `Site "${slug}" not found.`, errorKind: 'not_found' });
+    return;
+  }
+
+  const tool = site.tools.find((t) => t.name === toolName);
+  if (!tool) {
+    res.status(404).json({
+      ok: false,
+      error: `Tool "${toolName}" not found on site "${site.slug}".`,
+      errorKind: 'not_found',
+    });
+    return;
+  }
+
+  let params: Record<string, unknown> = {};
+  let autoHeal = true;
+  let allowLocalhostOverride: boolean | undefined;
+
+  if (req.method === 'GET') {
+    params = parseQueryParamsForTool(req.query, tool);
+    if (req.query.skipHealing === 'true' || req.query.autoHeal === 'false' || req.query.dryRun === 'true') {
+      autoHeal = false;
+    }
+  } else {
+    if (options.fromV1Alias) {
+      params = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    } else {
+      const parsed = invokeBodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: 'Invalid invocation payload', details: parsed.error.flatten() });
+        return;
+      }
+      params = parsed.data.params ?? {};
+      if (parsed.data.skipHealing === true || parsed.data.dryRun === true) {
+        autoHeal = false;
+      } else if (parsed.data.autoHeal !== undefined) {
+        autoHeal = parsed.data.autoHeal;
+      }
+      allowLocalhostOverride = parsed.data.allowLocalhost;
+    }
+  }
+
+  const settings = await deps.store.getSettings();
+  const effectiveAllowLocalhost =
+    allowLocalhostOverride ??
+    site.allowLocalhost ??
+    (settings.allowLocalhost && isLocalLabTarget(site.url) ? true : undefined);
+
+  try {
+    const result: ExecutionResult = await deps.executeToolFn(site, tool.name, params, {
+      autoHeal,
+      allowLocalhost: effectiveAllowLocalhost,
+    });
+
+    const statusCode = result.ok
+      ? 200
+      : result.errorKind === 'invalid_input'
+        ? 400
+        : result.errorKind === 'not_found'
+          ? 404
+          : 502;
+
+    res.status(statusCode).json(result);
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) {
+      res.status(403).json({ ok: false, error: err.message, errorKind: 'invalid_input' });
+      return;
+    }
+    res.status(502).json({
+      ok: false,
+      siteId: site.id,
+      toolName: tool.name,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+export function createApiRouter(deps: ApiRouterDeps): Router {
+  const router = Router();
+
+  // ---- Sites CRUD & Discovery ----
+
+  router.get('/sites', async (_req: Request, res: Response) => {
+    const sites = await deps.store.listSites();
+    res.json({ sites });
+  });
+
+  router.post('/sites', async (req: Request, res: Response) => {
+    const parsed = siteBlueprintSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid SiteBlueprint payload', details: parsed.error.flatten() });
+      return;
+    }
+    const existing = await deps.store.getSite(parsed.data.slug);
+    if (existing) {
+      res.status(409).json({ error: `Site with slug "${parsed.data.slug}" already exists.` });
+      return;
+    }
+    const saved = await deps.store.saveSite(parsed.data, {
+      reason: 'Manual blueprint creation',
+      source: 'manual',
+    });
+    res.status(201).json({ site: saved });
+  });
+
+  router.post('/sites/discover', async (req: Request, res: Response) => {
+    const parsed = discoverBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid discovery request', details: parsed.error.flatten() });
+      return;
+    }
+
+    const settings = await deps.store.getSettings();
+    const allowLocalhost =
+      parsed.data.allowLocalhost ??
+      (isLocalLabTarget(parsed.data.url) ? true : settings.allowLocalhost);
+
+    try {
+      const discovered = await deps.discoverSiteFn({
+        url: parsed.data.url,
+        name: parsed.data.name,
+        headers: parsed.data.headers,
+        allowLocalhost,
+        useHeadless: parsed.data.useHeadless ?? parsed.data.renderJs,
+        timeoutMs: settings.defaultTimeoutMs,
+        maxRetries: settings.maxRetries,
+      });
+
+      if (parsed.data.slug) {
+        const collision = await deps.store.getSite(parsed.data.slug);
+        discovered.slug = collision
+          ? `${parsed.data.slug}-${crypto.randomUUID().slice(0, 4)}`
+          : parsed.data.slug;
+      }
+
+      const saved = await deps.store.saveSite(discovered, {
+        reason: `Initial discovery from ${parsed.data.url}`,
+        source: 'discovery',
+      });
+      res.status(201).json({ site: saved });
+    } catch (err) {
+      if (err instanceof UnsafeUrlError) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Discovery failed',
+      });
+    }
+  });
+
+  router.get('/sites/:slug', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    res.json({ site });
+  });
+
+  router.patch('/sites/:slug', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const parsed = patchSiteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid site update payload', details: parsed.error.flatten() });
+      return;
+    }
+    const updated: SiteBlueprint = {
+      ...site,
+      ...parsed.data,
+      version: site.version + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await deps.store.saveSite(updated, {
+      reason: 'Site metadata updated',
+      source: 'manual',
+    });
+    res.json({ site: saved });
+  });
+
+  router.delete('/sites/:slug', async (req: Request, res: Response) => {
+    const deleted = await deps.store.deleteSite(req.params.slug);
+    if (!deleted) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    res.json({ ok: true, deleted: req.params.slug });
+  });
+
+  // ---- Tools Management & Invocation ----
+
+  router.post('/sites/:slug/tools', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+
+    let tool: ToolSpec;
+    let reason: string | undefined;
+
+    const wrapped = updateToolRecipeRequestSchema.safeParse(req.body);
+    if (wrapped.success) {
+      tool = wrapped.data.tool;
+      reason = wrapped.data.reason;
+    } else {
+      const direct = toolSpecSchema.safeParse(req.body);
+      if (!direct.success) {
+        res.status(400).json({
+          error: 'Invalid ToolSpec payload',
+          details: direct.error.flatten(),
+        });
+        return;
+      }
+      tool = direct.data;
+    }
+
+    const nextTools = [...site.tools];
+    const existingIdx = nextTools.findIndex((t) => t.name === tool.name || t.id === tool.id);
+    if (existingIdx >= 0) {
+      nextTools[existingIdx] = tool;
+    } else {
+      nextTools.push(tool);
+    }
+
+    const updated: SiteBlueprint = {
+      ...site,
+      tools: nextTools,
+      version: site.version + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await deps.store.saveSite(updated, {
+      reason:
+        reason ??
+        (existingIdx >= 0 ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`),
+      source: 'manual',
+    });
+    res.status(existingIdx >= 0 ? 200 : 201).json({ site: saved, tool });
+  });
+
+  router.delete('/sites/:slug/tools/:toolName', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const { toolName } = req.params;
+    const nextTools = site.tools.filter((t) => t.name !== toolName);
+    if (nextTools.length === site.tools.length) {
+      res.status(404).json({ error: `Tool "${toolName}" not found on site "${site.slug}".` });
+      return;
+    }
+    const updated: SiteBlueprint = {
+      ...site,
+      tools: nextTools,
+      version: site.version + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await deps.store.saveSite(updated, {
+      reason: `Deleted tool "${toolName}"`,
+      source: 'manual',
+    });
+    res.json({ ok: true, deleted: toolName, site: saved });
+  });
+
+  router.get('/sites/:slug/tools/:toolName/invoke', (req: Request, res: Response) => {
+    void handleToolInvocation(req, res, deps);
+  });
+
+  router.post('/sites/:slug/tools/:toolName/invoke', (req: Request, res: Response) => {
+    void handleToolInvocation(req, res, deps);
+  });
+
+  // ---- Health Check ----
+
+  router.post('/sites/:slug/check', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const result = await deps.watchdog.checkSite(site);
+    res.json(result);
+  });
+
+  // ---- Revisions & Rollback ----
+
+  router.get('/sites/:slug/revisions', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const revisions = await deps.store.listRevisions(site.id);
+    res.json({ revisions });
+  });
+
+  router.get('/sites/:slug/revisions/:version', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const version = Number.parseInt(req.params.version, 10);
+    if (!Number.isFinite(version) || version <= 0) {
+      res.status(400).json({ error: 'Invalid revision version number.' });
+      return;
+    }
+    const revision = await deps.store.getRevision(site.id, version);
+    if (!revision) {
+      res.status(404).json({ error: `Revision v${version} not found for "${site.slug}".` });
+      return;
+    }
+    res.json({ revision });
+  });
+
+  router.post('/sites/:slug/revisions/:version/rollback', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const version = Number.parseInt(req.params.version, 10);
+    if (!Number.isFinite(version) || version <= 0) {
+      res.status(400).json({ error: 'Invalid revision version number.' });
+      return;
+    }
+    const reason =
+      req.body && typeof req.body.reason === 'string' ? req.body.reason : undefined;
+    const result = await deps.store.rollbackSite(site.id, version, reason);
+    if (!result) {
+      res.status(404).json({ error: `Revision v${version} not found for "${site.slug}".` });
+      return;
+    }
+    res.json({ site: result.blueprint, revision: result.revision });
+  });
+
+  // ---- OpenAPI 3.1 & MCP Client Configs ----
+
+  router.get('/sites/:slug/openapi.json', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(req, deps.baseUrl);
+    res.json(generateOpenApiSpec(site, baseUrl));
+  });
+
+  router.get('/sites/:slug/mcp-config', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const baseUrl = resolveBaseUrl(req, deps.baseUrl);
+    res.json(buildMcpClientConfigs(site.slug, baseUrl));
+  });
+
+  // ---- Heal Events ----
+
+  router.get('/heal-events', async (req: Request, res: Response) => {
+    const siteSlug = typeof req.query.siteSlug === 'string' ? req.query.siteSlug : undefined;
+    const siteIdQuery = typeof req.query.siteId === 'string' ? req.query.siteId : undefined;
+    const toolName = typeof req.query.toolName === 'string' ? req.query.toolName : undefined;
+    const outcome =
+      typeof req.query.outcome === 'string'
+        ? req.query.outcome
+        : typeof req.query.status === 'string'
+          ? req.query.status
+          : undefined;
+    const tierParam = typeof req.query.tier === 'string' ? Number.parseInt(req.query.tier, 10) : undefined;
+    const limitParam = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : undefined;
+
+    let resolvedSiteId = siteIdQuery;
+    if (siteSlug && !resolvedSiteId) {
+      const site = await deps.store.getSite(siteSlug);
+      if (!site) {
+        res.json({ events: [] });
+        return;
+      }
+      resolvedSiteId = site.id;
+    }
+
+    const validStatus: HealEvent['status'] | undefined =
+      outcome === 'healed' || outcome === 'failed' || outcome === 'transient_error'
+        ? outcome
+        : undefined;
+
+    let events = await deps.store.listHealEvents({
+      siteId: resolvedSiteId,
+      toolName,
+      status: validStatus,
+    });
+
+    if (tierParam && (tierParam === 1 || tierParam === 2 || tierParam === 3)) {
+      events = events.filter((e) => e.winningTier === tierParam);
+    }
+
+    if (limitParam !== undefined && Number.isFinite(limitParam) && limitParam >= 0) {
+      events = events.slice(0, limitParam);
+    }
+
+    res.json({ events });
+  });
+
+  // ---- Settings (API keys always masked) ----
+
+  router.get('/settings', async (_req: Request, res: Response) => {
+    const publicSettings = await deps.store.getPublicSettings();
+    res.json(publicSettings);
+  });
+
+  router.put('/settings', async (req: Request, res: Response) => {
+    const parsed = updateSettingsRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid settings payload', details: parsed.error.flatten() });
+      return;
+    }
+
+    const patch = { ...parsed.data };
+    if (patch.llm && 'apiKey' in patch.llm) {
+      const rawKey = patch.llm.apiKey;
+      // Never overwrite a stored secret with a masked placeholder sent back by the UI
+      if (typeof rawKey === 'string' && isMaskedPlaceholder(rawKey)) {
+        const { apiKey: _ignored, ...restLlm } = patch.llm;
+        patch.llm = restLlm;
+      }
+    }
+
+    await deps.store.updateSettings(patch);
+    await deps.watchdog.refreshSchedule();
+    const publicSettings = await deps.store.getPublicSettings();
+    res.json(publicSettings);
+  });
+
+  // ---- Drift Lab Control ----
+
+  router.get('/lab/state', (_req: Request, res: Response) => {
+    res.json(deps.driftLab.getLabState());
+  });
+
+  router.post('/lab/state', (req: Request, res: Response) => {
+    const parsed = setLabStateBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid lab state payload', details: parsed.error.flatten() });
+      return;
+    }
+    const state = deps.driftLab.setLabVersion(parsed.data.site, parsed.data.version);
+    res.json({
+      site: parsed.data.site,
+      version: parsed.data.version,
+      state,
+      all: deps.driftLab.getLabState(),
+    });
+  });
+
+  router.get('/lab/preview/:site/:version', (req: Request, res: Response) => {
+    const site = req.params.site;
+    if (site !== 'shop' && site !== 'jobs') {
+      res.status(404).json({ error: `Unknown Drift Lab site "${site}". Use "shop" or "jobs".` });
+      return;
+    }
+    const versionParsed = labVersionSchema.safeParse(req.params.version);
+    if (!versionParsed.success) {
+      res.status(400).json({ error: `Invalid version "${req.params.version}". Use v1, v2, v3, or v4.` });
+      return;
+    }
+    const html = deps.driftLab.getLabRawHtml(site as LabSite, versionParsed.data);
+    res.type('html').send(html);
+  });
+
+  // ---- Watchdog Control ----
+
+  router.get('/watchdog/status', async (_req: Request, res: Response) => {
+    const status = await deps.watchdog.getWatchdogStatus();
+    res.json(status);
+  });
+
+  router.post('/watchdog/run', async (req: Request, res: Response) => {
+    const slug = req.body && typeof req.body.slug === 'string' ? req.body.slug : undefined;
+    const results = await deps.watchdog.runCheckNow(slug);
+    res.json({ results });
+  });
+
+  return router;
+}
+
+export function createV1RestRouter(deps: ApiRouterDeps): Router {
+  const router = Router();
+  router.get('/:slug/:toolName', (req: Request, res: Response) => {
+    void handleToolInvocation(req, res, deps, { fromV1Alias: true });
+  });
+  router.post('/:slug/:toolName', (req: Request, res: Response) => {
+    void handleToolInvocation(req, res, deps, { fromV1Alias: true });
+  });
+  return router;
+}
