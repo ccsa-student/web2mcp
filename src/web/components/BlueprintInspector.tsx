@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -12,8 +13,10 @@ import {
   Radio,
   RefreshCw,
   Save,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import type {
   ExtractionStrategy,
@@ -82,6 +85,8 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [savingMeta, setSavingMeta] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [promotingUrl, setPromotingUrl] = useState<string | null>(null);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
 
   const [toolToDelete, setToolToDelete] = useState<string | null>(null);
   const [confirmDeleteSite, setConfirmDeleteSite] = useState(false);
@@ -104,6 +109,8 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     setExpandedTools(new Set(site.tools.slice(0, 2).map((t) => t.id)));
     setToolUrlTemplate(site.url);
     setError(null);
+    setPromoteError(null);
+    setPromotingUrl(null);
   }, [site?.slug]);
 
   if (!site) {
@@ -151,6 +158,32 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       setError(err instanceof Error ? err.message : 'Failed to update site metadata');
     } finally {
       setSavingMeta(false);
+    }
+  };
+
+  const handlePromoteApi = async (apiUrl: string) => {
+    setPromotingUrl(apiUrl);
+    setPromoteError(null);
+    try {
+      const updated = await api.promoteCapturedApi(site.slug, { apiUrl });
+      onSiteUpdated(updated);
+      const promotedTool = updated.tools.find(
+        (t) => t.sourceMode === 'json_api' && t.urlTemplate === apiUrl,
+      );
+      if (promotedTool) {
+        setExpandedTools((prev) => new Set([...prev, promotedTool.id]));
+      }
+      onToast(
+        'success',
+        promotedTool ? `Promoted "${promotedTool.name}"` : 'Promoted to Direct API Tool',
+        apiUrl,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to promote captured API';
+      setPromoteError(msg);
+      onToast('error', 'Promotion failed', msg);
+    } finally {
+      setPromotingUrl(null);
     }
   };
 
@@ -455,53 +488,123 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               {site.capturedApis.length} {site.capturedApis.length === 1 ? 'endpoint' : 'endpoints'}
             </span>
           </div>
+          {promoteError && (
+            <div className="mb-3">
+              <ErrorBanner
+                title="Promotion failed"
+                message={promoteError}
+                onDismiss={() => setPromoteError(null)}
+              />
+            </div>
+          )}
           <div className="space-y-2">
-            {site.capturedApis.map((endpoint, idx) => (
-              <div
-                key={`${endpoint.method}-${endpoint.url}-${idx}`}
-                className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-300">
-                    {endpoint.method}
-                  </span>
-                  <span
-                    className={cn(
-                      'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
-                      endpoint.statusCode >= 200 && endpoint.statusCode < 300
-                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                        : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
-                    )}
-                  >
-                    {endpoint.statusCode}
-                  </span>
-                  {endpoint.itemCountHint !== undefined && (
-                    <span className="rounded border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
-                      {endpoint.itemCountHint} {endpoint.itemCountHint === 1 ? 'item' : 'items'}
-                    </span>
-                  )}
-                  <span className="font-mono text-[10px] text-zinc-500">
-                    {endpoint.contentType.split(';')[0]}
-                  </span>
-                </div>
-                <div className="mt-1.5 break-all font-mono text-xs text-zinc-200">
-                  {endpoint.url}
-                </div>
-                {endpoint.sampleKeys && endpoint.sampleKeys.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1">
-                    <span className="mr-1 text-[10px] text-zinc-500">keys:</span>
-                    {endpoint.sampleKeys.slice(0, 12).map((key) => (
-                      <span
-                        key={key}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90"
+            {site.capturedApis.map((endpoint, idx) => {
+              const isVerified = endpoint.directHttpVerified === true;
+              const needsSession =
+                endpoint.directHttpVerified === false &&
+                (endpoint.directHttpStatus === 401 || endpoint.directHttpStatus === 403);
+              const isPromoted = site.tools.some(
+                (t) => t.sourceMode === 'json_api' && t.urlTemplate === endpoint.url,
+              );
+              const isPromoting = promotingUrl === endpoint.url;
+
+              return (
+                <div
+                  key={`${endpoint.method}-${endpoint.url}-${idx}`}
+                  className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3"
+                >
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-300">
+                          {endpoint.method}
+                        </span>
+                        <span
+                          className={cn(
+                            'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+                            endpoint.statusCode >= 200 && endpoint.statusCode < 300
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+                          )}
+                        >
+                          {endpoint.statusCode}
+                        </span>
+                        {isVerified ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            Direct HTTP Verified
+                          </span>
+                        ) : needsSession ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                            <ShieldAlert className="h-3 w-3 shrink-0" />
+                            Needs Browser Session
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                            Unverified
+                          </span>
+                        )}
+                        {endpoint.itemCountHint !== undefined && (
+                          <span className="rounded border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+                            {endpoint.itemCountHint} {endpoint.itemCountHint === 1 ? 'item' : 'items'}
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] text-zinc-500">
+                          {endpoint.contentType.split(';')[0]}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 font-mono text-xs text-zinc-200 [overflow-wrap:anywhere]">
+                        {endpoint.url}
+                      </div>
+                      {endpoint.directHttpReason && !isVerified && (
+                        <div className="mt-1 text-[11px] text-zinc-500 [overflow-wrap:anywhere]">
+                          {endpoint.directHttpReason}
+                        </div>
+                      )}
+                      {endpoint.sampleKeys && endpoint.sampleKeys.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1">
+                          <span className="mr-1 text-[10px] text-zinc-500">keys:</span>
+                          {endpoint.sampleKeys.slice(0, 12).map((key) => (
+                            <span
+                              key={key}
+                              className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90"
+                            >
+                              {key}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="shrink-0">
+                      <button
+                        type="button"
+                        disabled={isPromoted || promotingUrl !== null}
+                        onClick={() => void handlePromoteApi(endpoint.url)}
+                        className={cn(
+                          'inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition sm:w-auto',
+                          isPromoted
+                            ? 'cursor-not-allowed border-emerald-500/25 bg-emerald-500/10 text-emerald-300/90 opacity-80'
+                            : 'border-cyan-500/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50',
+                        )}
                       >
-                        {key}
-                      </span>
-                    ))}
+                        {isPromoting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : isPromoted ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : (
+                          <Zap className="h-3.5 w-3.5" />
+                        )}
+                        {isPromoted
+                          ? 'Promoted'
+                          : isPromoting
+                            ? 'Promoting…'
+                            : 'Promote to Direct API Tool'}
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -529,6 +632,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     <span className="max-w-full truncate font-mono text-sm font-semibold text-zinc-100">
                       {tool.name}
                     </span>
+                    {tool.sourceMode === 'json_api' && (
+                      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                        <Zap className="h-2.5 w-2.5 shrink-0" />
+                        Direct JSON API
+                      </span>
+                    )}
                     <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
                       {tool.kind}
                     </span>
@@ -565,13 +674,15 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     </div>
                     <div className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                        Container Selector
+                        {tool.sourceMode === 'json_api' ? 'Items JSON Path' : 'Container Selector'}
                       </div>
-                      <div className="mt-1 break-all font-mono text-xs text-emerald-300">
-                        {tool.containerSelector || '(document root)'}
+                      <div className="mt-1 font-mono text-xs text-emerald-300 [overflow-wrap:anywhere]">
+                        {tool.sourceMode === 'json_api'
+                          ? tool.itemsJsonPath || '(root array / object)'
+                          : tool.containerSelector || '(document root)'}
                       </div>
                       {tool.containerFallbackSelectors && tool.containerFallbackSelectors.length > 0 && (
-                        <div className="mt-1.5 break-all text-[10px] text-zinc-500">
+                        <div className="mt-1.5 text-[10px] text-zinc-500 [overflow-wrap:anywhere]">
                           Fallbacks:{' '}
                           <span className="font-mono text-zinc-400">
                             {tool.containerFallbackSelectors.join(', ')}
@@ -851,6 +962,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     <option value="css">css</option>
                     <option value="attribute">attribute</option>
                     <option value="jsonld">jsonld</option>
+                    <option value="json_api">json_api</option>
                     <option value="opengraph">opengraph</option>
                     <option value="hydration">hydration</option>
                   </select>

@@ -24,10 +24,17 @@ import { extractStructuredData } from '../discovery/structuredExtractor.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import {
   applyClientFilters,
+  extractJsonToolData,
   extractToolData,
   validateExtraction,
   type ExtractionOutput,
 } from './contractValidator.js';
+import {
+  runTier1JsonFallback,
+  runTier25EndpointRediscovery,
+  runTier2JsonHealer,
+  runTier3JsonLlmHealer,
+} from './jsonHealer.js';
 import { runTier1Fallback } from './tier1Fallback.js';
 import { runTier2Synthesizer } from './tier2Synthesizer.js';
 import { runTier3LlmHealer } from './tier3LlmHealer.js';
@@ -426,6 +433,590 @@ export async function healToolOnHtml(
   };
 }
 
+export interface HealJsonToolDirectOptions {
+  blueprint: SiteBlueprint;
+  tool: ToolSpec;
+  jsonPayload?: unknown;
+  url: string;
+  httpStatus?: number;
+  triggerReason: string;
+  store?: BlueprintStore;
+  allowLocalhost?: boolean;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  headlessAdapter?: FetchOptions['headlessAdapter'];
+  fetchImpl?: typeof fetch;
+  llmConfig?: LlmProviderConfig;
+  llmFetchImpl?: typeof fetch;
+}
+
+export interface HealJsonToolDirectResult extends HealToolDirectResult {
+  rediscoveredPayload?: unknown;
+  rediscoveredUrl?: string;
+}
+
+function buildJsonRequestHeaders(
+  blueprintHeaders?: Record<string, string>,
+  overrideHeaders?: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = {
+    ...(blueprintHeaders ?? {}),
+    ...(overrideHeaders ?? {}),
+  };
+  const hasAccept = Object.keys(merged).some((k) => k.toLowerCase() === 'accept');
+  if (!hasAccept) {
+    merged.accept = 'application/json';
+  }
+  return merged;
+}
+
+export async function healToolOnJson(
+  options: HealJsonToolDirectOptions,
+): Promise<HealJsonToolDirectResult> {
+  const startedAt = Date.now();
+  const { blueprint, tool, url, triggerReason, store } = options;
+
+  const attempts: HealAttempt[] = [];
+  let winningTier: HealTier | undefined;
+  let repairedTool: ToolSpec | undefined;
+  let winningDiffs: SelectorDiff[] = [];
+  let winningValidation: ValidationResult | undefined;
+  let winningConfidence = 0;
+  let activePayload: unknown = options.jsonPayload;
+  let activeUrl = url;
+  let rediscoveredApis: CapturedApiEndpoint[] | undefined;
+
+  const isEndpointGone = options.httpStatus === 404 || options.httpStatus === 410;
+
+  if (isEndpointGone) {
+    const tier25 = await runTier25EndpointRediscovery({
+      siteUrl: blueprint.url,
+      tool,
+      headers: options.headers,
+      allowLocalhost: options.allowLocalhost,
+      timeoutMs: options.timeoutMs,
+      headlessAdapter: options.headlessAdapter,
+      fetchImpl: options.fetchImpl,
+    });
+    attempts.push(tier25.attempt);
+    if (tier25.capturedApis && tier25.capturedApis.length > 0) {
+      rediscoveredApis = tier25.capturedApis;
+    }
+    if (tier25.succeeded && tier25.repairedTool) {
+      winningTier = 2;
+      repairedTool = tier25.repairedTool;
+      winningDiffs = tier25.diffs;
+      winningValidation = tier25.validation;
+      winningConfidence = tier25.confidence;
+      activePayload = tier25.rediscoveredPayload;
+      activeUrl = tier25.rediscoveredUrl ?? tier25.repairedTool.urlTemplate;
+    }
+  } else {
+    const tier1 = runTier1JsonFallback(options.jsonPayload, tool, url);
+    attempts.push(tier1.attempt);
+    if (tier1.succeeded && tier1.repairedTool) {
+      winningTier = 1;
+      repairedTool = tier1.repairedTool;
+      winningDiffs = tier1.diffs;
+      winningValidation = tier1.validation;
+      winningConfidence = tier1.confidence;
+    }
+
+    if (!repairedTool) {
+      const tier2 = runTier2JsonHealer(options.jsonPayload, tool, url);
+      attempts.push(tier2.attempt);
+      if (tier2.succeeded && tier2.repairedTool) {
+        winningTier = 2;
+        repairedTool = tier2.repairedTool;
+        winningDiffs = tier2.diffs;
+        winningValidation = tier2.validation;
+        winningConfidence = tier2.confidence;
+      }
+    }
+
+    if (!repairedTool) {
+      const effectiveLlmConfig: LlmProviderConfig =
+        options.llmConfig ??
+        (store ? (await store.getSettings()).llm : { provider: 'none', enabled: false });
+
+      const tier3 = await runTier3JsonLlmHealer(options.jsonPayload, tool, url, {
+        llmConfig: effectiveLlmConfig,
+        fetchImpl: options.llmFetchImpl,
+      });
+      attempts.push(tier3.attempt);
+      if (tier3.succeeded && tier3.repairedTool) {
+        winningTier = 3;
+        repairedTool = tier3.repairedTool;
+        winningDiffs = tier3.diffs;
+        winningValidation = tier3.validation;
+        winningConfidence = tier3.confidence;
+      }
+    }
+  }
+
+  const now = new Date().toISOString();
+  const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
+
+  if (repairedTool && winningTier) {
+    const nextVersion = blueprint.version + 1;
+    const updatedBlueprint = deepClone(blueprint);
+    const toolIdx = updatedBlueprint.tools.findIndex((t) => t.name === tool.name);
+    repairedTool.lastVerifiedAt = now;
+    if (toolIdx >= 0) {
+      updatedBlueprint.tools[toolIdx] = repairedTool;
+    }
+    if (rediscoveredApis && rediscoveredApis.length > 0) {
+      const mergedApis = [...(updatedBlueprint.capturedApis ?? [])];
+      mergeCapturedApis(mergedApis, rediscoveredApis);
+      updatedBlueprint.capturedApis = mergedApis;
+    }
+    updatedBlueprint.version = nextVersion;
+    updatedBlueprint.status = 'healed';
+    updatedBlueprint.lastHealedAt = now;
+    updatedBlueprint.lastCheckedAt = now;
+    updatedBlueprint.updatedAt = now;
+    delete updatedBlueprint.lastError;
+
+    const healEvent: HealEvent = {
+      id: eventId,
+      siteId: blueprint.id,
+      toolName: tool.name,
+      timestamp: now,
+      status: 'healed',
+      winningTier,
+      confidence: winningConfidence,
+      fromVersion: blueprint.version,
+      toVersion: nextVersion,
+      triggerReason,
+      diffs: winningDiffs,
+      attempts,
+      validationSummary: winningValidation,
+      durationMs: Date.now() - startedAt,
+    };
+
+    if (store) {
+      const label = isEndpointGone ? 'Tier 2.5 endpoint rediscovery' : `Tier ${winningTier}`;
+      await store.saveSite(updatedBlueprint, {
+        reason: `Auto-healed JSON API "${tool.name}" via ${label} (${winningDiffs.length} update(s))`,
+        source: tierToRevisionSource(winningTier),
+        healEventId: eventId,
+        createRevision: true,
+      });
+      await store.appendHealEvent(healEvent);
+    }
+
+    const extraction = extractJsonToolData(activePayload, repairedTool, activeUrl, {});
+    return {
+      healed: true,
+      updatedBlueprint,
+      updatedTool: repairedTool,
+      healEvent,
+      extraction,
+      validation: winningValidation,
+      rediscoveredPayload: activePayload,
+      rediscoveredUrl: activeUrl,
+    };
+  }
+
+  const failedEvent: HealEvent = {
+    id: eventId,
+    siteId: blueprint.id,
+    toolName: tool.name,
+    timestamp: now,
+    status: 'failed',
+    confidence: 0,
+    fromVersion: blueprint.version,
+    triggerReason,
+    diffs: [],
+    attempts,
+    durationMs: Date.now() - startedAt,
+  };
+
+  if (store) {
+    await store.appendHealEvent(failedEvent);
+    await store.updateSiteStatus(blueprint.id, {
+      status: 'broken',
+      lastCheckedAt: now,
+      lastError: `JSON API self-healing failed for "${tool.name}": ${triggerReason}`,
+    });
+  }
+
+  return {
+    healed: false,
+    healEvent: failedEvent,
+  };
+}
+
+async function executeJsonApiTool(
+  options: ExecuteToolOptions,
+  tool: ToolSpec,
+  targetUrl: string,
+  allowLocalhost: boolean,
+  settings: Awaited<ReturnType<BlueprintStore['getSettings']>> | undefined,
+  autoHeal: boolean,
+  persistStore: BlueprintStore | undefined,
+  startedAt: number,
+  now: string,
+): Promise<ExecutionResult> {
+  const { blueprint, toolName, params = {} } = options;
+
+  const jsonFetchOptions: FetchOptions = {
+    timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 12000,
+    maxRetries: options.fetchOptions?.maxRetries ?? settings?.maxRetries ?? 2,
+    retryDelayMs: options.fetchOptions?.retryDelayMs,
+    headers: buildJsonRequestHeaders(blueprint.headers, options.fetchOptions?.headers),
+    allowLocalhost,
+    useHeadless: false,
+    fetchImpl: options.fetchOptions?.fetchImpl,
+  };
+
+  let fetched;
+  try {
+    fetched = await fetchPage(targetUrl, jsonFetchOptions);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const errorKind = err instanceof UnsafeUrlError ? 'invalid_input' : 'transient_http';
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: targetUrl,
+      sourceMode: 'json_api',
+      blueprintVersion: blueprint.version,
+      data: null,
+      itemCount: 0,
+      healed: false,
+      validation: {
+        valid: false,
+        failureKind: 'transient_http',
+        itemCount: 0,
+        requiredCoverage: 0,
+        typeAccuracy: 0,
+        issues: [message],
+      },
+      error: message,
+      errorKind,
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
+  if (!fetched.ok) {
+    if ((fetched.statusCode === 404 || fetched.statusCode === 410) && autoHeal) {
+      const triggerReason = `JSON API endpoint returned HTTP ${fetched.statusCode}`;
+      const healOutcome = await healToolOnJson({
+        blueprint,
+        tool,
+        url: fetched.url,
+        httpStatus: fetched.statusCode,
+        triggerReason,
+        store: persistStore,
+        allowLocalhost,
+        headers: {
+          ...(blueprint.headers ?? {}),
+          ...(options.fetchOptions?.headers ?? {}),
+        },
+        timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 15000,
+        headlessAdapter: options.fetchOptions?.headlessAdapter,
+        fetchImpl: options.fetchOptions?.fetchImpl,
+        llmConfig: options.llmConfig ?? settings?.llm,
+        llmFetchImpl: options.llmFetchImpl,
+      });
+
+      if (
+        healOutcome.healed &&
+        healOutcome.updatedTool &&
+        healOutcome.updatedBlueprint &&
+        healOutcome.rediscoveredPayload !== undefined
+      ) {
+        const healedUrl = healOutcome.rediscoveredUrl ?? healOutcome.updatedTool.urlTemplate;
+        const healedExtraction = extractJsonToolData(
+          healOutcome.rediscoveredPayload,
+          healOutcome.updatedTool,
+          healedUrl,
+          params,
+        );
+        const healedValidation =
+          healOutcome.validation ??
+          validateExtraction(
+            healOutcome.updatedTool,
+            healedExtraction,
+            JSON.stringify(healOutcome.rediscoveredPayload),
+            { httpStatus: 200 },
+          );
+        const itemCount = Array.isArray(healedExtraction.data)
+          ? healedExtraction.data.length
+          : healedExtraction.rawItemCount;
+
+        return {
+          ok: true,
+          siteId: blueprint.id,
+          toolName,
+          url: healedUrl,
+          sourceMode: 'json_api',
+          statusCode: 200,
+          blueprintVersion: healOutcome.updatedBlueprint.version,
+          data: healedExtraction.data,
+          itemCount,
+          pagesFetched: 1,
+          healed: true,
+          healEvent: healOutcome.healEvent,
+          validation: healedValidation,
+          durationMs: Date.now() - startedAt,
+          executedAt: now,
+        };
+      }
+
+      return {
+        ok: false,
+        siteId: blueprint.id,
+        toolName,
+        url: fetched.url,
+        sourceMode: 'json_api',
+        statusCode: fetched.statusCode,
+        blueprintVersion: blueprint.version,
+        data: null,
+        itemCount: 0,
+        healed: false,
+        healEvent: healOutcome.healEvent,
+        validation: {
+          valid: false,
+          failureKind: 'empty_collection',
+          itemCount: 0,
+          requiredCoverage: 0,
+          typeAccuracy: 0,
+          issues: [triggerReason],
+        },
+        error: `JSON API endpoint returned HTTP ${fetched.statusCode} and rediscovery failed`,
+        errorKind: 'dom_drift',
+        durationMs: Date.now() - startedAt,
+        executedAt: now,
+      };
+    }
+
+    const validation = validateExtraction(
+      tool,
+      {
+        data: null,
+        items: [],
+        rawItemCount: 0,
+        structured: {
+          summary: {
+            jsonLdTypes: [],
+            jsonLdCount: 0,
+            openGraph: {},
+            metaTags: {},
+            hasNextData: false,
+            hasNuxtData: false,
+            feeds: [],
+          },
+          jsonLdBlocks: [],
+          openGraph: {},
+          metaTags: {},
+          feeds: [],
+        },
+      },
+      fetched.html,
+      {
+        httpStatus: fetched.statusCode,
+        transientHttpError: fetched.transientError || fetched.statusCode === 0,
+      },
+    );
+
+    if (persistStore) {
+      await persistStore.updateSiteStatus(blueprint.id, {
+        status: 'degraded',
+        lastCheckedAt: now,
+        lastError: fetched.error ?? `HTTP ${fetched.statusCode}`,
+      });
+    }
+
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'json_api',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: null,
+      itemCount: 0,
+      healed: false,
+      validation,
+      error: fetched.error ?? `Upstream returned HTTP ${fetched.statusCode}`,
+      errorKind: 'transient_http',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
+  let jsonPayload: unknown;
+  try {
+    jsonPayload = JSON.parse(fetched.html) as unknown;
+  } catch {
+    const invalidJsonValidation: ValidationResult = {
+      valid: false,
+      failureKind: 'empty_page',
+      itemCount: 0,
+      requiredCoverage: 0,
+      typeAccuracy: 0,
+      issues: ['Upstream JSON API response could not be parsed as JSON'],
+    };
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'json_api',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: null,
+      itemCount: 0,
+      healed: false,
+      validation: invalidJsonValidation,
+      error: 'Upstream JSON API response could not be parsed as JSON',
+      errorKind: 'validation_failed',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
+  const extraction = extractJsonToolData(jsonPayload, tool, fetched.url, params);
+  const allowEmptySearch = hasActiveSearchFilter(tool, params);
+  const validation = validateExtraction(tool, extraction, fetched.html, {
+    httpStatus: fetched.statusCode,
+    allowEmptySearch,
+  });
+
+  if (validation.valid) {
+    if (persistStore && blueprint.status !== 'healthy' && blueprint.status !== 'healed') {
+      await persistStore.updateSiteStatus(blueprint.id, {
+        status: 'healthy',
+        lastCheckedAt: now,
+        lastError: undefined,
+      });
+    }
+    const itemCount = Array.isArray(extraction.data)
+      ? extraction.data.length
+      : extraction.rawItemCount;
+    return {
+      ok: true,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'json_api',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: extraction.data,
+      itemCount,
+      pagesFetched: 1,
+      healed: false,
+      validation,
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
+  if (!autoHeal) {
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'json_api',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: extraction.data,
+      itemCount: extraction.rawItemCount,
+      pagesFetched: 1,
+      healed: false,
+      validation,
+      error: validation.issues.join('; ') || 'JSON API extraction failed contract validation',
+      errorKind: 'dom_drift',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
+  const triggerReason =
+    validation.issues.join('; ') || `JSON contract validation failed (${validation.failureKind})`;
+
+  const healOutcome = await healToolOnJson({
+    blueprint,
+    tool,
+    jsonPayload,
+    url: fetched.url,
+    httpStatus: fetched.statusCode,
+    triggerReason,
+    store: persistStore,
+    allowLocalhost,
+    headers: {
+      ...(blueprint.headers ?? {}),
+      ...(options.fetchOptions?.headers ?? {}),
+    },
+    timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 12000,
+    headlessAdapter: options.fetchOptions?.headlessAdapter,
+    fetchImpl: options.fetchOptions?.fetchImpl,
+    llmConfig: options.llmConfig ?? settings?.llm,
+    llmFetchImpl: options.llmFetchImpl,
+  });
+
+  if (healOutcome.healed && healOutcome.updatedTool && healOutcome.updatedBlueprint) {
+    const healedExtraction = extractJsonToolData(
+      jsonPayload,
+      healOutcome.updatedTool,
+      fetched.url,
+      params,
+    );
+    const healedValidation =
+      healOutcome.validation ??
+      validateExtraction(healOutcome.updatedTool, healedExtraction, fetched.html, {
+        httpStatus: fetched.statusCode,
+      });
+    const itemCount = Array.isArray(healedExtraction.data)
+      ? healedExtraction.data.length
+      : healedExtraction.rawItemCount;
+
+    return {
+      ok: true,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'json_api',
+      statusCode: fetched.statusCode,
+      blueprintVersion: healOutcome.updatedBlueprint.version,
+      data: healedExtraction.data,
+      itemCount,
+      pagesFetched: 1,
+      healed: true,
+      healEvent: healOutcome.healEvent,
+      validation: healedValidation,
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
+  return {
+    ok: false,
+    siteId: blueprint.id,
+    toolName,
+    url: fetched.url,
+    sourceMode: 'json_api',
+    statusCode: fetched.statusCode,
+    blueprintVersion: blueprint.version,
+    data: extraction.data,
+    itemCount: extraction.rawItemCount,
+    pagesFetched: 1,
+    healed: false,
+    healEvent: healOutcome.healEvent,
+    validation,
+    error: `JSON API extraction failed and self-healing could not recover: ${triggerReason}`,
+    errorKind: 'dom_drift',
+    durationMs: Date.now() - startedAt,
+    executedAt: now,
+  };
+}
+
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   const startedAt = Date.now();
   const { blueprint, toolName, params = {}, store } = options;
@@ -463,6 +1054,21 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
   const settings = store ? await store.getSettings() : undefined;
   const allowLocalhost =
     options.allowLocalhost ?? blueprint.allowLocalhost ?? settings?.allowLocalhost ?? false;
+
+  if (tool.sourceMode === 'json_api') {
+    return executeJsonApiTool(
+      options,
+      tool,
+      targetUrl,
+      allowLocalhost,
+      settings,
+      autoHeal,
+      persistStore,
+      startedAt,
+      now,
+    );
+  }
+
   const useHeadless = options.fetchOptions?.useHeadless ?? blueprint.useHeadless;
 
   const baseFetchOptions: FetchOptions = {
@@ -490,6 +1096,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       siteId: blueprint.id,
       toolName,
       url: targetUrl,
+      sourceMode: 'html',
       blueprintVersion: blueprint.version,
       data: null,
       itemCount: 0,
@@ -552,6 +1159,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       siteId: blueprint.id,
       toolName,
       url: fetched.url,
+      sourceMode: 'html',
       statusCode: fetched.statusCode,
       blueprintVersion: blueprint.version,
       data: null,
@@ -666,6 +1274,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       siteId: blueprint.id,
       toolName,
       url: fetched.url,
+      sourceMode: 'html',
       statusCode: fetched.statusCode,
       blueprintVersion: blueprint.version,
       data: paginated.data,
@@ -685,6 +1294,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       siteId: blueprint.id,
       toolName,
       url: fetched.url,
+      sourceMode: 'html',
       statusCode: fetched.statusCode,
       blueprintVersion: blueprint.version,
       data: extraction.data,
@@ -734,6 +1344,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       siteId: blueprint.id,
       toolName,
       url: fetched.url,
+      sourceMode: 'html',
       statusCode: fetched.statusCode,
       blueprintVersion: healOutcome.updatedBlueprint.version,
       data: paginated.data,
@@ -753,6 +1364,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     siteId: blueprint.id,
     toolName,
     url: fetched.url,
+    sourceMode: 'html',
     statusCode: fetched.statusCode,
     blueprintVersion: blueprint.version,
     data: extraction.data,

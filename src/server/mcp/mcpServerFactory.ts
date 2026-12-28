@@ -83,6 +83,7 @@ export function buildMcpClientConfigs(
   slug: string,
   baseUrl = 'http://127.0.0.1:4321',
   dataDir?: string,
+  options?: { authEnabled?: boolean },
 ): McpClientConfigs {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const streamableHttpUrl = `${cleanBase}/mcp/${encodeURIComponent(slug)}`;
@@ -103,6 +104,14 @@ export function buildMcpClientConfigs(
         args: ['tsx', srcCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir],
       };
 
+  const authHeaders = options?.authEnabled
+    ? {
+        headers: {
+          Authorization: 'Bearer <YOUR_WEB2MCP_API_TOKEN>',
+        },
+      }
+    : {};
+
   return {
     slug,
     streamableHttpUrl,
@@ -119,6 +128,7 @@ export function buildMcpClientConfigs(
       mcpServers: {
         [serverKey]: {
           url: streamableHttpUrl,
+          ...authHeaders,
         },
       },
     },
@@ -127,6 +137,7 @@ export function buildMcpClientConfigs(
         [serverKey]: {
           serverUrl: streamableHttpUrl,
           httpUrl: streamableHttpUrl,
+          ...authHeaders,
         },
       },
     },
@@ -182,6 +193,7 @@ function registerBlueprintTool(
           toolName: result.toolName,
           url: result.url,
           blueprintVersion: result.blueprintVersion,
+          ...(result.sourceMode ? { sourceMode: result.sourceMode } : {}),
           itemCount: result.itemCount,
           ...(result.pagesFetched !== undefined ? { pagesFetched: result.pagesFetched } : {}),
           ...(result.capturedApis && result.capturedApis.length > 0

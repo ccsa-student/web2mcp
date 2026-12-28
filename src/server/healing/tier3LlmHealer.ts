@@ -2,6 +2,7 @@ import type { CheerioAPI } from 'cheerio';
 import type {
   HealAttempt,
   LlmProviderConfig,
+  LlmProviderName,
   SelectorDiff,
   ToolSpec,
   ValidationResult,
@@ -12,6 +13,72 @@ import {
   validateExtraction,
 } from './contractValidator.js';
 import { buildDomSkeleton } from './selectorUtils.js';
+
+export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-2.5-flash';
+export const OPENROUTER_REFERER = 'https://github.com/ccsa-student/web2mcp';
+export const OPENROUTER_TITLE = 'web2mcp';
+
+export interface EffectiveLlmConfigResult {
+  config: LlmProviderConfig;
+  apiKeyFromEnv: boolean;
+}
+
+export function resolveEnvApiKeyForProvider(provider: LlmProviderName): string | undefined {
+  let providerKey: string | undefined;
+  switch (provider) {
+    case 'openrouter':
+      providerKey = process.env.OPENROUTER_API_KEY;
+      break;
+    case 'gemini':
+      providerKey = process.env.GEMINI_API_KEY;
+      break;
+    case 'openai':
+      providerKey = process.env.OPENAI_API_KEY;
+      break;
+    case 'anthropic':
+      providerKey = process.env.ANTHROPIC_API_KEY;
+      break;
+    case 'ollama':
+    case 'none':
+    default:
+      return undefined;
+  }
+
+  const trimmedProvider = providerKey?.trim();
+  if (trimmedProvider) {
+    return trimmedProvider;
+  }
+
+  const fallback = process.env.WEB2MCP_LLM_API_KEY?.trim();
+  return fallback || undefined;
+}
+
+export function resolveEffectiveLlmConfig(
+  config: LlmProviderConfig,
+): EffectiveLlmConfigResult {
+  const explicitKey = config.apiKey?.trim();
+  if (explicitKey) {
+    return {
+      config: { ...config, apiKey: explicitKey },
+      apiKeyFromEnv: false,
+    };
+  }
+
+  const envKey = resolveEnvApiKeyForProvider(config.provider);
+  if (envKey) {
+    return {
+      config: { ...config, apiKey: envKey },
+      apiKeyFromEnv: true,
+    };
+  }
+
+  return {
+    config: { ...config },
+    apiKeyFromEnv: false,
+  };
+}
 
 export interface Tier3Options {
   llmConfig: LlmProviderConfig;
@@ -92,10 +159,68 @@ function extractJsonFromText(raw: string): LlmRepairProposal | null {
   }
 }
 
-async function callLlmProvider(
+async function callOpenAiCompatibleChat(
+  options: {
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    prompt: string;
+    systemPrompt: string;
+    extraHeaders?: Record<string, string>;
+    allowRetryWithoutResponseFormat: boolean;
+    providerLabel: string;
+    signal: AbortSignal;
+  },
+  fetchImpl: typeof fetch,
+): Promise<string> {
+  const endpoint = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    authorization: `Bearer ${options.apiKey}`,
+    ...(options.extraHeaders ?? {}),
+  };
+
+  const buildPayload = (includeResponseFormat: boolean): Record<string, unknown> => ({
+    model: options.model,
+    temperature: 0.1,
+    ...(includeResponseFormat ? { response_format: { type: 'json_object' } } : {}),
+    messages: [
+      { role: 'system', content: options.systemPrompt },
+      { role: 'user', content: options.prompt },
+    ],
+  });
+
+  let res = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(buildPayload(true)),
+    signal: options.signal,
+  });
+
+  if (res.status === 400 && options.allowRetryWithoutResponseFormat) {
+    res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(buildPayload(false)),
+      signal: options.signal,
+    });
+  }
+
+  if (!res.ok) {
+    throw new Error(`${options.providerLabel} API returned HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return data.choices?.[0]?.message?.content ?? '';
+}
+
+export async function callLlmProvider(
   config: LlmProviderConfig,
   prompt: string,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch = globalThis.fetch,
+  systemPrompt = 'Return strict JSON selector repair proposals only.',
 ): Promise<string> {
   const timeoutMs = config.timeoutMs ?? 20000;
   const controller = new AbortController();
@@ -130,33 +255,46 @@ async function callLlmProvider(
       return data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
     }
 
+    if (config.provider === 'openrouter') {
+      const model = config.model || DEFAULT_OPENROUTER_MODEL;
+      const base = (config.baseUrl || DEFAULT_OPENROUTER_BASE_URL).replace(/\/+$/, '');
+      return await callOpenAiCompatibleChat(
+        {
+          baseUrl: base,
+          model,
+          apiKey: config.apiKey ?? '',
+          prompt,
+          systemPrompt,
+          extraHeaders: {
+            'HTTP-Referer': OPENROUTER_REFERER,
+            'X-Title': OPENROUTER_TITLE,
+          },
+          allowRetryWithoutResponseFormat: true,
+          providerLabel: 'OpenRouter',
+          signal: controller.signal,
+        },
+        fetchImpl,
+      );
+    }
+
     if (config.provider === 'openai') {
       const model = config.model || 'gpt-4o-mini';
-      const base = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
-      const res = await fetchImpl(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${config.apiKey ?? ''}`,
-        },
-        body: JSON.stringify({
+      const normalizedCustomBase = config.baseUrl?.trim().replace(/\/+$/, '');
+      const base = normalizedCustomBase || DEFAULT_OPENAI_BASE_URL;
+      const isCustomBase = Boolean(normalizedCustomBase && normalizedCustomBase !== DEFAULT_OPENAI_BASE_URL);
+      return await callOpenAiCompatibleChat(
+        {
+          baseUrl: base,
           model,
-          temperature: 0.1,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: 'Return strict JSON selector repair proposals only.' },
-            { role: 'user', content: prompt },
-          ],
-        }),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`OpenAI API returned HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      return data.choices?.[0]?.message?.content ?? '';
+          apiKey: config.apiKey ?? '',
+          prompt,
+          systemPrompt,
+          allowRetryWithoutResponseFormat: isCustomBase,
+          providerLabel: 'OpenAI',
+          signal: controller.signal,
+        },
+        fetchImpl,
+      );
     }
 
     if (config.provider === 'anthropic') {
@@ -223,7 +361,7 @@ export async function runTier3LlmHealer(
   options: Tier3Options,
 ): Promise<Tier3Result> {
   const startedAt = Date.now();
-  const { llmConfig } = options;
+  const { config: llmConfig } = resolveEffectiveLlmConfig(options.llmConfig);
 
   if (!llmConfig.enabled || llmConfig.provider === 'none') {
     return {

@@ -17,7 +17,8 @@ export type ExtractionStrategy =
   | 'opengraph'
   | 'hydration'
   | 'attribute'
-  | 'regex';
+  | 'regex'
+  | 'json_api';
 
 export type FieldTransform =
   | 'trim'
@@ -69,6 +70,8 @@ export interface ToolParam {
 
 export type ToolKind = 'collection' | 'detail' | 'search' | 'structured';
 
+export type ToolSourceMode = 'html' | 'json_api';
+
 export interface ToolSpec {
   id: string;
   name: string;
@@ -76,6 +79,8 @@ export interface ToolSpec {
   kind: ToolKind;
   method: 'GET' | 'POST';
   urlTemplate: string;
+  sourceMode?: ToolSourceMode;
+  itemsJsonPath?: string;
   containerSelector?: string;
   containerFallbackSelectors?: string[];
   containerFingerprint?: SemanticFingerprint;
@@ -110,6 +115,12 @@ export interface CapturedApiEndpoint {
   contentType: string;
   itemCountHint?: number;
   sampleKeys?: string[];
+  itemsJsonPath?: string;
+  queryParams?: string[];
+  sampleItems?: Record<string, unknown>[];
+  directHttpVerified?: boolean;
+  directHttpStatus?: number;
+  directHttpReason?: string;
 }
 
 export interface HeadlessEnvironmentStatus {
@@ -168,7 +179,7 @@ export type HealTier = 1 | 2 | 3;
 export interface SelectorDiff {
   toolName: string;
   fieldName?: string;
-  target: 'container' | 'field';
+  target: 'container' | 'field' | 'endpoint';
   before: string;
   after: string;
   beforeStrategy?: ExtractionStrategy;
@@ -232,6 +243,7 @@ export interface ExecutionResult<T = unknown> {
   siteId: string;
   toolName: string;
   url: string;
+  sourceMode?: ToolSourceMode;
   statusCode?: number;
   blueprintVersion: number;
   data: T;
@@ -267,7 +279,7 @@ export interface HealthCheckResult {
   toolResults: ToolHealthSummary[];
 }
 
-export type LlmProviderName = 'none' | 'gemini' | 'openai' | 'anthropic' | 'ollama';
+export type LlmProviderName = 'none' | 'gemini' | 'openai' | 'anthropic' | 'ollama' | 'openrouter';
 
 export interface LlmProviderConfig {
   provider: LlmProviderName;
@@ -281,6 +293,7 @@ export interface LlmProviderConfig {
 export interface PublicLlmProviderConfig extends Omit<LlmProviderConfig, 'apiKey'> {
   hasApiKey: boolean;
   apiKeyMasked?: string;
+  apiKeyFromEnv?: boolean;
 }
 
 export interface AppSettings {

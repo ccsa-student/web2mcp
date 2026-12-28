@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { LabSite, LabSiteState, LabVersion } from '../shared/types.js';
 import { discoverSite } from './discovery/discoverSite.js';
@@ -15,6 +14,10 @@ import {
 } from './lab/driftLabRouter.js';
 import { createMcpHttpRouter } from './mcp/httpTransport.js';
 import type { McpToolExecutor } from './mcp/mcpServerFactory.js';
+import {
+  createSecurityBundle,
+  type SecurityMiddlewareOptions,
+} from './middleware/security.js';
 import {
   createApiRouter,
   createV1RestRouter,
@@ -32,6 +35,11 @@ export interface CreateAppOptions {
   startWatchdog?: boolean;
   baseUrl?: string;
   allowLocalhost?: boolean;
+  apiToken?: string;
+  allowedOrigins?: string[];
+  allowedHosts?: string[];
+  bindHost?: string;
+  hostGuardEnabled?: boolean;
   discoverSiteFn?: DiscoverSiteFn;
   executeToolFn?: McpToolExecutor;
   webDistDir?: string;
@@ -92,9 +100,18 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     void watchdog.start();
   }
 
+  const securityOptions: SecurityMiddlewareOptions = {
+    apiToken: options.apiToken,
+    allowedOrigins: options.allowedOrigins,
+    allowedHosts: options.allowedHosts,
+    bindHost: options.bindHost,
+    hostGuardEnabled: options.hostGuardEnabled,
+  };
+  const security = createSecurityBundle(securityOptions);
+
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
+  app.use(security.middleware);
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/health', (_req: Request, res: Response) => {
@@ -105,6 +122,8 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
       version: '0.1.0',
       timestamp: new Date().toISOString(),
       headless: getHeadlessEnvironmentStatus(),
+      authRequired: security.status.authRequired,
+      security: security.status,
     });
   });
 
@@ -117,6 +136,8 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     driftLab,
     watchdog,
     baseUrl: options.baseUrl,
+    security: security.status,
+    authEnabled: security.authEnabled,
   };
 
   app.use('/api/v1', createV1RestRouter(apiDeps));

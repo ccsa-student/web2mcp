@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Menu, Sparkles } from 'lucide-react';
+import { KeyRound, Loader2, Lock, Menu, Sparkles } from 'lucide-react';
 import type { SiteBlueprint } from '../shared/types';
-import { api } from './api/client';
+import {
+  api,
+  ApiError,
+  clearStoredApiToken,
+  getStoredApiToken,
+  setStoredApiToken,
+  setUnauthorizedHandler,
+} from './api/client';
 import { BlueprintInspector } from './components/BlueprintInspector';
 import { DiscoverModal } from './components/DiscoverModal';
 import { DriftLabPanel } from './components/DriftLabPanel';
@@ -25,6 +32,12 @@ export function App() {
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [hasToken, setHasToken] = useState(() => Boolean(getStoredApiToken()));
+  const [unlockTokenInput, setUnlockTokenInput] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
 
   const pushToast = useCallback(
     (tone: ToastMessage['tone'], title: string, description?: string) => {
@@ -52,19 +65,98 @@ export function App() {
         return list[0]?.slug ?? null;
       });
     } catch (err) {
-      setGlobalError(
-        err instanceof Error
-          ? `${err.message} — ensure the web2mcp server is running on port 4321.`
-          : 'Could not connect to the web2mcp backend.',
-      );
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthRequired(true);
+        setAuthModalOpen(true);
+        setGlobalError(null);
+      } else {
+        setGlobalError(
+          err instanceof Error
+            ? `${err.message} — ensure the web2mcp server is running on port 4321.`
+            : 'Could not connect to the web2mcp backend.',
+        );
+      }
     } finally {
       setLoadingSites(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadSites();
+    setUnauthorizedHandler(() => {
+      setAuthRequired(true);
+      setAuthModalOpen(true);
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const boot = async () => {
+      try {
+        const health = await api.getHealth();
+        if (cancelled) return;
+        const required = Boolean(health.authRequired ?? health.security?.authRequired);
+        setAuthRequired(required);
+        if (required && !getStoredApiToken()) {
+          setLoadingSites(false);
+          setAuthModalOpen(true);
+          return;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+      await loadSites();
+    };
+    void boot();
+    return () => {
+      cancelled = true;
+    };
   }, [loadSites]);
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = unlockTokenInput.trim();
+    if (!trimmed) {
+      setUnlockError('Enter your WEB2MCP_API_TOKEN.');
+      return;
+    }
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const list = await api.validateToken(trimmed);
+      setStoredApiToken(trimmed);
+      setHasToken(true);
+      setAuthModalOpen(false);
+      setUnlockTokenInput('');
+      setGlobalError(null);
+      setSites(list);
+      setActiveSlug((curr) => {
+        if (curr && list.some((s) => s.slug === curr)) return curr;
+        return list[0]?.slug ?? null;
+      });
+      setLoadingSites(false);
+      pushToast('success', 'Studio unlocked', 'Bearer token saved for this browser session.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setUnlockError('Invalid API token. Verify WEB2MCP_API_TOKEN and try again.');
+      } else {
+        setUnlockError(err instanceof Error ? err.message : 'Unable to validate API token.');
+      }
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleTokenCleared = useCallback(() => {
+    clearStoredApiToken();
+    setHasToken(false);
+    if (authRequired) {
+      setUnlockError(null);
+      setAuthModalOpen(true);
+    }
+  }, [authRequired]);
 
   const activeSite = sites.find((s) => s.slug === activeSlug) ?? null;
 
@@ -213,6 +305,8 @@ export function App() {
               <SettingsPanel
                 onToast={pushToast}
                 onSitesChanged={() => void loadSites()}
+                authTokenPresent={hasToken}
+                onTokenCleared={handleTokenCleared}
               />
             )}
           </div>
@@ -224,6 +318,87 @@ export function App() {
         onClose={() => setDiscoverOpen(false)}
         onDiscovered={handleSiteDiscovered}
       />
+
+      {authModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unlock-studio-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md min-w-0 rounded-xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl shadow-black/70 sm:p-6">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="unlock-studio-title"
+                  className="text-base font-semibold text-zinc-100"
+                >
+                  Unlock Studio
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-zinc-400 [overflow-wrap:anywhere]">
+                  This server requires a Bearer token. Enter{' '}
+                  <span className="font-mono text-zinc-200">WEB2MCP_API_TOKEN</span> to access
+                  the Studio UI.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleUnlockSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="unlock-token-input"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300"
+                >
+                  <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
+                  API Token
+                </label>
+                <input
+                  id="unlock-token-input"
+                  type="password"
+                  autoFocus
+                  autoComplete="off"
+                  value={unlockTokenInput}
+                  onChange={(e) => {
+                    setUnlockTokenInput(e.target.value);
+                    if (unlockError) setUnlockError(null);
+                  }}
+                  placeholder="Paste WEB2MCP_API_TOKEN…"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+
+              {unlockError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 [overflow-wrap:anywhere]"
+                >
+                  {unlockError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={unlocking}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:opacity-60"
+              >
+                {unlocking ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
+                {unlocking ? 'Verifying Token…' : 'Unlock Studio'}
+              </button>
+              <p className="text-center text-[11px] text-zinc-500">
+                Stored only in <span className="font-mono text-zinc-400">sessionStorage</span> for
+                this tab.
+              </p>
+            </form>
+          </div>
+        </div>
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>

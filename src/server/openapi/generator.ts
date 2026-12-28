@@ -145,6 +145,7 @@ export function generateOpenApiSpec(
         url: { type: 'string', format: 'uri' },
         statusCode: { type: 'integer' },
         blueprintVersion: { type: 'integer' },
+        sourceMode: { type: 'string', enum: ['html', 'json_api'] },
         data: {},
         itemCount: { type: 'integer' },
         pagesFetched: { type: 'integer', minimum: 1 },
@@ -261,16 +262,18 @@ export function generateOpenApiSpec(
       get: {
         operationId: `${sanitizeSchemaName(tool.name)}_get`,
         summary: tool.description || `Execute ${tool.name}`,
-        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using query parameters.`,
+        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using query parameters.${tool.sourceMode ? ` Source mode: ${tool.sourceMode}.` : ''}`,
         tags: [blueprint.slug],
+        'x-web2mcp-source-mode': tool.sourceMode ?? 'html',
         parameters: queryParams,
         responses,
       },
       post: {
         operationId: `${sanitizeSchemaName(tool.name)}_post`,
         summary: tool.description || `Execute ${tool.name}`,
-        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using a JSON body.`,
+        description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using a JSON body.${tool.sourceMode ? ` Source mode: ${tool.sourceMode}.` : ''}`,
         tags: [blueprint.slug],
+        'x-web2mcp-source-mode': tool.sourceMode ?? 'html',
         requestBody: {
           required: bodyRequired.length > 0,
           content: {

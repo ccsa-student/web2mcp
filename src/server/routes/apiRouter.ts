@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type {
+  CapturedApiEndpoint,
   ExecutionResult,
   HealEvent,
   LabSite,
@@ -16,10 +17,12 @@ import {
   updateSettingsRequestSchema,
   updateToolRecipeRequestSchema,
 } from '../../shared/schemas.js';
+import { ApiPromotionError, promoteCapturedApiToTool } from '../discovery/apiPromoter.js';
 import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
 import { getHeadlessEnvironmentStatus, UnsafeUrlError } from '../discovery/fetcher.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
 import { buildMcpClientConfigs, type McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import type { SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
@@ -33,6 +36,8 @@ export interface ApiRouterDeps {
   driftLab: DriftLabController;
   watchdog: WatchdogScheduler;
   baseUrl?: string;
+  security?: SecurityStatus;
+  authEnabled?: boolean;
 }
 
 const discoverBodySchema = z.object({
@@ -69,6 +74,11 @@ const invokeBodySchema = z.object({
 const setLabStateBodySchema = z.object({
   site: labSiteSchema,
   version: labVersionSchema,
+});
+
+const promoteApiBodySchema = z.object({
+  apiUrl: z.string().url(),
+  toolName: z.string().min(1).max(120).optional(),
 });
 
 function resolveBaseUrl(req: Request, fallback?: string): string {
@@ -377,6 +387,95 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.status(existingIdx >= 0 ? 200 : 201).json({ site: saved, tool });
   });
 
+  router.post('/sites/:slug/tools/from-api', async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+
+    const parsed = promoteApiBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid API promotion request',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const settings = await deps.store.getSettings();
+    const { apiUrl, toolName } = parsed.data;
+    const existingApi = (site.capturedApis ?? []).find((entry) => entry.url === apiUrl);
+    const targetApi: CapturedApiEndpoint = existingApi ?? {
+      url: apiUrl,
+      method: 'GET',
+      statusCode: 200,
+      contentType: 'application/json',
+    };
+
+    const allowLocalhost =
+      site.allowLocalhost ??
+      (isLocalLabTarget(apiUrl) ? true : settings.allowLocalhost);
+
+    try {
+      const { tool, updatedApi } = await promoteCapturedApiToTool(targetApi, {
+        headers: site.headers,
+        allowLocalhost,
+        timeoutMs: settings.defaultTimeoutMs,
+        existingToolNames: site.tools.map((t) => t.name),
+        toolName,
+      });
+
+      const nextCapturedApis = [...(site.capturedApis ?? [])];
+      const existingApiIdx = nextCapturedApis.findIndex((entry) => entry.url === apiUrl);
+      if (existingApiIdx >= 0) {
+        nextCapturedApis[existingApiIdx] = updatedApi;
+      } else {
+        nextCapturedApis.push(updatedApi);
+      }
+
+      const nextTools = [...site.tools];
+      const existingToolIdx = nextTools.findIndex((t) => t.name === tool.name || t.id === tool.id);
+      if (existingToolIdx >= 0) {
+        nextTools[existingToolIdx] = tool;
+      } else {
+        nextTools.push(tool);
+      }
+
+      const updated: SiteBlueprint = {
+        ...site,
+        tools: nextTools,
+        capturedApis: nextCapturedApis,
+        version: site.version + 1,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const saved = await deps.store.saveSite(updated, {
+        reason: `Promoted captured JSON API "${apiUrl}" to tool "${tool.name}"`,
+        source: 'manual',
+      });
+      res.status(201).json({ site: saved, tool, promotedApi: updatedApi });
+    } catch (err) {
+      if (err instanceof UnsafeUrlError) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      if (err instanceof ApiPromotionError) {
+        res.status(422).json({
+          error: err.message,
+          directHttpStatus: err.statusCode,
+          directHttpReason: err.reason,
+        });
+        return;
+      }
+      res.status(422).json({
+        error: err instanceof Error ? err.message : 'Failed to promote API endpoint',
+        directHttpStatus: 0,
+        directHttpReason: err instanceof Error ? err.message : 'Unknown error',
+      });
+    }
+  });
+
   router.delete('/sites/:slug/tools/:toolName', async (req: Request, res: Response) => {
     const site = await deps.store.getSite(req.params.slug);
     if (!site) {
@@ -487,7 +586,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const baseUrl = resolveBaseUrl(req, deps.baseUrl);
-    res.json(buildMcpClientConfigs(site.slug, baseUrl, deps.store.dataDir));
+    res.json(
+      buildMcpClientConfigs(site.slug, baseUrl, deps.store.dataDir, {
+        authEnabled: deps.authEnabled ?? deps.security?.authRequired ?? false,
+      }),
+    );
   });
 
   router.get('/heal-events', async (req: Request, res: Response) => {
@@ -563,7 +666,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   });
 
   router.get('/runtime/status', (_req: Request, res: Response) => {
-    res.json(getHeadlessEnvironmentStatus());
+    res.json({
+      ...getHeadlessEnvironmentStatus(),
+      security: deps.security ?? {
+        authRequired: deps.authEnabled ?? false,
+        corsPolicy: 'loopback',
+        hostGuardEnabled: true,
+      },
+    });
   });
 
   router.get('/lab/state', (_req: Request, res: Response) => {

@@ -346,15 +346,123 @@ function shouldIgnoreCapturedUrl(url: string): boolean {
   return ANALYTICS_OR_STATIC_PATTERNS.some((re) => re.test(url));
 }
 
+function extractObservedQueryParams(rawUrl: string): string[] | undefined {
+  try {
+    const parsed = new URL(rawUrl);
+    const keys = Array.from(new Set(Array.from(parsed.searchParams.keys()))).filter(Boolean);
+    return keys.length > 0 ? keys.slice(0, 20) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function compactCapturedValue(value: unknown, maxStringLen: number, depth: number): unknown {
+  if (typeof value === 'string') {
+    return value.length > maxStringLen ? `${value.slice(0, maxStringLen - 3)}...` : value;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
+    return value;
+  }
+  if (depth >= 3) {
+    if (Array.isArray(value)) return `[Array(${value.length})]`;
+    if (isPlainObject(value)) return '[Object]';
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 8).map((entry) => compactCapturedValue(entry, maxStringLen, depth + 1));
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value).slice(0, 24)) {
+      const next = compactCapturedValue(v, maxStringLen, depth + 1);
+      if (next !== undefined) {
+        out[k] = next;
+      }
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function buildCompactSampleItems(items: Record<string, unknown>[]): Record<string, unknown>[] {
+  return items.slice(0, 3).map((item) => {
+    const compacted = compactCapturedValue(item, 240, 0);
+    return isPlainObject(compacted) ? compacted : {};
+  });
+}
+
+function detectJsonItemsArray(
+  parsed: unknown,
+): { itemsJsonPath: string; items: Record<string, unknown>[] } | null {
+  if (Array.isArray(parsed)) {
+    const objects = parsed.filter(isPlainObject);
+    if (objects.length > 0) {
+      return { itemsJsonPath: '$', items: objects };
+    }
+    return null;
+  }
+
+  const preferredSet = new Set(COLLECTION_ARRAY_KEYS);
+  const candidates: Array<{
+    itemsJsonPath: string;
+    items: Record<string, unknown>[];
+    score: number;
+  }> = [];
+  const visited = new Set<object>();
+
+  const walk = (node: unknown, currentPath: string, depth: number) => {
+    if (depth > 5 || node === null || node === undefined || typeof node !== 'object') return;
+    if (visited.has(node)) return;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      const objects = node.filter(isPlainObject);
+      if (objects.length > 0 && objects.length >= Math.ceil(node.length * 0.5)) {
+        const lastSeg = currentPath.split('.').slice(-1)[0]?.toLowerCase() ?? '';
+        let score = objects.length >= 2 ? 100 : 20;
+        if (preferredSet.has(lastSeg)) score += 45;
+        score += Math.min(40, objects.length * 3);
+        score += Math.min(25, Object.keys(objects[0]).length * 3);
+        score -= depth * 8;
+        candidates.push({ itemsJsonPath: currentPath || '$', items: objects, score });
+      }
+      return;
+    }
+
+    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+      const nextPath = currentPath ? `${currentPath}.${key}` : key;
+      walk(val, nextPath, depth + 1);
+    }
+  };
+
+  walk(parsed, '', 0);
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]
+    ? { itemsJsonPath: candidates[0].itemsJsonPath, items: candidates[0].items }
+    : null;
+}
+
 function analyzeJsonPayload(parsed: unknown): {
   itemCountHint?: number;
   sampleKeys?: string[];
+  itemsJsonPath?: string;
+  sampleItems?: Record<string, unknown>[];
 } {
-  if (Array.isArray(parsed)) {
-    const first = parsed[0];
+  const detected = detectJsonItemsArray(parsed);
+  if (detected) {
+    const first = detected.items[0];
     return {
+      itemsJsonPath: detected.itemsJsonPath,
+      itemCountHint: detected.items.length,
+      sampleKeys: Object.keys(first).slice(0, 12),
+      sampleItems: buildCompactSampleItems(detected.items),
+    };
+  }
+
+  if (Array.isArray(parsed)) {
+    return {
+      itemsJsonPath: '$',
       itemCountHint: parsed.length,
-      ...(isPlainObject(first) ? { sampleKeys: Object.keys(first).slice(0, 12) } : {}),
     };
   }
 
@@ -362,19 +470,9 @@ function analyzeJsonPayload(parsed: unknown): {
     for (const key of COLLECTION_ARRAY_KEYS) {
       const candidate = parsed[key];
       if (Array.isArray(candidate)) {
-        const first = candidate[0];
         return {
+          itemsJsonPath: key,
           itemCountHint: candidate.length,
-          ...(isPlainObject(first) ? { sampleKeys: Object.keys(first).slice(0, 12) } : {}),
-        };
-      }
-    }
-
-    for (const value of Object.values(parsed)) {
-      if (Array.isArray(value) && value.length > 0 && isPlainObject(value[0])) {
-        return {
-          itemCountHint: value.length,
-          sampleKeys: Object.keys(value[0]).slice(0, 12),
         };
       }
     }
@@ -470,11 +568,13 @@ export async function fetchWithHeadlessBrowser(
       if (seenApiKeys.has(dedupeKey)) return;
       seenApiKeys.add(dedupeKey);
 
+      const observedQueryParams = extractObservedQueryParams(reqUrl);
       const endpoint: CapturedApiEndpoint = {
         url: reqUrl,
         method,
         statusCode: status,
         contentType: contentType.split(';')[0].trim(),
+        ...(observedQueryParams ? { queryParams: observedQueryParams } : {}),
       };
       capturedApis.push(endpoint);
 
@@ -490,11 +590,17 @@ export async function fetchWithHeadlessBrowser(
           if (!text || text.length > MAX_JSON_INSPECT_BYTES) return;
           const parsed: unknown = JSON.parse(text);
           const meta = analyzeJsonPayload(parsed);
+          if (meta.itemsJsonPath !== undefined) {
+            endpoint.itemsJsonPath = meta.itemsJsonPath;
+          }
           if (meta.itemCountHint !== undefined) {
             endpoint.itemCountHint = meta.itemCountHint;
           }
           if (meta.sampleKeys && meta.sampleKeys.length > 0) {
             endpoint.sampleKeys = meta.sampleKeys;
+          }
+          if (meta.sampleItems && meta.sampleItems.length > 0) {
+            endpoint.sampleItems = meta.sampleItems;
           }
         } catch {
           void 0;

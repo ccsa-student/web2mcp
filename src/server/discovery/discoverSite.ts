@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
-import type { SiteBlueprint, ToolSpec } from '../../shared/types.js';
+import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from '../../shared/types.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
+import {
+  compactSampleItems,
+  probeCapturedApiDirectHttp,
+  promoteCapturedApiToTool,
+} from './apiPromoter.js';
 import { analyzeDomForTools, buildDetailTool } from './domAnalyzer.js';
 import { fetchPage, getHeadlessEnvironmentStatus, type FetchOptions } from './fetcher.js';
 import { extractStructuredData } from './structuredExtractor.js';
@@ -188,6 +193,69 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     }
   }
 
+  const capturedApis: CapturedApiEndpoint[] | undefined =
+    fetched.capturedApis && fetched.capturedApis.length > 0
+      ? fetched.capturedApis.map((ep) => ({ ...ep }))
+      : undefined;
+
+  if (capturedApis && capturedApis.length > 0) {
+    let bestVerifiedIndex = -1;
+    let bestVerifiedScore = -1;
+    const probeTimeout = Math.min(options.timeoutMs ?? 8000, 8000);
+
+    for (let idx = 0; idx < capturedApis.length; idx++) {
+      const api = capturedApis[idx];
+      if (api.method.toUpperCase() !== 'GET') continue;
+      if ((api.itemCountHint ?? 0) < 2) continue;
+
+      try {
+        const probe = await probeCapturedApiDirectHttp(api, {
+          headers: options.headers,
+          allowLocalhost: options.allowLocalhost,
+          timeoutMs: probeTimeout,
+          fetchImpl: options.fetchImpl,
+        });
+        api.directHttpVerified = probe.ok;
+        api.directHttpStatus = probe.statusCode;
+        if (probe.ok && probe.items && probe.items.length > 0 && probe.itemsPath) {
+          delete api.directHttpReason;
+          api.itemsJsonPath = probe.itemsPath;
+          api.itemCountHint = probe.items.length;
+          api.sampleItems = compactSampleItems(probe.items, 3, 240);
+          api.sampleKeys = Object.keys(probe.items[0]).slice(0, 12);
+          const score = probe.items.length * 10 + api.sampleKeys.length;
+          if (score > bestVerifiedScore) {
+            bestVerifiedScore = score;
+            bestVerifiedIndex = idx;
+          }
+        } else {
+          api.directHttpReason = probe.reason ?? 'Direct HTTP verification failed';
+        }
+      } catch (err) {
+        api.directHttpVerified = false;
+        api.directHttpStatus = 0;
+        api.directHttpReason = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (bestVerifiedIndex >= 0) {
+      const targetApi = capturedApis[bestVerifiedIndex];
+      try {
+        const promoted = await promoteCapturedApiToTool(targetApi, {
+          headers: options.headers,
+          allowLocalhost: options.allowLocalhost,
+          timeoutMs: probeTimeout,
+          fetchImpl: options.fetchImpl,
+          existingToolNames: tools.map((t) => t.name),
+        });
+        capturedApis[bestVerifiedIndex] = promoted.updatedApi;
+        tools.push(promoted.tool);
+      } catch {
+        void 0;
+      }
+    }
+  }
+
   const name = inferSiteName($, parsedUrl, options.name);
   const slugBase = slugifySiteName(options.slug?.trim() || name, parsedUrl);
   const shortId = crypto.randomUUID().slice(0, 8);
@@ -208,9 +276,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     version: 1,
     ...(options.allowLocalhost ? { allowLocalhost: true } : {}),
     ...(fetched.renderedWithHeadless ? { useHeadless: true, renderedWithHeadless: true } : {}),
-    ...(fetched.capturedApis && fetched.capturedApis.length > 0
-      ? { capturedApis: fetched.capturedApis }
-      : {}),
+    ...(capturedApis && capturedApis.length > 0 ? { capturedApis } : {}),
     ...(options.headers ? { headers: { ...options.headers } } : {}),
     tools,
     structuredData: structured.summary,

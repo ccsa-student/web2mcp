@@ -23,9 +23,11 @@ interface PlaywrightLocator {
   click(options?: { timeout?: number }): Promise<void>;
   fill(value: string, options?: { timeout?: number }): Promise<void>;
   selectOption(value: string, options?: { timeout?: number }): Promise<string[]>;
+  inputValue(options?: { timeout?: number }): Promise<string>;
   waitFor(options?: { state?: 'visible' | 'hidden' | 'attached' | 'detached'; timeout?: number }): Promise<void>;
   textContent(options?: { timeout?: number }): Promise<string | null>;
   isVisible(): Promise<boolean>;
+  isDisabled(): Promise<boolean>;
   count(): Promise<number>;
 }
 
@@ -88,6 +90,11 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
   let webApp: Web2McpApp;
   let server: http.Server;
   let baseUrl = '';
+  let authTmpDir: string;
+  let authApp: Web2McpApp;
+  let authServer: http.Server;
+  let authBaseUrl = '';
+  const uiAuthToken = 'ui-e2e-unlock-token-v2';
   let browser: PlaywrightBrowser | null = null;
 
   beforeAll(async () => {
@@ -99,13 +106,32 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
     tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-e2e-'));
     const store = createBlueprintStore(tmpDir);
-    webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
+    webApp = createApp({ store, allowLocalhost: true, startWatchdog: false, apiToken: '' });
     server = http.createServer(webApp.app);
     await new Promise<void>((resolve) => {
       server.listen(0, '127.0.0.1', () => {
         const addr = server.address();
         if (addr && typeof addr === 'object') {
           baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    authTmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-auth-e2e-'));
+    const authStore = createBlueprintStore(authTmpDir);
+    authApp = createApp({
+      store: authStore,
+      allowLocalhost: true,
+      startWatchdog: false,
+      apiToken: uiAuthToken,
+    });
+    authServer = http.createServer(authApp.app);
+    await new Promise<void>((resolve) => {
+      authServer.listen(0, '127.0.0.1', () => {
+        const addr = authServer.address();
+        if (addr && typeof addr === 'object') {
+          authBaseUrl = `http://127.0.0.1:${addr.port}`;
         }
         resolve();
       });
@@ -126,12 +152,15 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       browser = null;
     }
     await webApp.close();
+    await authApp.close();
     await closeHeadlessBrowser();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => authServer.close(() => resolve()));
     await fsp.rm(tmpDir, { recursive: true, force: true });
+    await fsp.rm(authTmpDir, { recursive: true, force: true });
   }, 20000);
 
-  it('completes full desktop interactive workflow with zero console/page errors and verifies true 390x844 mobile layout across every view', async () => {
+  it('completes full V2 desktop interactive workflow with zero console/page errors and verifies true 390x844 mobile layout across every view', async () => {
     expect(browser).not.toBeNull();
 
     const consoleErrors: string[] = [];
@@ -213,12 +242,32 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByRole('button', { name: /JS-Rendered SPA/i }).click();
       await page.getByText('Drift Lab SPA — Playground').waitFor({ state: 'visible', timeout: 25000 });
 
+      await page.locator('#playground-tool-select').selectOption('fetch_catalog_api');
+      await page.getByText('Direct JSON API').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('button', { name: 'Invoke Tool' }).click();
+      await page.getByText('10 items').waitFor({ state: 'visible', timeout: 15000 });
+      await saveShot(page, 'ui-v2-desktop-playground-json-api.png');
+
       await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
       await page.getByText('Drift Lab SPA — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Headless JS').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Captured XHR / JSON APIs').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/\/lab\/spa\/api\/catalog/).first().waitFor({ state: 'visible', timeout: 10000 });
-      await saveShot(page, 'ui-desktop-blueprint-spa.png');
+      await page.getByText('Direct HTTP Verified').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText('Direct JSON API').first().waitFor({ state: 'visible', timeout: 10000 });
+
+      const promotedBtn = page.getByRole('button', { name: 'Promoted', exact: true });
+      await promotedBtn.waitFor({ state: 'visible', timeout: 10000 });
+      expect(await promotedBtn.isDisabled()).toBe(true);
+      await saveShot(page, 'ui-v2-desktop-blueprint-apis.png');
+
+      await page.getByLabel('Delete tool fetch_catalog_api').click();
+      await page.getByRole('button', { name: 'Delete Tool', exact: true }).click();
+      const promoteBtn = page.getByRole('button', { name: /Promote to Direct API Tool/i });
+      await promoteBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await promoteBtn.click();
+      await page.getByRole('button', { name: 'Promoted', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByText('Direct JSON API').first().waitFor({ state: 'visible', timeout: 10000 });
 
       await page.getByRole('button', { name: 'Add Custom Tool' }).click();
       await page.getByPlaceholder('list_featured_items').fill('get_spa_heading');
@@ -232,17 +281,29 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByText('(spa @ v1)').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: /Invoke & Watch Self-Heal/i }).click();
       await page.getByText('Healthy Extraction').waitFor({ state: 'visible', timeout: 20000 });
-      await saveShot(page, 'ui-desktop-drift-lab-spa.png');
 
       await page.locator('aside nav').getByRole('button', { name: /Settings/i }).click();
       await page.getByText('Headless Browser Engine').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/Playwright \+ .+ Ready/i).waitFor({ state: 'visible', timeout: 10000 });
-      await saveShot(page, 'ui-desktop-settings.png');
+      await page.getByText('Security & Access').waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText('Localhost Only').waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText('Open on Loopback').waitFor({ state: 'visible', timeout: 10000 });
+
+      const providerSelect = page.locator('form select').first();
+      await providerSelect.selectOption('openrouter');
+      const modelInput = page.getByPlaceholder('google/gemini-2.5-flash');
+      await modelInput.waitFor({ state: 'visible', timeout: 10000 });
+      expect(await modelInput.inputValue()).toBe('google/gemini-2.5-flash');
+      const baseUrlInput = page.getByPlaceholder('https://openrouter.ai/api/v1');
+      await baseUrlInput.waitFor({ state: 'visible', timeout: 10000 });
+      expect(await baseUrlInput.inputValue()).toBe('https://openrouter.ai/api/v1');
+      await saveShot(page, 'ui-v2-desktop-settings-openrouter-security.png');
     } finally {
       await desktopCtx.close();
     }
 
     webApp.setLabVersion('shop', 'v1');
+    webApp.setLabVersion('spa', 'v1');
 
     const mobileCtx = await browser!.newContext({ viewport: { width: 390, height: 844 } });
     const mobilePage = await mobileCtx.newPage();
@@ -268,12 +329,12 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await mobilePage.getByText('Success').waitFor({ state: 'visible', timeout: 15000 });
       await mobilePage.waitForTimeout(200);
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Playground');
-      await saveShot(mobilePage, 'ui-mobile-390-playground.png');
 
       await openMobileNavAndClick(/Blueprint/i);
       await mobilePage.getByText(/— Blueprint/).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.getByText('Captured XHR / JSON APIs').waitFor({ state: 'visible', timeout: 10000 });
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Blueprint');
-      await saveShot(mobilePage, 'ui-mobile-390-blueprint.png');
+      await saveShot(mobilePage, 'ui-v2-mobile-390-blueprint.png');
 
       await openMobileNavAndClick(/Self-Heal Log/i);
       await mobilePage.getByText('Self-Heal Log & Revisions').waitFor({ state: 'visible', timeout: 10000 });
@@ -282,9 +343,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await openMobileNavAndClick(/Drift Lab/i);
       await mobilePage.getByRole('button', { name: /JS-Rendered SPA/i }).waitFor({ state: 'visible', timeout: 10000 });
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Drift Lab');
-      await saveShot(mobilePage, 'ui-mobile-390-drift-lab.png');
 
       await openMobileNavAndClick(/Settings/i);
+      await mobilePage.getByText('Security & Access').waitFor({ state: 'visible', timeout: 10000 });
       await mobilePage.getByText('Headless Browser Engine').waitFor({ state: 'visible', timeout: 10000 });
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Settings');
 
@@ -300,4 +361,62 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     expect(consoleErrors, `Unexpected browser console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Unexpected uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
   }, 120000);
+
+  it('enforces Unlock Studio modal when apiToken is enabled, rejects invalid token cleanly, unlocks with valid token, and locks via Settings', async () => {
+    expect(browser).not.toBeNull();
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    let expectingIntentional401 = false;
+
+    const ctx = await browser!.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (expectingIntentional401 && text.includes('status of 401')) {
+          return;
+        }
+        consoleErrors.push(`[auth console.error] ${text}`);
+      }
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(`[auth pageerror] ${err.message}`);
+    });
+
+    try {
+      await page.goto(authBaseUrl, { waitUntil: 'networkidle', timeout: 20000 });
+
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor({ state: 'visible', timeout: 10000 });
+      await dialog.getByText('Unlock Studio').first().waitFor({ state: 'visible', timeout: 10000 });
+
+      expectingIntentional401 = true;
+      await page.locator('#unlock-token-input').fill('wrong-token-value');
+      await dialog.getByRole('button', { name: 'Unlock Studio' }).click();
+      await page.getByRole('alert').waitFor({ state: 'visible', timeout: 10000 });
+      expect(await page.getByRole('alert').textContent()).toContain('Invalid API token');
+      await saveShot(page, 'ui-v2-desktop-unlock-modal.png');
+      expectingIntentional401 = false;
+
+      await page.locator('#unlock-token-input').fill(uiAuthToken);
+      await dialog.getByRole('button', { name: 'Unlock Studio' }).click();
+      await dialog.waitFor({ state: 'hidden', timeout: 10000 });
+
+      await page.locator('aside nav').getByRole('button', { name: /Settings/i }).click();
+      await page.getByText('Security & Access').waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText('Bearer Token Active').waitFor({ state: 'visible', timeout: 10000 });
+
+      const lockBtn = page.getByRole('button', { name: /Lock \/ Clear Token/i });
+      await lockBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await lockBtn.click();
+
+      await page.getByRole('dialog').waitFor({ state: 'visible', timeout: 10000 });
+    } finally {
+      await ctx.close();
+    }
+
+    expect(consoleErrors, `Unexpected auth console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Unexpected auth page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+  }, 60000);
 });

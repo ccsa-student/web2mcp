@@ -1,0 +1,795 @@
+import crypto from 'node:crypto';
+import type {
+  CapturedApiEndpoint,
+  FieldRecipe,
+  SemanticFingerprint,
+  ToolParam,
+  ToolSpec,
+  ValueType,
+} from '../../shared/types.js';
+import { splitIdentifierTokens } from '../healing/selectorUtils.js';
+import { assertSafeUrl, fetchPage } from './fetcher.js';
+import { getRegexHintForType, inferValueType, matchesValueType } from './fingerprint.js';
+import { resolveJsonPath } from './structuredExtractor.js';
+
+export interface JsonItemsArrayMatch {
+  itemsPath: string;
+  items: Record<string, unknown>[];
+}
+
+export interface DirectHttpProbeOptions {
+  headers?: Record<string, string>;
+  allowLocalhost?: boolean;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+export interface DirectHttpProbeResult {
+  ok: boolean;
+  statusCode: number;
+  payload?: unknown;
+  itemsPath?: string;
+  items?: Record<string, unknown>[];
+  reason?: string;
+}
+
+export interface PromoteApiOptions extends DirectHttpProbeOptions {
+  existingToolNames?: string[];
+  toolName?: string;
+}
+
+export interface PromoteApiResult {
+  tool: ToolSpec;
+  updatedApi: CapturedApiEndpoint;
+}
+
+export class ApiPromotionError extends Error {
+  readonly statusCode: number;
+  readonly reason: string;
+  readonly updatedApi: CapturedApiEndpoint;
+
+  constructor(reason: string, statusCode: number, updatedApi: CapturedApiEndpoint) {
+    super(reason);
+    this.name = 'ApiPromotionError';
+    this.statusCode = statusCode;
+    this.reason = reason;
+    this.updatedApi = updatedApi;
+  }
+}
+
+const PREFERRED_COLLECTION_KEYS = new Set([
+  'items',
+  'data',
+  'results',
+  'records',
+  'entries',
+  'products',
+  'jobs',
+  'posts',
+  'articles',
+  'stories',
+  'rows',
+  'hits',
+  'list',
+  'nodes',
+  'edges',
+  'catalog',
+  'listings',
+  'offers',
+  'books',
+]);
+
+const GENERIC_PATH_SEGMENTS = new Set([
+  'api',
+  'v1',
+  'v2',
+  'v3',
+  'v4',
+  'v5',
+  'lab',
+  'spa',
+  'public',
+  'private',
+  'data',
+  'json',
+  'get',
+  'list',
+  'fetch',
+  'query',
+  'search',
+  'rest',
+  'graphql',
+]);
+
+const PRIMARY_SEMANTIC_TOKENS = new Set([
+  'title',
+  'name',
+  'headline',
+  'heading',
+  'price',
+  'cost',
+  'amount',
+  'salary',
+  'category',
+  'group',
+  'sector',
+  'rating',
+  'stars',
+  'score',
+  'url',
+  'link',
+  'href',
+  'description',
+  'summary',
+  'blurb',
+  'company',
+  'author',
+  'location',
+  'date',
+  'sku',
+  'id',
+]);
+
+const PLAIN_NUMBER_RE = /^[+-]?\d+(?:\.\d+)?$/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function compactValue(value: unknown, maxStringLen: number, depth: number): unknown {
+  if (typeof value === 'string') {
+    return value.length > maxStringLen ? `${value.slice(0, maxStringLen - 3)}...` : value;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
+    return value;
+  }
+  if (depth >= 3) {
+    if (Array.isArray(value)) return `[Array(${value.length})]`;
+    if (isPlainObject(value)) return '[Object]';
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 8).map((entry) => compactValue(entry, maxStringLen, depth + 1));
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value).slice(0, 24)) {
+      const next = compactValue(v, maxStringLen, depth + 1);
+      if (next !== undefined) {
+        out[k] = next;
+      }
+    }
+    return out;
+  }
+  return undefined;
+}
+
+export function compactSampleItems(
+  items: Record<string, unknown>[],
+  maxItems = 3,
+  maxStringLen = 240,
+): Record<string, unknown>[] {
+  return items.slice(0, maxItems).map((item) => {
+    const compacted = compactValue(item, maxStringLen, 0);
+    return isPlainObject(compacted) ? compacted : {};
+  });
+}
+
+function scoreItemsCandidate(candidate: JsonItemsArrayMatch): number {
+  const depth = candidate.itemsPath === '$' ? 0 : candidate.itemsPath.split('.').length;
+  const lastSeg =
+    candidate.itemsPath === '$'
+      ? ''
+      : candidate.itemsPath.split('.').slice(-1)[0].toLowerCase();
+  const sampleCount = candidate.items.length;
+  const avgKeys =
+    candidate.items.slice(0, 5).reduce((sum, obj) => sum + Object.keys(obj).length, 0) /
+    Math.max(1, Math.min(5, sampleCount));
+
+  let score = 0;
+  if (sampleCount >= 2) score += 100;
+  else if (sampleCount === 1) score += 20;
+
+  if (candidate.itemsPath === '$') score += 35;
+  if (PREFERRED_COLLECTION_KEYS.has(lastSeg)) score += 45;
+  score += Math.min(40, sampleCount * 3);
+  score += Math.min(30, avgKeys * 4);
+  score -= depth * 8;
+  return score;
+}
+
+export function findAllJsonObjectArrays(payload: unknown): JsonItemsArrayMatch[] {
+  const results: JsonItemsArrayMatch[] = [];
+  const seenPaths = new Set<string>();
+  const visited = new Set<object>();
+
+  const walk = (node: unknown, currentPath: string, depth: number) => {
+    if (depth > 6 || node === null || node === undefined) return;
+    if (typeof node !== 'object') return;
+    if (visited.has(node)) return;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      const objects = node.filter(isPlainObject);
+      if (objects.length > 0 && objects.length >= Math.ceil(node.length * 0.5)) {
+        const itemsPath = currentPath || '$';
+        if (!seenPaths.has(itemsPath)) {
+          seenPaths.add(itemsPath);
+          results.push({ itemsPath, items: objects });
+        }
+      }
+      return;
+    }
+
+    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+      const nextPath = currentPath ? `${currentPath}.${key}` : key;
+      walk(val, nextPath, depth + 1);
+    }
+  };
+
+  walk(payload, '', 0);
+  results.sort((a, b) => scoreItemsCandidate(b) - scoreItemsCandidate(a));
+  return results;
+}
+
+export function findJsonItemsArray(payload: unknown): JsonItemsArrayMatch | null {
+  if (Array.isArray(payload)) {
+    const objects = payload.filter(isPlainObject);
+    if (objects.length > 0 && objects.length >= Math.ceil(payload.length * 0.5)) {
+      return { itemsPath: '$', items: objects };
+    }
+  }
+  const all = findAllJsonObjectArrays(payload);
+  return all[0] ?? null;
+}
+
+function resolvePathAllowingRoot(source: unknown, pathExpr: string): unknown {
+  const trimmed = pathExpr.trim();
+  if (!trimmed || trimmed === '$' || trimmed === '.') {
+    return source;
+  }
+  const cleaned = trimmed.replace(/^\$\.?/, '');
+  if (!cleaned) return source;
+  return resolveJsonPath(source, cleaned);
+}
+
+function buildJsonAcceptHeaders(headers?: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  let hasAccept = false;
+  if (headers) {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === 'accept') {
+        hasAccept = true;
+      }
+      out[k] = v;
+    }
+  }
+  if (!hasAccept) {
+    out.accept = 'application/json';
+  }
+  return out;
+}
+
+export async function probeCapturedApiDirectHttp(
+  api: CapturedApiEndpoint,
+  opts: DirectHttpProbeOptions = {},
+): Promise<DirectHttpProbeResult> {
+  assertSafeUrl(api.url, { allowLocalhost: opts.allowLocalhost });
+
+  if (api.method && api.method.toUpperCase() !== 'GET') {
+    return {
+      ok: false,
+      statusCode: 0,
+      reason: `Unsupported HTTP method "${api.method}" for direct JSON API promotion (only GET is supported)`,
+    };
+  }
+
+  const fetched = await fetchPage(api.url, {
+    useHeadless: false,
+    headers: buildJsonAcceptHeaders(opts.headers),
+    allowLocalhost: opts.allowLocalhost,
+    timeoutMs: opts.timeoutMs ?? 8000,
+    maxRetries: 0,
+    fetchImpl: opts.fetchImpl,
+  });
+
+  if (fetched.statusCode === 401 || fetched.statusCode === 403) {
+    return {
+      ok: false,
+      statusCode: fetched.statusCode,
+      reason: 'Requires browser session or auth headers',
+    };
+  }
+
+  if (!fetched.ok) {
+    return {
+      ok: false,
+      statusCode: fetched.statusCode,
+      reason: fetched.error ?? `HTTP ${fetched.statusCode}`,
+    };
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(fetched.html) as unknown;
+  } catch {
+    return {
+      ok: false,
+      statusCode: fetched.statusCode,
+      reason: 'Endpoint did not return valid JSON',
+    };
+  }
+
+  if (api.itemsJsonPath) {
+    const resolved = resolvePathAllowingRoot(payload, api.itemsJsonPath);
+    if (Array.isArray(resolved)) {
+      const objects = resolved.filter(isPlainObject);
+      if (objects.length > 0) {
+        return {
+          ok: true,
+          statusCode: fetched.statusCode,
+          payload,
+          itemsPath: api.itemsJsonPath,
+          items: objects,
+        };
+      }
+    }
+  }
+
+  const detected = findJsonItemsArray(payload);
+  if (!detected || detected.items.length === 0) {
+    return {
+      ok: false,
+      statusCode: fetched.statusCode,
+      payload,
+      reason: 'JSON payload does not contain a non-empty array of item objects',
+    };
+  }
+
+  return {
+    ok: true,
+    statusCode: fetched.statusCode,
+    payload,
+    itemsPath: detected.itemsPath,
+    items: detected.items,
+  };
+}
+
+interface LeafFieldSummary {
+  jsonPath: string;
+  rawValues: unknown[];
+  stringValues: string[];
+  multiple: boolean;
+  coverage: number;
+}
+
+function collectItemLeafFields(items: Record<string, unknown>[]): LeafFieldSummary[] {
+  const leafMap = new Map<
+    string,
+    { rawValues: unknown[]; stringValues: string[]; hits: number; multiple: boolean }
+  >();
+
+  const visitItem = (
+    node: Record<string, unknown>,
+    prefix: string,
+    depth: number,
+    seenInItem: Set<string>,
+  ) => {
+    if (depth > 3) return;
+    for (const [key, val] of Object.entries(node)) {
+      if (val === undefined || val === null) continue;
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (seenInItem.has(path)) continue;
+
+      if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+        const strVal = String(val).replace(/\s+/g, ' ').trim();
+        if (!strVal) continue;
+        seenInItem.add(path);
+        const entry = leafMap.get(path) ?? {
+          rawValues: [],
+          stringValues: [],
+          hits: 0,
+          multiple: false,
+        };
+        entry.rawValues.push(val);
+        entry.stringValues.push(strVal);
+        entry.hits++;
+        leafMap.set(path, entry);
+      } else if (Array.isArray(val)) {
+        const primitives = val.filter(
+          (v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+        );
+        if (primitives.length > 0 && primitives.length === val.length) {
+          seenInItem.add(path);
+          const entry = leafMap.get(path) ?? {
+            rawValues: [],
+            stringValues: [],
+            hits: 0,
+            multiple: true,
+          };
+          entry.multiple = true;
+          entry.rawValues.push(primitives);
+          entry.stringValues.push(primitives.map(String).join(', '));
+          entry.hits++;
+          leafMap.set(path, entry);
+        }
+      } else if (isPlainObject(val)) {
+        visitItem(val, path, depth + 1, seenInItem);
+      }
+    }
+  };
+
+  const sampleItems = items.slice(0, 25);
+  for (const item of sampleItems) {
+    visitItem(item, '', 0, new Set<string>());
+  }
+
+  const total = Math.max(1, sampleItems.length);
+  const summaries: LeafFieldSummary[] = [];
+  for (const [jsonPath, info] of leafMap.entries()) {
+    summaries.push({
+      jsonPath,
+      rawValues: info.rawValues,
+      stringValues: info.stringValues,
+      multiple: info.multiple,
+      coverage: info.hits / total,
+    });
+  }
+
+  return summaries;
+}
+
+function inferJsonFieldValueType(leaf: LeafFieldSummary): ValueType {
+  const tokens = splitIdentifierTokens(leaf.jsonPath);
+  const allStrings = leaf.stringValues;
+  const allNumbers = leaf.rawValues.every((v) => typeof v === 'number');
+  const allBooleans = leaf.rawValues.every((v) => typeof v === 'boolean');
+
+  if (allBooleans) {
+    return 'boolean';
+  }
+
+  const priceToken = tokens.some((t) =>
+    ['price', 'cost', 'amount', 'fee', 'salary', 'msrp', 'pricing'].includes(t),
+  );
+  const imageToken = tokens.some((t) =>
+    ['image', 'img', 'thumb', 'thumbnail', 'avatar', 'photo', 'cover', 'icon'].includes(t),
+  );
+  const urlToken = tokens.some((t) =>
+    ['url', 'link', 'href', 'permalink', 'uri'].includes(t),
+  );
+
+  if (imageToken && allStrings.some((v) => matchesValueType(v, 'image') || matchesValueType(v, 'url'))) {
+    return 'image';
+  }
+  if (urlToken && allStrings.some((v) => matchesValueType(v, 'url'))) {
+    return 'url';
+  }
+
+  const priceMatchRatio =
+    allStrings.filter((v) => matchesValueType(v, 'price')).length / Math.max(1, allStrings.length);
+  if (priceMatchRatio >= 0.7) {
+    return 'price';
+  }
+
+  if (allNumbers) {
+    return priceToken ? 'price' : 'number';
+  }
+
+  if (
+    allStrings.length > 0 &&
+    allStrings.every((v) => PLAIN_NUMBER_RE.test(v))
+  ) {
+    return priceToken ? 'price' : 'number';
+  }
+
+  return inferValueType(allStrings, { tokens });
+}
+
+function toSnakeCaseIdentifier(raw: string): string {
+  const cleaned = raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || 'field';
+}
+
+function assignUniqueFieldName(jsonPath: string, used: Set<string>): string {
+  const segments = jsonPath.split('.');
+  const leafCandidate = toSnakeCaseIdentifier(segments[segments.length - 1] ?? jsonPath);
+  if (!used.has(leafCandidate)) {
+    used.add(leafCandidate);
+    return leafCandidate;
+  }
+  const fullCandidate = toSnakeCaseIdentifier(jsonPath);
+  if (!used.has(fullCandidate)) {
+    used.add(fullCandidate);
+    return fullCandidate;
+  }
+  let suffix = 2;
+  while (used.has(`${fullCandidate}_${suffix}`)) {
+    suffix++;
+  }
+  const unique = `${fullCandidate}_${suffix}`;
+  used.add(unique);
+  return unique;
+}
+
+function buildJsonFieldFingerprint(
+  fieldName: string,
+  leaf: LeafFieldSummary,
+  valueType: ValueType,
+): SemanticFingerprint {
+  const lengths = leaf.stringValues.map((v) => v.length);
+  const lengthMin = lengths.length > 0 ? Math.min(...lengths) : 0;
+  const lengthMax = lengths.length > 0 ? Math.max(...lengths) : 0;
+  const lengthAvg =
+    lengths.length > 0
+      ? Math.round((lengths.reduce((sum, n) => sum + n, 0) / lengths.length) * 10) / 10
+      : 0;
+
+  const tokenSet = new Set<string>([
+    ...splitIdentifierTokens(leaf.jsonPath),
+    ...splitIdentifierTokens(fieldName),
+  ]);
+
+  return {
+    valueType,
+    regexHint: getRegexHintForType(valueType),
+    lengthMin,
+    lengthMax,
+    lengthAvg,
+    semanticTokens: Array.from(tokenSet).slice(0, 20),
+    preferredTags: [],
+    attributeHints: [leaf.jsonPath],
+    structuralDepth: leaf.jsonPath.split('.').length,
+    sampleValues: leaf.stringValues
+      .slice(0, 5)
+      .map((v) => (v.length > 120 ? `${v.slice(0, 117)}...` : v)),
+  };
+}
+
+function derivePromotedToolName(
+  apiUrl: string,
+  itemsPath: string,
+  overrideName?: string,
+  existingToolNames: string[] = [],
+): string {
+  const existing = new Set(existingToolNames);
+  let baseName: string;
+
+  if (overrideName && overrideName.trim().length > 0) {
+    baseName = toSnakeCaseIdentifier(overrideName);
+  } else {
+    let entity = '';
+    try {
+      const parsed = new URL(apiUrl);
+      const segments = parsed.pathname
+        .split('/')
+        .map((s) => s.replace(/\.[a-z0-9]+$/i, '').trim())
+        .filter(Boolean);
+      for (let i = segments.length - 1; i >= 0; i--) {
+        const clean = toSnakeCaseIdentifier(segments[i]);
+        if (clean && !GENERIC_PATH_SEGMENTS.has(clean) && !/^\d+$/.test(clean)) {
+          entity = clean;
+          break;
+        }
+      }
+    } catch {
+      void 0;
+    }
+
+    if (!entity && itemsPath && itemsPath !== '$') {
+      const lastSeg = toSnakeCaseIdentifier(itemsPath.split('.').slice(-1)[0] ?? '');
+      if (lastSeg && !GENERIC_PATH_SEGMENTS.has(lastSeg)) {
+        entity = lastSeg;
+      }
+    }
+
+    baseName = `fetch_${entity || 'items'}_api`;
+  }
+
+  if (!existing.has(baseName)) {
+    return baseName;
+  }
+
+  let idx = 2;
+  while (existing.has(`${baseName}_${idx}`)) {
+    idx++;
+  }
+  return `${baseName}_${idx}`;
+}
+
+function buildPromotedToolParams(api: CapturedApiEndpoint): ToolParam[] {
+  const params: ToolParam[] = [];
+  const seenNames = new Set<string>();
+
+  const observedKeys = new Set<string>(api.queryParams ?? []);
+  try {
+    const parsed = new URL(api.url);
+    for (const key of parsed.searchParams.keys()) {
+      observedKeys.add(key);
+    }
+  } catch {
+    void 0;
+  }
+
+  for (const rawKey of observedKeys) {
+    const name = toSnakeCaseIdentifier(rawKey);
+    if (!name || seenNames.has(name)) continue;
+    seenNames.add(name);
+    params.push({
+      name,
+      type: 'string',
+      description: `API query parameter "${rawKey}"`,
+      required: false,
+      in: 'query',
+      queryParamName: rawKey,
+    });
+  }
+
+  if (!seenNames.has('query') && !seenNames.has('q')) {
+    seenNames.add('query');
+    params.push({
+      name: 'query',
+      type: 'string',
+      description: 'Filter returned items by keyword',
+      required: false,
+      in: 'filter',
+    });
+  }
+
+  if (!seenNames.has('limit')) {
+    seenNames.add('limit');
+    params.push({
+      name: 'limit',
+      type: 'number',
+      description: 'Maximum number of items to return',
+      required: false,
+      in: 'filter',
+    });
+  }
+
+  if (!seenNames.has('offset')) {
+    seenNames.add('offset');
+    params.push({
+      name: 'offset',
+      type: 'number',
+      description: 'Number of items to skip before returning results',
+      required: false,
+      in: 'filter',
+    });
+  }
+
+  return params;
+}
+
+export async function promoteCapturedApiToTool(
+  api: CapturedApiEndpoint,
+  opts: PromoteApiOptions = {},
+): Promise<PromoteApiResult> {
+  const probe = await probeCapturedApiDirectHttp(api, opts);
+
+  const observedQueryParams = new Set<string>(api.queryParams ?? []);
+  try {
+    const parsed = new URL(api.url);
+    for (const key of parsed.searchParams.keys()) {
+      observedQueryParams.add(key);
+    }
+  } catch {
+    void 0;
+  }
+
+  const updatedApi: CapturedApiEndpoint = {
+    ...api,
+    ...(observedQueryParams.size > 0 ? { queryParams: Array.from(observedQueryParams) } : {}),
+    directHttpVerified: probe.ok,
+    directHttpStatus: probe.statusCode,
+    ...(probe.ok ? {} : { directHttpReason: probe.reason ?? 'Direct HTTP probe failed' }),
+  };
+
+  if (probe.ok) {
+    delete updatedApi.directHttpReason;
+  }
+
+  if (!probe.ok || !probe.items || probe.items.length === 0 || !probe.itemsPath) {
+    throw new ApiPromotionError(
+      probe.reason ?? 'Failed to promote captured API endpoint via direct HTTP',
+      probe.statusCode,
+      updatedApi,
+    );
+  }
+
+  updatedApi.itemsJsonPath = probe.itemsPath;
+  updatedApi.itemCountHint = probe.items.length;
+  updatedApi.sampleItems = compactSampleItems(probe.items, 3, 240);
+  updatedApi.sampleKeys = Object.keys(probe.items[0]).slice(0, 12);
+
+  const leafSummaries = collectItemLeafFields(probe.items)
+    .filter((leaf) => leaf.coverage >= 0.3)
+    .sort((a, b) => {
+      const aPrimary = splitIdentifierTokens(a.jsonPath).some((t) =>
+        PRIMARY_SEMANTIC_TOKENS.has(t),
+      )
+        ? 1
+        : 0;
+      const bPrimary = splitIdentifierTokens(b.jsonPath).some((t) =>
+        PRIMARY_SEMANTIC_TOKENS.has(t),
+      )
+        ? 1
+        : 0;
+      if (bPrimary !== aPrimary) return bPrimary - aPrimary;
+      if (b.coverage !== a.coverage) return b.coverage - a.coverage;
+      return a.jsonPath.split('.').length - b.jsonPath.split('.').length;
+    })
+    .slice(0, 12);
+
+  if (leafSummaries.length === 0) {
+    const reason = 'Captured JSON array items contain no extractable scalar fields';
+    updatedApi.directHttpVerified = false;
+    updatedApi.directHttpReason = reason;
+    throw new ApiPromotionError(reason, probe.statusCode, updatedApi);
+  }
+
+  const usedFieldNames = new Set<string>();
+  const fields: FieldRecipe[] = leafSummaries.map((leaf) => {
+    const fieldName = assignUniqueFieldName(leaf.jsonPath, usedFieldNames);
+    const valueType = inferJsonFieldValueType(leaf);
+    const fingerprint = buildJsonFieldFingerprint(fieldName, leaf, valueType);
+    const transform =
+      valueType === 'url' || valueType === 'image' ? ('url' as const) : undefined;
+
+    return {
+      name: fieldName,
+      description: `Extracted from JSON path "${leaf.jsonPath}"`,
+      strategy: 'json_api',
+      selector: leaf.jsonPath,
+      jsonPath: leaf.jsonPath,
+      fallbackSelectors: [],
+      valueType,
+      required: leaf.coverage >= 0.85,
+      ...(leaf.multiple ? { multiple: true } : {}),
+      ...(transform ? { transform } : {}),
+      fingerprint,
+    };
+  });
+
+  if (!fields.some((f) => f.required) && fields.length > 0) {
+    fields[0].required = true;
+  }
+
+  const toolName = derivePromotedToolName(
+    api.url,
+    probe.itemsPath,
+    opts.toolName,
+    opts.existingToolNames,
+  );
+  const params = buildPromotedToolParams(updatedApi);
+  const now = new Date().toISOString();
+
+  let displayPath = api.url;
+  try {
+    displayPath = new URL(api.url).pathname;
+  } catch {
+    void 0;
+  }
+
+  const tool: ToolSpec = {
+    id: `tool_${crypto.randomUUID().slice(0, 8)}`,
+    name: toolName,
+    description: `Direct JSON API tool for ${displayPath} (bypasses headless browser)`,
+    kind: 'collection',
+    method: 'GET',
+    urlTemplate: api.url,
+    sourceMode: 'json_api',
+    itemsJsonPath: probe.itemsPath,
+    minItems: 1,
+    params,
+    fields,
+    baselineSampleCount: probe.items.length,
+    lastVerifiedAt: now,
+  };
+
+  return { tool, updatedApi };
+}

@@ -871,9 +871,13 @@ export function renderJobsDetailHtml(version: LabVersion, job: LabJob): string {
   );
 }
 
-function buildSpaClientScript(mode: 'list' | 'search' | 'detail', options: { forcedVersion?: LabVersion; itemId?: string }): string {
+function buildSpaClientScript(
+  mode: 'list' | 'search' | 'detail',
+  options: { activeVersion?: LabVersion; forcedVersion?: LabVersion; itemId?: string },
+): string {
   const modeLiteral = JSON.stringify(mode);
   const forcedLiteral = JSON.stringify(options.forcedVersion ?? '');
+  const activeLiteral = JSON.stringify(options.activeVersion ?? options.forcedVersion ?? 'v1');
   const itemIdLiteral = JSON.stringify(options.itemId ?? '');
 
   return `<script>
@@ -882,6 +886,7 @@ function buildSpaClientScript(mode: 'list' | 'search' | 'detail', options: { for
   if (!root) return;
   var mode = ${modeLiteral};
   var forcedVersion = ${forcedLiteral};
+  var activeVersion = ${activeLiteral};
   var itemId = ${itemIdLiteral};
 
   function el(tag, attrs, children) {
@@ -1050,7 +1055,39 @@ function buildSpaClientScript(mode: 'list' | 'search' | 'detail', options: { for
     return;
   }
 
-  var apiUrl = '/lab/spa/api/catalog';
+  function normalizeGadgetItem(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var priceValue = raw.price !== undefined ? raw.price : (raw.unit_price !== undefined ? raw.unit_price : raw.cost);
+    var numericPrice = Number(priceValue);
+    var priceText = raw.priceText || raw.price_text || raw.costText || (Number.isFinite(numericPrice) ? '$' + numericPrice.toFixed(2) : '');
+    var ratingValue = raw.rating !== undefined ? raw.rating : (raw.stars !== undefined ? raw.stars : raw.score);
+    return {
+      id: raw.id || '',
+      title: raw.title || raw.headline || raw.name || '',
+      price: Number.isFinite(numericPrice) ? numericPrice : 0,
+      priceText: priceText,
+      category: raw.category || raw.group || raw.sector || '',
+      rating: Number.isFinite(Number(ratingValue)) ? Number(ratingValue) : 0,
+      description: raw.description || raw.summary || raw.blurb || '',
+      url: raw.url || raw.link || raw.href || ''
+    };
+  }
+
+  function extractCatalogItems(payload) {
+    var list = [];
+    if (payload && Array.isArray(payload.items)) {
+      list = payload.items;
+    } else if (payload && payload.payload && Array.isArray(payload.payload.records)) {
+      list = payload.payload.records;
+    } else if (payload && payload.catalog && Array.isArray(payload.catalog.entries)) {
+      list = payload.catalog.entries;
+    }
+    return list.map(normalizeGadgetItem).filter(Boolean);
+  }
+
+  var apiUrl = (forcedVersion || activeVersion) === 'v3'
+    ? '/lab/spa/api/v2/items'
+    : '/lab/spa/api/catalog';
   var apiParams = new URLSearchParams();
   if (q) apiParams.set('q', q);
   if (forcedVersion) apiParams.set('version', forcedVersion);
@@ -1060,8 +1097,12 @@ function buildSpaClientScript(mode: 'list' | 'search' | 'detail', options: { for
   fetch(apiUrl)
     .then(function (r) { return r.json(); })
     .then(function (payload) {
-      var ver = forcedVersion || payload.version || 'v1';
-      renderCatalog(Array.isArray(payload.items) ? payload.items : [], ver);
+      var ver = forcedVersion || payload.version || activeVersion || 'v1';
+      if (payload && payload.maintenance) {
+        renderCatalog([], 'v4');
+        return;
+      }
+      renderCatalog(extractCatalogItems(payload), ver);
     })
     .catch(function () {
       root.textContent = 'Failed to load catalog.';
@@ -1077,7 +1118,7 @@ export function renderSpaShellHtml(
   const mode = options.mode ?? 'list';
   const query = options.query ?? '';
   const body = `<div id="spa-root" data-spa-mode="${mode}" data-lab-version="${version}"></div>
-${buildSpaClientScript(mode, { forcedVersion: options.forcedVersion, itemId: options.itemId })}`;
+${buildSpaClientScript(mode, { activeVersion: version, forcedVersion: options.forcedVersion, itemId: options.itemId })}`;
   return wrapPage(
     query ? `Pulse Tech Hub — Search: ${query}` : 'Pulse Tech Hub',
     version,
@@ -1235,19 +1276,9 @@ export function createDriftLabController(options: DriftLabOptions = {}): DriftLa
     res.type('html').send(renderJobsDetailHtml(versions.jobs.version, job));
   });
 
-  router.get('/spa/api/catalog', (req: Request, res: Response) => {
-    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    const rawVersion = typeof req.query.version === 'string' ? req.query.version : '';
-    const effectiveVersion: LabVersion =
-      rawVersion === 'v1' || rawVersion === 'v2' || rawVersion === 'v3' || rawVersion === 'v4'
-        ? rawVersion
-        : versions.spa.version;
-    if (effectiveVersion === 'v4') {
-      res.json({ version: effectiveVersion, total: 0, items: [] });
-      return;
-    }
+  function filterGadgets(q: string): LabGadget[] {
     const needle = q.toLowerCase();
-    const filtered = needle
+    return needle
       ? LAB_GADGETS.filter(
           (g) =>
             g.title.toLowerCase().includes(needle) ||
@@ -1255,7 +1286,96 @@ export function createDriftLabController(options: DriftLabOptions = {}): DriftLa
             g.description.toLowerCase().includes(needle),
         )
       : LAB_GADGETS;
-    res.json({ version: effectiveVersion, total: filtered.length, items: filtered });
+  }
+
+  function resolveSpaApiVersion(req: Request): LabVersion {
+    const rawVersion = typeof req.query.version === 'string' ? req.query.version : '';
+    return rawVersion === 'v1' || rawVersion === 'v2' || rawVersion === 'v3' || rawVersion === 'v4'
+      ? rawVersion
+      : versions.spa.version;
+  }
+
+  router.get('/spa/api/catalog', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const effectiveVersion = resolveSpaApiVersion(req);
+    if (effectiveVersion === 'v3') {
+      res.status(404).json({
+        version: 'v3',
+        error: 'Catalog endpoint removed in v3; use /lab/spa/api/v2/items',
+      });
+      return;
+    }
+    if (effectiveVersion === 'v4') {
+      res.json({
+        version: 'v4',
+        maintenance: true,
+        message: 'Scheduled maintenance — back soon',
+        items: [],
+      });
+      return;
+    }
+    const filtered = filterGadgets(q);
+    if (effectiveVersion === 'v2') {
+      const records = filtered.map((g) => ({
+        id: g.id,
+        headline: g.title,
+        unit_price: g.price,
+        price_text: g.priceText,
+        group: g.category,
+        stars: g.rating,
+        summary: g.description,
+        link: g.url,
+      }));
+      res.json({ version: 'v2', total: records.length, payload: { records } });
+      return;
+    }
+    res.json({ version: 'v1', total: filtered.length, items: filtered });
+  });
+
+  router.get('/spa/api/v2/items', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const effectiveVersion = resolveSpaApiVersion(req);
+    if (effectiveVersion === 'v4') {
+      res.json({
+        version: 'v4',
+        maintenance: true,
+        message: 'Scheduled maintenance — back soon',
+        items: [],
+      });
+      return;
+    }
+    if (effectiveVersion !== 'v3') {
+      res.status(404).json({
+        version: effectiveVersion,
+        error: 'Endpoint /lab/spa/api/v2/items is only active on v3 or v4',
+      });
+      return;
+    }
+    const filtered = filterGadgets(q);
+    const entries = filtered.map((g) => ({
+      id: g.id,
+      name: g.title,
+      cost: g.price,
+      costText: g.priceText,
+      sector: g.category,
+      score: g.rating,
+      blurb: g.description,
+      href: g.url,
+    }));
+    res.json({ version: 'v3', total: entries.length, catalog: { entries } });
+  });
+
+  router.get('/spa/api/protected', (req: Request, res: Response) => {
+    if (req.query.auth === 'required') {
+      res.status(401).json({
+        error: 'Authentication required',
+        code: 'auth_required',
+      });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const filtered = filterGadgets(q);
+    res.json({ version: versions.spa.version, total: filtered.length, items: filtered });
   });
 
   router.get('/spa/api/item/:id', (req: Request, res: Response) => {

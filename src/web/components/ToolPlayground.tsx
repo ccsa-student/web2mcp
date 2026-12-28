@@ -13,6 +13,7 @@ import {
   Table as TableIcon,
   Terminal,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import type { ExecutionResult, SiteBlueprint, ToolSpec } from '../../shared/types';
 import {
@@ -85,23 +86,30 @@ function renderCellValue(val: unknown): React.ReactNode {
         href={val}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex max-w-[220px] min-w-0 items-center gap-1 truncate font-mono text-[11px] text-sky-400 hover:underline"
+        title={val}
+        className="inline-flex max-w-[220px] items-center gap-1 whitespace-nowrap font-mono text-[11px] text-sky-400 hover:underline"
       >
-        <span className="truncate">{val}</span>
+        <span className="block truncate">{val}</span>
         <ExternalLink className="h-3 w-3 shrink-0" />
       </a>
     );
   }
+  if (typeof val === 'number') {
+    return <span className="whitespace-nowrap font-mono text-xs text-zinc-200">{String(val)}</span>;
+  }
   if (typeof val === 'object') {
     return (
-      <span className="block max-w-[220px] font-mono text-[11px] text-zinc-400 [overflow-wrap:anywhere]">
+      <span className="block min-w-[160px] max-w-[240px] break-words font-mono text-[11px] text-zinc-400">
         {JSON.stringify(val).slice(0, 80)}
       </span>
     );
   }
   const str = String(val);
+  if (str.length <= 28) {
+    return <span className="whitespace-nowrap text-xs text-zinc-200">{str}</span>;
+  }
   return (
-    <span className="block max-w-[240px] text-xs text-zinc-200 [overflow-wrap:anywhere]">
+    <span className="block min-w-[180px] max-w-[260px] break-words text-xs leading-relaxed text-zinc-200">
       {str.length > 110 ? `${str.slice(0, 110)}…` : str}
     </span>
   );
@@ -309,9 +317,17 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   Select Tool ({site.tools.length})
                 </label>
                 {activeTool && (
-                  <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
-                    {activeTool.kind} · {activeTool.method}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeTool.sourceMode === 'json_api' && (
+                      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                        <Zap className="h-2.5 w-2.5 shrink-0" />
+                        Direct JSON API
+                      </span>
+                    )}
+                    <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                      {activeTool.kind} · {activeTool.method}
+                    </span>
+                  </div>
                 )}
               </div>
 
@@ -564,6 +580,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     <span className="font-mono text-xs text-zinc-300">
                       {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'}
                     </span>
+                    {(result.sourceMode === 'json_api' || activeTool?.sourceMode === 'json_api') && (
+                      <span className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-300">
+                        <Zap className="h-2.5 w-2.5 shrink-0" />
+                        Direct JSON API
+                      </span>
+                    )}
                     {result.pagesFetched !== undefined && result.pagesFetched > 1 && (
                       <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
                         {result.pagesFetched} pages fetched
@@ -658,7 +680,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                             className="rounded-md border border-sky-500/20 bg-zinc-950/70 px-3 py-2 font-mono text-[11px]"
                           >
                             <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-400">
-                              {diff.target === 'container' ? 'Container' : `Field: ${diff.fieldName}`}
+                              {diff.target === 'container'
+                                ? 'Container'
+                                : diff.target === 'endpoint'
+                                  ? 'Endpoint'
+                                  : `Field: ${diff.fieldName}`}
                             </div>
                             <div className="diff-line-del overflow-x-auto break-all rounded px-1.5 py-0.5">
                               - {diff.before || '(empty)'}
@@ -739,10 +765,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
                   {viewMode === 'table' && rows.length > 0 && columns.length > 0 ? (
                     <div className="max-h-[460px] overflow-auto">
-                      <table className="w-full border-collapse text-left text-xs">
+                      <table className="w-max min-w-full border-collapse text-left text-xs">
                         <thead className="sticky top-0 bg-zinc-900 text-[10px] uppercase tracking-wider text-zinc-400">
                           <tr>
-                            <th className="border-b border-zinc-800 px-3 py-2 font-medium">#</th>
+                            <th className="whitespace-nowrap border-b border-zinc-800 px-3 py-2 font-medium">#</th>
                             {columns.map((col) => (
                               <th
                                 key={col}
@@ -756,13 +782,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         <tbody className="divide-y divide-zinc-800/70">
                           {rows.map((row, idx) => (
                             <tr key={idx} className="hover:bg-zinc-900/50">
-                              <td className="px-3 py-2 font-mono text-[10px] text-zinc-500">
+                              <td className="whitespace-nowrap px-3 py-2 align-top font-mono text-[10px] text-zinc-500">
                                 {idx + 1}
                               </td>
                               {columns.map((col) => (
                                 <td
                                   key={col}
-                                  className="max-w-[260px] overflow-hidden px-3 py-2 align-top [overflow-wrap:anywhere]"
+                                  className="px-3 py-2 align-top"
                                 >
                                   {renderCellValue(row[col])}
                                 </td>

@@ -1,14 +1,18 @@
 import http from 'node:http';
 import { createApp } from './app.js';
+import { assertSafeBindConfig } from './middleware/security.js';
 
 const PORT = Number.parseInt(process.env.PORT ?? '4321', 10);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const BASE_URL = process.env.PUBLIC_BASE_URL ?? `http://${HOST}:${PORT}`;
 
 async function main(): Promise<void> {
+  assertSafeBindConfig(HOST, process.env);
+
   const { app, watchdog, close } = createApp({
     startWatchdog: false,
     baseUrl: BASE_URL,
+    bindHost: HOST,
   });
 
   const server = http.createServer(app);

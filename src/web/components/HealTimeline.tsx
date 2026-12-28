@@ -329,7 +329,9 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                     <span className="font-mono font-medium uppercase">
                                       {d.target === 'container'
                                         ? 'Container'
-                                        : `Field: ${d.fieldName}`}
+                                        : d.target === 'endpoint'
+                                          ? 'Endpoint'
+                                          : `Field: ${d.fieldName}`}
                                     </span>
                                     {d.beforeStrategy && d.afterStrategy && (
                                       <span className="font-mono text-zinc-500">

@@ -4,19 +4,20 @@ import {
   Cpu,
   KeyRound,
   Loader2,
+  Lock,
   Play,
   RefreshCw,
   Save,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import type {
-  HeadlessEnvironmentStatus,
   LlmProviderName,
   PublicAppSettings,
 } from '../../shared/types';
-import { api, type WatchdogStatus } from '../api/client';
+import { api, type RuntimeStatus, type WatchdogStatus } from '../api/client';
 import {
   cn,
   ErrorBanner,
@@ -28,20 +29,33 @@ import {
 interface SettingsPanelProps {
   onToast: (tone: 'success' | 'error' | 'info' | 'warning', title: string, desc?: string) => void;
   onSitesChanged: () => void;
+  authTokenPresent?: boolean;
+  onTokenCleared?: () => void;
 }
 
-const PROVIDER_DEFAULTS: Record<LlmProviderName, { model: string; baseUrl: string; needsKey: boolean }> = {
+const PROVIDER_DEFAULTS: Record<LlmProviderName, { model: string; baseUrl: string; needsKey: boolean; envVar?: string }> = {
   none: { model: '', baseUrl: '', needsKey: false },
-  gemini: { model: 'gemini-2.5-flash', baseUrl: '', needsKey: true },
-  openai: { model: 'gpt-4o-mini', baseUrl: '', needsKey: true },
-  anthropic: { model: 'claude-3-5-haiku-latest', baseUrl: '', needsKey: true },
+  gemini: { model: 'gemini-2.5-flash', baseUrl: '', needsKey: true, envVar: 'GEMINI_API_KEY' },
+  openai: { model: 'gpt-4o-mini', baseUrl: '', needsKey: true, envVar: 'OPENAI_API_KEY' },
+  anthropic: { model: 'claude-3-5-haiku-latest', baseUrl: '', needsKey: true, envVar: 'ANTHROPIC_API_KEY' },
+  openrouter: {
+    model: 'google/gemini-2.5-flash',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    needsKey: true,
+    envVar: 'OPENROUTER_API_KEY',
+  },
   ollama: { model: 'qwen2.5-coder:7b', baseUrl: 'http://127.0.0.1:11434', needsKey: false },
 };
 
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesChanged }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({
+  onToast,
+  onSitesChanged,
+  authTokenPresent = false,
+  onTokenCleared,
+}) => {
   const [settings, setSettings] = useState<PublicAppSettings | null>(null);
   const [watchdog, setWatchdog] = useState<WatchdogStatus | null>(null);
-  const [runtime, setRuntime] = useState<HeadlessEnvironmentStatus | null>(null);
+  const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [checkingRuntime, setCheckingRuntime] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -106,8 +120,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
     if (!model.trim() || Object.values(PROVIDER_DEFAULTS).some((d) => d.model === model)) {
       setModel(PROVIDER_DEFAULTS[next].model);
     }
-    if (next === 'ollama' && !baseUrl.trim()) {
-      setBaseUrl(PROVIDER_DEFAULTS.ollama.baseUrl);
+    const isDefaultBaseUrl =
+      !baseUrl.trim() || Object.values(PROVIDER_DEFAULTS).some((d) => d.baseUrl === baseUrl.trim());
+    if (isDefaultBaseUrl) {
+      setBaseUrl(PROVIDER_DEFAULTS[next].baseUrl);
     }
   };
 
@@ -233,6 +249,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
                   <option value="gemini">Google Gemini</option>
                   <option value="openai">OpenAI</option>
                   <option value="anthropic">Anthropic</option>
+                  <option value="openrouter">OpenRouter</option>
                   <option value="ollama">Ollama (Local)</option>
                 </select>
               </div>
@@ -252,13 +269,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
             {provider !== 'none' && (
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 flex items-center gap-1 text-xs font-medium text-zinc-400">
-                    <KeyRound className="h-3 w-3" /> API Key
-                    {settings?.llm.hasApiKey && !clearApiKey && (
+                  <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-400">
+                    <span className="inline-flex items-center gap-1">
+                      <KeyRound className="h-3 w-3" /> API Key
+                    </span>
+                    {settings?.llm.apiKeyFromEnv && !clearApiKey ? (
+                      <span className="ml-auto rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                        Using env key
+                        {PROVIDER_DEFAULTS[provider].envVar
+                          ? ` (${PROVIDER_DEFAULTS[provider].envVar})`
+                          : ''}
+                      </span>
+                    ) : settings?.llm.hasApiKey && !clearApiKey ? (
                       <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
                         Configured
                       </span>
-                    )}
+                    ) : null}
                   </label>
                   <div className="flex gap-1.5">
                     <input
@@ -280,7 +306,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
                       }
                       className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
                     />
-                    {settings?.llm.hasApiKey && !clearApiKey && (
+                    {settings?.llm.hasApiKey && !settings.llm.apiKeyFromEnv && !clearApiKey && (
                       <button
                         type="button"
                         onClick={() => {
@@ -308,9 +334,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     placeholder={
-                      provider === 'ollama'
-                        ? 'http://127.0.0.1:11434'
-                        : 'Default provider endpoint'
+                      provider === 'openrouter'
+                        ? 'https://openrouter.ai/api/v1'
+                        : provider === 'ollama'
+                          ? 'http://127.0.0.1:11434'
+                          : 'Default provider endpoint'
                     }
                     className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
                   />
@@ -430,6 +458,80 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
         </form>
 
         <div className="min-w-0 space-y-5 xl:col-span-4">
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">Security & Access</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshRuntime()}
+                disabled={checkingRuntime}
+                title="Refresh security status"
+                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', checkingRuntime && 'animate-spin')} />
+              </button>
+            </div>
+
+            <dl className="space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">CORS Policy</dt>
+                <dd
+                  className={cn(
+                    'rounded border px-2 py-0.5 font-mono text-[10px] font-medium',
+                    runtime?.security?.corsPolicy === 'custom'
+                      ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+                  )}
+                >
+                  {runtime?.security?.corsPolicy === 'custom' ? 'Custom' : 'Localhost Only'}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">Host Guard</dt>
+                <dd
+                  className={cn(
+                    'rounded border px-2 py-0.5 font-mono text-[10px] font-medium',
+                    runtime?.security?.hostGuardEnabled === false
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+                  )}
+                >
+                  {runtime?.security?.hostGuardEnabled === false ? 'Off' : 'Enabled'}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="shrink-0 text-zinc-400">Auth Mode</dt>
+                <dd
+                  className={cn(
+                    'rounded border px-2 py-0.5 font-mono text-[10px] font-medium',
+                    runtime?.security?.authRequired
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-zinc-700 bg-zinc-800 text-zinc-300',
+                  )}
+                >
+                  {runtime?.security?.authRequired ? 'Bearer Token Active' : 'Open on Loopback'}
+                </dd>
+              </div>
+            </dl>
+
+            {authTokenPresent && onTokenCleared && (
+              <button
+                type="button"
+                onClick={() => {
+                  onTokenCleared();
+                  onToast('info', 'Token cleared', 'Removed API token from sessionStorage.');
+                }}
+                className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Lock / Clear Token
+              </button>
+            )}
+          </div>
+
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

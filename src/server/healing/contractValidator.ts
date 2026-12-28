@@ -32,6 +32,182 @@ const MAINTENANCE_PATTERNS = [
   /\b503\s+service\b/i,
 ];
 
+const PLAIN_FINITE_NUMBER_RE = /^[+-]?\d+(?:\.\d+)?$/;
+
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function createEmptyStructuredData(): ExtractedStructuredData {
+  return {
+    summary: {
+      jsonLdTypes: [],
+      jsonLdCount: 0,
+      openGraph: {},
+      metaTags: {},
+      hasNextData: false,
+      hasNuxtData: false,
+      feeds: [],
+    },
+    jsonLdBlocks: [],
+    openGraph: {},
+    metaTags: {},
+    feeds: [],
+  };
+}
+
+function resolveJsonPathWithRoot(source: unknown, pathExpr: string | undefined): unknown {
+  if (source === null || source === undefined) return undefined;
+  const trimmed = (pathExpr ?? '').trim();
+  if (!trimmed || trimmed === '$' || trimmed === '.') {
+    return source;
+  }
+  const cleaned = trimmed.replace(/^\$\.?/, '');
+  if (!cleaned) return source;
+  return resolveJsonPath(source, cleaned);
+}
+
+function hasAnyNonEmptyObjectArray(payload: unknown, depth = 0, visited = new Set<object>()): boolean {
+  if (depth > 6 || payload === null || payload === undefined || typeof payload !== 'object') {
+    return false;
+  }
+  if (visited.has(payload)) return false;
+  visited.add(payload);
+
+  if (Array.isArray(payload)) {
+    return payload.some((entry) => isPlainJsonObject(entry) && Object.keys(entry).length > 0);
+  }
+
+  for (const val of Object.values(payload as Record<string, unknown>)) {
+    if (hasAnyNonEmptyObjectArray(val, depth + 1, visited)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isLikelyEmptyOrMaintenanceJson(payloadOrText: unknown): boolean {
+  let payload: unknown = payloadOrText;
+  if (typeof payloadOrText === 'string') {
+    const trimmed = payloadOrText.trim();
+    if (!trimmed) return true;
+    try {
+      payload = JSON.parse(trimmed) as unknown;
+    } catch {
+      return true;
+    }
+  }
+
+  if (payload === null || payload === undefined || typeof payload !== 'object') {
+    return true;
+  }
+
+  if (Array.isArray(payload)) {
+    return payload.length === 0 || !payload.some((item) => isPlainJsonObject(item) && Object.keys(item).length > 0);
+  }
+
+  const obj = payload as Record<string, unknown>;
+  if (obj.maintenance === true || obj.offline === true || obj.unavailable === true) {
+    return true;
+  }
+
+  for (const key of ['status', 'state', 'message', 'error', 'detail', 'notice']) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      if (
+        /\bmaintenance\b|\bunavailable\b|\boffline\b|\bdown\b/i.test(val) ||
+        MAINTENANCE_PATTERNS.some((re) => re.test(val))
+      ) {
+        if (!hasAnyNonEmptyObjectArray(payload)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return !hasAnyNonEmptyObjectArray(payload);
+}
+
+export function extractJsonToolData(
+  jsonPayload: unknown,
+  tool: ToolSpec,
+  baseUrl: string,
+  params: Record<string, unknown> = {},
+): ExtractionOutput {
+  const structured = createEmptyStructuredData();
+  const resolvedRoot = resolveJsonPathWithRoot(jsonPayload, tool.itemsJsonPath ?? '$');
+
+  let rawNodes: Record<string, unknown>[] = [];
+  if (Array.isArray(resolvedRoot)) {
+    rawNodes = resolvedRoot.filter(isPlainJsonObject);
+  } else if (isPlainJsonObject(resolvedRoot) && tool.kind === 'detail') {
+    rawNodes = [resolvedRoot];
+  }
+
+  const rawItems: Record<string, unknown>[] = [];
+  for (const node of rawNodes) {
+    const record: Record<string, unknown> = {};
+    let hasAny = false;
+
+    for (const field of tool.fields) {
+      const pathExpr = field.jsonPath || field.selector;
+      if (!pathExpr) continue;
+      const rawVal = resolveJsonPathWithRoot(node, pathExpr);
+      if (rawVal === undefined || rawVal === null) continue;
+
+      let extracted: unknown;
+      if (Array.isArray(rawVal)) {
+        if (rawVal.length === 0) continue;
+        const normalized = rawVal
+          .map((entry) => {
+            if (typeof entry === 'string') {
+              return applyTransform(entry, field, baseUrl);
+            }
+            if (typeof entry === 'number' || typeof entry === 'boolean') {
+              return entry;
+            }
+            return undefined;
+          })
+          .filter((entry) => entry !== undefined && entry !== '');
+        if (normalized.length === 0) continue;
+        extracted = field.multiple ? normalized : normalized[0];
+      } else if (typeof rawVal === 'string') {
+        extracted = applyTransform(rawVal, field, baseUrl);
+      } else if (typeof rawVal === 'number' || typeof rawVal === 'boolean') {
+        extracted = rawVal;
+      } else {
+        continue;
+      }
+
+      if (extracted !== undefined && extracted !== '') {
+        record[field.name] = extracted;
+        hasAny = true;
+      }
+    }
+
+    if (hasAny) {
+      rawItems.push(record);
+    }
+  }
+
+  if (tool.kind === 'detail') {
+    return {
+      data: rawItems[0] ?? null,
+      items: rawItems.slice(0, 1),
+      rawItemCount: rawItems.length > 0 ? 1 : 0,
+      structured,
+    };
+  }
+
+  const filteredItems = applyClientFilters(rawItems, tool, params);
+  return {
+    data: filteredItems,
+    items: rawItems,
+    rawItemCount: rawItems.length,
+    structured,
+  };
+}
+
 function resolveUrlMaybe(val: string, baseUrl: string): string {
   const trimmed = val.trim();
   if (!trimmed) return '';
@@ -378,7 +554,10 @@ export function validateExtraction(
   const minItems = tool.kind === 'detail' ? 1 : (tool.minItems ?? 1);
 
   if (items.length < minItems) {
-    const emptyPage = isLikelyEmptyOrMaintenancePage(html);
+    const emptyPage =
+      tool.sourceMode === 'json_api'
+        ? isLikelyEmptyOrMaintenanceJson(html)
+        : isLikelyEmptyOrMaintenancePage(html);
     if (!emptyPage && items.length === 0 && options.allowEmptySearch) {
       return {
         valid: true,
@@ -390,10 +569,16 @@ export function validateExtraction(
       };
     }
     const failureKind: ValidationFailureKind = emptyPage ? 'empty_page' : 'empty_collection';
+    const selectorDesc =
+      tool.sourceMode === 'json_api'
+        ? (tool.itemsJsonPath ?? '$')
+        : (tool.containerSelector ?? 'root');
     issues.push(
       emptyPage
-        ? 'Target page appears empty or in maintenance mode'
-        : `Expected at least ${minItems} item(s) using "${tool.containerSelector ?? 'root'}", got ${items.length}`,
+        ? tool.sourceMode === 'json_api'
+          ? 'Target JSON API payload appears empty or in maintenance mode'
+          : 'Target page appears empty or in maintenance mode'
+        : `Expected at least ${minItems} item(s) using "${selectorDesc}", got ${items.length}`,
     );
     return {
       valid: false,
@@ -451,7 +636,12 @@ export function validateExtraction(
       fieldPresentCount++;
       typedChecks++;
 
-      const typeOk = matchesValueType(strVal, field.valueType);
+      const typeOk =
+        matchesValueType(strVal, field.valueType) ||
+        (field.valueType === 'number' && PLAIN_FINITE_NUMBER_RE.test(strVal)) ||
+        (tool.sourceMode === 'json_api' &&
+          field.valueType === 'price' &&
+          PLAIN_FINITE_NUMBER_RE.test(strVal));
       const lengthOk = strVal.length <= maxSaneLength;
       if (typeOk && lengthOk) {
         typedPasses++;

@@ -27,6 +27,7 @@ export const extractionStrategySchema = z.enum([
   'hydration',
   'attribute',
   'regex',
+  'json_api',
 ]);
 
 export const fieldTransformSchema = z.enum([
@@ -80,6 +81,8 @@ export const toolParamSchema = z.object({
 
 export const toolKindSchema = z.enum(['collection', 'detail', 'search', 'structured']);
 
+export const toolSourceModeSchema = z.enum(['html', 'json_api']);
+
 export const toolSpecSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -87,6 +90,8 @@ export const toolSpecSchema = z.object({
   kind: toolKindSchema,
   method: z.enum(['GET', 'POST']),
   urlTemplate: z.string().min(1),
+  sourceMode: toolSourceModeSchema.optional(),
+  itemsJsonPath: z.string().optional(),
   containerSelector: z.string().optional(),
   containerFallbackSelectors: z.array(z.string()).optional(),
   containerFingerprint: semanticFingerprintSchema.optional(),
@@ -121,6 +126,12 @@ export const capturedApiEndpointSchema = z.object({
   contentType: z.string(),
   itemCountHint: z.number().int().nonnegative().optional(),
   sampleKeys: z.array(z.string()).optional(),
+  itemsJsonPath: z.string().optional(),
+  queryParams: z.array(z.string()).optional(),
+  sampleItems: z.array(z.record(z.unknown())).optional(),
+  directHttpVerified: z.boolean().optional(),
+  directHttpStatus: z.number().int().optional(),
+  directHttpReason: z.string().optional(),
 });
 
 export const headlessEnvironmentStatusSchema = z.object({
@@ -178,7 +189,7 @@ export const blueprintRevisionSchema = z.object({
 export const selectorDiffSchema = z.object({
   toolName: z.string(),
   fieldName: z.string().optional(),
-  target: z.enum(['container', 'field']),
+  target: z.enum(['container', 'field', 'endpoint']),
   before: z.string(),
   after: z.string(),
   beforeStrategy: extractionStrategySchema.optional(),
@@ -231,7 +242,14 @@ export const healEventSchema = z.object({
   durationMs: z.number().nonnegative(),
 });
 
-export const llmProviderNameSchema = z.enum(['none', 'gemini', 'openai', 'anthropic', 'ollama']);
+export const llmProviderNameSchema = z.enum([
+  'none',
+  'gemini',
+  'openai',
+  'anthropic',
+  'ollama',
+  'openrouter',
+]);
 
 export const llmProviderConfigSchema = z.object({
   provider: llmProviderNameSchema,

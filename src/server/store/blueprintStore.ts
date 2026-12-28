@@ -11,6 +11,7 @@ import type {
   RevisionSource,
   SiteBlueprint,
 } from '../../shared/types.js';
+import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
 
 export interface SaveSiteOptions {
   reason?: string;
@@ -94,13 +95,16 @@ export function maskApiKey(apiKey?: string): string | undefined {
 
 export function maskSettings(settings: AppSettings): PublicAppSettings {
   const { apiKey, ...restLlm } = settings.llm;
-  const hasApiKey = Boolean(apiKey && apiKey.trim().length > 0);
+  const storedKey = apiKey && apiKey.trim().length > 0 ? apiKey.trim() : undefined;
+  const { config: effective, apiKeyFromEnv } = resolveEffectiveLlmConfig(settings.llm);
+  const hasApiKey = Boolean(storedKey || effective.apiKey);
   return {
     ...settings,
     llm: {
       ...restLlm,
       hasApiKey,
-      ...(hasApiKey ? { apiKeyMasked: maskApiKey(apiKey) } : {}),
+      apiKeyFromEnv,
+      ...(storedKey ? { apiKeyMasked: maskApiKey(storedKey) } : {}),
     },
   };
 }

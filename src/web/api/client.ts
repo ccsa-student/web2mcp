@@ -14,6 +14,86 @@ import type {
   ToolSpec,
 } from '../../shared/types';
 
+export const API_TOKEN_STORAGE_KEY = 'web2mcp_api_token';
+
+export interface SecurityStatus {
+  authRequired: boolean;
+  corsPolicy: 'loopback' | 'custom';
+  hostGuardEnabled: boolean;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  status: string;
+  service?: string;
+  version?: string;
+  timestamp?: string;
+  authRequired: boolean;
+  security?: SecurityStatus;
+}
+
+export interface RuntimeStatus extends HeadlessEnvironmentStatus {
+  security?: SecurityStatus;
+}
+
+export interface PromoteCapturedApiPayload {
+  apiUrl: string;
+  toolName?: string;
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function getStoredApiToken(): string {
+  try {
+    return window.sessionStorage.getItem(API_TOKEN_STORAGE_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredApiToken(token: string): void {
+  try {
+    const trimmed = token.trim();
+    if (trimmed) {
+      window.sessionStorage.setItem(API_TOKEN_STORAGE_KEY, trimmed);
+    } else {
+      window.sessionStorage.removeItem(API_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    void 0;
+  }
+}
+
+export function clearStoredApiToken(): void {
+  try {
+    window.sessionStorage.removeItem(API_TOKEN_STORAGE_KEY);
+  } catch {
+    void 0;
+  }
+}
+
+function buildAuthHeaders(base?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...base };
+  const hasAuthHeader = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
+  if (!hasAuthHeader) {
+    const token = getStoredApiToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
+
+function notifyIfUnauthorized(status: number, skipAuthEvent?: boolean): void {
+  if (status === 401 && !skipAuthEvent) {
+    unauthorizedHandler?.();
+  }
+}
+
 export type LabSiteKey = LabSite;
 
 export interface DiscoverSitePayload {
@@ -98,11 +178,15 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const headers: Record<string, string> = {
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  options?: { skipAuthEvent?: boolean },
+): Promise<T> {
+  const headers = buildAuthHeaders({
     Accept: 'application/json',
     ...(init?.headers as Record<string, string> | undefined),
-  };
+  });
   if (init?.body !== undefined && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
@@ -119,6 +203,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
+    notifyIfUnauthorized(res.status, options?.skipAuthEvent);
     let msg = `Request failed (${res.status})`;
     if (parsed && typeof parsed === 'object') {
       const obj = parsed as Record<string, unknown>;
@@ -245,6 +330,41 @@ function normalizeLabSiteState(site: LabSiteKey, raw: unknown): LabSiteState {
 }
 
 export const api = {
+  async getHealth(): Promise<HealthResponse> {
+    const raw = await requestJson<unknown>('/health', undefined, { skipAuthEvent: true });
+    const rec = asRecord(raw) ?? {};
+    const secRec = asRecord(rec.security);
+    const security: SecurityStatus | undefined = secRec
+      ? {
+          authRequired: Boolean(secRec.authRequired),
+          corsPolicy: secRec.corsPolicy === 'custom' ? 'custom' : 'loopback',
+          hostGuardEnabled: secRec.hostGuardEnabled !== false,
+        }
+      : undefined;
+    return {
+      ok: Boolean(rec.ok ?? true),
+      status: typeof rec.status === 'string' ? rec.status : 'ok',
+      service: typeof rec.service === 'string' ? rec.service : undefined,
+      version: typeof rec.version === 'string' ? rec.version : undefined,
+      timestamp: typeof rec.timestamp === 'string' ? rec.timestamp : undefined,
+      authRequired: Boolean(rec.authRequired ?? security?.authRequired ?? false),
+      security,
+    };
+  },
+
+  async validateToken(token: string): Promise<SiteBlueprint[]> {
+    const res = await requestJson<unknown>(
+      '/api/sites',
+      {
+        headers: {
+          Authorization: `Bearer ${token.trim()}`,
+        },
+      },
+      { skipAuthEvent: true },
+    );
+    return unwrapArray<SiteBlueprint>(res, ['sites', 'items', 'data']);
+  },
+
   async listSites(): Promise<SiteBlueprint[]> {
     const res = await requestJson<unknown>('/api/sites');
     return unwrapArray<SiteBlueprint>(res, ['sites', 'items', 'data']);
@@ -299,6 +419,30 @@ export const api = {
     return this.getSite(slug);
   },
 
+  async promoteCapturedApi(
+    slug: string,
+    payload: PromoteCapturedApiPayload,
+  ): Promise<SiteBlueprint> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/tools/from-api`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          apiUrl: payload.apiUrl,
+          ...(payload.toolName ? { toolName: payload.toolName } : {}),
+        }),
+      },
+    );
+    const rec = asRecord(res);
+    if (rec && (rec.site || rec.blueprint)) {
+      return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint']);
+    }
+    if (rec && Array.isArray(rec.tools) && typeof rec.slug === 'string') {
+      return res as SiteBlueprint;
+    }
+    return this.getSite(slug);
+  },
+
   async deleteTool(slug: string, toolName: string): Promise<SiteBlueprint> {
     const res = await requestJson<unknown>(
       `/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(toolName)}`,
@@ -323,10 +467,10 @@ export const api = {
       `/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(toolName)}/invoke`,
       {
         method: 'POST',
-        headers: {
+        headers: buildAuthHeaders({
           Accept: 'application/json',
           'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify({
           params: payload.params,
           skipHealing: payload.skipHealing,
@@ -354,6 +498,7 @@ export const api = {
       return candidate as unknown as ExecutionResult;
     }
     if (!res.ok) {
+      notifyIfUnauthorized(res.status);
       const msg =
         candidate && typeof candidate.error === 'string'
           ? candidate.error
@@ -486,9 +631,12 @@ export const api = {
   },
 
   async getLabPreviewHtml(site: LabSiteKey, version: LabVersion): Promise<string> {
-    const res = await fetch(`/api/lab/preview/${site}/${version}`);
+    const res = await fetch(`/api/lab/preview/${site}/${version}`, {
+      headers: buildAuthHeaders(),
+    });
     const text = await res.text();
     if (!res.ok) {
+      notifyIfUnauthorized(res.status);
       throw new ApiError(`Failed to load preview (${res.status})`, res.status, text);
     }
     const contentType = res.headers.get('content-type') ?? '';
@@ -503,11 +651,19 @@ export const api = {
     return text;
   },
 
-  async getRuntimeStatus(): Promise<HeadlessEnvironmentStatus> {
+  async getRuntimeStatus(): Promise<RuntimeStatus> {
     try {
       const raw = await requestJson<unknown>('/api/runtime/status');
       const rec = asRecord(raw);
       const inner = asRecord(rec?.headless) ?? asRecord(rec?.runtime) ?? asRecord(rec?.status) ?? rec ?? {};
+      const secRec = asRecord(rec?.security) ?? asRecord(inner.security);
+      const security: SecurityStatus | undefined = secRec
+        ? {
+            authRequired: Boolean(secRec.authRequired),
+            corsPolicy: secRec.corsPolicy === 'custom' ? 'custom' : 'loopback',
+            hostGuardEnabled: secRec.hostGuardEnabled !== false,
+          }
+        : undefined;
       return {
         playwrightAvailable: Boolean(inner.playwrightAvailable),
         playwrightVersion:
@@ -516,6 +672,7 @@ export const api = {
         browserPath: typeof inner.browserPath === 'string' ? inner.browserPath : undefined,
         browserName: typeof inner.browserName === 'string' ? inner.browserName : undefined,
         ready: Boolean(inner.ready),
+        security,
       };
     } catch {
       return {
