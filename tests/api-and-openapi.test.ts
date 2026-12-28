@@ -30,17 +30,50 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
   });
 
   afterAll(async () => {
-    webApp.watchdog.stop();
+    await webApp.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fsp.rm(tmpDir, { recursive: true, force: true });
   });
 
-  it('serves /health, rejects malformed JSON cleanly, and blocks SSRF URLs on discovery', async () => {
+  it('serves /health with headless status, /api/runtime/status, rejects malformed JSON cleanly, and blocks SSRF URLs on discovery', async () => {
     const healthRes = await fetch(`${baseUrl}/health`);
     expect(healthRes.status).toBe(200);
-    const health = (await healthRes.json()) as { ok: boolean; service: string };
+    const health = (await healthRes.json()) as {
+      ok: boolean;
+      service: string;
+      headless: {
+        ready: boolean;
+        playwrightAvailable: boolean;
+        playwrightVersion?: string;
+        browserAvailable: boolean;
+        browserName?: string;
+        browserPath?: string;
+      };
+    };
     expect(health.ok).toBe(true);
     expect(health.service).toBe('web2mcp');
+    expect(health.headless.ready).toBe(true);
+    expect(health.headless.playwrightAvailable).toBe(true);
+    expect(typeof health.headless.playwrightVersion).toBe('string');
+    expect(health.headless.browserAvailable).toBe(true);
+    expect(typeof health.headless.browserName).toBe('string');
+
+    const runtimeRes = await fetch(`${baseUrl}/api/runtime/status`);
+    expect(runtimeRes.status).toBe(200);
+    const runtime = (await runtimeRes.json()) as {
+      ready: boolean;
+      playwrightAvailable: boolean;
+      playwrightVersion?: string;
+      browserAvailable: boolean;
+      browserName?: string;
+      browserPath?: string;
+    };
+    expect(runtime.ready).toBe(true);
+    expect(runtime.playwrightAvailable).toBe(true);
+    expect(runtime.playwrightVersion?.length).toBeGreaterThan(0);
+    expect(runtime.browserAvailable).toBe(true);
+    expect(runtime.browserName?.length).toBeGreaterThan(0);
+    expect(runtime.browserPath?.length).toBeGreaterThan(0);
 
     const badJson = await fetch(`${baseUrl}/api/sites/discover`, {
       method: 'POST',
@@ -259,17 +292,27 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     expect((await webApp.store.getSettings()).llm.apiKey).toBeUndefined();
   });
 
-  it('serves Drift Lab state/preview endpoints and Watchdog status/run endpoints', async () => {
+  it('serves Drift Lab state/preview endpoints (shop, jobs, spa) and Watchdog status/run endpoints', async () => {
     const stateRes = await fetch(`${baseUrl}/api/lab/state`);
     expect(stateRes.status).toBe(200);
-    const state = (await stateRes.json()) as { shop: { activeVersion: string }; jobs: { activeVersion: string } };
+    const state = (await stateRes.json()) as {
+      shop: { activeVersion: string };
+      jobs: { activeVersion: string };
+      spa: { activeVersion: string };
+    };
     expect(state.shop.activeVersion).toBe('v1');
     expect(state.jobs.activeVersion).toBe('v1');
+    expect(state.spa.activeVersion).toBe('v1');
 
     const previewRes = await fetch(`${baseUrl}/api/lab/preview/shop/v3`);
     expect(previewRes.status).toBe(200);
     const html = await previewRes.text();
     expect(html).toContain('catalog-table');
+
+    const spaPreviewRes = await fetch(`${baseUrl}/api/lab/preview/spa/v1`);
+    expect(spaPreviewRes.status).toBe(200);
+    const spaHtml = await spaPreviewRes.text();
+    expect(spaHtml).toContain('spa-root');
 
     const wdStatusRes = await fetch(`${baseUrl}/api/watchdog/status`);
     expect(wdStatusRes.status).toBe(200);

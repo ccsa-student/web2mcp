@@ -183,6 +183,10 @@ function registerBlueprintTool(
           url: result.url,
           blueprintVersion: result.blueprintVersion,
           itemCount: result.itemCount,
+          ...(result.pagesFetched !== undefined ? { pagesFetched: result.pagesFetched } : {}),
+          ...(result.capturedApis && result.capturedApis.length > 0
+            ? { capturedApis: result.capturedApis }
+            : {}),
           healed: result.healed,
           healEvent: result.healEvent
             ? {

@@ -3,11 +3,13 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Cpu,
   Database,
   Edit3,
   Layers,
   Loader2,
   Plus,
+  Radio,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -324,16 +326,21 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   localhost allowed
                 </span>
               )}
+              {(site.useHeadless || site.renderedWithHeadless) && (
+                <span className="inline-flex items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+                  <Cpu className="h-3 w-3" /> Headless JS
+                </span>
+              )}
             </div>
-            <div className="mt-1 font-mono text-xs text-zinc-400">{site.url}</div>
-            {site.description && <p className="mt-1.5 text-xs text-zinc-400">{site.description}</p>}
+            <div className="mt-1 break-all font-mono text-xs text-zinc-400">{site.url}</div>
+            {site.description && <p className="mt-1.5 break-words text-xs text-zinc-400">{site.description}</p>}
             {site.lastError && (
-              <div className="mt-2 rounded border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-300">
+              <div className="mt-2 break-words rounded border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-300">
                 Last error: {site.lastError}
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setEditingMeta((v) => !v)}
@@ -435,6 +442,70 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         )}
       </div>
 
+      {site.capturedApis && site.capturedApis.length > 0 && (
+        <div className="min-w-0 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Radio className="h-4 w-4 text-sky-400" />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+                Captured XHR / JSON APIs
+              </h2>
+            </div>
+            <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+              {site.capturedApis.length} {site.capturedApis.length === 1 ? 'endpoint' : 'endpoints'}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {site.capturedApis.map((endpoint, idx) => (
+              <div
+                key={`${endpoint.method}-${endpoint.url}-${idx}`}
+                className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-300">
+                    {endpoint.method}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+                      endpoint.statusCode >= 200 && endpoint.statusCode < 300
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+                    )}
+                  >
+                    {endpoint.statusCode}
+                  </span>
+                  {endpoint.itemCountHint !== undefined && (
+                    <span className="rounded border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+                      {endpoint.itemCountHint} {endpoint.itemCountHint === 1 ? 'item' : 'items'}
+                    </span>
+                  )}
+                  <span className="font-mono text-[10px] text-zinc-500">
+                    {endpoint.contentType.split(';')[0]}
+                  </span>
+                </div>
+                <div className="mt-1.5 break-all font-mono text-xs text-zinc-200">
+                  {endpoint.url}
+                </div>
+                {endpoint.sampleKeys && endpoint.sampleKeys.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1">
+                    <span className="mr-1 text-[10px] text-zinc-500">keys:</span>
+                    {endpoint.sampleKeys.slice(0, 12).map((key) => (
+                      <span
+                        key={key}
+                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90"
+                      >
+                        {key}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-3">
         {site.tools.map((tool) => {
           const open = expandedTools.has(tool.id);
@@ -443,31 +514,33 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               key={tool.id}
               className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/50"
             >
-              <div className="flex items-center gap-3 px-4 py-3">
+              <div className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
                 <button
                   type="button"
                   onClick={() => toggleTool(tool.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-2.5"
                 >
                   {open ? (
                     <ChevronDown className="h-4 w-4 shrink-0 text-zinc-500" />
                   ) : (
                     <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
                   )}
-                  <span className="truncate font-mono text-sm font-semibold text-zinc-100">
-                    {tool.name}
-                  </span>
-                  <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
-                    {tool.kind}
-                  </span>
-                  <span className="text-xs text-zinc-500">
-                    {tool.fields.length} {tool.fields.length === 1 ? 'field' : 'fields'}
-                  </span>
-                  {tool.params.length > 0 && (
-                    <span className="text-xs text-zinc-500">
-                      · {tool.params.length} {tool.params.length === 1 ? 'param' : 'params'}
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="max-w-full truncate font-mono text-sm font-semibold text-zinc-100">
+                      {tool.name}
                     </span>
-                  )}
+                    <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                      {tool.kind}
+                    </span>
+                    <span className="text-xs text-zinc-500">
+                      {tool.fields.length} {tool.fields.length === 1 ? 'field' : 'fields'}
+                    </span>
+                    {tool.params.length > 0 && (
+                      <span className="text-xs text-zinc-500">
+                        · {tool.params.length} {tool.params.length === 1 ? 'param' : 'params'}
+                      </span>
+                    )}
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -498,7 +571,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                         {tool.containerSelector || '(document root)'}
                       </div>
                       {tool.containerFallbackSelectors && tool.containerFallbackSelectors.length > 0 && (
-                        <div className="mt-1.5 text-[10px] text-zinc-500">
+                        <div className="mt-1.5 break-all text-[10px] text-zinc-500">
                           Fallbacks:{' '}
                           <span className="font-mono text-zinc-400">
                             {tool.containerFallbackSelectors.join(', ')}
@@ -546,10 +619,10 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                               )}
                             </div>
                             {field.jsonPath && (
-                              <div className="text-violet-300">jsonPath: {field.jsonPath}</div>
+                              <div className="break-all text-violet-300">jsonPath: {field.jsonPath}</div>
                             )}
                             {field.fallbackSelectors.length > 0 && (
-                              <div className="text-[10px] text-zinc-500">
+                              <div className="break-all text-[10px] text-zinc-500">
                                 fallbacks: {field.fallbackSelectors.join(' | ')}
                               </div>
                             )}
@@ -792,7 +865,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       )
                     }
                     placeholder="fallback selectors (comma-separated)"
-                    className="min-w-[160px] flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                    className="min-w-0 w-full flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-200 sm:w-auto sm:min-w-[160px]"
                   />
                   <label className="flex items-center gap-1 text-[11px] text-zinc-400">
                     <input

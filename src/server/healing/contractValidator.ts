@@ -165,7 +165,7 @@ export function extractFieldFromScope(
   return applyTransform(rawValues[0], field, baseUrl);
 }
 
-function applyClientFilters(
+export function applyClientFilters(
   items: Record<string, unknown>[],
   tool: ToolSpec,
   params: Record<string, unknown> = {},
@@ -187,7 +187,7 @@ function applyClientFilters(
 
   for (const param of tool.params) {
     if (param.in !== 'filter') continue;
-    if (['query', 'q', 'search', 'limit', 'offset'].includes(param.name)) continue;
+    if (['query', 'q', 'search', 'limit', 'offset', 'maxPages'].includes(param.name)) continue;
     const val = params[param.name];
     if (val === undefined || val === null || val === '') continue;
     const needle = String(val).toLowerCase();

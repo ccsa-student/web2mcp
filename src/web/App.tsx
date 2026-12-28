@@ -118,8 +118,8 @@ export function App() {
         onRefresh={() => void loadSites()}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-950/90 px-4 backdrop-blur lg:px-6">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-950/90 px-3 backdrop-blur sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -151,19 +151,19 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('drift-lab')}
-              className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+              className="whitespace-nowrap rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20"
             >
               Drift Lab
             </button>
           </div>
         </header>
 
-        <main className="studio-grid-bg min-h-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8">
-          <div className="mx-auto max-w-6xl space-y-5">
+        <main className="studio-grid-bg min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6 lg:px-8">
+          <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
             {globalError && (
               <ErrorBanner
                 title="Connection issue"

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ExecutionResult, HealthCheckResult } from '../src/shared/types.js';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
-import { LAB_JOBS, LAB_PRODUCTS } from '../src/server/lab/driftLabRouter.js';
+import { ALL_LAB_PRODUCTS, LAB_JOBS, LAB_PRODUCTS } from '../src/server/lab/driftLabRouter.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
 describe('End-to-End Drift Lab Lifecycle (Shop + Jobs)', () => {
@@ -31,7 +31,7 @@ describe('End-to-End Drift Lab Lifecycle (Shop + Jobs)', () => {
   });
 
   afterAll(async () => {
-    webApp.watchdog.stop();
+    await webApp.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fsp.rm(tmpDir, { recursive: true, force: true });
   });
@@ -203,5 +203,64 @@ describe('End-to-End Drift Lab Lifecycle (Shop + Jobs)', () => {
     expect(v4.status).toBe(502);
     expect(v4.body.ok).toBe(false);
     expect(v4.body.healed).toBe(false);
+  });
+
+  it('follows multi-page pagination (maxPages: 2 -> 16 distinct items, pagesFetched: 2) on /lab/shop across v1, healed v2, and healed v3', async () => {
+    await postJson('/api/lab/state', { site: 'shop', version: 'v1' });
+
+    const disc = await postJson<{ site: { slug: string; tools: Array<{ name: string; params: Array<{ name: string }> }> } }>(
+      '/api/sites/discover',
+      {
+        url: `${baseUrl}/lab/shop`,
+        slug: 'e2e-shop-pages',
+        allowLocalhost: true,
+      },
+    );
+    expect(disc.status).toBe(201);
+    const listTool = disc.body.site.tools.find((t) => t.name === 'list_products');
+    expect(listTool?.params.some((p) => p.name === 'maxPages')).toBe(true);
+
+    const p1v1 = await postJson<ExecutionResult<Array<Record<string, unknown>>>>(
+      '/api/sites/e2e-shop-pages/tools/list_products/invoke',
+      { params: { maxPages: 2 } },
+    );
+    expect(p1v1.status).toBe(200);
+    expect(p1v1.body.ok).toBe(true);
+    expect(p1v1.body.pagesFetched).toBe(2);
+    expect(p1v1.body.itemCount).toBe(ALL_LAB_PRODUCTS.length);
+    const v1Titles = new Set(p1v1.body.data.map((row) => String(row.title ?? '')));
+    expect(v1Titles.size).toBe(16);
+    expect(v1Titles.has(ALL_LAB_PRODUCTS[0].title)).toBe(true);
+    expect(v1Titles.has(ALL_LAB_PRODUCTS[15].title)).toBe(true);
+
+    await postJson('/api/lab/state', { site: 'shop', version: 'v2' });
+    const p2v2 = await postJson<ExecutionResult<Array<Record<string, unknown>>>>(
+      '/api/sites/e2e-shop-pages/tools/list_products/invoke',
+      { params: { maxPages: 2 } },
+    );
+    expect(p2v2.status).toBe(200);
+    expect(p2v2.body.ok).toBe(true);
+    expect(p2v2.body.healed).toBe(true);
+    expect(p2v2.body.pagesFetched).toBe(2);
+    expect(p2v2.body.itemCount).toBe(16);
+    const v2Titles = new Set(p2v2.body.data.map((row) => String(row.title ?? '')));
+    expect(v2Titles.size).toBe(16);
+    expect(v2Titles.has(ALL_LAB_PRODUCTS[15].title)).toBe(true);
+
+    await postJson('/api/lab/state', { site: 'shop', version: 'v3' });
+    const p2v3 = await postJson<ExecutionResult<Array<Record<string, unknown>>>>(
+      '/api/sites/e2e-shop-pages/tools/list_products/invoke',
+      { params: { maxPages: 2 } },
+    );
+    expect(p2v3.status).toBe(200);
+    expect(p2v3.body.ok).toBe(true);
+    expect(p2v3.body.healed).toBe(true);
+    expect(p2v3.body.pagesFetched).toBe(2);
+    expect(p2v3.body.itemCount).toBe(16);
+    const v3Titles = new Set(p2v3.body.data.map((row) => String(row.title ?? '')));
+    expect(v3Titles.size).toBe(16);
+    expect(v3Titles.has(ALL_LAB_PRODUCTS[15].title)).toBe(true);
+
+    await postJson('/api/lab/state', { site: 'shop', version: 'v1' });
   });
 });

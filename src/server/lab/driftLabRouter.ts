@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
-import type { LabSiteState, LabVersion, LabVersionInfo } from '../../shared/types.js';
+import type { LabSite, LabSiteState, LabVersion, LabVersionInfo } from '../../shared/types.js';
 
-export type LabSite = 'shop' | 'jobs';
+export type { LabSite };
 
 export interface LabProduct {
   id: string;
@@ -28,6 +28,17 @@ export interface LabJob {
   url: string;
 }
 
+export interface LabGadget {
+  id: string;
+  title: string;
+  price: number;
+  priceText: string;
+  category: string;
+  rating: number;
+  description: string;
+  url: string;
+}
+
 export const LAB_VERSIONS: LabVersionInfo[] = [
   {
     version: 'v1',
@@ -42,12 +53,12 @@ export const LAB_VERSIONS: LabVersionInfo[] = [
   {
     version: 'v3',
     label: 'v3 Structural Rewrite',
-    description: 'Tag and layout rewrite (shop cards -> table, jobs table -> card grid) with reordered fields.',
+    description: 'Tag and layout rewrite (cards -> table, table -> card grid) with reordered fields.',
   },
   {
     version: 'v4',
     label: 'v4 Maintenance Page',
-    description: 'Scheduled maintenance page with no product or job items (honest failure test).',
+    description: 'Scheduled maintenance page with no catalog items (honest failure test).',
   },
 ];
 
@@ -189,6 +200,85 @@ export const LAB_PRODUCTS: LabProduct[] = [
   },
 ];
 
+export const LAB_PRODUCTS_PAGE_2: LabProduct[] = [
+  {
+    id: 'prod-111',
+    title: 'Bivouac Titanium Mug 750ml',
+    price: 42.0,
+    priceText: '$42.00',
+    rating: 4.7,
+    category: 'Kitchen',
+    stock: 'In Stock',
+    description: 'Single-wall ultralight cooking mug with folding wire handles and mesh sack.',
+    image: svgThumb('Titanium Mug', '#1e293b', '#94a3b8'),
+    url: '/lab/shop/item/prod-111',
+  },
+  {
+    id: 'prod-112',
+    title: 'Cascade Rain Shell Jacket',
+    price: 219.0,
+    priceText: '$219.00',
+    rating: 4.8,
+    category: 'Apparel',
+    stock: 'In Stock',
+    description: 'Three-layer waterproof alpine jacket with underarm vents and helmet hood.',
+    image: svgThumb('Rain Shell', '#0c4a6e', '#38bdf8'),
+    url: '/lab/shop/item/prod-112',
+  },
+  {
+    id: 'prod-113',
+    title: 'Ridge Ultralight Camp Chair',
+    price: 98.5,
+    priceText: '$98.50',
+    rating: 4.6,
+    category: 'Furniture',
+    stock: 'Low Stock',
+    description: 'Packable shock-cord aluminum chair weighing 510g for backcountry breaks.',
+    image: svgThumb('Camp Chair', '#14532d', '#4ade80'),
+    url: '/lab/shop/item/prod-113',
+  },
+  {
+    id: 'prod-114',
+    title: 'Solstice Merino Beanie',
+    price: 32.0,
+    priceText: '$32.00',
+    rating: 4.7,
+    category: 'Apparel',
+    stock: 'In Stock',
+    description: 'Double-knit breathable wool cap suited for chilly ridge traverses.',
+    image: svgThumb('Merino Beanie', '#3b0764', '#c084fc'),
+    url: '/lab/shop/item/prod-114',
+  },
+  {
+    id: 'prod-115',
+    title: 'Kestrel Bear Canister 9L',
+    price: 79.95,
+    priceText: '$79.95',
+    rating: 4.5,
+    category: 'Storage',
+    stock: 'In Stock',
+    description: 'Rigid polycarbonate food vault approved for alpine park backcountry routes.',
+    image: svgThumb('Bear Canister', '#431407', '#fb923c'),
+    url: '/lab/shop/item/prod-115',
+  },
+  {
+    id: 'prod-116',
+    title: 'Horizon Microfiber Camp Towel',
+    price: 24.0,
+    priceText: '$24.00',
+    rating: 4.4,
+    category: 'Essentials',
+    stock: 'In Stock',
+    description: 'Quick-dry compact travel towel with snap loop and ventilated pouch.',
+    image: svgThumb('Camp Towel', '#164e63', '#22d3ee'),
+    url: '/lab/shop/item/prod-116',
+  },
+];
+
+export const ALL_LAB_PRODUCTS: LabProduct[] = [...LAB_PRODUCTS, ...LAB_PRODUCTS_PAGE_2];
+
+const SHOP_PAGE_SIZE = 10;
+
 export const LAB_JOBS: LabJob[] = [
   {
     id: 'role-201',
@@ -302,6 +392,109 @@ export const LAB_JOBS: LabJob[] = [
   },
 ];
 
+export const LAB_GADGETS: LabGadget[] = [
+  {
+    id: 'gad-301',
+    title: 'Pulse ANC Wireless Headphones',
+    price: 249.0,
+    priceText: '$249.00',
+    category: 'Audio',
+    rating: 4.8,
+    description: 'Adaptive noise cancellation with 40-hour battery life and spatial sound tuning.',
+    url: '/lab/spa/item/gad-301',
+  },
+  {
+    id: 'gad-302',
+    title: 'Kinetix 75% Mechanical Keyboard',
+    price: 159.0,
+    priceText: '$159.00',
+    category: 'Peripherals',
+    rating: 4.9,
+    description: 'Gasket-mounted hot-swap wireless keyboard with lubricated tactile switches.',
+    url: '/lab/spa/item/gad-302',
+  },
+  {
+    id: 'gad-303',
+    title: 'Velo 4K Webcam Pro',
+    price: 134.5,
+    priceText: '$134.50',
+    category: 'Video',
+    rating: 4.6,
+    description: 'Sony STARVIS sensor webcam delivering crisp 4K30 HDR and dual beam microphones.',
+    url: '/lab/spa/item/gad-303',
+  },
+  {
+    id: 'gad-304',
+    title: 'Flux GaN 140W USB-C Charger',
+    price: 89.99,
+    priceText: '$89.99',
+    category: 'Power',
+    rating: 4.7,
+    description: 'Pocket-sized three-port PD 3.1 power adapter with active thermal management.',
+    url: '/lab/spa/item/gad-304',
+  },
+  {
+    id: 'gad-305',
+    title: 'Nova Thunderbolt 4 Dock',
+    price: 219.0,
+    priceText: '$219.00',
+    category: 'Accessories',
+    rating: 4.8,
+    description: 'Eleven-port desktop hub supporting dual 4K displays, 2.5GbE, and 96W host charging.',
+    url: '/lab/spa/item/gad-305',
+  },
+  {
+    id: 'gad-306',
+    title: 'Orbit E-Ink Note Tablet',
+    price: 399.0,
+    priceText: '$399.00',
+    category: 'Tablets',
+    rating: 4.7,
+    description: 'Paper-feel 10.3-inch monochrome canvas with low-latency stylus and cloud sync.',
+    url: '/lab/spa/item/gad-306',
+  },
+  {
+    id: 'gad-307',
+    title: 'Halo Portable NVMe SSD 2TB',
+    price: 179.95,
+    priceText: '$179.95',
+    category: 'Storage',
+    rating: 4.9,
+    description: 'Rugged aluminum USB4 solid-state drive pushing 3200 MB/s sequential reads.',
+    url: '/lab/spa/item/gad-307',
+  },
+  {
+    id: 'gad-308',
+    title: 'Prism OLED Portable Monitor',
+    price: 329.0,
+    priceText: '$329.00',
+    category: 'Displays',
+    rating: 4.8,
+    description: 'Slim 15.6-inch OLED travel display with 100% DCI-P3 color and single-cable USB-C.',
+    url: '/lab/spa/item/gad-308',
+  },
+  {
+    id: 'gad-309',
+    title: 'Signal Wi-Fi 7 Mesh Router',
+    price: 279.0,
+    priceText: '$279.00',
+    category: 'Networking',
+    rating: 4.6,
+    description: 'Tri-band wireless mesh node with 10GbE uplink and automated channel optimization.',
+    url: '/lab/spa/item/gad-309',
+  },
+  {
+    id: 'gad-310',
+    title: 'Drift Precision Trackball Mouse',
+    price: 94.0,
+    priceText: '$94.00',
+    category: 'Peripherals',
+    rating: 4.5,
+    description: 'Ergonomic sculpted thumb trackball featuring adjustable tilt angle and dual Bluetooth.',
+    url: '/lab/spa/item/gad-310',
+  },
+];
+
 const LAB_PAGE_STYLE = `
 <style>
   :root { color-scheme: dark; }
@@ -313,15 +506,18 @@ const LAB_PAGE_STYLE = `
   .search-form { display: flex; gap: 8px; }
   .search-form input { background: #18181b; border: 1px solid #3f3f46; color: #fafafa; padding: 8px 12px; border-radius: 8px; min-width: 220px; }
   .search-form button { background: #10b981; color: #052e16; border: 0; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-  .product-grid, .Grid_list__v3k7m, .openings-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-  .product-card, .Card_root__x9f2a, .role-tile { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .product-grid, .Grid_list__v3k7m, .openings-feed, .gadget-grid, .SpaGrid_list__v8n3q { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .product-card, .Card_root__x9f2a, .role-tile, .gadget-card, .GCard_root__x2p9a { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
   .product-image, .Media_img__q5n8r { width: 100%; height: 140px; object-fit: contain; border-radius: 8px; background: #0f172a; padding: 6px; box-sizing: border-box; }
   a { color: #38bdf8; text-decoration: none; }
   a:hover { text-decoration: underline; }
   table { width: 100%; border-collapse: collapse; background: #18181b; border: 1px solid #27272a; border-radius: 12px; overflow: hidden; }
   th, td { text-align: left; padding: 12px; border-bottom: 1px solid #27272a; vertical-align: top; }
   th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; background: #111114; }
-  .price-tag, .PriceTag_amt__p7z1, strong[data-cost] { color: #34d399; font-weight: 700; }
+  .price-tag, .PriceTag_amt__p7z1, .gadget-price, .GPrice_amt__p3z9, strong[data-cost] { color: #34d399; font-weight: 700; }
+  .pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid #27272a; }
+  .pagination a { display: inline-block; padding: 8px 14px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: #38bdf8; font-weight: 600; }
+  .pagination-info { font-size: 13px; color: #a1a1aa; }
   .maintenance-box { max-width: 560px; margin: 72px auto; padding: 32px; background: #18181b; border: 1px solid #7f1d1d; border-radius: 16px; text-align: center; }
 </style>
 `;
@@ -359,7 +555,12 @@ function wrapPage(title: string, version: LabVersion, heading: string, searchAct
 }
 
 function renderMaintenancePage(site: LabSite): string {
-  const name = site === 'shop' ? 'Northstar Gear Store' : 'Beacon Tech Jobs';
+  const name =
+    site === 'shop'
+      ? 'Northstar Gear Store'
+      : site === 'jobs'
+        ? 'Beacon Tech Jobs'
+        : 'Pulse Tech Hub';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -378,7 +579,39 @@ function renderMaintenancePage(site: LabSite): string {
 </html>`;
 }
 
-export function renderShopListHtml(version: LabVersion, products: LabProduct[], query = ''): string {
+export interface PaginationOptions {
+  page: number;
+  totalPages: number;
+  basePath: string;
+  query?: string;
+}
+
+function renderPaginationNav(pagination?: PaginationOptions): string {
+  if (!pagination || pagination.totalPages <= 1) return '';
+  const { page, totalPages, basePath, query } = pagination;
+  const buildHref = (targetPage: number): string => {
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    params.set('page', String(targetPage));
+    return `${basePath}?${params.toString()}`;
+  };
+  const prevLink =
+    page > 1
+      ? `<a class="pagination-prev" rel="prev" href="${escapeHtml(buildHref(page - 1))}">Previous Page</a>`
+      : '<span></span>';
+  const nextLink =
+    page < totalPages
+      ? `<a class="pagination-next" rel="next" href="${escapeHtml(buildHref(page + 1))}">Next Page</a>`
+      : '<span></span>';
+  return `<nav class="pagination" aria-label="Pagination">${prevLink}<span class="pagination-info">Page ${page} of ${totalPages}</span>${nextLink}</nav>`;
+}
+
+export function renderShopListHtml(
+  version: LabVersion,
+  products: LabProduct[],
+  query = '',
+  pagination?: PaginationOptions,
+): string {
   if (version === 'v4') {
     return renderMaintenancePage('shop');
   }
@@ -451,6 +684,8 @@ ${rows}
   </tbody>
 </table>`;
   }
+
+  body += `\n${renderPaginationNav(pagination)}`;
 
   return wrapPage(
     query ? `Northstar Gear Store — Search: ${query}` : 'Northstar Gear Store',
@@ -636,6 +871,223 @@ export function renderJobsDetailHtml(version: LabVersion, job: LabJob): string {
   );
 }
 
+function buildSpaClientScript(mode: 'list' | 'search' | 'detail', options: { forcedVersion?: LabVersion; itemId?: string }): string {
+  const modeLiteral = JSON.stringify(mode);
+  const forcedLiteral = JSON.stringify(options.forcedVersion ?? '');
+  const itemIdLiteral = JSON.stringify(options.itemId ?? '');
+
+  return `<script>
+(function () {
+  var root = document.getElementById('spa-root');
+  if (!root) return;
+  var mode = ${modeLiteral};
+  var forcedVersion = ${forcedLiteral};
+  var itemId = ${itemIdLiteral};
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (attrs[k] !== undefined && attrs[k] !== null) {
+          node.setAttribute(k, String(attrs[k]));
+        }
+      });
+    }
+    if (children) {
+      children.forEach(function (c) {
+        if (typeof c === 'string') {
+          node.appendChild(document.createTextNode(c));
+        } else if (c) {
+          node.appendChild(c);
+        }
+      });
+    }
+    return node;
+  }
+
+  function renderMaintenance() {
+    root.innerHTML = '';
+    root.appendChild(el('div', { class: 'maintenance-box', role: 'status', 'aria-live': 'polite' }, [
+      el('h1', null, ['Scheduled maintenance — back soon']),
+      el('p', null, ['Pulse Tech Hub is temporarily unavailable while we complete client upgrades.']),
+      el('p', null, ['Please check back shortly.'])
+    ]));
+  }
+
+  function renderCatalog(items, version) {
+    root.innerHTML = '';
+    if (version === 'v4') {
+      renderMaintenance();
+      return;
+    }
+    if (version === 'v1') {
+      var grid = el('section', { class: 'gadget-grid', 'aria-label': 'Gadgets' }, []);
+      items.forEach(function (g) {
+        grid.appendChild(el('article', { class: 'gadget-card', 'data-gadget-id': g.id }, [
+          el('h2', { class: 'gadget-title' }, [el('a', { class: 'gadget-link', href: g.url }, [g.title])]),
+          el('div', { class: 'gadget-price' }, [g.priceText]),
+          el('span', { class: 'gadget-category' }, [g.category]),
+          el('span', { class: 'gadget-rating' }, [Number(g.rating).toFixed(1)]),
+          el('p', { class: 'gadget-description' }, [g.description])
+        ]));
+      });
+      root.appendChild(grid);
+      return;
+    }
+    if (version === 'v2') {
+      var list = el('div', { class: 'SpaGrid_list__v8n3q', 'aria-label': 'Gadget catalog' }, []);
+      items.forEach(function (g) {
+        list.appendChild(el('div', { class: 'GCard_root__x2p9a', 'data-item-sku': g.id }, [
+          el('div', { class: 'GFrame_wrap__j7r1k' }, [
+            el('div', { class: 'GBody_in__n3t5w' }, [
+              el('div', { class: 'GTitle_row__l1r8x' }, [
+                el('h2', { class: 'GHead_txt__k9m2q' }, [
+                  el('a', { class: 'GLink_url__u6m4z', href: g.url }, [g.title])
+                ])
+              ]),
+              el('div', { class: 'GPriceWrap__d8s2y' }, [
+                el('div', { class: 'GPrice_amt__p3z9', 'aria-label': 'Price' }, [g.priceText])
+              ]),
+              el('div', { class: 'GMeta_row__a2c6e' }, [
+                el('span', { class: 'GCat_lbl__t5r8', 'aria-label': 'Category' }, [g.category]),
+                el('span', { class: 'GRate_val__w7v2', 'aria-label': 'Rating' }, [Number(g.rating).toFixed(1)])
+              ]),
+              el('div', { class: 'GCopy_box__r4f1q' }, [
+                el('p', { class: 'GDesc_txt__y9k5' }, [g.description])
+              ])
+            ])
+          ])
+        ]));
+      });
+      root.appendChild(el('div', { class: 'SpaGrid_out__m4k2p' }, [list]));
+      return;
+    }
+    var tbody = el('tbody', { 'data-region': 'gadget-rows' }, []);
+    items.forEach(function (g) {
+      tbody.appendChild(el('tr', { class: 'gadget-row', 'data-gadget-entry': g.id }, [
+        el('td', { 'data-col': 'category' }, [el('em', { class: 'gadget-dept' }, [g.category])]),
+        el('td', { 'data-col': 'price' }, [el('strong', { 'data-cost': 'true' }, [g.priceText])]),
+        el('td', { 'data-col': 'title' }, [
+          el('a', { class: 'gadget-entry-anchor', href: g.url }, [
+            el('span', { 'data-field': 'name' }, [g.title])
+          ]),
+          el('div', { class: 'gadget-entry-summary' }, [g.description])
+        ]),
+        el('td', { 'data-col': 'rating' }, [el('span', { 'data-score': 'true' }, [Number(g.rating).toFixed(1)])])
+      ]));
+    });
+    root.appendChild(el('table', { class: 'gadget-table', 'aria-label': 'Gadget Table' }, [
+      el('thead', null, [
+        el('tr', null, [
+          el('th', null, ['Category']),
+          el('th', null, ['Price']),
+          el('th', null, ['Gadget']),
+          el('th', null, ['Rating'])
+        ])
+      ]),
+      tbody
+    ]));
+  }
+
+  function renderDetail(item, version) {
+    root.innerHTML = '';
+    if (version === 'v4') {
+      renderMaintenance();
+      return;
+    }
+    if (!item) {
+      root.appendChild(el('p', null, ['Gadget not found.']));
+      return;
+    }
+    var articleClass = version === 'v2' ? 'GadgetDetail_root__p4x8m' : 'gadget-detail';
+    root.appendChild(el('article', { class: articleClass, 'data-gadget-id': item.id }, [
+      el('p', null, [el('a', { href: '/lab/spa' }, ['\u2190 Back to catalog'])]),
+      el('h1', { class: 'detail-title' }, [item.title]),
+      el('div', { class: 'price-tag' }, [item.priceText]),
+      el('div', { class: 'detail-meta' }, [
+        el('span', { class: 'detail-rating' }, [Number(item.rating).toFixed(1)]),
+        ' \u00b7 ',
+        el('span', { class: 'detail-category' }, [item.category])
+      ]),
+      el('p', { class: 'detail-description' }, [item.description])
+    ]));
+    var ld = el('script', { type: 'application/ld+json' }, [JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      sku: item.id,
+      name: item.title,
+      description: item.description,
+      category: item.category,
+      offers: {
+        '@type': 'Offer',
+        price: item.price,
+        priceCurrency: 'USD',
+        url: item.url
+      },
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: item.rating,
+        reviewCount: 28
+      }
+    })]);
+    document.head.appendChild(ld);
+  }
+
+  var params = new URLSearchParams(window.location.search);
+  var q = mode === 'search' ? (params.get('q') || '').trim() : '';
+  if (mode === 'detail') {
+    var detailUrl = '/lab/spa/api/item/' + encodeURIComponent(itemId);
+    if (forcedVersion) detailUrl += '?version=' + encodeURIComponent(forcedVersion);
+    fetch(detailUrl)
+      .then(function (r) { return r.json(); })
+      .then(function (payload) {
+        var ver = forcedVersion || payload.version || 'v1';
+        renderDetail(payload.item || null, ver);
+      })
+      .catch(function () {
+        root.textContent = 'Failed to load item.';
+      });
+    return;
+  }
+
+  var apiUrl = '/lab/spa/api/catalog';
+  var apiParams = new URLSearchParams();
+  if (q) apiParams.set('q', q);
+  if (forcedVersion) apiParams.set('version', forcedVersion);
+  var apiQs = apiParams.toString();
+  if (apiQs) apiUrl += '?' + apiQs;
+
+  fetch(apiUrl)
+    .then(function (r) { return r.json(); })
+    .then(function (payload) {
+      var ver = forcedVersion || payload.version || 'v1';
+      renderCatalog(Array.isArray(payload.items) ? payload.items : [], ver);
+    })
+    .catch(function () {
+      root.textContent = 'Failed to load catalog.';
+    });
+})();
+</script>`;
+}
+
+export function renderSpaShellHtml(
+  version: LabVersion,
+  options: { mode?: 'list' | 'search' | 'detail'; query?: string; forcedVersion?: LabVersion; itemId?: string } = {},
+): string {
+  const mode = options.mode ?? 'list';
+  const query = options.query ?? '';
+  const body = `<div id="spa-root" data-spa-mode="${mode}" data-lab-version="${version}"></div>
+${buildSpaClientScript(mode, { forcedVersion: options.forcedVersion, itemId: options.itemId })}`;
+  return wrapPage(
+    query ? `Pulse Tech Hub — Search: ${query}` : 'Pulse Tech Hub',
+    version,
+    'Pulse Tech Hub',
+    '/lab/spa/search',
+    query,
+    body,
+  );
+}
+
 export interface DriftLabController {
   router: Router;
   getLabState(): Record<LabSite, LabSiteState>;
@@ -649,6 +1101,13 @@ export interface DriftLabOptions {
   initialVersions?: Partial<Record<LabSite, LabVersion>>;
 }
 
+function parsePageParam(raw: unknown): number {
+  if (typeof raw !== 'string') return 1;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return 1;
+  return parsed;
+}
+
 export function createDriftLabController(options: DriftLabOptions = {}): DriftLabController {
   const baseUrl = (options.baseUrl ?? 'http://127.0.0.1:4321').replace(/\/+$/, '');
   const now = new Date().toISOString();
@@ -656,6 +1115,7 @@ export function createDriftLabController(options: DriftLabOptions = {}): DriftLa
   const versions: Record<LabSite, { version: LabVersion; updatedAt: string }> = {
     shop: { version: options.initialVersions?.shop ?? 'v1', updatedAt: now },
     jobs: { version: options.initialVersions?.jobs ?? 'v1', updatedAt: now },
+    spa: { version: options.initialVersions?.spa ?? 'v1', updatedAt: now },
   };
 
   function getSiteState(site: LabSite): LabSiteState {
@@ -671,6 +1131,7 @@ export function createDriftLabController(options: DriftLabOptions = {}): DriftLa
     return {
       shop: getSiteState('shop'),
       jobs: getSiteState('jobs'),
+      spa: getSiteState('spa'),
     };
   }
 
@@ -683,34 +1144,61 @@ export function createDriftLabController(options: DriftLabOptions = {}): DriftLa
   }
 
   function getLabRawHtml(site: LabSite, version: LabVersion): string {
-    return site === 'shop'
-      ? renderShopListHtml(version, LAB_PRODUCTS)
-      : renderJobsListHtml(version, LAB_JOBS);
+    if (site === 'shop') {
+      return renderShopListHtml(version, LAB_PRODUCTS, '', {
+        page: 1,
+        totalPages: Math.ceil(ALL_LAB_PRODUCTS.length / SHOP_PAGE_SIZE),
+        basePath: '/lab/shop',
+      });
+    }
+    if (site === 'jobs') {
+      return renderJobsListHtml(version, LAB_JOBS);
+    }
+    return renderSpaShellHtml(version, { mode: 'list', forcedVersion: version });
   }
 
   const router = Router();
 
-  router.get('/shop', (_req: Request, res: Response) => {
-    const html = renderShopListHtml(versions.shop.version, LAB_PRODUCTS);
+  router.get('/shop', (req: Request, res: Response) => {
+    const page = parsePageParam(req.query.page);
+    const totalPages = Math.max(1, Math.ceil(ALL_LAB_PRODUCTS.length / SHOP_PAGE_SIZE));
+    const start = (page - 1) * SHOP_PAGE_SIZE;
+    const slice = ALL_LAB_PRODUCTS.slice(start, start + SHOP_PAGE_SIZE);
+    const html = renderShopListHtml(versions.shop.version, slice, '', {
+      page,
+      totalPages,
+      basePath: '/lab/shop',
+    });
     res.type('html').send(html);
   });
 
   router.get('/shop/search', (req: Request, res: Response) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const page = parsePageParam(req.query.page);
     const needle = q.toLowerCase();
     const filtered = needle
-      ? LAB_PRODUCTS.filter(
+      ? ALL_LAB_PRODUCTS.filter(
           (p) =>
             p.title.toLowerCase().includes(needle) ||
             p.category.toLowerCase().includes(needle) ||
             p.description.toLowerCase().includes(needle),
         )
-      : LAB_PRODUCTS;
-    res.type('html').send(renderShopListHtml(versions.shop.version, filtered, q));
+      : ALL_LAB_PRODUCTS;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / SHOP_PAGE_SIZE));
+    const start = (page - 1) * SHOP_PAGE_SIZE;
+    const slice = filtered.slice(start, start + SHOP_PAGE_SIZE);
+    res.type('html').send(
+      renderShopListHtml(versions.shop.version, slice, q, {
+        page,
+        totalPages,
+        basePath: '/lab/shop/search',
+        query: q,
+      }),
+    );
   });
 
   router.get('/shop/item/:id', (req: Request, res: Response) => {
-    const product = LAB_PRODUCTS.find((p) => p.id === req.params.id);
+    const product = ALL_LAB_PRODUCTS.find((p) => p.id === req.params.id);
     if (!product) {
       res.status(404).type('html').send(wrapPage('Not found', versions.shop.version, 'Northstar Gear Store', '/lab/shop/search', '', '<p>Product not found.</p>'));
       return;
@@ -745,6 +1233,62 @@ export function createDriftLabController(options: DriftLabOptions = {}): DriftLa
       return;
     }
     res.type('html').send(renderJobsDetailHtml(versions.jobs.version, job));
+  });
+
+  router.get('/spa/api/catalog', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const rawVersion = typeof req.query.version === 'string' ? req.query.version : '';
+    const effectiveVersion: LabVersion =
+      rawVersion === 'v1' || rawVersion === 'v2' || rawVersion === 'v3' || rawVersion === 'v4'
+        ? rawVersion
+        : versions.spa.version;
+    if (effectiveVersion === 'v4') {
+      res.json({ version: effectiveVersion, total: 0, items: [] });
+      return;
+    }
+    const needle = q.toLowerCase();
+    const filtered = needle
+      ? LAB_GADGETS.filter(
+          (g) =>
+            g.title.toLowerCase().includes(needle) ||
+            g.category.toLowerCase().includes(needle) ||
+            g.description.toLowerCase().includes(needle),
+        )
+      : LAB_GADGETS;
+    res.json({ version: effectiveVersion, total: filtered.length, items: filtered });
+  });
+
+  router.get('/spa/api/item/:id', (req: Request, res: Response) => {
+    const rawVersion = typeof req.query.version === 'string' ? req.query.version : '';
+    const effectiveVersion: LabVersion =
+      rawVersion === 'v1' || rawVersion === 'v2' || rawVersion === 'v3' || rawVersion === 'v4'
+        ? rawVersion
+        : versions.spa.version;
+    if (effectiveVersion === 'v4') {
+      res.json({ version: effectiveVersion, item: null });
+      return;
+    }
+    const item = LAB_GADGETS.find((g) => g.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ version: effectiveVersion, item: null, error: 'Gadget not found' });
+      return;
+    }
+    res.json({ version: effectiveVersion, item });
+  });
+
+  router.get('/spa', (_req: Request, res: Response) => {
+    res.type('html').send(renderSpaShellHtml(versions.spa.version, { mode: 'list' }));
+  });
+
+  router.get('/spa/search', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    res.type('html').send(renderSpaShellHtml(versions.spa.version, { mode: 'search', query: q }));
+  });
+
+  router.get('/spa/item/:id', (req: Request, res: Response) => {
+    res.type('html').send(
+      renderSpaShellHtml(versions.spa.version, { mode: 'detail', itemId: req.params.id }),
+    );
   });
 
   return {

@@ -2,13 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import type { LabSiteState, LabVersion } from '../shared/types.js';
+import type { LabSite, LabSiteState, LabVersion } from '../shared/types.js';
 import { discoverSite } from './discovery/discoverSite.js';
+import {
+  closeHeadlessBrowser,
+  getHeadlessEnvironmentStatus,
+} from './discovery/fetcher.js';
 import { executeTool } from './healing/healingEngine.js';
 import {
   createDriftLabController,
   type DriftLabController,
-  type LabSite,
 } from './lab/driftLabRouter.js';
 import { createMcpHttpRouter } from './mcp/httpTransport.js';
 import type { McpToolExecutor } from './mcp/mcpServerFactory.js';
@@ -41,6 +44,7 @@ export interface Web2McpApp {
   driftLab: DriftLabController;
   getLabState(): Record<LabSite, LabSiteState>;
   setLabVersion(site: LabSite, version: LabVersion): LabSiteState;
+  close(): Promise<void>;
 }
 
 export function createDefaultToolExecutor(
@@ -100,6 +104,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
       service: 'web2mcp',
       version: '0.1.0',
       timestamp: new Date().toISOString(),
+      headless: getHeadlessEnvironmentStatus(),
     });
   });
 
@@ -168,5 +173,9 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     driftLab,
     getLabState: () => driftLab.getLabState(),
     setLabVersion: (site, version) => driftLab.setLabVersion(site, version),
+    close: async () => {
+      watchdog.stop();
+      await closeHeadlessBrowser();
+    },
   };
 }

@@ -67,13 +67,25 @@ function renderCellValue(val: unknown): React.ReactNode {
       </span>
     );
   }
+  if (typeof val === 'string' && /^data:image\//i.test(val)) {
+    return (
+      <div className="flex min-w-0 max-w-[180px] items-center gap-2" title={val.slice(0, 160)}>
+        <img
+          src={val}
+          alt="Inline preview"
+          className="h-7 w-10 shrink-0 rounded border border-zinc-800 bg-zinc-900 object-contain"
+        />
+        <span className="truncate font-mono text-[10px] text-zinc-400">inline image</span>
+      </div>
+    );
+  }
   if (typeof val === 'string' && /^https?:\/\//i.test(val)) {
     return (
       <a
         href={val}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex max-w-[220px] items-center gap-1 truncate font-mono text-[11px] text-sky-400 hover:underline"
+        className="inline-flex max-w-[220px] min-w-0 items-center gap-1 truncate font-mono text-[11px] text-sky-400 hover:underline"
       >
         <span className="truncate">{val}</span>
         <ExternalLink className="h-3 w-3 shrink-0" />
@@ -82,13 +94,17 @@ function renderCellValue(val: unknown): React.ReactNode {
   }
   if (typeof val === 'object') {
     return (
-      <span className="font-mono text-[11px] text-zinc-400">
+      <span className="block max-w-[220px] font-mono text-[11px] text-zinc-400 [overflow-wrap:anywhere]">
         {JSON.stringify(val).slice(0, 80)}
       </span>
     );
   }
   const str = String(val);
-  return <span className="text-xs text-zinc-200">{str.length > 110 ? `${str.slice(0, 110)}…` : str}</span>;
+  return (
+    <span className="block max-w-[240px] text-xs text-zinc-200 [overflow-wrap:anywhere]">
+      {str.length > 110 ? `${str.slice(0, 110)}…` : str}
+    </span>
+  );
 }
 
 export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
@@ -368,6 +384,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           <input
                             id={`param-${p.name}`}
                             type={p.type === 'number' ? 'number' : 'text'}
+                            min={p.name === 'maxPages' ? 1 : undefined}
+                            max={p.name === 'maxPages' ? 5 : undefined}
+                            step={p.name === 'maxPages' ? 1 : undefined}
                             value={String(paramValues[p.name] ?? '')}
                             onChange={(e) =>
                               setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
@@ -470,17 +489,17 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
               {(snippetTab === 'antigravity' || snippetTab === 'cursor' || snippetTab === 'claude') && (
                 <div className="mb-2 space-y-1 text-[10px] text-zinc-400">
-                  <div className="flex items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
-                    <span className="truncate text-zinc-300">
+                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
+                    <span className="min-w-0 flex-1 truncate text-zinc-300">
                       HTTP: {effectiveMcp.streamableHttpUrl}
                     </span>
-                    <CopyButton text={effectiveMcp.streamableHttpUrl} label="Copy URL" size="xs" />
+                    <CopyButton text={effectiveMcp.streamableHttpUrl} label="Copy URL" size="xs" className="shrink-0" />
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
-                    <span className="truncate text-zinc-300">
+                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
+                    <span className="min-w-0 flex-1 truncate text-zinc-300">
                       stdio: {effectiveMcp.stdioCommand}
                     </span>
-                    <CopyButton text={effectiveMcp.stdioCommand} label="Copy CLI" size="xs" />
+                    <CopyButton text={effectiveMcp.stdioCommand} label="Copy CLI" size="xs" className="shrink-0" />
                   </div>
                 </div>
               )}
@@ -545,6 +564,16 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     <span className="font-mono text-xs text-zinc-300">
                       {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'}
                     </span>
+                    {result.pagesFetched !== undefined && result.pagesFetched > 1 && (
+                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                        {result.pagesFetched} pages fetched
+                      </span>
+                    )}
+                    {result.capturedApis && result.capturedApis.length > 0 && (
+                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                        {result.capturedApis.length} {result.capturedApis.length === 1 ? 'API' : 'APIs'}
+                      </span>
+                    )}
                     <span className="text-zinc-700">·</span>
                     <span className="font-mono text-xs text-zinc-400">
                       {formatDuration(result.durationMs)}
@@ -631,10 +660,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                             <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-400">
                               {diff.target === 'container' ? 'Container' : `Field: ${diff.fieldName}`}
                             </div>
-                            <div className="diff-line-del rounded px-1.5 py-0.5">
+                            <div className="diff-line-del overflow-x-auto break-all rounded px-1.5 py-0.5">
                               - {diff.before || '(empty)'}
                             </div>
-                            <div className="diff-line-add mt-0.5 rounded px-1.5 py-0.5">
+                            <div className="diff-line-add mt-0.5 overflow-x-auto break-all rounded px-1.5 py-0.5">
                               + {diff.after}
                             </div>
                           </div>
@@ -670,8 +699,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 )}
 
                 {result.validation && (
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Required Coverage
                       </div>
@@ -679,7 +708,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {Math.round(result.validation.requiredCoverage * 100)}%
                       </div>
                     </div>
-                    <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Type Accuracy
                       </div>
@@ -687,7 +716,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {Math.round(result.validation.typeAccuracy * 100)}%
                       </div>
                     </div>
-                    <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                    <div className="col-span-2 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2 sm:col-span-1">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Failure Kind
                       </div>
@@ -731,7 +760,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                                 {idx + 1}
                               </td>
                               {columns.map((col) => (
-                                <td key={col} className="max-w-[260px] px-3 py-2 align-top">
+                                <td
+                                  key={col}
+                                  className="max-w-[260px] overflow-hidden px-3 py-2 align-top [overflow-wrap:anywhere]"
+                                >
                                   {renderCellValue(row[col])}
                                 </td>
                               ))}

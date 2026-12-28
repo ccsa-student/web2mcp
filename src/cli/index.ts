@@ -56,7 +56,7 @@ async function main(): Promise<void> {
       const port = Number.parseInt(getFlagValue(args, '--port') ?? process.env.PORT ?? '4321', 10);
       const host = getFlagValue(args, '--host') ?? process.env.HOST ?? '127.0.0.1';
       const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://${host}:${port}`;
-      const { app, watchdog } = createApp({ store, baseUrl, startWatchdog: false });
+      const { app, watchdog, close } = createApp({ store, baseUrl, startWatchdog: false });
       const server = http.createServer(app);
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -64,9 +64,14 @@ async function main(): Promise<void> {
       });
       await watchdog.start();
       console.log(`web2mcp server listening at http://${host}:${port}`);
+      let shuttingDown = false;
       const shutdown = () => {
-        watchdog.stop();
-        server.close(() => process.exit(0));
+        if (shuttingDown) return;
+        shuttingDown = true;
+        setTimeout(() => process.exit(1), 5000).unref();
+        void close().finally(() => {
+          server.close(() => process.exit(0));
+        });
       };
       process.on('SIGINT', shutdown);
       process.on('SIGTERM', shutdown);

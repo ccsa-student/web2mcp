@@ -6,7 +6,7 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const BASE_URL = process.env.PUBLIC_BASE_URL ?? `http://${HOST}:${PORT}`;
 
 async function main(): Promise<void> {
-  const { app, watchdog } = createApp({
+  const { app, watchdog, close } = createApp({
     startWatchdog: false,
     baseUrl: BASE_URL,
   });
@@ -22,19 +22,29 @@ async function main(): Promise<void> {
   });
 
   console.log(`web2mcp server listening at http://${HOST}:${PORT}`);
-  console.log(`Drift Lab:   http://${HOST}:${PORT}/lab/shop  |  http://${HOST}:${PORT}/lab/jobs`);
+  console.log(
+    `Drift Lab:   http://${HOST}:${PORT}/lab/shop  |  http://${HOST}:${PORT}/lab/jobs  |  http://${HOST}:${PORT}/lab/spa`,
+  );
   console.log(`REST API:    http://${HOST}:${PORT}/api/sites`);
   console.log(`MCP HTTP:    http://${HOST}:${PORT}/mcp/<slug>`);
 
   await watchdog.start();
 
+  let shuttingDown = false;
   const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`\nReceived ${signal}, shutting down gracefully...`);
-    watchdog.stop();
-    server.close(() => {
-      process.exit(0);
-    });
     setTimeout(() => process.exit(1), 5000).unref();
+    void close()
+      .catch((err) => {
+        console.error('Error closing resources:', err);
+      })
+      .finally(() => {
+        server.close(() => {
+          process.exit(0);
+        });
+      });
   };
 
   process.on('SIGINT', () => shutdown('SIGINT'));

@@ -5,6 +5,7 @@ import { siteBlueprintSchema } from '../src/shared/schemas.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import {
   assertSafeUrl,
+  closeHeadlessBrowser,
   fetchPage,
   getHeadlessEnvironmentStatus,
   isTransientHttpStatus,
@@ -86,6 +87,32 @@ describe('Discovery & Fetcher', () => {
         res.end();
         return;
       }
+      if (url.pathname === '/hn') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html>
+<html>
+  <head><title>Hacker News Synthetic</title></head>
+  <body>
+    <table class="itemlist">
+      <tbody>
+        <tr class="athing">
+          <td class="title"><span class="rank">1.</span></td>
+          <td class="title"><span class="titleline"><a href="https://example.com/hn-1">Self-Healing MCP Servers for Live Web Pages</a></span></td>
+        </tr>
+        <tr class="athing">
+          <td class="title"><span class="rank">2.</span></td>
+          <td class="title"><span class="titleline"><a href="https://example.com/hn-2">Deterministic DOM Synthesis Without LLM Keys</a></span></td>
+        </tr>
+        <tr class="athing">
+          <td class="title"><span class="rank">3.</span></td>
+          <td class="title"><span class="titleline"><a href="https://example.com/hn-3">Zero-Drift Browser Automation With Playwright</a></span></td>
+        </tr>
+      </tbody>
+    </table>
+  </body>
+</html>`);
+        return;
+      }
       res.writeHead(404);
       res.end('Not found');
     });
@@ -102,6 +129,7 @@ describe('Discovery & Fetcher', () => {
   });
 
   afterAll(async () => {
+    await closeHeadlessBrowser();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
@@ -323,6 +351,26 @@ describe('Discovery & Fetcher', () => {
       expect(detailBp.structuredData?.jsonLdTypes).toContain('Product');
       expect(detailBp.tools.some((t) => t.kind === 'detail')).toBe(true);
       expect(detailBp.tools.some((t) => t.kind === 'structured')).toBe(true);
+    });
+
+    it('assigns rank and real headline title on Hacker News duplicate-class tables', async () => {
+      const hnBp = await discoverSite({
+        url: `${baseUrl}/hn`,
+        allowLocalhost: true,
+      });
+      expect(siteBlueprintSchema.safeParse(hnBp).success).toBe(true);
+      const listTool = hnBp.tools.find((t) => t.kind === 'collection');
+      expect(listTool).toBeDefined();
+      const rankField = listTool?.fields.find((f) => f.name === 'rank');
+      const titleField = listTool?.fields.find((f) => f.name === 'title');
+      const urlField = listTool?.fields.find((f) => f.name === 'url');
+      expect(rankField).toBeDefined();
+      expect(titleField).toBeDefined();
+      expect(urlField).toBeDefined();
+      expect(rankField?.fingerprint.sampleValues[0]).toBe('1.');
+      expect(titleField?.fingerprint.sampleValues[0]).toBe('Self-Healing MCP Servers for Live Web Pages');
+      expect(titleField?.fingerprint.sampleValues[0]).not.toMatch(/^\d+\.$/);
+      expect(urlField?.fingerprint.sampleValues[0]).toBe('https://example.com/hn-1');
     });
   });
 });

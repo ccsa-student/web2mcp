@@ -1,8 +1,17 @@
-import React, { useState } from 'react';
-import { Briefcase, FlaskConical, Globe, Loader2, Plus, ShoppingBag, Trash2 } from 'lucide-react';
-import type { SiteBlueprint } from '../../shared/types';
-import { api, type DiscoverSitePayload } from '../api/client';
-import { ErrorBanner, Modal } from './ui';
+import React, { useEffect, useState } from 'react';
+import {
+  Briefcase,
+  Cpu,
+  FlaskConical,
+  Globe,
+  Loader2,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
+import type { HeadlessEnvironmentStatus, SiteBlueprint } from '../../shared/types';
+import { api, type DiscoverSitePayload, type LabSiteKey } from '../api/client';
+import { cn, ErrorBanner, Modal } from './ui';
 
 interface HeaderRow {
   key: string;
@@ -24,8 +33,20 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
   const [headers, setHeaders] = useState<HeaderRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [runtime, setRuntime] = useState<HeadlessEnvironmentStatus | null>(null);
 
   const origin = window.location.origin.replace(/\/+$/, '');
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void api.getRuntimeStatus().then((status) => {
+      if (active) setRuntime(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   const resetForm = () => {
     setUrl('');
@@ -75,13 +96,18 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
     });
   };
 
-  const quickLaunch = (kind: 'shop' | 'jobs') => {
+  const quickLaunch = (kind: LabSiteKey) => {
+    const names: Record<LabSiteKey, string> = {
+      shop: 'Drift Lab Shop',
+      jobs: 'Drift Lab Jobs',
+      spa: 'Drift Lab SPA',
+    };
     void runDiscover({
       url: `${origin}/lab/${kind}`,
-      name: kind === 'shop' ? 'Drift Lab Shop' : 'Drift Lab Jobs',
-      slug: kind === 'shop' ? 'lab-shop' : 'lab-jobs',
+      name: names[kind],
+      slug: `lab-${kind}`,
       allowLocalhost: true,
-      renderJs: false,
+      renderJs: kind === 'spa',
     });
   };
 
@@ -98,18 +124,18 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
           <FlaskConical className="h-3.5 w-3.5" />
           Quick-Launch Built-In Drift Lab
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button
             type="button"
             disabled={busy}
             onClick={() => quickLaunch('shop')}
-            className="flex items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-amber-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
+            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-amber-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
           >
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-amber-500/15 text-amber-300">
               <ShoppingBag className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-zinc-100">Drift Lab Shop</div>
+              <div className="truncate text-xs font-medium text-zinc-100">Drift Lab Shop</div>
               <div className="truncate font-mono text-[10px] text-zinc-400">/lab/shop</div>
             </div>
           </button>
@@ -117,14 +143,28 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
             type="button"
             disabled={busy}
             onClick={() => quickLaunch('jobs')}
-            className="flex items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-amber-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
+            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-sky-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
           >
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-sky-500/15 text-sky-300">
               <Briefcase className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-zinc-100">Drift Lab Jobs</div>
+              <div className="truncate text-xs font-medium text-zinc-100">Drift Lab Jobs</div>
               <div className="truncate font-mono text-[10px] text-zinc-400">/lab/jobs</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => quickLaunch('spa')}
+            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-violet-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
+          >
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-violet-500/15 text-violet-300">
+              <Cpu className="h-3.5 w-3.5" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium text-zinc-100">JS-Rendered SPA</div>
+              <div className="truncate font-mono text-[10px] text-zinc-400">/lab/spa</div>
             </div>
           </button>
         </div>
@@ -213,7 +253,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
                       )
                     }
                     placeholder="Header-Name"
-                    className="w-2/5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
+                    className="min-w-0 w-2/5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
                   />
                   <input
                     type="text"
@@ -224,7 +264,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
                       )
                     }
                     placeholder="value"
-                    className="flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
                   />
                   <button
                     type="button"
@@ -255,17 +295,39 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               </span>
             </span>
           </label>
-          <label className="flex cursor-pointer items-start gap-2.5">
+          <label className="flex min-w-0 cursor-pointer items-start gap-2.5">
             <input
               type="checkbox"
               checked={renderJs}
               onChange={(e) => setRenderJs(e.target.checked)}
-              className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-900 text-emerald-500 focus:ring-emerald-500/40"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-emerald-500 focus:ring-emerald-500/40"
             />
-            <span>
-              <span className="block text-xs font-medium text-zinc-200">Render JavaScript</span>
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-200">
+                <span>Render JavaScript (Headless)</span>
+                {runtime && (
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide',
+                      runtime.ready
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        runtime.ready ? 'bg-emerald-400' : 'bg-amber-400',
+                      )}
+                    />
+                    {runtime.ready
+                      ? `${runtime.browserName || 'Browser'} Ready`
+                      : 'Static Only'}
+                  </span>
+                )}
+              </span>
               <span className="block text-[10px] text-zinc-500">
-                Optional headless browser hook if available
+                Uses Playwright to render SPAs and capture XHR/JSON APIs
               </span>
             </span>
           </label>

@@ -50,7 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRefresh,
 }) => {
   const sidebarContent = (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/95">
+    <aside className="flex h-full w-64 max-w-[85vw] shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/95">
       <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3.5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
@@ -167,8 +167,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : 'border-transparent bg-transparent text-zinc-300 hover:border-zinc-800 hover:bg-zinc-900/70',
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium">{site.name}</span>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-xs font-medium">{site.name}</span>
                     <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
                       v{site.version}
                     </span>

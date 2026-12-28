@@ -3,7 +3,9 @@ import type {
   ExecutionResult,
   HealEvent,
   HealTier,
+  HeadlessEnvironmentStatus,
   HealthCheckResult,
+  LabSite,
   LabSiteState,
   LabVersion,
   LlmProviderName,
@@ -12,7 +14,7 @@ import type {
   ToolSpec,
 } from '../../shared/types';
 
-export type LabSiteKey = 'shop' | 'jobs';
+export type LabSiteKey = LabSite;
 
 export interface DiscoverSitePayload {
   url: string;
@@ -81,6 +83,7 @@ export interface HealEventsFilter {
 export interface LabStateMap {
   shop: LabSiteState;
   jobs: LabSiteState;
+  spa: LabSiteState;
 }
 
 export class ApiError extends Error {
@@ -458,6 +461,7 @@ export const api = {
     return {
       shop: normalizeLabSiteState('shop', inner?.shop),
       jobs: normalizeLabSiteState('jobs', inner?.jobs),
+      spa: normalizeLabSiteState('spa', inner?.spa),
     };
   },
 
@@ -467,11 +471,15 @@ export const api = {
       body: JSON.stringify({ site, version }),
     });
     const rec = asRecord(raw);
-    const mapRec = asRecord(rec?.all) ?? asRecord(rec?.sites) ?? (rec?.shop && rec?.jobs ? rec : undefined);
+    const mapRec =
+      asRecord(rec?.all) ??
+      asRecord(rec?.sites) ??
+      (rec?.shop && rec?.jobs ? rec : undefined);
     if (mapRec) {
       return {
         shop: normalizeLabSiteState('shop', mapRec.shop),
         jobs: normalizeLabSiteState('jobs', mapRec.jobs),
+        spa: normalizeLabSiteState('spa', mapRec.spa),
       };
     }
     return this.getLabState();
@@ -493,6 +501,29 @@ export const api = {
       }
     }
     return text;
+  },
+
+  async getRuntimeStatus(): Promise<HeadlessEnvironmentStatus> {
+    try {
+      const raw = await requestJson<unknown>('/api/runtime/status');
+      const rec = asRecord(raw);
+      const inner = asRecord(rec?.headless) ?? asRecord(rec?.runtime) ?? asRecord(rec?.status) ?? rec ?? {};
+      return {
+        playwrightAvailable: Boolean(inner.playwrightAvailable),
+        playwrightVersion:
+          typeof inner.playwrightVersion === 'string' ? inner.playwrightVersion : undefined,
+        browserAvailable: Boolean(inner.browserAvailable),
+        browserPath: typeof inner.browserPath === 'string' ? inner.browserPath : undefined,
+        browserName: typeof inner.browserName === 'string' ? inner.browserName : undefined,
+        ready: Boolean(inner.ready),
+      };
+    } catch {
+      return {
+        playwrightAvailable: false,
+        browserAvailable: false,
+        ready: false,
+      };
+    }
   },
 
   async getWatchdogStatus(): Promise<WatchdogStatus> {

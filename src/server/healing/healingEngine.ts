@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
+import type { CheerioAPI } from 'cheerio';
+import type { Element } from 'domhandler';
 import type {
+  CapturedApiEndpoint,
   ExecutionResult,
   HealAttempt,
   HealEvent,
@@ -15,10 +18,12 @@ import type {
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
-import { fetchPage, UnsafeUrlError, type FetchOptions } from '../discovery/fetcher.js';
+import { detectPaginationSelector } from '../discovery/domAnalyzer.js';
+import { assertSafeUrl, fetchPage, UnsafeUrlError, type FetchOptions } from '../discovery/fetcher.js';
 import { extractStructuredData } from '../discovery/structuredExtractor.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import {
+  applyClientFilters,
   extractToolData,
   validateExtraction,
   type ExtractionOutput,
@@ -73,6 +78,146 @@ export interface HealToolDirectResult {
 
 function deepClone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
+}
+
+function clampMaxPages(raw: unknown): number {
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : 1;
+  if (!Number.isFinite(num)) return 1;
+  return Math.max(1, Math.min(5, Math.floor(num)));
+}
+
+function mergeCapturedApis(
+  target: CapturedApiEndpoint[],
+  incoming?: CapturedApiEndpoint[],
+): void {
+  if (!incoming || incoming.length === 0) return;
+  const seen = new Set(target.map((ep) => `${ep.method} ${ep.url}`));
+  for (const ep of incoming) {
+    if (target.length >= 30) break;
+    const key = `${ep.method} ${ep.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    target.push(ep);
+  }
+}
+
+function scorePaginationLink($: CheerioAPI, el: Element): number {
+  const rel = ($(el).attr('rel') ?? '').toLowerCase();
+  const cls = ($(el).attr('class') ?? '').toLowerCase();
+  const aria = ($(el).attr('aria-label') ?? '').toLowerCase();
+  const text = $(el).text().replace(/\s+/g, ' ').trim();
+
+  if (
+    rel.includes('prev') ||
+    cls.includes('prev') ||
+    aria.includes('prev') ||
+    /^(?:prev|previous|back)\b/i.test(text)
+  ) {
+    return -100;
+  }
+
+  let score = 0;
+  if (rel.split(/\s+/).includes('next')) score += 100;
+  if (cls.includes('pagination-next') || cls.includes('next-page') || cls.includes('morelink')) {
+    score += 80;
+  } else if (cls.includes('next')) {
+    score += 60;
+  }
+  if (aria.includes('next')) score += 60;
+  if (/\b(?:next|more)\b|›|»|>/i.test(text)) score += 50;
+  return score;
+}
+
+function resolveNextPageUrl(
+  $: CheerioAPI,
+  paginationSelector: string,
+  currentUrl: string,
+): string | undefined {
+  let matchedEls: Element[] = [];
+  try {
+    matchedEls = $(paginationSelector)
+      .toArray()
+      .filter((node): node is Element => node.type === 'tag');
+  } catch {
+    return undefined;
+  }
+
+  const linkCandidates: Element[] = [];
+  for (const el of matchedEls) {
+    const directHref = $(el).attr('href')?.trim();
+    if (directHref) {
+      linkCandidates.push(el);
+    } else {
+      const nested = $(el)
+        .find('a[href], link[href]')
+        .toArray()
+        .filter((node): node is Element => node.type === 'tag');
+      linkCandidates.push(...nested);
+    }
+  }
+
+  let bestHref: string | undefined;
+  let bestScore = -1;
+
+  for (const link of linkCandidates) {
+    const href = $(link).attr('href')?.trim();
+    if (
+      !href ||
+      href.startsWith('#') ||
+      href.toLowerCase().startsWith('javascript:') ||
+      href.toLowerCase().startsWith('mailto:')
+    ) {
+      continue;
+    }
+    const score = scorePaginationLink($, link);
+    if (score < 0) continue;
+    if (score > bestScore) {
+      bestScore = score;
+      bestHref = href;
+    }
+  }
+
+  if (!bestHref) return undefined;
+
+  try {
+    return new URL(bestHref, currentUrl).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function preserveOrHealPagination($: CheerioAPI, originalTool: ToolSpec, repairedTool: ToolSpec, url: string): void {
+  if (repairedTool.kind !== 'collection' && repairedTool.kind !== 'search') {
+    return;
+  }
+  const currentSel = repairedTool.paginationSelector;
+  const stillWorks = currentSel ? Boolean(resolveNextPageUrl($, currentSel, url)) : false;
+  if (!stillWorks) {
+    const detected = detectPaginationSelector($);
+    if (detected) {
+      repairedTool.paginationSelector = detected;
+    } else if (originalTool.paginationSelector) {
+      repairedTool.paginationSelector = originalTool.paginationSelector;
+    }
+  }
+  if (
+    repairedTool.paginationSelector &&
+    !repairedTool.params.some((p) => p.name === 'maxPages')
+  ) {
+    repairedTool.params.push({
+      name: 'maxPages',
+      type: 'number',
+      description: 'Maximum pages to fetch via pagination (1-5)',
+      required: false,
+      defaultValue: 1,
+      in: 'filter',
+    });
+  }
 }
 
 function hasActiveSearchFilter(tool: ToolSpec, params: Record<string, unknown>): boolean {
@@ -199,6 +344,7 @@ export async function healToolOnHtml(
   const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
 
   if (repairedTool && winningTier) {
+    preserveOrHealPagination($, tool, repairedTool, url);
     const nextVersion = blueprint.version + 1;
     const updatedBlueprint = deepClone(blueprint);
     const toolIdx = updatedBlueprint.tools.findIndex((t) => t.name === tool.name);
@@ -317,22 +463,25 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
   const settings = store ? await store.getSettings() : undefined;
   const allowLocalhost =
     options.allowLocalhost ?? blueprint.allowLocalhost ?? settings?.allowLocalhost ?? false;
+  const useHeadless = options.fetchOptions?.useHeadless ?? blueprint.useHeadless;
+
+  const baseFetchOptions: FetchOptions = {
+    timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 12000,
+    maxRetries: options.fetchOptions?.maxRetries ?? settings?.maxRetries ?? 2,
+    retryDelayMs: options.fetchOptions?.retryDelayMs,
+    headers: {
+      ...(blueprint.headers ?? {}),
+      ...(options.fetchOptions?.headers ?? {}),
+    },
+    allowLocalhost,
+    useHeadless,
+    headlessAdapter: options.fetchOptions?.headlessAdapter,
+    fetchImpl: options.fetchOptions?.fetchImpl,
+  };
 
   let fetched;
   try {
-    fetched = await fetchPage(targetUrl, {
-      timeoutMs: options.fetchOptions?.timeoutMs ?? settings?.defaultTimeoutMs ?? 12000,
-      maxRetries: options.fetchOptions?.maxRetries ?? settings?.maxRetries ?? 2,
-      retryDelayMs: options.fetchOptions?.retryDelayMs,
-      headers: {
-        ...(blueprint.headers ?? {}),
-        ...(options.fetchOptions?.headers ?? {}),
-      },
-      allowLocalhost,
-      useHeadless: options.fetchOptions?.useHeadless,
-      headlessAdapter: options.fetchOptions?.headlessAdapter,
-      fetchImpl: options.fetchOptions?.fetchImpl,
-    });
+    fetched = await fetchPage(targetUrl, baseFetchOptions);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const errorKind = err instanceof UnsafeUrlError ? 'invalid_input' : 'transient_http';
@@ -416,6 +565,9 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     };
   }
 
+  const allCapturedApis: CapturedApiEndpoint[] = [];
+  mergeCapturedApis(allCapturedApis, fetched.capturedApis);
+
   const $ = cheerio.load(fetched.html);
   const extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
   const allowEmptySearch = hasActiveSearchFilter(tool, params);
@@ -423,6 +575,82 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     httpStatus: fetched.statusCode,
     allowEmptySearch,
   });
+
+  const followPagination = async (
+    activeTool: ToolSpec,
+    initialExtraction: ExtractionOutput,
+  ): Promise<{ data: unknown; itemCount: number; pagesFetched: number }> => {
+    const requestedMaxPages = clampMaxPages(params.maxPages);
+    const isListLike = activeTool.kind === 'collection' || activeTool.kind === 'search';
+    const paginationSel = activeTool.paginationSelector;
+
+    if (!isListLike || requestedMaxPages <= 1 || !paginationSel) {
+      const count = Array.isArray(initialExtraction.data)
+        ? initialExtraction.data.length
+        : initialExtraction.rawItemCount;
+      return {
+        data: initialExtraction.data,
+        itemCount: count,
+        pagesFetched: 1,
+      };
+    }
+
+    const visitedUrls = new Set<string>([fetched.url]);
+    const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
+    let pagesFetched = 1;
+    let current$ = $;
+    let currentUrl = fetched.url;
+
+    while (pagesFetched < requestedMaxPages) {
+      const nextUrl = resolveNextPageUrl(current$, paginationSel, currentUrl);
+      if (!nextUrl || visitedUrls.has(nextUrl)) {
+        break;
+      }
+      try {
+        assertSafeUrl(nextUrl, { allowLocalhost });
+      } catch {
+        break;
+      }
+      visitedUrls.add(nextUrl);
+
+      let nextFetched;
+      try {
+        nextFetched = await fetchPage(nextUrl, {
+          ...baseFetchOptions,
+          maxRetries: Math.min(baseFetchOptions.maxRetries ?? 1, 1),
+        });
+      } catch {
+        break;
+      }
+
+      if (!nextFetched.ok || !nextFetched.html) {
+        break;
+      }
+
+      mergeCapturedApis(allCapturedApis, nextFetched.capturedApis);
+      const next$ = cheerio.load(nextFetched.html);
+      const nextExtraction = extractToolData(
+        nextFetched.html,
+        activeTool,
+        nextFetched.url,
+        {},
+        next$,
+      );
+      if (nextExtraction.items.length > 0) {
+        combinedRawItems.push(...nextExtraction.items);
+      }
+      pagesFetched++;
+      current$ = next$;
+      currentUrl = nextFetched.url;
+    }
+
+    const filtered = applyClientFilters(combinedRawItems, activeTool, params);
+    return {
+      data: filtered,
+      itemCount: filtered.length,
+      pagesFetched,
+    };
+  };
 
   if (validation.valid) {
     if (persistStore && blueprint.status !== 'healthy' && blueprint.status !== 'healed') {
@@ -432,9 +660,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
         lastError: undefined,
       });
     }
-    const itemCount = Array.isArray(extraction.data)
-      ? extraction.data.length
-      : extraction.rawItemCount;
+    const paginated = await followPagination(tool, extraction);
     return {
       ok: true,
       siteId: blueprint.id,
@@ -442,8 +668,10 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       url: fetched.url,
       statusCode: fetched.statusCode,
       blueprintVersion: blueprint.version,
-      data: extraction.data,
-      itemCount,
+      data: paginated.data,
+      itemCount: paginated.itemCount,
+      pagesFetched: paginated.pagesFetched,
+      ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: false,
       validation,
       durationMs: Date.now() - startedAt,
@@ -461,6 +689,8 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       blueprintVersion: blueprint.version,
       data: extraction.data,
       itemCount: extraction.rawItemCount,
+      pagesFetched: 1,
+      ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: false,
       validation,
       error: validation.issues.join('; ') || 'DOM extraction failed contract validation',
@@ -497,9 +727,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       validateExtraction(healOutcome.updatedTool, healedExtraction, fetched.html, {
         httpStatus: fetched.statusCode,
       });
-    const itemCount = Array.isArray(healedExtraction.data)
-      ? healedExtraction.data.length
-      : healedExtraction.rawItemCount;
+    const paginated = await followPagination(healOutcome.updatedTool, healedExtraction);
 
     return {
       ok: true,
@@ -508,8 +736,10 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
       url: fetched.url,
       statusCode: fetched.statusCode,
       blueprintVersion: healOutcome.updatedBlueprint.version,
-      data: healedExtraction.data,
-      itemCount,
+      data: paginated.data,
+      itemCount: paginated.itemCount,
+      pagesFetched: paginated.pagesFetched,
+      ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: true,
       healEvent: healOutcome.healEvent,
       validation: healedValidation,
@@ -527,6 +757,8 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     blueprintVersion: blueprint.version,
     data: extraction.data,
     itemCount: extraction.rawItemCount,
+    pagesFetched: 1,
+    ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
     healed: false,
     healEvent: healOutcome.healEvent,
     validation,

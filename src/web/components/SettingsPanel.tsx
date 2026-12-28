@@ -1,15 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Cpu,
   KeyRound,
   Loader2,
   Play,
+  RefreshCw,
   Save,
   Settings,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { LlmProviderName, PublicAppSettings } from '../../shared/types';
+import type {
+  HeadlessEnvironmentStatus,
+  LlmProviderName,
+  PublicAppSettings,
+} from '../../shared/types';
 import { api, type WatchdogStatus } from '../api/client';
 import {
   cn,
@@ -35,6 +41,8 @@ const PROVIDER_DEFAULTS: Record<LlmProviderName, { model: string; baseUrl: strin
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesChanged }) => {
   const [settings, setSettings] = useState<PublicAppSettings | null>(null);
   const [watchdog, setWatchdog] = useState<WatchdogStatus | null>(null);
+  const [runtime, setRuntime] = useState<HeadlessEnvironmentStatus | null>(null);
+  const [checkingRuntime, setCheckingRuntime] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [runningWatchdog, setRunningWatchdog] = useState(false);
@@ -73,12 +81,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
     setLoading(true);
     setError(null);
     try {
-      const [s, w] = await Promise.all([
+      const [s, w, r] = await Promise.all([
         api.getSettings(),
         api.getWatchdogStatus().catch(() => null),
+        api.getRuntimeStatus(),
       ]);
       hydrate(s);
       setWatchdog(w);
+      setRuntime(r);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load settings');
     } finally {
@@ -144,6 +154,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
       setError(err instanceof Error ? err.message : 'Failed to save settings');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRefreshRuntime = async () => {
+    setCheckingRuntime(true);
+    try {
+      const r = await api.getRuntimeStatus();
+      setRuntime(r);
+    } finally {
+      setCheckingRuntime(false);
     }
   };
 
@@ -341,7 +361,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
               </label>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-400">
                   Watchdog Interval (s)
@@ -409,7 +429,82 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
           </div>
         </form>
 
-        <div className="min-w-0 xl:col-span-4">
+        <div className="min-w-0 space-y-5 xl:col-span-4">
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">Headless Browser Engine</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshRuntime()}
+                disabled={checkingRuntime}
+                title="Refresh headless browser status"
+                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', checkingRuntime && 'animate-spin')} />
+              </button>
+            </div>
+
+            <div
+              className={cn(
+                'mb-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
+                runtime?.ready
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+              )}
+            >
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 shrink-0 rounded-full',
+                  runtime?.ready ? 'bg-emerald-400' : 'bg-amber-400',
+                )}
+              />
+              <span>
+                {runtime?.ready
+                  ? `Playwright + ${runtime.browserName || 'Chromium'} Ready`
+                  : 'Static HTTP Only'}
+              </span>
+            </div>
+
+            <dl className="space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">playwright-core</dt>
+                <dd className="min-w-0 truncate text-right font-mono text-zinc-200">
+                  {runtime?.playwrightAvailable
+                    ? runtime.playwrightVersion
+                      ? `v${runtime.playwrightVersion}`
+                      : 'installed'
+                    : 'missing'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">Browser</dt>
+                <dd className="min-w-0 truncate text-right font-mono text-zinc-200">
+                  {runtime?.browserAvailable ? runtime.browserName || 'Chromium' : 'not found'}
+                </dd>
+              </div>
+              {runtime?.browserPath && (
+                <div className="space-y-1 pt-0.5">
+                  <dt className="text-zinc-400">Binary Path</dt>
+                  <dd className="break-all rounded bg-zinc-950 px-2 py-1 font-mono text-[10px] text-zinc-300">
+                    {runtime.browserPath}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            {!runtime?.ready && (
+              <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+                Install <span className="font-mono text-zinc-200">playwright-core</span> and a
+                Chromium browser (Edge or Chrome), or set{' '}
+                <span className="font-mono text-zinc-200">WEB2MCP_BROWSER_PATH</span> to enable JS
+                SPA rendering and XHR API capture.
+              </p>
+            )}
+          </div>
+
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -431,26 +526,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onToast, onSitesCh
             </div>
 
             <dl className="space-y-2.5 text-xs">
-              <div className="flex justify-between border-b border-zinc-800/70 pb-2">
-                <dt className="text-zinc-400">Interval</dt>
-                <dd className="font-mono text-zinc-200">{watchdog?.intervalSeconds ?? watchdogInterval}s</dd>
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">Interval</dt>
+                <dd className="text-right font-mono text-zinc-200">{watchdog?.intervalSeconds ?? watchdogInterval}s</dd>
               </div>
-              <div className="flex justify-between border-b border-zinc-800/70 pb-2">
-                <dt className="text-zinc-400">Last Run</dt>
-                <dd className="font-mono text-zinc-200">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">Last Run</dt>
+                <dd className="text-right font-mono text-zinc-200">
                   {formatRelativeTime(watchdog?.lastRunAt)}
                 </dd>
               </div>
-              <div className="flex justify-between border-b border-zinc-800/70 pb-2">
-                <dt className="text-zinc-400">Next Run</dt>
-                <dd className="font-mono text-zinc-200">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
+                <dt className="shrink-0 text-zinc-400">Next Run</dt>
+                <dd className="text-right font-mono text-zinc-200">
                   {watchdog?.nextRunAt ? new Date(watchdog.nextRunAt).toLocaleTimeString() : '—'}
                 </dd>
               </div>
               {watchdog?.lastSummary && (
-                <div className="flex justify-between">
-                  <dt className="text-zinc-400">Last Duration</dt>
-                  <dd className="font-mono text-zinc-200">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="shrink-0 text-zinc-400">Last Duration</dt>
+                  <dd className="text-right font-mono text-zinc-200">
                     {formatDuration(watchdog.lastSummary.durationMs)}
                   </dd>
                 </div>

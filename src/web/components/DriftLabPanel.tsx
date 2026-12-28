@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Briefcase,
   CheckCircle2,
+  Cpu,
   ExternalLink,
   FlaskConical,
   Loader2,
@@ -171,12 +172,18 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
   const handleDiscoverLabSite = async (): Promise<SiteBlueprint | null> => {
     setDiscovering(true);
     setError(null);
+    const names: Record<LabSiteKey, string> = {
+      shop: 'Drift Lab Shop',
+      jobs: 'Drift Lab Jobs',
+      spa: 'Drift Lab SPA',
+    };
     try {
       const site = await api.discoverSite({
         url: labUrl,
-        name: selectedSite === 'shop' ? 'Drift Lab Shop' : 'Drift Lab Jobs',
+        name: names[selectedSite],
         slug: `lab-${selectedSite}`,
         allowLocalhost: true,
+        renderJs: selectedSite === 'spa',
       });
       onSiteDiscovered(site);
       onToast('success', `Discovered ${site.name}`, `Created ${site.tools.length} tools (v${site.version}).`);
@@ -259,8 +266,8 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
 
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="flex w-full flex-wrap gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1 sm:inline-flex sm:w-auto">
           <button
             type="button"
             onClick={() => {
@@ -269,13 +276,13 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
               setDemoNoHealResult(null);
             }}
             className={cn(
-              'inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium transition',
+              'inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-none sm:px-3.5',
               selectedSite === 'shop'
                 ? 'bg-zinc-800 text-zinc-100'
                 : 'text-zinc-400 hover:text-zinc-200',
             )}
           >
-            <ShoppingBag className="h-3.5 w-3.5 text-amber-400" />
+            <ShoppingBag className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             Shop Catalog
           </button>
           <button
@@ -286,18 +293,40 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
               setDemoNoHealResult(null);
             }}
             className={cn(
-              'inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium transition',
+              'inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-none sm:px-3.5',
               selectedSite === 'jobs'
                 ? 'bg-zinc-800 text-zinc-100'
                 : 'text-zinc-400 hover:text-zinc-200',
             )}
           >
-            <Briefcase className="h-3.5 w-3.5 text-sky-400" />
+            <Briefcase className="h-3.5 w-3.5 shrink-0 text-sky-400" />
             Jobs Board
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSite('spa');
+              setDemoResult(null);
+              setDemoNoHealResult(null);
+            }}
+            className={cn(
+              'inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-none sm:px-3.5',
+              selectedSite === 'spa'
+                ? 'bg-zinc-800 text-zinc-100'
+                : 'text-zinc-400 hover:text-zinc-200',
+            )}
+          >
+            <Cpu className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+            JS-Rendered SPA
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+          {(selectedSite === 'spa' || matchedSite?.useHeadless || matchedSite?.renderedWithHeadless) && (
+            <span className="inline-flex items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-violet-300">
+              <Cpu className="h-3 w-3" /> Headless JS
+            </span>
+          )}
           {matchedSite ? (
             <>
               <StatusBadge status={matchedSite.status} />
@@ -463,15 +492,27 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
                   </span>
                 </div>
               </div>
-              <div className="text-xs text-zinc-200">
-                {demoResult.ok
-                  ? `Extracted ${demoResult.itemCount} validated items (blueprint v${demoResult.blueprintVersion}).`
-                  : demoResult.error ?? 'Could not satisfy contract on this markup.'}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-200">
+                <span>
+                  {demoResult.ok
+                    ? `Extracted ${demoResult.itemCount} validated items (blueprint v${demoResult.blueprintVersion}).`
+                    : demoResult.error ?? 'Could not satisfy contract on this markup.'}
+                </span>
+                {demoResult.pagesFetched !== undefined && demoResult.pagesFetched > 1 && (
+                  <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                    {demoResult.pagesFetched} pages
+                  </span>
+                )}
+                {demoResult.capturedApis && demoResult.capturedApis.length > 0 && (
+                  <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                    {demoResult.capturedApis.length} {demoResult.capturedApis.length === 1 ? 'API' : 'APIs'}
+                  </span>
+                )}
               </div>
               {demoResult.healEvent && demoResult.healEvent.diffs.length > 0 && (
                 <div className="mt-3 space-y-1 font-mono text-[10px]">
                   {demoResult.healEvent.diffs.slice(0, 4).map((d, i) => (
-                    <div key={i} className="rounded bg-zinc-950/75 px-2 py-1">
+                    <div key={i} className="overflow-x-auto break-all rounded bg-zinc-950/75 px-2 py-1">
                       <span className="text-zinc-400">
                         {d.target === 'container' ? 'container' : d.fieldName}:{' '}
                       </span>

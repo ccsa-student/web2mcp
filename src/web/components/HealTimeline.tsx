@@ -170,12 +170,12 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="min-w-0 space-y-4 xl:col-span-8">
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-3">
             <select
               aria-label="Filter by site"
               value={filterSite}
               onChange={(e) => setFilterSite(e.target.value)}
-              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 max-w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="">All Sites</option>
               {sites.map((s) => (
@@ -191,7 +191,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               onChange={(e) =>
                 setFilterTier(e.target.value ? (Number(e.target.value) as HealTier) : '')
               }
-              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 max-w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="">All Tiers</option>
               <option value="1">Tier 1 Fallback</option>
@@ -203,7 +203,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               aria-label="Filter by outcome"
               value={filterOutcome}
               onChange={(e) => setFilterOutcome(e.target.value as HealEvent['status'] | '')}
-              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 max-w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="">All Outcomes</option>
               <option value="healed">Healed</option>
@@ -276,7 +276,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             {ev.status.replace('_', ' ')}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-zinc-400">{ev.triggerReason}</p>
+                        <p className="mt-1 break-words text-xs text-zinc-400">{ev.triggerReason}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
                           <span className="inline-flex items-center gap-1 font-mono">
                             <Clock className="h-3 w-3" /> {formatRelativeTime(ev.timestamp)}
@@ -338,10 +338,10 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                     )}
                                   </div>
                                   <div className="grid grid-cols-1 gap-1.5 font-mono text-[11px] md:grid-cols-2">
-                                    <div className="diff-line-del overflow-x-auto rounded px-2 py-1">
+                                    <div className="diff-line-del overflow-x-auto break-all rounded px-2 py-1">
                                       - {d.before || '(empty)'}
                                     </div>
-                                    <div className="diff-line-add overflow-x-auto rounded px-2 py-1">
+                                    <div className="diff-line-add overflow-x-auto break-all rounded px-2 py-1">
                                       + {d.after}
                                     </div>
                                   </div>
@@ -404,7 +404,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                   <div className="font-mono text-[10px] text-zinc-500">
                                     {Math.round(a.confidence * 100)}% · {formatDuration(a.durationMs)}
                                   </div>
-                                  <div className="w-full text-[11px] text-zinc-400">{a.reason}</div>
+                                  <div className="w-full break-words text-[11px] text-zinc-400">{a.reason}</div>
                                 </div>
                               ))}
                             </div>
@@ -463,7 +463,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             : 'border-zinc-800 bg-zinc-950/60',
                         )}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono text-xs font-semibold text-zinc-100">
                               v{rev.version}
@@ -484,7 +484,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             </button>
                           )}
                         </div>
-                        <p className="mt-1 text-[11px] leading-snug text-zinc-400">{rev.reason}</p>
+                        <p className="mt-1 break-words text-[11px] leading-snug text-zinc-400">{rev.reason}</p>
                         <div className="mt-1.5 font-mono text-[10px] text-zinc-500">
                           {formatRelativeTime(rev.createdAt)} · {rev.blueprint.tools.length} tools
                         </div>

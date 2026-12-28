@@ -182,20 +182,20 @@ export const CopyButton: React.FC<{
       type="button"
       onClick={() => void handleCopy()}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md border border-zinc-700/80 bg-zinc-800/80 text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-700/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
+        'inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-zinc-700/80 bg-zinc-800/80 text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-700/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
         size === 'xs' ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs',
         className,
       )}
     >
       {copied ? (
         <>
-          <Check className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="text-emerald-300">Copied</span>
+          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          <span className="truncate text-emerald-300">Copied</span>
         </>
       ) : (
         <>
-          <Copy className="h-3.5 w-3.5 text-zinc-400" />
-          <span>{label}</span>
+          <Copy className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          <span className="truncate">{label}</span>
         </>
       )}
     </button>
@@ -250,12 +250,20 @@ export const SectionHeader: React.FC<{
   subtitle?: string;
   actions?: React.ReactNode;
 }> = ({ title, subtitle, actions }) => (
-  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4">
-    <div className="min-w-0">
-      <h1 className="text-lg font-semibold tracking-tight text-zinc-100">{title}</h1>
-      {subtitle && <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p>}
+  <div className="flex min-w-0 flex-col gap-3 border-b border-zinc-800/80 pb-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+    <div className="min-w-0 max-w-full flex-1">
+      <h1 className="text-lg font-semibold tracking-tight text-zinc-100 [overflow-wrap:anywhere]">
+        {title}
+      </h1>
+      {subtitle && (
+        <p className="mt-0.5 text-xs text-zinc-400 [overflow-wrap:anywhere]">{subtitle}</p>
+      )}
     </div>
-    {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    {actions && (
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">
+        {actions}
+      </div>
+    )}
   </div>
 );
 
@@ -280,7 +288,7 @@ export const Modal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -292,25 +300,25 @@ export const Modal: React.FC<{
       />
       <div
         className={cn(
-          'relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl shadow-black/60',
+          'relative z-10 flex max-h-[90vh] w-full min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl shadow-black/60',
           maxWidth,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p>}
+        <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0">
+            <h2 className="break-words text-base font-semibold text-zinc-100">{title}</h2>
+            {subtitle && <p className="mt-0.5 break-words text-xs text-zinc-400">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+            className="shrink-0 rounded-md p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-w-0 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
       </div>
     </div>
   );

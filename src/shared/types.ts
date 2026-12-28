@@ -103,6 +103,24 @@ export interface StructuredDataSummary {
   feeds: StructuredFeedLink[];
 }
 
+export interface CapturedApiEndpoint {
+  url: string;
+  method: string;
+  statusCode: number;
+  contentType: string;
+  itemCountHint?: number;
+  sampleKeys?: string[];
+}
+
+export interface HeadlessEnvironmentStatus {
+  playwrightAvailable: boolean;
+  playwrightVersion?: string;
+  browserAvailable: boolean;
+  browserPath?: string;
+  browserName?: string;
+  ready: boolean;
+}
+
 export interface SiteBlueprint {
   id: string;
   slug: string;
@@ -113,6 +131,9 @@ export interface SiteBlueprint {
   status: SiteStatus;
   version: number;
   allowLocalhost?: boolean;
+  useHeadless?: boolean;
+  renderedWithHeadless?: boolean;
+  capturedApis?: CapturedApiEndpoint[];
   headers?: Record<string, string>;
   tools: ToolSpec[];
   structuredData?: StructuredDataSummary;
@@ -215,6 +236,8 @@ export interface ExecutionResult<T = unknown> {
   blueprintVersion: number;
   data: T;
   itemCount: number;
+  pagesFetched?: number;
+  capturedApis?: CapturedApiEndpoint[];
   healed: boolean;
   healEvent?: HealEvent;
   validation: ValidationResult;
@@ -273,6 +296,8 @@ export interface AppSettings {
 export interface PublicAppSettings extends Omit<AppSettings, 'llm'> {
   llm: PublicLlmProviderConfig;
 }
+
+export type LabSite = 'shop' | 'jobs' | 'spa';
 
 export type LabVersion = 'v1' | 'v2' | 'v3' | 'v4';
 

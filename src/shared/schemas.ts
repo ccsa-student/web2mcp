@@ -114,6 +114,24 @@ export const structuredDataSummarySchema = z.object({
   ),
 });
 
+export const capturedApiEndpointSchema = z.object({
+  url: z.string().min(1),
+  method: z.string().min(1),
+  statusCode: z.number().int(),
+  contentType: z.string(),
+  itemCountHint: z.number().int().nonnegative().optional(),
+  sampleKeys: z.array(z.string()).optional(),
+});
+
+export const headlessEnvironmentStatusSchema = z.object({
+  playwrightAvailable: z.boolean(),
+  playwrightVersion: z.string().optional(),
+  browserAvailable: z.boolean(),
+  browserPath: z.string().optional(),
+  browserName: z.string().optional(),
+  ready: z.boolean(),
+});
+
 export const siteBlueprintSchema = z.object({
   id: z.string().min(1),
   slug: z.string().min(1),
@@ -124,6 +142,9 @@ export const siteBlueprintSchema = z.object({
   status: siteStatusSchema,
   version: z.number().int().positive(),
   allowLocalhost: z.boolean().optional(),
+  useHeadless: z.boolean().optional(),
+  renderedWithHeadless: z.boolean().optional(),
+  capturedApis: z.array(capturedApiEndpointSchema).optional(),
   headers: z.record(z.string()).optional(),
   tools: z.array(toolSpecSchema),
   structuredData: structuredDataSummarySchema.optional(),
@@ -230,6 +251,8 @@ export const appSettingsSchema = z.object({
   maxRetries: z.number().int().min(0).max(5),
   updatedAt: z.string(),
 });
+
+export const labSiteSchema = z.enum(['shop', 'jobs', 'spa']);
 
 export const labVersionSchema = z.enum(['v1', 'v2', 'v3', 'v4']);
 

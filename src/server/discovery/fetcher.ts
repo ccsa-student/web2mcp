@@ -1,7 +1,13 @@
 import fs from 'node:fs';
+import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
+import {
+  closeHeadlessBrowser,
+  DEFAULT_EDGE_EXECUTABLE_PATH,
+  detectHeadlessEnvironment,
+  fetchWithHeadlessBrowser,
+} from './headlessBrowser.js';
 
-export const DEFAULT_EDGE_EXECUTABLE_PATH =
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+export { closeHeadlessBrowser, DEFAULT_EDGE_EXECUTABLE_PATH };
 
 const MAX_REDIRECT_HOPS = 5;
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
@@ -11,6 +17,7 @@ export interface HeadlessAdapter {
     html: string;
     finalUrl: string;
     statusCode: number;
+    capturedApis?: CapturedApiEndpoint[];
   }>;
 }
 
@@ -36,6 +43,8 @@ export interface FetchResult {
   transientError: boolean;
   error?: string;
   headlessNotice?: string;
+  capturedApis?: CapturedApiEndpoint[];
+  renderedWithHeadless?: boolean;
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -197,11 +206,13 @@ export function isTransientHttpStatus(statusCode: number): boolean {
   return statusCode === 408 || statusCode === 429 || (statusCode >= 500 && statusCode <= 599);
 }
 
-export function getHeadlessEnvironmentStatus(): {
+export function getHeadlessEnvironmentStatus(): HeadlessEnvironmentStatus & {
   edgeAvailable: boolean;
   edgePath: string;
 } {
+  const status = detectHeadlessEnvironment();
   return {
+    ...status,
     edgeAvailable: fs.existsSync(DEFAULT_EDGE_EXECUTABLE_PATH),
     edgePath: DEFAULT_EDGE_EXECUTABLE_PATH,
   };
@@ -210,7 +221,15 @@ export function getHeadlessEnvironmentStatus(): {
 async function tryHeadlessFallback(
   url: string,
   options: FetchOptions,
-): Promise<{ result?: { html: string; finalUrl: string; statusCode: number }; notice?: string }> {
+): Promise<{
+  result?: {
+    html: string;
+    finalUrl: string;
+    statusCode: number;
+    capturedApis?: CapturedApiEndpoint[];
+  };
+  notice?: string;
+}> {
   const timeoutMs = options.timeoutMs ?? 15000;
   if (options.headlessAdapter) {
     const result = await options.headlessAdapter.fetchHtml(url, {
@@ -221,55 +240,18 @@ async function tryHeadlessFallback(
   }
 
   try {
-    const moduleName = 'playwright-core';
-    const pw = (await import(moduleName)) as {
-      chromium?: {
-        launch: (opts: Record<string, unknown>) => Promise<{
-          newPage: () => Promise<{
-            setExtraHTTPHeaders: (h: Record<string, string>) => Promise<void>;
-            goto: (
-              u: string,
-              opts: { waitUntil: string; timeout: number },
-            ) => Promise<{ status: () => number } | null>;
-            content: () => Promise<string>;
-            url: () => string;
-          }>;
-          close: () => Promise<void>;
-        }>;
-      };
-    };
-    if (!pw?.chromium) {
-      return {
-        notice:
-          'Headless mode requested, but playwright-core chromium launcher was unavailable; fell back to standard HTTP fetch.',
-      };
-    }
-    const edgeStatus = getHeadlessEnvironmentStatus();
-    const browser = await pw.chromium.launch({
-      headless: true,
-      ...(edgeStatus.edgeAvailable ? { executablePath: edgeStatus.edgePath } : {}),
+    const result = await fetchWithHeadlessBrowser(url, {
+      timeoutMs,
+      headers: options.headers,
+      allowLocalhost: options.allowLocalhost,
     });
-    try {
-      const page = await browser.newPage();
-      if (options.headers && Object.keys(options.headers).length > 0) {
-        await page.setExtraHTTPHeaders(options.headers);
-      }
-      const resp = await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
-      const html = await page.content();
-      return {
-        result: {
-          html,
-          finalUrl: page.url(),
-          statusCode: resp?.status() ?? 200,
-        },
-      };
-    } finally {
-      await browser.close();
+    return { result };
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) {
+      throw err;
     }
-  } catch {
     return {
-      notice:
-        'Headless Edge mode requested, but optional dependency "playwright-core" is not installed; fell back to fast HTTP fetch.',
+      notice: `Headless fetch failed (${err instanceof Error ? err.message : String(err)}); fell back to fast HTTP fetch.`,
     };
   }
 }
@@ -337,10 +319,17 @@ export async function fetchPage(
           headers: {},
           durationMs: Date.now() - startedAt,
           transientError: isTransientHttpStatus(headless.result.statusCode),
+          renderedWithHeadless: true,
+          ...(headless.result.capturedApis && headless.result.capturedApis.length > 0
+            ? { capturedApis: headless.result.capturedApis }
+            : {}),
         };
       }
       headlessNotice = headless.notice;
     } catch (err) {
+      if (err instanceof UnsafeUrlError) {
+        throw err;
+      }
       headlessNotice = `Headless fetch failed (${err instanceof Error ? err.message : String(err)}); fell back to HTTP fetch.`;
     }
   }

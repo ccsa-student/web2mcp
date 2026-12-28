@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
-import type { SiteBlueprint } from '../../shared/types.js';
+import type { SiteBlueprint, ToolSpec } from '../../shared/types.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import { analyzeDomForTools, buildDetailTool } from './domAnalyzer.js';
-import { fetchPage, type FetchOptions } from './fetcher.js';
+import { fetchPage, getHeadlessEnvironmentStatus, type FetchOptions } from './fetcher.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
@@ -37,14 +37,62 @@ function inferSiteName($: cheerio.CheerioAPI, parsedUrl: URL, override?: string)
   return picked.length > 80 ? `${picked.slice(0, 77)}...` : picked;
 }
 
+function isLikelySpaShell($: cheerio.CheerioAPI, tools: ToolSpec[]): boolean {
+  const executableScripts = $('script')
+    .toArray()
+    .filter((el) => {
+      const typeAttr = ($(el).attr('type') ?? '').toLowerCase().trim();
+      return !typeAttr || typeAttr.includes('javascript') || typeAttr === 'module';
+    });
+  if (executableScripts.length === 0) {
+    return false;
+  }
+
+  const $mounts = $('#spa-root, #root, #app, #__next, #__nuxt, [data-reactroot], [ng-app]');
+  if ($mounts.length > 0) {
+    for (let i = 0; i < $mounts.length; i++) {
+      const $clone = $mounts.eq(i).clone();
+      $clone.find('script, style, noscript').remove();
+      const mountText = $clone.text().replace(/\s+/g, ' ').trim();
+      if (
+        mountText.length < 40 ||
+        /^(?:loading\.{0,3}|please\s+enable\s+javascript)$/i.test(mountText)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  const $bodyClone = $('body').clone();
+  $bodyClone.find('script, style, noscript').remove();
+  const visibleText = $bodyClone.text().replace(/\s+/g, ' ').trim();
+  if (visibleText.length < 120) {
+    return true;
+  }
+
+  const hasMeaningfulTools = tools.some(
+    (t) =>
+      t.kind === 'collection' ||
+      t.kind === 'search' ||
+      (t.kind === 'detail' && t.name !== 'get_page_summary'),
+  );
+  if (!hasMeaningfulTools) {
+    return true;
+  }
+
+  return false;
+}
+
 export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
-  const fetched = await fetchPage(options.url, {
+  const explicitUseHeadless = options.useHeadless ?? options.renderJs;
+
+  let fetched = await fetchPage(options.url, {
     timeoutMs: options.timeoutMs,
     maxRetries: options.maxRetries,
     retryDelayMs: options.retryDelayMs,
     headers: options.headers,
     allowLocalhost: options.allowLocalhost,
-    useHeadless: options.useHeadless ?? options.renderJs,
+    useHeadless: explicitUseHeadless === true,
     headlessAdapter: options.headlessAdapter,
     fetchImpl: options.fetchImpl,
   });
@@ -55,11 +103,38 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     );
   }
 
-  const parsedUrl = new URL(fetched.url);
-  const $ = cheerio.load(fetched.html);
-  const structured = extractStructuredData($, fetched.url);
-  const tools = analyzeDomForTools($, fetched.url, structured);
+  let $ = cheerio.load(fetched.html);
+  let structured = extractStructuredData($, fetched.url);
+  let tools = analyzeDomForTools($, fetched.url, structured);
 
+  if (
+    !fetched.renderedWithHeadless &&
+    explicitUseHeadless !== false &&
+    isLikelySpaShell($, tools) &&
+    getHeadlessEnvironmentStatus().ready
+  ) {
+    try {
+      const headlessFetched = await fetchPage(options.url, {
+        timeoutMs: options.timeoutMs,
+        maxRetries: 0,
+        headers: options.headers,
+        allowLocalhost: options.allowLocalhost,
+        useHeadless: true,
+        headlessAdapter: options.headlessAdapter,
+        fetchImpl: options.fetchImpl,
+      });
+      if (headlessFetched.ok && headlessFetched.renderedWithHeadless) {
+        fetched = headlessFetched;
+        $ = cheerio.load(fetched.html);
+        structured = extractStructuredData($, fetched.url);
+        tools = analyzeDomForTools($, fetched.url, structured);
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  const parsedUrl = new URL(fetched.url);
   const now = new Date().toISOString();
 
   for (let i = 0; i < tools.length; i++) {
@@ -72,6 +147,8 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
           maxRetries: 0,
           headers: options.headers,
           allowLocalhost: options.allowLocalhost,
+          useHeadless: Boolean(fetched.renderedWithHeadless),
+          headlessAdapter: options.headlessAdapter,
           fetchImpl: options.fetchImpl,
         });
         if (detailFetch.ok && detailFetch.html.length > 0) {
@@ -130,6 +207,10 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     status: 'healthy',
     version: 1,
     ...(options.allowLocalhost ? { allowLocalhost: true } : {}),
+    ...(fetched.renderedWithHeadless ? { useHeadless: true, renderedWithHeadless: true } : {}),
+    ...(fetched.capturedApis && fetched.capturedApis.length > 0
+      ? { capturedApis: fetched.capturedApis }
+      : {}),
     ...(options.headers ? { headers: { ...options.headers } } : {}),
     tools,
     structuredData: structured.summary,

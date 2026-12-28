@@ -147,6 +147,21 @@ export function generateOpenApiSpec(
         blueprintVersion: { type: 'integer' },
         data: {},
         itemCount: { type: 'integer' },
+        pagesFetched: { type: 'integer', minimum: 1 },
+        capturedApis: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              url: { type: 'string', format: 'uri' },
+              method: { type: 'string' },
+              statusCode: { type: 'integer' },
+              contentType: { type: 'string' },
+              itemCountHint: { type: 'integer' },
+              sampleKeys: { type: 'array', items: { type: 'string' } },
+            },
+          },
+        },
         healed: { type: 'boolean' },
         healEvent: { $ref: '#/components/schemas/HealEvent' },
         validation: { $ref: '#/components/schemas/ValidationResult' },

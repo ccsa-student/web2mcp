@@ -33,6 +33,24 @@ interface CandidateGroup {
 
 const SKIP_ANCESTOR_TAGS = new Set(['nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript']);
 const STRUCTURAL_CONTAINER_TAGS = new Set(['article', 'li', 'div', 'section', 'tr']);
+const RANK_VALUE_RE = /^\s*#?\d+[.)]?\s*$/;
+const TITLE_SYNONYM_TOKENS = new Set([
+  'title',
+  'name',
+  'heading',
+  'headline',
+  'product',
+  'item',
+  'model',
+  'role',
+  'position',
+]);
+
+function isRankValueSeries(values: string[]): boolean {
+  if (values.length === 0) return false;
+  const matches = values.filter((v) => RANK_VALUE_RE.test(v)).length;
+  return matches / values.length > 0.5;
+}
 
 const KNOWN_FIELD_PATTERNS: Array<{ name: string; tokens: string[] }> = [
   { name: 'title', tokens: ['title', 'name', 'heading', 'headline', 'product', 'item', 'model', 'role', 'position'] },
@@ -566,6 +584,26 @@ function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const fields: FieldRecipe[] = [];
   const usedNames = new Set<string>();
 
+  interface TableColumnCandidate {
+    colIdx: number;
+    colSelector: string;
+    cellElements: Element[];
+    values: string[];
+    coverage: number;
+    headerText?: string;
+    firstCell: Element;
+    tokens: string[];
+    valueType: ValueType;
+    isRank: boolean;
+    hasTitleToken: boolean;
+    primaryLinkEls: Element[];
+    primaryLinkVals: string[];
+    avgLinkTextLen: number;
+    avgTextLen: number;
+  }
+
+  const columns: TableColumnCandidate[] = [];
+
   for (let colIdx = 0; colIdx < firstCells.length; colIdx++) {
     const colSelector = `td:nth-child(${colIdx + 1})`;
     const cellElements: Element[] = [];
@@ -588,69 +626,189 @@ function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     const firstCell = cellElements[0];
     const tokens = extractElementTokens($, firstCell);
     const valueType = inferValueType(values, { tagName: 'td', tokens });
-    const $primaryLink = $(firstCell).find('a[href]').first();
-    const implicitHint =
-      !headerText && $primaryLink.length > 0 && values.some((v) => v.length >= 15)
-        ? 'title'
-        : headerText;
-    const name = chooseFieldName(tokens, valueType, 'td', usedNames, implicitHint);
-    const primarySel = buildCleanSelector($, firstCell, firstRow);
-    const fallbacks = buildFallbackSelectors($, firstCell, primarySel, firstRow);
-    if (!fallbacks.includes(colSelector) && primarySel !== colSelector) {
-      fallbacks.push(colSelector);
+    const isRank = isRankValueSeries(values);
+    const hasTitleToken = tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t));
+
+    const primaryLinkEls: Element[] = [];
+    const primaryLinkVals: string[] = [];
+    const primaryLinkTextLens: number[] = [];
+    for (const row of rows) {
+      const $rowLink = $(row).children('td').eq(colIdx).find('a[href]').first();
+      if ($rowLink.length > 0) {
+        const href = $rowLink.attr('href')?.trim();
+        if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+          primaryLinkEls.push($rowLink[0]);
+          primaryLinkVals.push(href);
+          primaryLinkTextLens.push($rowLink.text().replace(/\s+/g, ' ').trim().length);
+        }
+      }
     }
 
-    const fingerprint = buildSemanticFingerprint($, cellElements, values, {
+    const avgLinkTextLen =
+      primaryLinkTextLens.length > 0
+        ? primaryLinkTextLens.reduce((s, n) => s + n, 0) / primaryLinkTextLens.length
+        : 0;
+    const avgTextLen = values.reduce((s, v) => s + v.length, 0) / values.length;
+
+    columns.push({
+      colIdx,
+      colSelector,
+      cellElements,
+      values,
+      coverage,
+      headerText,
+      firstCell,
+      tokens,
+      valueType,
+      isRank,
+      hasTitleToken,
+      primaryLinkEls,
+      primaryLinkVals,
+      avgLinkTextLen,
+      avgTextLen,
+    });
+  }
+
+  let preferredTitleColIdx: number | undefined;
+  const nonRankTextCols = columns.filter(
+    (c) =>
+      !c.isRank &&
+      c.valueType !== 'number' &&
+      c.valueType !== 'price' &&
+      c.valueType !== 'date' &&
+      c.valueType !== 'url' &&
+      c.valueType !== 'image',
+  );
+
+  const titleTokenCols = nonRankTextCols.filter((c) => c.hasTitleToken);
+  const titlePool = titleTokenCols.length > 0 ? titleTokenCols : nonRankTextCols;
+  let bestTitleScore = -1;
+  for (const col of titlePool) {
+    const cleanHeader = col.headerText ? toSnakeCase(col.headerText) : '';
+    const hasNonTitleExplicitHeader =
+      cleanHeader.length >= 2 && !TITLE_SYNONYM_TOKENS.has(cleanHeader);
+    if (hasNonTitleExplicitHeader && titleTokenCols.length === 0) {
+      continue;
+    }
+    const hasDescriptiveLink =
+      col.primaryLinkVals.length / rows.length >= 0.6 && col.avgLinkTextLen >= 6;
+    const score =
+      (hasDescriptiveLink ? 1000 + col.avgLinkTextLen * 2 : 0) +
+      col.avgTextLen +
+      (col.hasTitleToken ? 50 : 0);
+    if (score > bestTitleScore) {
+      bestTitleScore = score;
+      preferredTitleColIdx = col.colIdx;
+    }
+  }
+
+  for (const col of columns) {
+    const cleanHeader = col.headerText ? toSnakeCase(col.headerText) : '';
+    let effectiveTokens = col.tokens;
+    let implicitHint: string | undefined = col.headerText;
+
+    if (col.isRank) {
+      effectiveTokens = col.tokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t));
+      implicitHint =
+        cleanHeader.length >= 2 && !TITLE_SYNONYM_TOKENS.has(cleanHeader)
+          ? col.headerText
+          : 'rank';
+    } else if (col.colIdx === preferredTitleColIdx) {
+      const keepHeader =
+        cleanHeader.length >= 2 && !['title', 'name', 'headline'].includes(cleanHeader);
+      implicitHint = keepHeader ? col.headerText : 'title';
+    } else if (col.hasTitleToken && preferredTitleColIdx !== undefined) {
+      effectiveTokens = col.tokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t));
+    }
+
+    const name = chooseFieldName(effectiveTokens, col.valueType, 'td', usedNames, implicitHint);
+    let primarySel = buildCleanSelector($, col.firstCell, firstRow);
+    try {
+      if ($(firstRow).find(primarySel).first()[0] !== col.firstCell) {
+        primarySel = col.colSelector;
+      }
+    } catch {
+      primarySel = col.colSelector;
+    }
+
+    const rawFallbacks = buildFallbackSelectors($, col.firstCell, primarySel, firstRow);
+    const fallbacks = rawFallbacks.filter((fb) => {
+      try {
+        return $(firstRow).find(fb).first()[0] === col.firstCell;
+      } catch {
+        return false;
+      }
+    });
+    if (!fallbacks.includes(col.colSelector) && primarySel !== col.colSelector) {
+      fallbacks.push(col.colSelector);
+    }
+
+    const fingerprint = buildSemanticFingerprint($, col.cellElements, col.values, {
       rootEl: firstRow,
       fieldName: name,
-      valueType,
+      valueType: col.valueType,
     });
 
     fields.push({
       name,
-      description: headerText ? `Table column "${headerText}"` : `Extracted ${name} field`,
+      description: col.headerText ? `Table column "${col.headerText}"` : `Extracted ${name} field`,
       strategy: 'css',
       selector: primarySel,
       fallbackSelectors: fallbacks,
-      valueType,
-      required: coverage >= 0.85,
+      valueType: col.valueType,
+      required: col.coverage >= 0.85,
       fingerprint,
     });
 
-    if ($primaryLink.length > 0 && !usedNames.has('url')) {
-      const linkEls: Element[] = [];
-      const linkVals: string[] = [];
-      for (const row of rows) {
-        const $rowLink = $(row).children('td').eq(colIdx).find('a[href]').first();
-        if ($rowLink.length > 0) {
-          const href = $rowLink.attr('href')?.trim();
-          if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
-            linkEls.push($rowLink[0]);
-            linkVals.push(href);
-          }
+    const isEligibleUrlCol =
+      !col.isRank &&
+      col.primaryLinkVals.length > 0 &&
+      col.primaryLinkVals.length / rows.length >= 0.6 &&
+      (preferredTitleColIdx === undefined ||
+        col.colIdx === preferredTitleColIdx ||
+        col.avgLinkTextLen >= 4);
+
+    if (isEligibleUrlCol && !usedNames.has('url')) {
+      usedNames.add('url');
+      let linkSel = buildCleanSelector($, col.primaryLinkEls[0], firstRow);
+      try {
+        if ($(firstRow).find(linkSel).first()[0] !== col.primaryLinkEls[0]) {
+          linkSel = `${col.colSelector} a[href]`;
         }
+      } catch {
+        linkSel = `${col.colSelector} a[href]`;
       }
-      if (linkVals.length > 0 && linkVals.length / rows.length >= 0.6) {
-        usedNames.add('url');
-        const linkSel = buildCleanSelector($, linkEls[0], firstRow);
-        fields.push({
-          name: 'url',
-          description: 'Item detail link URL',
-          strategy: 'attribute',
-          selector: linkSel,
+      const linkFallbacks = buildFallbackSelectors($, col.primaryLinkEls[0], linkSel, firstRow).filter(
+        (fb) => {
+          try {
+            return $(firstRow).find(fb).first()[0] === col.primaryLinkEls[0];
+          } catch {
+            return false;
+          }
+        },
+      );
+      const scopedColLink = `${col.colSelector} a[href]`;
+      if (linkSel !== scopedColLink && !linkFallbacks.includes(scopedColLink)) {
+        linkFallbacks.push(scopedColLink);
+      }
+
+      fields.push({
+        name: 'url',
+        description: 'Item detail link URL',
+        strategy: 'attribute',
+        selector: linkSel,
+        attribute: 'href',
+        fallbackSelectors: linkFallbacks,
+        valueType: 'url',
+        required: col.primaryLinkVals.length / rows.length >= 0.9,
+        transform: 'url',
+        fingerprint: buildSemanticFingerprint($, col.primaryLinkEls, col.primaryLinkVals, {
+          rootEl: firstRow,
           attribute: 'href',
-          fallbackSelectors: buildFallbackSelectors($, linkEls[0], linkSel, firstRow),
+          fieldName: 'url',
           valueType: 'url',
-          required: linkVals.length / rows.length >= 0.9,
-          transform: 'url',
-          fingerprint: buildSemanticFingerprint($, linkEls, linkVals, {
-            rootEl: firstRow,
-            attribute: 'href',
-            fieldName: 'url',
-            valueType: 'url',
-          }),
-        });
-      }
+        }),
+      });
     }
   }
 
@@ -687,6 +845,8 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
   descendants.sort((a, b) => {
     const priority = (el: Element) => {
       const t = getElementTag(el);
+      const txt = $(el).text().replace(/\s+/g, ' ').trim();
+      if (txt && RANK_VALUE_RE.test(txt)) return 6;
       if (['h1', 'h2', 'h3', 'h4'].includes(t)) return 0;
       if (el.attribs?.['data-testid'] || el.attribs?.itemprop) return 1;
       if (t === 'time' || t === 'img') return 2;
@@ -694,7 +854,11 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
       if (t === 'a') return 4;
       return 5;
     };
-    return priority(a) - priority(b);
+    const diff = priority(a) - priority(b);
+    if (diff !== 0) return diff;
+    const lenA = $(a).text().replace(/\s+/g, ' ').trim().length;
+    const lenB = $(b).text().replace(/\s+/g, ' ').trim().length;
+    return lenB - lenA;
   });
 
   for (const el of descendants) {
@@ -738,13 +902,19 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
           if (!allGenericCta) {
             seenValueSignatures.add(valSig);
             usedSelectors.add(selKey);
-            const tokens = extractElementTokens($, el);
+            const rawTokens = extractElementTokens($, el);
             const valueType = inferValueType(values, {
               attribute: attr,
               tagName: tag,
-              tokens,
+              tokens: rawTokens,
             });
-            const explicitHint = el.attribs?.itemprop || el.attribs?.['data-field'];
+            const isRank = !attr && isRankValueSeries(values);
+            const tokens = isRank
+              ? rawTokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t))
+              : rawTokens;
+            const explicitHint = isRank
+              ? 'rank'
+              : el.attribs?.itemprop || el.attribs?.['data-field'];
             const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
             const fallbacks = buildFallbackSelectors($, el, selector, firstContainer);
 
@@ -857,18 +1027,77 @@ function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] 
   return fields;
 }
 
-function detectPaginationSelector($: CheerioAPI): string | undefined {
+export function detectPaginationSelector($: CheerioAPI): string | undefined {
   const candidates = [
     'a[rel="next"]',
     'link[rel="next"]',
+    'a.pagination-next',
     '.pagination a.next',
+    '.pagination a[rel="next"]',
     'a.next-page',
+    'a.morelink',
     'a[aria-label*="Next" i]',
+    'a[data-testid*="next" i]',
+    'nav[aria-label*="pagination" i] a[href]',
+    '.pagination a[href]',
+    '.pager a[href]',
   ];
   for (const sel of candidates) {
-    if ($(sel).length > 0) {
-      return sel;
+    try {
+      const $matches = $(sel).filter((_, el) => {
+        const href = $(el).attr('href')?.trim();
+        return Boolean(href && !href.startsWith('#') && !href.startsWith('javascript:'));
+      });
+      if ($matches.length > 0) {
+        if (
+          sel === 'nav[aria-label*="pagination" i] a[href]' ||
+          sel === '.pagination a[href]' ||
+          sel === '.pager a[href]'
+        ) {
+          const hasNextLike = $matches.toArray().some((el) => {
+            const text = $(el).text().replace(/\s+/g, ' ').trim();
+            const rel = ($(el).attr('rel') ?? '').toLowerCase();
+            const cls = ($(el).attr('class') ?? '').toLowerCase();
+            const aria = ($(el).attr('aria-label') ?? '').toLowerCase();
+            return (
+              rel.includes('next') ||
+              cls.includes('next') ||
+              aria.includes('next') ||
+              /\b(?:next|more)\b|›|»|>/i.test(text)
+            );
+          });
+          if (!hasNextLike) continue;
+        }
+        return sel;
+      }
+    } catch {
+      void 0;
     }
+  }
+
+  const $textNext = $('a[href]').filter((_, el) => {
+    const href = $(el).attr('href')?.trim();
+    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return false;
+    const text = $(el).text().replace(/\s+/g, ' ').trim();
+    return /^(?:next(?:\s+page)?|more|older(?:\s+posts)?|next\s*[›»>→]|[›»>])$/i.test(text);
+  });
+  if ($textNext.length > 0) {
+    const first = $textNext[0];
+    const cls = getElementClasses(first).find((c) => !isUtilityClass(c) && !isHashedClass(c));
+    if (cls) {
+      return `a.${cssEscapeIdent(cls)}`;
+    }
+    const prefix = getElementClasses(first)
+      .map((c) => stripHashedSuffix(c))
+      .find((p): p is string => Boolean(p && p.length >= 3));
+    if (prefix) {
+      return `a[class*="${prefix}"]`;
+    }
+    const testId = first.attribs?.['data-testid'];
+    if (testId) {
+      return `a[data-testid="${testId}"]`;
+    }
+    return 'a[href]';
   }
   return undefined;
 }
@@ -1228,6 +1457,17 @@ export function analyzeDomForTools(
       });
     }
 
+    if (paginationSelector) {
+      listParams.push({
+        name: 'maxPages',
+        type: 'number',
+        description: 'Maximum pages to fetch via pagination (1-5)',
+        required: false,
+        defaultValue: 1,
+        in: 'filter',
+      });
+    }
+
     const containerFingerprint = buildSemanticFingerprint(
       $,
       primary.elements.slice(0, 6),
@@ -1257,6 +1497,34 @@ export function analyzeDomForTools(
     const searchName = `search_${entity}`;
     if (!usedToolNames.has(searchName)) {
       usedToolNames.add(searchName);
+      const searchParams: ToolParam[] = [
+        {
+          name: 'query',
+          type: 'string',
+          description: 'Search keyword query',
+          required: false,
+          defaultValue: '',
+          in: searchForm ? 'query' : 'filter',
+          ...(searchForm ? { queryParamName: searchForm.queryParamName } : {}),
+        },
+        {
+          name: 'limit',
+          type: 'number',
+          description: 'Maximum number of results to return',
+          required: false,
+          in: 'filter',
+        },
+      ];
+      if (paginationSelector) {
+        searchParams.push({
+          name: 'maxPages',
+          type: 'number',
+          description: 'Maximum pages to fetch via pagination (1-5)',
+          required: false,
+          defaultValue: 1,
+          in: 'filter',
+        });
+      }
       tools.push({
         id: `tool_${crypto.randomUUID().slice(0, 8)}`,
         name: searchName,
@@ -1267,25 +1535,9 @@ export function analyzeDomForTools(
         containerSelector: primary.containerSelector,
         containerFallbackSelectors: primary.containerFallbackSelectors,
         containerFingerprint,
+        ...(paginationSelector ? { paginationSelector } : {}),
         minItems: 1,
-        params: [
-          {
-            name: 'query',
-            type: 'string',
-            description: 'Search keyword query',
-            required: false,
-            defaultValue: '',
-            in: searchForm ? 'query' : 'filter',
-            ...(searchForm ? { queryParamName: searchForm.queryParamName } : {}),
-          },
-          {
-            name: 'limit',
-            type: 'number',
-            description: 'Maximum number of results to return',
-            required: false,
-            in: 'filter',
-          },
-        ],
+        params: searchParams,
         fields: JSON.parse(JSON.stringify(fields)) as FieldRecipe[],
         baselineSampleCount: chosen.itemCount,
       });

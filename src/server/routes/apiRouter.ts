@@ -4,10 +4,12 @@ import { z } from 'zod';
 import type {
   ExecutionResult,
   HealEvent,
+  LabSite,
   SiteBlueprint,
   ToolSpec,
 } from '../../shared/types.js';
 import {
+  labSiteSchema,
   labVersionSchema,
   siteBlueprintSchema,
   toolSpecSchema,
@@ -15,8 +17,8 @@ import {
   updateToolRecipeRequestSchema,
 } from '../../shared/schemas.js';
 import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
-import { UnsafeUrlError } from '../discovery/fetcher.js';
-import type { DriftLabController, LabSite } from '../lab/driftLabRouter.js';
+import { getHeadlessEnvironmentStatus, UnsafeUrlError } from '../discovery/fetcher.js';
+import type { DriftLabController } from '../lab/driftLabRouter.js';
 import { buildMcpClientConfigs, type McpToolExecutor } from '../mcp/mcpServerFactory.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
@@ -65,7 +67,7 @@ const invokeBodySchema = z.object({
 });
 
 const setLabStateBodySchema = z.object({
-  site: z.enum(['shop', 'jobs']),
+  site: labSiteSchema,
   version: labVersionSchema,
 });
 
@@ -560,6 +562,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json(publicSettings);
   });
 
+  router.get('/runtime/status', (_req: Request, res: Response) => {
+    res.json(getHeadlessEnvironmentStatus());
+  });
+
   router.get('/lab/state', (_req: Request, res: Response) => {
     res.json(deps.driftLab.getLabState());
   });
@@ -580,9 +586,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   });
 
   router.get('/lab/preview/:site/:version', (req: Request, res: Response) => {
-    const site = req.params.site;
-    if (site !== 'shop' && site !== 'jobs') {
-      res.status(404).json({ error: `Unknown Drift Lab site "${site}". Use "shop" or "jobs".` });
+    const siteParsed = labSiteSchema.safeParse(req.params.site);
+    if (!siteParsed.success) {
+      res.status(404).json({ error: `Unknown Drift Lab site "${req.params.site}". Use "shop", "jobs", or "spa".` });
       return;
     }
     const versionParsed = labVersionSchema.safeParse(req.params.version);
@@ -590,7 +596,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(400).json({ error: `Invalid version "${req.params.version}". Use v1, v2, v3, or v4.` });
       return;
     }
-    const html = deps.driftLab.getLabRawHtml(site as LabSite, versionParsed.data);
+    const html = deps.driftLab.getLabRawHtml(siteParsed.data as LabSite, versionParsed.data);
     res.type('html').send(html);
   });
 
