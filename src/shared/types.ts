@@ -285,7 +285,8 @@ export type ExecutionErrorKind =
   | 'validation_failed'
   | 'invalid_input'
   | 'not_found'
-  | 'auth_expired';
+  | 'auth_expired'
+  | 'bot_blocked';
 
 export interface ExecutionResult<T = unknown> {
   ok: boolean;

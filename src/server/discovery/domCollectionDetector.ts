@@ -2,7 +2,9 @@ import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 import {
   buildCleanSelector,
+  buildStableClassSelector,
   cssEscapeIdent,
+  extractCssModuleParts,
   getElementClasses,
   getElementTag,
   isHashedClass,
@@ -212,6 +214,24 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   }
 
   for (const cls of firstClasses) {
+    const moduleParts = extractCssModuleParts(cls);
+    if (
+      moduleParts &&
+      elements.every((el) =>
+        getElementClasses(el).some((other) => {
+          const otherParts = extractCssModuleParts(other);
+          return (
+            otherParts?.prefix === moduleParts.prefix &&
+            otherParts?.suffix === moduleParts.suffix
+          );
+        }),
+      )
+    ) {
+      const matcher = `[class*="${moduleParts.prefix}"][class*="${moduleParts.suffix}"]`;
+      addCandidate(`${tag}${matcher}`);
+      addCandidate(matcher);
+      continue;
+    }
     const prefix = stripHashedSuffix(cls);
     if (
       prefix &&
@@ -257,6 +277,10 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
         addCandidate(listSel);
       }
     } else {
+      const parentStable = buildStableClassSelector(parentEl);
+      if (parentStable) {
+        addCandidate(`${parentTag}${parentStable} > ${tag}`);
+      }
       const parentSel = buildCleanSelector($, parentEl);
       if (parentSel) {
         addCandidate(`${parentSel} > ${tag}`);

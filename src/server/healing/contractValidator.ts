@@ -275,7 +275,21 @@ export function dedupeCollectionItems(
   const out: Record<string, unknown>[] = [];
   for (const item of items) {
     const rawUrl = typeof item.url === 'string' ? item.url.trim().toLowerCase() : '';
-    const key = rawUrl.length > 0 ? `url:${rawUrl}` : `json:${JSON.stringify(item)}`;
+    const rawLabel =
+      typeof item.title === 'string'
+        ? item.title
+        : typeof item.name === 'string'
+          ? item.name
+          : typeof item.headline === 'string'
+            ? item.headline
+            : '';
+    const label = rawLabel.replace(/\s+/g, ' ').trim().toLowerCase();
+    const key =
+      rawUrl.length > 0
+        ? label.length > 0
+          ? `url:${rawUrl}|title:${label}`
+          : `url:${rawUrl}`
+        : `json:${JSON.stringify(item)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(item);

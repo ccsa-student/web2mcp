@@ -10,9 +10,32 @@ import type {
 } from '../store/sessionVault.js';
 
 export const AUTH_EXPIRED_ERROR = 'Session expired — re-authenticate via web2mcp login';
+export const BOT_BLOCKED_ERROR =
+  'Blocked by anti-bot challenge — manual access or browser session required';
 
 const AUTH_PATH_RE = /(?:^|\/)(?:login|signin|sign-in|log-in|auth)(?:\/|$)/i;
 const PASSWORD_INPUT_RE = /<input\b[^>]*\btype\s*=\s*(?:"password"|'password'|password\b)/i;
+const BOT_CHALLENGE_STATUS_CODES = new Set([403, 429, 503]);
+const BOT_CHALLENGE_MAX_HTML_CHARS = 60_000;
+const CLOUDFLARE_CHALLENGE_RE =
+  /cf-browser-verification|cf-turnstile|_cf_chl_|<title>\s*Just a moment\.\.\.\s*<\/title>/i;
+const DATADOME_CHALLENGE_RE = /geo\.captcha-delivery\.com|\/dd\.js/i;
+const PERIMETERX_CHALLENGE_RE = /_pxCaptcha/i;
+const AKAMAI_DENIED_RE = /Access Denied/i;
+const AKAMAI_REFERENCE_RE = /Reference\s+#/i;
+
+export function isBotChallengePage(statusCode: number, html: string): boolean {
+  if (!html) return false;
+  const isChallengeStatus = BOT_CHALLENGE_STATUS_CODES.has(statusCode);
+  if (!isChallengeStatus && html.length >= BOT_CHALLENGE_MAX_HTML_CHARS) {
+    return false;
+  }
+  if (CLOUDFLARE_CHALLENGE_RE.test(html)) return true;
+  if (DATADOME_CHALLENGE_RE.test(html)) return true;
+  if (PERIMETERX_CHALLENGE_RE.test(html)) return true;
+  if (AKAMAI_DENIED_RE.test(html) && AKAMAI_REFERENCE_RE.test(html)) return true;
+  return false;
+}
 
 export interface SessionContext {
   sessionKey?: string;
@@ -142,6 +165,41 @@ export function buildAuthExpiredResult(params: {
     },
     error: AUTH_EXPIRED_ERROR,
     errorKind: 'auth_expired',
+    durationMs: Date.now() - params.startedAt,
+    executedAt: params.now,
+  };
+}
+
+export function buildBotBlockedResult(params: {
+  blueprint: SiteBlueprint;
+  toolName: string;
+  url: string;
+  sourceMode: ToolSourceMode;
+  statusCode?: number;
+  startedAt: number;
+  now: string;
+}): ExecutionResult {
+  return {
+    ok: false,
+    siteId: params.blueprint.id,
+    toolName: params.toolName,
+    url: params.url,
+    sourceMode: params.sourceMode,
+    ...(params.statusCode !== undefined ? { statusCode: params.statusCode } : {}),
+    blueprintVersion: params.blueprint.version,
+    data: null,
+    itemCount: 0,
+    healed: false,
+    validation: {
+      valid: false,
+      failureKind: 'empty_page',
+      itemCount: 0,
+      requiredCoverage: 0,
+      typeAccuracy: 0,
+      issues: [BOT_BLOCKED_ERROR],
+    },
+    error: BOT_BLOCKED_ERROR,
+    errorKind: 'bot_blocked',
     durationMs: Date.now() - params.startedAt,
     executedAt: params.now,
   };

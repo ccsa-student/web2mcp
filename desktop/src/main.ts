@@ -20,6 +20,7 @@ const TRAY_ICON_DATA_URL =
 
 interface RunningBackend {
   port: number;
+  preferredPort: number;
   url: string;
   dataDir: string;
   close(): Promise<void>;
@@ -119,9 +120,15 @@ async function startBackend(): Promise<RunningBackend> {
   const server = http.createServer(web2mcpApp.app);
   const port = await listenOnPreferredPort(server, preferredPort, host);
   await web2mcpApp.watchdog.start();
+  if (port !== preferredPort) {
+    console.warn(
+      `Port ${preferredPort} is in use; web2mcp started on http://${host}:${port}. Update HTTP MCP clients to use http://${host}:${port}/mcp/<slug>.`,
+    );
+  }
 
   return {
     port,
+    preferredPort,
     url: `http://${host}:${port}`,
     dataDir,
     async close() {
@@ -136,7 +143,10 @@ async function startBackend(): Promise<RunningBackend> {
 function showWindow(): void {
   if (!mainWindow) {
     if (backend) {
-      createMainWindow(backend.url);
+      createMainWindow(
+        backend.url,
+        backend.port !== backend.preferredPort ? String(backend.port) : undefined,
+      );
     }
     return;
   }
@@ -147,7 +157,7 @@ function showWindow(): void {
   mainWindow.focus();
 }
 
-function createMainWindow(url: string): BrowserWindow {
+function createMainWindow(url: string, portLabel?: string): BrowserWindow {
   const preloadPath = path.resolve(currentDir, 'preload.js');
   const win = new BrowserWindow({
     width: 1360,
@@ -155,7 +165,7 @@ function createMainWindow(url: string): BrowserWindow {
     minWidth: 900,
     minHeight: 640,
     backgroundColor: '#09090b',
-    title: 'web2mcp Studio',
+    title: portLabel ? `web2mcp Studio (:${portLabel})` : 'web2mcp Studio',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -308,7 +318,10 @@ if (!gotSingleInstanceLock) {
     .whenReady()
     .then(async () => {
       backend = await startBackend();
-      createMainWindow(backend.url);
+      createMainWindow(
+        backend.url,
+        backend.port !== backend.preferredPort ? String(backend.port) : undefined,
+      );
       tray = createSystemTray(backend);
       configureAutoUpdater();
     })

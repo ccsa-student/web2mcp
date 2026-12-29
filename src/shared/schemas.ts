@@ -302,6 +302,7 @@ export const executionErrorKindSchema = z.enum([
   'invalid_input',
   'not_found',
   'auth_expired',
+  'bot_blocked',
 ]);
 
 export const sessionStatusSchema = z.object({

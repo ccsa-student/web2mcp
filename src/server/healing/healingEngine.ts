@@ -22,9 +22,11 @@ import { executeActionTool } from './actionExecutor.js';
 import {
   attachCookieHeader,
   buildAuthExpiredResult,
+  buildBotBlockedResult,
   buildSameOriginSessionCookie,
   hasPasswordLoginWall,
   isAuthProtectedSite,
+  isBotChallengePage,
   isRedirectedToAuthUrl,
   resolveSessionContext,
 } from './authGuard.js';
@@ -358,6 +360,17 @@ async function executeToolInternal(
   }
 
   if (!fetched.ok) {
+    if (isBotChallengePage(fetched.statusCode, fetched.html)) {
+      return buildBotBlockedResult({
+        blueprint,
+        toolName,
+        url: fetched.url,
+        sourceMode: 'html',
+        statusCode: fetched.statusCode,
+        startedAt,
+        now,
+      });
+    }
     if ((fetched.statusCode === 401 || fetched.statusCode === 403) && isAuthProtected) {
       return buildAuthExpiredResult({
         blueprint,
@@ -424,6 +437,18 @@ async function executeToolInternal(
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
+  }
+
+  if (isBotChallengePage(fetched.statusCode, fetched.html)) {
+    return buildBotBlockedResult({
+      blueprint,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'html',
+      statusCode: fetched.statusCode,
+      startedAt,
+      now,
+    });
   }
 
   const allCapturedApis: CapturedApiEndpoint[] = [];

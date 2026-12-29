@@ -21,8 +21,24 @@ const HASHED_CLASS_PATTERNS = [
   /^[a-zA-Z]{1,3}[0-9a-f]{5,}$/,
 ];
 
+const CSS_MODULE_INFIX_HASH_RE =
+  /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})__([a-zA-Z][a-zA-Z0-9_-]{1,40})$/;
 const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
 const HASHED_SUFFIX_RE = /^([a-zA-Z][a-zA-Z0-9-]{1,40})_([a-zA-Z0-9]{4,14})$/;
+
+export function extractCssModuleParts(
+  cls: string,
+): { prefix: string; suffix: string } | null {
+  const trimmed = cls.trim();
+  const match = CSS_MODULE_INFIX_HASH_RE.exec(trimmed);
+  if (match && looksLikeRandomHash(match[2])) {
+    return {
+      prefix: `${match[1]}__`,
+      suffix: `__${match[3]}`,
+    };
+  }
+  return null;
+}
 
 function looksLikeRandomHash(token: string): boolean {
   if (token.length < 4) return false;
@@ -38,6 +54,9 @@ export function isHashedClass(cls: string): boolean {
   const trimmed = cls.trim();
   if (!trimmed) return false;
   if (HASHED_CLASS_PATTERNS.some((re) => re.test(trimmed))) {
+    return true;
+  }
+  if (extractCssModuleParts(trimmed)) {
     return true;
   }
   const dblMatch = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
@@ -64,6 +83,10 @@ export function stripHashedSuffix(cls: string): string | null {
   if (!trimmed) return null;
   if (HASHED_CLASS_PATTERNS.some((re) => re.test(trimmed))) {
     return null;
+  }
+  const moduleParts = extractCssModuleParts(trimmed);
+  if (moduleParts) {
+    return `${moduleParts.prefix.replace(/__$/, '')}__${moduleParts.suffix.replace(/^__/, '')}`;
   }
   const dblMatch = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
   if (dblMatch && looksLikeRandomHash(dblMatch[2])) {
@@ -229,6 +252,22 @@ function getPreferredSemanticClass(el: Element): string | undefined {
   return undefined;
 }
 
+export function buildStableClassSelector(el: Element): string | null {
+  const classes = getElementClasses(el);
+  for (const cls of classes) {
+    if (isUtilityClass(cls)) continue;
+    const moduleParts = extractCssModuleParts(cls);
+    if (moduleParts) {
+      return `[class*="${moduleParts.prefix}"][class*="${moduleParts.suffix}"]`;
+    }
+  }
+  const prefix = getStableClassPrefix(el);
+  if (prefix) {
+    return `[class*="${prefix}"]`;
+  }
+  return null;
+}
+
 function getStableClassPrefix(el: Element): string | undefined {
   const classes = getElementClasses(el);
   for (const cls of classes) {
@@ -285,10 +324,10 @@ export function buildCleanSelector(
     candidates.push(`.${cssEscapeIdent(semanticClass)}`);
   }
 
-  const prefix = getStableClassPrefix(el);
-  if (prefix) {
-    candidates.push(`${tag}[class*="${prefix}"]`);
-    candidates.push(`[class*="${prefix}"]`);
+  const stableMatcher = buildStableClassSelector(el);
+  if (stableMatcher) {
+    candidates.push(`${tag}${stableMatcher}`);
+    candidates.push(stableMatcher);
   }
 
   if (attrs.role) {
@@ -396,10 +435,17 @@ export function buildFallbackSelectors(
       addIfValid(`.${cssEscapeIdent(cls)}`);
       addIfValid(`${tag}.${cssEscapeIdent(cls)}`);
     } else {
-      const prefix = stripHashedSuffix(cls);
-      if (prefix && prefix.length >= 3) {
-        addIfValid(`[class*="${prefix}"]`);
-        addIfValid(`${tag}[class*="${prefix}"]`);
+      const moduleParts = extractCssModuleParts(cls);
+      if (moduleParts) {
+        const matcher = `[class*="${moduleParts.prefix}"][class*="${moduleParts.suffix}"]`;
+        addIfValid(`${tag}${matcher}`);
+        addIfValid(matcher);
+      } else {
+        const prefix = stripHashedSuffix(cls);
+        if (prefix && prefix.length >= 3) {
+          addIfValid(`[class*="${prefix}"]`);
+          addIfValid(`${tag}[class*="${prefix}"]`);
+        }
       }
     }
   }

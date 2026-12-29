@@ -9,6 +9,9 @@ files:
   - node_modules/**
   - "!**/playwright-core/.local-browsers/**"
   - "!**/*.map"
+asarUnpack:
+  - app-dist/**
+  - node_modules/playwright-core/**
 win:
   target:
     - nsis

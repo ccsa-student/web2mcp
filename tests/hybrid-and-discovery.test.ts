@@ -10,7 +10,14 @@ import {
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { buildGroupSelector } from '../src/server/discovery/domAnalyzer.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/fetcher.js';
+import { isBotChallengePage } from '../src/server/healing/authGuard.js';
+import { dedupeCollectionItems } from '../src/server/healing/contractValidator.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
+import {
+  extractCssModuleParts,
+  isHashedClass,
+  stripHashedSuffix,
+} from '../src/server/healing/selectorUtils.js';
 
 describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
   let server: http.Server;
@@ -1047,5 +1054,126 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     const roleTool = roleBp.tools.find((t) => t.kind === 'collection');
     expect(roleTool).toBeDefined();
     expect(roleTool?.baselineSampleCount).toBe(3);
+  });
+
+  it('strips mid-string CSS Module hashes into deploy-proof attribute selectors', async () => {
+    const cls = 'ResourcesIndex-module-scss-module__IJLdoW__grid';
+    expect(isHashedClass(cls)).toBe(true);
+    expect(extractCssModuleParts(cls)).toEqual({
+      prefix: 'ResourcesIndex-module-scss-module__',
+      suffix: '__grid',
+    });
+    expect(stripHashedSuffix(cls)).toBe('ResourcesIndex-module-scss-module__grid');
+
+    const html = `<!doctype html>
+<html>
+  <head><title>CSS Module Hub</title></head>
+  <body>
+    <main>
+      <div class="ResourcesIndex-module-scss-module__IJLdoW__grid">
+        <a class="ResourceCard-module-scss-module__q33Tuq__card" href="/a/1">
+          <h3 class="ResourceCard-module-scss-module__q33Tuq__title">One</h3>
+          <p class="ResourceCard-module-scss-module__q33Tuq__excerpt">First article summary.</p>
+        </a>
+        <a class="ResourceCard-module-scss-module__q33Tuq__card" href="/a/2">
+          <h3 class="ResourceCard-module-scss-module__q33Tuq__title">Two</h3>
+          <p class="ResourceCard-module-scss-module__q33Tuq__excerpt">Second article summary.</p>
+        </a>
+        <a class="ResourceCard-module-scss-module__q33Tuq__card" href="/a/3">
+          <h3 class="ResourceCard-module-scss-module__q33Tuq__title">Three</h3>
+          <p class="ResourceCard-module-scss-module__q33Tuq__excerpt">Third article summary.</p>
+        </a>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const bp = await discoverSite({
+      url: 'https://modules.example/resources',
+      slug: 'css-module-test',
+      lookupImpl: (async () => [{ address: '93.184.216.34', family: 4 }]) as never,
+      fetchImpl: (async () =>
+        new Response(html, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        })) as typeof fetch,
+    });
+
+    const listTool = bp.tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.containerSelector).not.toContain('IJLdoW');
+    expect(listTool?.containerSelector).not.toContain('q33Tuq');
+    expect(listTool?.containerSelector).toContain('[class*="');
+    for (const field of listTool?.fields ?? []) {
+      expect(field.selector).not.toContain('q33Tuq');
+    }
+  });
+
+  it('preserves distinct cards sharing a CTA URL while deduplicating identical url+title rows', () => {
+    const pricing = dedupeCollectionItems([
+      { title: 'Starter', price: '$10', url: 'https://example.com/signup' },
+      { title: 'Pro', price: '$30', url: 'https://example.com/signup' },
+      { title: 'Enterprise', price: '$99', url: 'https://example.com/signup' },
+    ]);
+    expect(pricing).toHaveLength(3);
+
+    const articles = dedupeCollectionItems([
+      { title: 'Opus 5.6', url: 'https://example.com/opus' },
+      { title: 'Sonnet 5.6', url: 'https://example.com/sonnet' },
+      { title: 'Opus 5.6', url: 'https://example.com/opus' },
+    ]);
+    expect(articles).toHaveLength(2);
+  });
+
+  it('returns bot_blocked without healing or mutating blueprints on anti-bot challenge pages', async () => {
+    const cfHtml = `<!doctype html><html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/_cf_chl_opt"></script><div class="cf-browser-verification">Checking your browser</div></body></html>`;
+    expect(isBotChallengePage(403, cfHtml)).toBe(true);
+    expect(isBotChallengePage(200, '<html><body><p>Normal blog post mentioning cf-turnstile</p>' + 'x'.repeat(70000) + '</body></html>')).toBe(false);
+
+    let mode: 'ok' | 'cf' = 'ok';
+    const okHtml = `<!doctype html><html><head><title>Shop</title></head><body><main><div class="grid"><article class="card"><h3>Item 1</h3><a href="/1">One</a></article><article class="card"><h3>Item 2</h3><a href="/2">Two</a></article></div></main></body></html>`;
+    const challengeServer = http.createServer((_req, res) => {
+      if (mode === 'cf') {
+        res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(cfHtml);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(okHtml);
+    });
+    let challengeBaseUrl = '';
+    await new Promise<void>((resolve) => {
+      challengeServer.listen(0, '127.0.0.1', () => {
+        const addr = challengeServer.address();
+        if (addr && typeof addr === 'object') {
+          challengeBaseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    try {
+      const bp = await discoverSite({
+        url: `${challengeBaseUrl}/items`,
+        slug: 'bot-challenge-test',
+        allowLocalhost: true,
+      });
+      const listTool = bp.tools.find((t) => t.kind === 'collection');
+      expect(listTool).toBeDefined();
+
+      mode = 'cf';
+      const res = await executeTool({
+        blueprint: bp,
+        toolName: listTool!.name,
+        allowLocalhost: true,
+        autoHeal: true,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.errorKind).toBe('bot_blocked');
+      expect(res.healed).toBe(false);
+      expect(res.blueprintVersion).toBe(bp.version);
+    } finally {
+      await new Promise<void>((resolve) => challengeServer.close(() => resolve()));
+    }
   });
 });
