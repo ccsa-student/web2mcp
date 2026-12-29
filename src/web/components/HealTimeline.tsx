@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,8 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -34,9 +37,80 @@ import {
 interface HealTimelineProps {
   sites: SiteBlueprint[];
   activeSite: SiteBlueprint | null;
+  refreshKey?: number;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onToast: (tone: 'success' | 'error' | 'info' | 'warning', title: string, desc?: string) => void;
 }
+
+const STATUS_META: Record<
+  HealEvent['status'],
+  { label: string; badgeClass: string }
+> = {
+  healed: {
+    label: 'Healed',
+    badgeClass: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25',
+  },
+  pending: {
+    label: 'Pending Approval',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-500/35',
+  },
+  rejected: {
+    label: 'Rejected',
+    badgeClass: 'bg-zinc-800 text-zinc-300 border-zinc-600',
+  },
+  rolled_back: {
+    label: 'Rolled Back',
+    badgeClass: 'bg-sky-500/10 text-sky-300 border-sky-500/25',
+  },
+  transient_error: {
+    label: 'Transient Error',
+    badgeClass: 'bg-amber-500/10 text-amber-300 border-amber-500/25',
+  },
+  failed: {
+    label: 'Failed',
+    badgeClass: 'bg-rose-500/10 text-rose-300 border-rose-500/25',
+  },
+};
+
+const SampleComparisonPanels: React.FC<{
+  beforeSamples?: Record<string, unknown>[];
+  afterSamples?: Record<string, unknown>[];
+}> = ({ beforeSamples, afterSamples }) => {
+  const hasBefore = Boolean(beforeSamples && beforeSamples.length > 0);
+  const hasAfter = Boolean(afterSamples && afterSamples.length > 0);
+  if (!hasBefore && !hasAfter) return null;
+  return (
+    <div className="min-w-0">
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+        Before vs. After Sample Data
+      </div>
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+        <div className="min-w-0 overflow-hidden rounded-lg border border-rose-500/25 bg-zinc-950/90">
+          <div className="flex items-center justify-between border-b border-rose-500/20 bg-rose-500/10 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-rose-300">
+            <span>Before</span>
+            <span className="font-mono font-normal">
+              {hasBefore ? `${beforeSamples!.length} ${beforeSamples!.length === 1 ? 'row' : 'rows'}` : 'empty'}
+            </span>
+          </div>
+          <pre className="max-h-52 overflow-auto p-2.5 font-mono text-[10px] leading-relaxed text-zinc-300">
+            {hasBefore ? JSON.stringify(beforeSamples, null, 2) : '(no valid sample rows)'}
+          </pre>
+        </div>
+        <div className="min-w-0 overflow-hidden rounded-lg border border-emerald-500/25 bg-zinc-950/90">
+          <div className="flex items-center justify-between border-b border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+            <span>After</span>
+            <span className="font-mono font-normal">
+              {hasAfter ? `${afterSamples!.length} ${afterSamples!.length === 1 ? 'row' : 'rows'}` : 'empty'}
+            </span>
+          </div>
+          <pre className="max-h-52 overflow-auto p-2.5 font-mono text-[10px] leading-relaxed text-emerald-200/90">
+            {hasAfter ? JSON.stringify(afterSamples, null, 2) : '(no sample rows)'}
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const SOURCE_LABELS: Record<BlueprintRevision['source'], string> = {
   discovery: 'Discovery',
@@ -50,6 +124,7 @@ const SOURCE_LABELS: Record<BlueprintRevision['source'], string> = {
 export const HealTimeline: React.FC<HealTimelineProps> = ({
   sites,
   activeSite,
+  refreshKey,
   onSiteUpdated,
   onToast,
 }) => {
@@ -57,6 +132,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
   const [filterTier, setFilterTier] = useState<HealTier | ''>('');
   const [filterOutcome, setFilterOutcome] = useState<HealEvent['status'] | ''>('');
   const [events, setEvents] = useState<HealEvent[]>([]);
+  const [pendingEvents, setPendingEvents] = useState<HealEvent[]>([]);
   const [revisions, setRevisions] = useState<BlueprintRevision[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [loadingRevisions, setLoadingRevisions] = useState(false);
@@ -64,18 +140,27 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<BlueprintRevision | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const loadEvents = useCallback(async () => {
     setLoadingEvents(true);
     setError(null);
     try {
-      const data = await api.listHealEvents({
-        siteSlug: filterSite || undefined,
-        tier: filterTier || undefined,
-        outcome: filterOutcome || undefined,
-        limit: 100,
-      });
+      const [data, pending] = await Promise.all([
+        api.listHealEvents({
+          siteSlug: filterSite || undefined,
+          tier: filterTier || undefined,
+          outcome: filterOutcome || undefined,
+          limit: 100,
+        }),
+        api.listHealEvents({
+          siteSlug: filterSite || undefined,
+          outcome: 'pending',
+          limit: 50,
+        }),
+      ]);
       setEvents(data);
+      setPendingEvents(pending.filter((ev) => ev.status === 'pending'));
       if (data.length > 0) {
         setExpandedEvents((prev) => (prev.size === 0 ? new Set([data[0].id]) : prev));
       }
@@ -104,11 +189,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
   useEffect(() => {
     void loadEvents();
-  }, [loadEvents]);
+  }, [loadEvents, refreshKey]);
 
   useEffect(() => {
     void loadRevisions();
-  }, [loadRevisions, activeSite?.version]);
+  }, [loadRevisions, activeSite?.version, refreshKey]);
 
   const toggleEvent = (id: string) => {
     setExpandedEvents((prev) => {
@@ -146,6 +231,61 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
   const siteLookup = new Map(sites.map((s) => [s.id, s]));
 
+  const handleApproveProposal = async (ev: HealEvent) => {
+    const targetSite = siteLookup.get(ev.siteId);
+    if (!targetSite) {
+      const msg = 'Unable to locate site for this pending proposal.';
+      setError(msg);
+      onToast('error', 'Approval failed', msg);
+      return;
+    }
+    setResolvingId(ev.id);
+    setError(null);
+    try {
+      const { site: updatedSite, healEvent } = await api.approveHealEvent(targetSite.slug, ev.id);
+      onSiteUpdated(updatedSite);
+      onToast(
+        'success',
+        `Approved heal for ${ev.toolName}`,
+        `${updatedSite.name} updated to v${healEvent.toVersion ?? updatedSite.version}.`,
+      );
+      await Promise.all([loadEvents(), loadRevisions()]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to approve heal proposal';
+      setError(msg);
+      onToast('error', 'Approval failed', msg);
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  const handleRejectProposal = async (ev: HealEvent) => {
+    const targetSite = siteLookup.get(ev.siteId);
+    if (!targetSite) {
+      const msg = 'Unable to locate site for this pending proposal.';
+      setError(msg);
+      onToast('error', 'Rejection failed', msg);
+      return;
+    }
+    setResolvingId(ev.id);
+    setError(null);
+    try {
+      await api.rejectHealEvent(targetSite.slug, ev.id);
+      onToast(
+        'info',
+        `Rejected heal for ${ev.toolName}`,
+        `${targetSite.name} blueprint remains unchanged.`,
+      );
+      await Promise.all([loadEvents(), loadRevisions()]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to reject heal proposal';
+      setError(msg);
+      onToast('error', 'Rejection failed', msg);
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -168,6 +308,136 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
       />
 
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+
+      {pendingEvents.length > 0 && (
+        <section
+          aria-label="Pending Heal Proposals"
+          className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/5 p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-200">
+                Pending Heal Proposals
+              </h2>
+              <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                {pendingEvents.length}
+              </span>
+            </div>
+            <span className="text-[11px] text-amber-200/80">
+              Review selector diffs and sample data before applying.
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {pendingEvents.map((ev) => {
+              const site = siteLookup.get(ev.siteId);
+              const busy = resolvingId === ev.id;
+              const confidencePct = Math.round(Math.max(0, Math.min(1, ev.confidence)) * 100);
+              return (
+                <div
+                  key={ev.id}
+                  className="min-w-0 space-y-3 rounded-xl border border-amber-500/30 bg-zinc-950/80 p-3.5 sm:p-4"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-zinc-100">
+                          {ev.toolName}
+                        </span>
+                        {site && (
+                          <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                            {site.name}
+                          </span>
+                        )}
+                        {ev.winningTier && <TierBadge tier={ev.winningTier} short />}
+                        {ev.canaryPassed !== undefined && <CanaryBadge passed={ev.canaryPassed} />}
+                        <span className="rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                          Pending Approval
+                        </span>
+                      </div>
+                      <p className="mt-1 break-words text-xs text-zinc-300">{ev.triggerReason}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> {formatRelativeTime(ev.timestamp)}
+                        </span>
+                        <span>v{ev.fromVersion}</span>
+                        <span className="text-zinc-300">{confidencePct}% conf</span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleApproveProposal(ev)}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" />
+                        )}
+                        Approve &amp; Apply
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleRejectProposal(ev)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/35 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15 disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+
+                  {ev.diffs.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Proposed Selector Diffs ({ev.diffs.length})
+                      </div>
+                      {ev.diffs.map((d, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-2.5"
+                        >
+                          <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-400">
+                            <span className="font-mono font-medium uppercase">
+                              {d.target === 'container'
+                                ? 'Container'
+                                : d.target === 'endpoint'
+                                  ? 'Endpoint'
+                                  : `Field: ${d.fieldName}`}
+                            </span>
+                            {d.beforeStrategy && d.afterStrategy && (
+                              <span className="font-mono text-zinc-500">
+                                {d.beforeStrategy} → {d.afterStrategy}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 gap-1.5 font-mono text-[11px] md:grid-cols-2">
+                            <div className="diff-line-del overflow-x-auto break-all rounded px-2 py-1">
+                              - {d.before || '(empty)'}
+                            </div>
+                            <div className="diff-line-add overflow-x-auto break-all rounded px-2 py-1">
+                              + {d.after}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <SampleComparisonPanels
+                    beforeSamples={ev.beforeSamples}
+                    afterSamples={ev.afterSamples}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="min-w-0 space-y-4 xl:col-span-8">
@@ -207,8 +477,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               className="min-w-0 max-w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="">All Outcomes</option>
+              <option value="pending">Pending Approval</option>
               <option value="healed">Healed</option>
+              <option value="rejected">Rejected</option>
               <option value="failed">Failed</option>
+              <option value="rolled_back">Rolled Back</option>
               <option value="transient_error">Transient Error</option>
             </select>
 
@@ -235,11 +508,18 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                 const statusIcon =
                   ev.status === 'healed' ? (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  ) : ev.status === 'pending' ? (
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                  ) : ev.status === 'rejected' ? (
+                    <X className="h-4 w-4 shrink-0 text-zinc-400" />
+                  ) : ev.status === 'rolled_back' ? (
+                    <RotateCcw className="h-4 w-4 shrink-0 text-sky-400" />
                   ) : ev.status === 'transient_error' ? (
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
                   ) : (
                     <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
                   );
+                const statusMeta = STATUS_META[ev.status] ?? STATUS_META.failed;
                 const confidencePct = Math.round(Math.max(0, Math.min(1, ev.confidence)) * 100);
 
                 return (
@@ -269,15 +549,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           )}
                           <span
                             className={cn(
-                              'rounded px-1.5 py-0.5 font-mono text-[10px] uppercase',
-                              ev.status === 'healed'
-                                ? 'bg-emerald-500/10 text-emerald-300'
-                                : ev.status === 'transient_error'
-                                  ? 'bg-amber-500/10 text-amber-300'
-                                  : 'bg-rose-500/10 text-rose-300',
+                              'rounded border px-1.5 py-0.5 font-mono text-[10px]',
+                              statusMeta.badgeClass,
                             )}
                           >
-                            {ev.status.replace('_', ' ')}
+                            {statusMeta.label}
                           </span>
                         </div>
                         <p className="mt-1 break-words text-xs text-zinc-400">{ev.triggerReason}</p>
@@ -290,6 +566,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             v{ev.fromVersion}
                             {ev.toVersion ? ` → v${ev.toVersion}` : ''}
                           </span>
+                          {ev.resolvedAt && (
+                            <span className="font-mono text-zinc-400">
+                              resolved {formatRelativeTime(ev.resolvedAt)}
+                            </span>
+                          )}
                           <span className="inline-flex items-center gap-1.5">
                             <span>conf</span>
                             <span className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
@@ -318,6 +599,36 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                     {expanded && (
                       <div className="space-y-4 border-t border-zinc-800/80 bg-zinc-950/60 p-4">
+                        {ev.status === 'pending' && (
+                          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                            <span className="mr-auto text-xs font-medium text-amber-200">
+                              Awaiting your review before modifying the blueprint.
+                            </span>
+                            <button
+                              type="button"
+                              disabled={resolvingId === ev.id}
+                              onClick={() => void handleApproveProposal(ev)}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                            >
+                              {resolvingId === ev.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                              Approve &amp; Apply
+                            </button>
+                            <button
+                              type="button"
+                              disabled={resolvingId === ev.id}
+                              onClick={() => void handleRejectProposal(ev)}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/35 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15 disabled:opacity-50"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              Reject
+                            </button>
+                          </div>
+                        )}
+
                         {(ev.canaryPassed !== undefined ||
                           (ev.canaryNotes && ev.canaryNotes.length > 0)) && (
                           <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
@@ -379,6 +690,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             </div>
                           </div>
                         )}
+
+                        <SampleComparisonPanels
+                          beforeSamples={ev.beforeSamples}
+                          afterSamples={ev.afterSamples}
+                        />
 
                         {ev.validationSummary && (
                           <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">

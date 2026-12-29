@@ -6,7 +6,7 @@ status: verified
 verified: 2026-12-29
 branch: main
 entity: src/shared/types.ts
-description: Audit record of a self-healing run with tier attempts, selector/endpoint diffs, and version transition
+description: Audit record of a self-healing run or pending proposal with tier attempts, selector/endpoint diffs, before/after samples, and version transition
 ---
 
 # HealEvent
@@ -19,11 +19,12 @@ Self-healing mutates live extraction contracts; keeping an append-only, bounded 
 
 ## Shape
 
-- Identity & outcome: `id` (`heal_<12hex>`), `siteId`, `toolName`, `timestamp`, `status` (`healed` | `failed` | `transient_error`), `winningTier?: 1 | 2 | 3`, `confidence`, `durationMs`
+- Identity & outcome: `id` (`heal_<12hex>`), `siteId`, `toolName`, `timestamp`, `status` (`healed` | `failed` | `transient_error` | `rolled_back` | `pending` | `rejected`), `winningTier?: 1 | 2 | 3`, `confidence`, `durationMs`, `resolvedAt?`
 - Version link: `fromVersion`, `toVersion?`, `triggerReason`
 - Details: `diffs: SelectorDiff[]` (`target: 'container' | 'field' | 'endpoint'`), `attempts: HealAttempt[]`, `validationSummary?: ValidationResult`, `canaryPassed?: boolean`, `canaryNotes?: string[]`
+- Trust & review: `beforeSamples?: Record<string, unknown>[]`, `afterSamples?: Record<string, unknown>[]` (compacted to `<= 2` rows, `<= 120`-char strings via `compactHealSamples`), `proposedTool?: ToolSpec` (stored while `status === 'pending'`, cleared on approve/reject)
 
-Citations: `src/shared/types.ts:206-263`, `src/shared/schemas.ts:222-278`, `src/server/store/blueprintStore.ts:20` (`MAX_HEAL_EVENTS`)
+Citations: `src/shared/types.ts:212-276`, `src/shared/schemas.ts`, `src/server/store/blueprintStore.ts:20` (`MAX_HEAL_EVENTS`), `src/server/store/blueprintStore.ts:627-745` (`approvePendingHeal`, `rejectPendingHeal`)
 
 ## Connected to
 
@@ -34,17 +35,17 @@ Citations: `src/shared/types.ts:206-263`, `src/shared/schemas.ts:222-278`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healOrchestrator.ts:89` (`healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:28`, `src/server/routes/apiRouter.ts:710` (`GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:403` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/healing/healOrchestrator.ts:116` (`compactHealSamples`, `healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:28`, `src/server/store/blueprintStore.ts:627` (`approvePendingHeal`, `rejectPendingHeal`), `src/server/routes/apiRouter.ts:728` (`POST /api/sites/:slug/heals/:eventId/approve|reject`, `GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:403` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/discovery/discoverSite.ts` (initial discovery creates a revision, not a heal event)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `healingEngine.ts` | writes via `store.appendHealEvent` |
-| `apiRouter.ts` (`GET /api/heal-events`) | reads & filters by `siteSlug`/`toolName`/`outcome`/`tier` |
+| `healingEngine.ts` / `healOrchestrator.ts` | writes via `store.appendHealEvent` (`healed`, `pending`, or `failed` with `beforeSamples`/`afterSamples`) |
+| `apiRouter.ts` (`GET /api/heal-events`, `POST .../heals/:eventId/approve\|reject`) | reads & filters events, approves or rejects pending proposals (`409` on replay) |
 | `mcpServerFactory.ts` (`site://<slug>/heal-log`) | reads latest 50 events for MCP clients |
-| `HealTimeline.tsx` | renders diffs and links to revision rollback |
+| `HealTimeline.tsx` | renders Pending Heal Proposals, side-by-side Before vs. After Sample Data, diffs, and rollback |
 
 ## See
 

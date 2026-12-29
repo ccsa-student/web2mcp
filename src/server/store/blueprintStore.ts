@@ -16,6 +16,17 @@ import type {
   WebhookConfig,
 } from '../../shared/types.js';
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
+import { toolResponseCache } from '../healing/responseCache.js';
+
+export class StoreHttpError extends Error {
+  statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.name = 'StoreHttpError';
+    this.statusCode = statusCode;
+  }
+}
 
 export const MAX_HEAL_EVENTS = 500;
 const FILE_LOCK_STALE_MS = 15_000;
@@ -94,6 +105,12 @@ export interface BlueprintStore {
     reason?: string,
   ): Promise<{ blueprint: SiteBlueprint; revision: BlueprintRevision } | undefined>;
   appendHealEvent(event: HealEvent): Promise<HealEvent>;
+  updateHealEvent(eventId: string, patch: Partial<HealEvent>): Promise<HealEvent | undefined>;
+  approvePendingHeal(
+    siteIdOrSlug: string,
+    eventId: string,
+  ): Promise<{ site: SiteBlueprint; healEvent: HealEvent }>;
+  rejectPendingHeal(siteIdOrSlug: string, eventId: string): Promise<HealEvent>;
   listHealEvents(filter?: ListHealEventsFilter): Promise<HealEvent[]>;
   getHealEvent(eventId: string): Promise<HealEvent | undefined>;
   getSettings(): Promise<AppSettings>;
@@ -578,7 +595,7 @@ export function createBlueprintStore(
     },
 
     async appendHealEvent(event: HealEvent): Promise<HealEvent> {
-      return withLock('events', async () => {
+      return withLock('heal-events', async () => {
         const events = await readEventsRaw();
         const record = deepClone(event);
         events.push(record);
@@ -588,6 +605,155 @@ export function createBlueprintStore(
             : events;
         await atomicWriteJson(eventsFile, bounded);
         return deepClone(record);
+      });
+    },
+
+    async updateHealEvent(
+      eventId: string,
+      patch: Partial<HealEvent>,
+    ): Promise<HealEvent | undefined> {
+      return withLock('heal-events', async () => {
+        const events = await readEventsRaw();
+        const idx = events.findIndex((e) => e.id === eventId);
+        if (idx < 0) return undefined;
+        const next: HealEvent = {
+          ...deepClone(events[idx]),
+          ...deepClone(patch),
+          id: events[idx].id,
+        };
+        if ('proposedTool' in patch && patch.proposedTool === undefined) {
+          delete next.proposedTool;
+        }
+        if ('toVersion' in patch && patch.toVersion === undefined) {
+          delete next.toVersion;
+        }
+        if ('resolvedAt' in patch && patch.resolvedAt === undefined) {
+          delete next.resolvedAt;
+        }
+        events[idx] = next;
+        await atomicWriteJson(eventsFile, events);
+        return deepClone(next);
+      });
+    },
+
+    async approvePendingHeal(
+      siteIdOrSlug: string,
+      eventId: string,
+    ): Promise<{ site: SiteBlueprint; healEvent: HealEvent }> {
+      const site = await store.getSite(siteIdOrSlug);
+      if (!site) {
+        throw new StoreHttpError(404, `Site "${siteIdOrSlug}" not found`);
+      }
+
+      return withLock('heal-events', async () => {
+        const events = await readEventsRaw();
+        const idx = events.findIndex((e) => e.id === eventId);
+        if (idx < 0) {
+          throw new StoreHttpError(404, `Heal event "${eventId}" not found`);
+        }
+        const existing = events[idx];
+        if (existing.siteId !== site.id) {
+          throw new StoreHttpError(
+            404,
+            `Heal event "${eventId}" does not belong to site "${siteIdOrSlug}"`,
+          );
+        }
+        if (existing.status !== 'pending') {
+          throw new StoreHttpError(
+            409,
+            `Heal event "${eventId}" is not pending (status: "${existing.status}")`,
+          );
+        }
+        if (!existing.proposedTool) {
+          throw new StoreHttpError(
+            409,
+            `Heal event "${eventId}" does not contain a proposed tool recipe`,
+          );
+        }
+
+        const now = new Date().toISOString();
+        const approvedTool: ToolSpec = {
+          ...deepClone(existing.proposedTool),
+          lastVerifiedAt: now,
+        };
+        const source: RevisionSource =
+          existing.winningTier === 1
+            ? 'heal_tier1'
+            : existing.winningTier === 2
+              ? 'heal_tier2'
+              : existing.winningTier === 3
+                ? 'heal_tier3'
+                : 'manual';
+
+        const atomicRes = await store.updateSiteToolAtomic(site.id, existing.toolName, () => ({
+          tool: approvedTool,
+          status: 'healed',
+          lastHealedAt: now,
+          lastCheckedAt: now,
+          clearLastError: true,
+          reason: `Approved pending heal for "${existing.toolName}" (${existing.id})`,
+          source,
+          healEventId: existing.id,
+        }));
+        if (!atomicRes) {
+          throw new StoreHttpError(404, `Site "${siteIdOrSlug}" not found`);
+        }
+
+        toolResponseCache.invalidateSite(site.id);
+
+        const updatedEvent: HealEvent = {
+          ...deepClone(existing),
+          status: 'healed',
+          toVersion: atomicRes.toVersion,
+          resolvedAt: now,
+        };
+        delete updatedEvent.proposedTool;
+        events[idx] = updatedEvent;
+        await atomicWriteJson(eventsFile, events);
+
+        return {
+          site: atomicRes.blueprint,
+          healEvent: deepClone(updatedEvent),
+        };
+      });
+    },
+
+    async rejectPendingHeal(siteIdOrSlug: string, eventId: string): Promise<HealEvent> {
+      const site = await store.getSite(siteIdOrSlug);
+      if (!site) {
+        throw new StoreHttpError(404, `Site "${siteIdOrSlug}" not found`);
+      }
+
+      return withLock('heal-events', async () => {
+        const events = await readEventsRaw();
+        const idx = events.findIndex((e) => e.id === eventId);
+        if (idx < 0) {
+          throw new StoreHttpError(404, `Heal event "${eventId}" not found`);
+        }
+        const existing = events[idx];
+        if (existing.siteId !== site.id) {
+          throw new StoreHttpError(
+            404,
+            `Heal event "${eventId}" does not belong to site "${siteIdOrSlug}"`,
+          );
+        }
+        if (existing.status !== 'pending') {
+          throw new StoreHttpError(
+            409,
+            `Heal event "${eventId}" is not pending (status: "${existing.status}")`,
+          );
+        }
+
+        const now = new Date().toISOString();
+        const updatedEvent: HealEvent = {
+          ...deepClone(existing),
+          status: 'rejected',
+          resolvedAt: now,
+        };
+        delete updatedEvent.proposedTool;
+        events[idx] = updatedEvent;
+        await atomicWriteJson(eventsFile, events);
+        return deepClone(updatedEvent);
       });
     },
 
@@ -727,3 +893,21 @@ export function createBlueprintStore(
 }
 
 export const blueprintStore: BlueprintStore = createBlueprintStore();
+
+export function updateHealEvent(
+  eventId: string,
+  patch: Partial<HealEvent>,
+): Promise<HealEvent | undefined> {
+  return blueprintStore.updateHealEvent(eventId, patch);
+}
+
+export function approvePendingHeal(
+  siteIdOrSlug: string,
+  eventId: string,
+): Promise<{ site: SiteBlueprint; healEvent: HealEvent }> {
+  return blueprintStore.approvePendingHeal(siteIdOrSlug, eventId);
+}
+
+export function rejectPendingHeal(siteIdOrSlug: string, eventId: string): Promise<HealEvent> {
+  return blueprintStore.rejectPendingHeal(siteIdOrSlug, eventId);
+}

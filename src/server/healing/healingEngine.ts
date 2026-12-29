@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio';
 import type {
   CapturedApiEndpoint,
   ExecutionResult,
+  HealPolicy,
   HealthCheckResult,
   LlmProviderConfig,
   SiteBlueprint,
@@ -36,6 +37,12 @@ import {
   runHtmlPagination,
 } from './paginationRunner.js';
 import {
+  buildResponseCacheKey,
+  createToolResponseCache,
+  toolResponseCache,
+  ToolResponseCache,
+} from './responseCache.js';
+import {
   buildToolRequestUrl,
   hasActiveSearchFilter,
   hasCustomUrlOverride,
@@ -43,6 +50,13 @@ import {
 
 export { buildToolRequestUrl } from './toolUrlBuilder.js';
 export {
+  buildResponseCacheKey,
+  createToolResponseCache,
+  toolResponseCache,
+  ToolResponseCache,
+} from './responseCache.js';
+export {
+  compactHealSamples,
   healToolOnHtml,
   healToolOnJson,
   type HealJsonToolDirectOptions,
@@ -61,6 +75,8 @@ export interface ExecuteToolOptions {
   skipHealing?: boolean;
   dryRun?: boolean;
   allowLocalhost?: boolean;
+  skipCache?: boolean;
+  responseCache?: ToolResponseCache;
   llmConfig?: LlmProviderConfig;
   fetchOptions?: Partial<FetchOptions>;
   llmFetchImpl?: typeof fetch;
@@ -103,6 +119,8 @@ async function tryDomFallback(
       autoHeal: options.skipHealing ? false : (options.autoHeal ?? true),
       dryRun: options.dryRun || isCustomUrl,
       allowLocalhost,
+      skipCache: true,
+      responseCache: options.responseCache,
       llmConfig: options.llmConfig,
       fetchOptions: options.fetchOptions,
       llmFetchImpl: options.llmFetchImpl,
@@ -142,7 +160,14 @@ async function executeToolInternal(
 ): Promise<ExecutionResult> {
   const startedAt = Date.now();
   const { blueprint, toolName, params = {}, store } = options;
-  const autoHeal = options.skipHealing ? false : (options.autoHeal ?? true);
+  const effectiveHealPolicy: HealPolicy = blueprint.healPolicy ?? 'auto';
+  const autoHeal =
+    effectiveHealPolicy === 'off'
+      ? false
+      : options.skipHealing
+        ? false
+        : (options.autoHeal ?? true);
+  const activeCache = options.responseCache ?? toolResponseCache;
   const now = new Date().toISOString();
 
   const tool = blueprint.tools.find((t) => t.name === toolName);
@@ -182,6 +207,33 @@ async function executeToolInternal(
   const sessionCtx = await resolveSessionContext(options.sessionVault, blueprint);
   const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
 
+  const cacheTtlSeconds = tool.cacheTtlSeconds ?? 0;
+  const canReadCache =
+    cacheTtlSeconds > 0 && !options.skipCache && !options.dryRun && tool.kind !== 'action';
+  const canWriteCache = cacheTtlSeconds > 0 && !options.dryRun && tool.kind !== 'action';
+  const cacheKey =
+    canReadCache || canWriteCache
+      ? buildResponseCacheKey({
+          siteId: blueprint.id,
+          siteVersion: blueprint.version,
+          toolName: tool.name,
+          params,
+          hasSession: sessionCtx.hasSession,
+        })
+      : '';
+
+  if (canReadCache) {
+    const cached = activeCache.get(cacheKey);
+    if (cached) {
+      return {
+        ...cached.result,
+        cached: true,
+        cacheAgeMs: cached.ageMs,
+        durationMs: 0,
+      };
+    }
+  }
+
   if (tool.kind === 'action') {
     return executeActionTool({
       blueprint,
@@ -191,6 +243,8 @@ async function executeToolInternal(
       allowLocalhost,
       timeoutMs: options.fetchOptions?.timeoutMs ?? Math.max(defaultTimeoutMs, 20000),
       autoHeal,
+      healPolicy: effectiveHealPolicy,
+      responseCache: activeCache,
       persistStore,
       fetchOptions: options.fetchOptions,
       llmConfig: options.llmConfig ?? settings?.llm,
@@ -203,7 +257,7 @@ async function executeToolInternal(
   }
 
   if (tool.sourceMode === 'json_api') {
-    return executeJsonApiTool({
+    const jsonResult = await executeJsonApiTool({
       blueprint,
       tool,
       targetUrl,
@@ -212,6 +266,8 @@ async function executeToolInternal(
       defaultTimeoutMs,
       defaultMaxRetries,
       autoHeal,
+      healPolicy: effectiveHealPolicy,
+      responseCache: activeCache,
       persistStore,
       fetchOptions: options.fetchOptions,
       llmConfig: options.llmConfig ?? settings?.llm,
@@ -233,6 +289,12 @@ async function executeToolInternal(
         ),
       healJson: healToolOnJson,
     });
+    if (jsonResult.healed) {
+      activeCache.invalidateSite(blueprint.id);
+    } else if (jsonResult.ok && canWriteCache) {
+      activeCache.set(cacheKey, jsonResult, cacheTtlSeconds);
+    }
+    return jsonResult;
   }
 
   const useHeadless = options.fetchOptions?.useHeadless ?? blueprint.useHeadless;
@@ -416,7 +478,7 @@ async function executeToolInternal(
       allCapturedApis,
       scrollPassesUsed,
     });
-    return {
+    const successResult: ExecutionResult = {
       ok: true,
       siteId: blueprint.id,
       toolName,
@@ -433,6 +495,10 @@ async function executeToolInternal(
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
+    if (canWriteCache) {
+      activeCache.set(cacheKey, successResult, cacheTtlSeconds);
+    }
+    return successResult;
   }
 
   if (!autoHeal) {
@@ -470,9 +536,36 @@ async function executeToolInternal(
     llmConfig: options.llmConfig ?? settings?.llm,
     llmFetchImpl: options.llmFetchImpl,
     isFilteredSearch: allowEmptySearch,
+    beforeData: extraction.data,
+    healPolicy: effectiveHealPolicy,
   });
 
+  if (healOutcome.pending) {
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'html',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: extraction.data,
+      itemCount: extraction.rawItemCount,
+      pagesFetched: 1,
+      ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
+      healed: false,
+      healEvent: healOutcome.healEvent,
+      pendingHealEvent: healOutcome.healEvent,
+      validation,
+      error: 'Drift detected — heal proposal queued for approval',
+      errorKind: 'dom_drift',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
   if (healOutcome.healed && healOutcome.updatedTool && healOutcome.updatedBlueprint) {
+    activeCache.invalidateSite(blueprint.id);
     const healedExtraction = extractToolData(
       fetched.html,
       healOutcome.updatedTool,
@@ -566,6 +659,7 @@ export async function checkSiteHealth(
       store: options.store,
       sessionVault: options.sessionVault,
       autoHeal: options.autoHeal ?? true,
+      skipCache: true,
       allowLocalhost: options.allowLocalhost,
       llmConfig: options.llmConfig,
       fetchOptions: options.fetchOptions,

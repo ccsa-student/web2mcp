@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Code2,
   Cpu,
   Crosshair,
@@ -27,6 +28,7 @@ import type {
   CapturedApiEndpoint,
   ExtractionStrategy,
   FieldRecipe,
+  HealPolicy,
   SessionStatus,
   SiteBlueprint,
   ToolKind,
@@ -115,11 +117,15 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [pickerInitialToolName, setPickerInitialToolName] = useState<string | undefined>(undefined);
   const [showExport, setShowExport] = useState(false);
   const [togglingCodeMode, setTogglingCodeMode] = useState(false);
+  const [updatingHealPolicy, setUpdatingHealPolicy] = useState(false);
+  const [toolCacheDrafts, setToolCacheDrafts] = useState<Record<string, string>>({});
+  const [savingToolCacheId, setSavingToolCacheId] = useState<string | null>(null);
   const [toolName, setToolName] = useState('');
   const [toolDesc, setToolDesc] = useState('');
   const [toolKind, setToolKind] = useState<ToolKind>('collection');
   const [toolUrlTemplate, setToolUrlTemplate] = useState('');
   const [toolContainer, setToolContainer] = useState('');
+  const [toolCacheTtl, setToolCacheTtl] = useState('0');
   const [toolFields, setToolFields] = useState<DraftField[]>([emptyDraftField()]);
   const [savingTool, setSavingTool] = useState(false);
 
@@ -144,6 +150,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     setMetaAllowLocal(Boolean(site.allowLocalhost));
     setExpandedTools(new Set(site.tools.slice(0, 2).map((t) => t.id)));
     setToolUrlTemplate(site.url);
+    setToolCacheDrafts(
+      Object.fromEntries(site.tools.map((t) => [t.id, String(t.cacheTtlSeconds ?? 0)])),
+    );
     setError(null);
     setPromoteError(null);
     setPromotingUrl(null);
@@ -217,6 +226,77 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       onToast('error', 'Code Mode update failed', msg);
     } finally {
       setTogglingCodeMode(false);
+    }
+  };
+
+  const handleHealPolicyChange = async (policy: HealPolicy) => {
+    const current: HealPolicy = site.healPolicy ?? 'auto';
+    if (policy === current) return;
+    setUpdatingHealPolicy(true);
+    setError(null);
+    try {
+      const updated = await api.updateSite(site.slug, { healPolicy: policy });
+      onSiteUpdated(updated);
+      const labels: Record<HealPolicy, string> = {
+        auto: 'Auto-Heal',
+        propose: 'Propose Only',
+        off: 'Off',
+      };
+      onToast(
+        'success',
+        `Heal Policy: ${labels[policy]}`,
+        policy === 'propose'
+          ? 'Repairs will wait for your approval in Self-Heal Log.'
+          : policy === 'off'
+            ? 'Automatic self-healing is disabled for this site.'
+            : 'Canary-verified repairs will apply automatically.',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update Heal Policy';
+      setError(msg);
+      onToast('error', 'Heal Policy update failed', msg);
+    } finally {
+      setUpdatingHealPolicy(false);
+    }
+  };
+
+  const handleSaveToolCacheTtl = async (tool: ToolSpec) => {
+    const raw = toolCacheDrafts[tool.id] ?? String(tool.cacheTtlSeconds ?? 0);
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 3600) {
+      const msg = 'Cache TTL must be a number between 0 and 3600 seconds.';
+      setError(msg);
+      onToast('error', 'Invalid Cache TTL', msg);
+      return;
+    }
+    const clamped = Math.round(parsed);
+    setSavingToolCacheId(tool.id);
+    setError(null);
+    try {
+      const updatedTool: ToolSpec = {
+        ...tool,
+        cacheTtlSeconds: clamped,
+      };
+      const updated = await api.saveTool(
+        site.slug,
+        updatedTool,
+        clamped > 0
+          ? `Set cache TTL for ${tool.name} to ${clamped}s`
+          : `Disabled response caching for ${tool.name}`,
+      );
+      onSiteUpdated(updated);
+      setToolCacheDrafts((prev) => ({ ...prev, [tool.id]: String(clamped) }));
+      onToast(
+        'success',
+        clamped > 0 ? `Cache set to ${clamped}s` : 'Response cache disabled',
+        `Updated ${tool.name} (v${updated.version}).`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update Cache TTL';
+      setError(msg);
+      onToast('error', 'Cache TTL update failed', msg);
+    } finally {
+      setSavingToolCacheId(null);
     }
   };
 
@@ -381,6 +461,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       return;
     }
 
+    const parsedCacheTtl = Number(toolCacheTtl || '0');
+    if (!Number.isFinite(parsedCacheTtl) || parsedCacheTtl < 0 || parsedCacheTtl > 3600) {
+      setError('Cache TTL must be between 0 and 3600 seconds.');
+      return;
+    }
+    const clampedCacheTtl = Math.round(parsedCacheTtl);
+
     const newTool: ToolSpec = {
       id: `custom-${cleanName}-${Date.now()}`,
       name: cleanName,
@@ -390,6 +477,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       urlTemplate: toolUrlTemplate.trim() || site.url,
       containerSelector: toolContainer.trim() || undefined,
       minItems: toolKind === 'collection' ? 1 : undefined,
+      ...(clampedCacheTtl > 0 ? { cacheTtlSeconds: clampedCacheTtl } : {}),
       params: [],
       fields: validFields,
     };
@@ -403,8 +491,10 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       setToolName('');
       setToolDesc('');
       setToolContainer('');
+      setToolCacheTtl('0');
       setToolFields([emptyDraftField()]);
       setExpandedTools((prev) => new Set([...prev, newTool.id]));
+      setToolCacheDrafts((prev) => ({ ...prev, [newTool.id]: String(clampedCacheTtl) }));
       onToast('success', `Custom tool "${cleanName}" saved`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save custom tool');
@@ -489,6 +579,16 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               {site.mcpCodeMode && (
                 <span className="inline-flex items-center gap-1 rounded border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-violet-300">
                   <Code2 className="h-3 w-3" /> Code Mode
+                </span>
+              )}
+              {site.healPolicy === 'propose' && (
+                <span className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300">
+                  <ShieldAlert className="h-3 w-3" /> Propose Only
+                </span>
+              )}
+              {site.healPolicy === 'off' && (
+                <span className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-300">
+                  Heal Off
                 </span>
               )}
             </div>
@@ -619,6 +719,72 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               )}
             />
           </button>
+        </div>
+
+        <div className="mt-3.5 flex flex-col gap-3 border-t border-zinc-800/70 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                Heal Policy
+              </span>
+              <span
+                className={cn(
+                  'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
+                  (site.healPolicy ?? 'auto') === 'auto'
+                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                    : site.healPolicy === 'propose'
+                      ? 'border-amber-500/35 bg-amber-500/15 text-amber-300'
+                      : 'border-zinc-600 bg-zinc-800 text-zinc-300',
+                )}
+              >
+                {(site.healPolicy ?? 'auto') === 'auto'
+                  ? 'Auto-Heal'
+                  : site.healPolicy === 'propose'
+                    ? 'Propose Only'
+                    : 'Off'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              Control whether canary-verified repairs apply immediately, wait for approval, or stay disabled.
+            </p>
+          </div>
+          <div
+            role="group"
+            aria-label="Heal Policy"
+            className="inline-flex w-full shrink-0 rounded-lg border border-zinc-800 bg-zinc-950 p-1 sm:w-auto"
+          >
+            {(
+              [
+                ['auto', 'Auto-Heal'],
+                ['propose', 'Propose Only'],
+                ['off', 'Off'],
+              ] as const
+            ).map(([policy, label]) => {
+              const active = (site.healPolicy ?? 'auto') === policy;
+              return (
+                <button
+                  key={policy}
+                  type="button"
+                  disabled={updatingHealPolicy}
+                  aria-pressed={active}
+                  onClick={() => void handleHealPolicyChange(policy)}
+                  className={cn(
+                    'flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-60 sm:flex-initial',
+                    active
+                      ? policy === 'auto'
+                        ? 'bg-emerald-600 text-white'
+                        : policy === 'propose'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-zinc-700 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200',
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {site.structuredData && (
@@ -939,6 +1105,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       {tool.name}
                     </span>
                     <ToolModeBadges tool={tool} />
+                    {(tool.cacheTtlSeconds ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                        <Clock className="h-2.5 w-2.5 shrink-0" />
+                        Cache {tool.cacheTtlSeconds}s
+                      </span>
+                    )}
                     <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
                       {tool.kind}
                     </span>
@@ -1006,6 +1178,51 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {tool.kind !== 'action' && (
+                    <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          <Clock className="h-3 w-3 text-sky-400" />
+                          Response Cache TTL
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                          Cache successful responses for 0–3600 seconds (0 disables caching).
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="sr-only" htmlFor={`cache-ttl-${tool.id}`}>
+                          Cache TTL in seconds for {tool.name}
+                        </label>
+                        <input
+                          id={`cache-ttl-${tool.id}`}
+                          type="number"
+                          min={0}
+                          max={3600}
+                          step={1}
+                          value={toolCacheDrafts[tool.id] ?? String(tool.cacheTtlSeconds ?? 0)}
+                          onChange={(e) =>
+                            setToolCacheDrafts((prev) => ({ ...prev, [tool.id]: e.target.value }))
+                          }
+                          className="w-24 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+                        />
+                        <span className="font-mono text-[11px] text-zinc-500">sec</span>
+                        <button
+                          type="button"
+                          disabled={savingToolCacheId === tool.id}
+                          onClick={() => void handleSaveToolCacheTtl(tool)}
+                          className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+                        >
+                          {savingToolCacheId === tool.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Save className="h-3 w-3" />
+                          )}
+                          Save TTL
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -1177,6 +1394,31 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 placeholder=".product-card"
                 className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="custom-tool-cache-ttl"
+                className="mb-1 block text-xs font-medium text-zinc-300"
+              >
+                Cache TTL (seconds)
+              </label>
+              <input
+                id="custom-tool-cache-ttl"
+                type="number"
+                min={0}
+                max={3600}
+                step={1}
+                value={toolCacheTtl}
+                onChange={(e) => setToolCacheTtl(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+              <p className="mt-1 text-[10px] text-zinc-500">
+                0 disables caching; max 3600 seconds (1 hour).
+              </p>
             </div>
           </div>
 

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type {
   HealthCheckResult,
   SiteBlueprint,
@@ -6,6 +7,7 @@ import type {
 } from '../../shared/types.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import type { StudioEventBus } from '../routes/eventBus.js';
 import { sendDriftWebhook } from './webhookNotifier.js';
 
 export interface WatchdogStatus {
@@ -22,6 +24,7 @@ export interface WatchdogSchedulerOptions {
   executeToolFn: McpToolExecutor;
   allowLocalhost?: boolean;
   notificationHub?: McpNotificationHub;
+  eventBus?: StudioEventBus;
   webhookAllowLocalhost?: boolean;
   webhookFetchImpl?: typeof fetch;
   onCheckComplete?: (results: HealthCheckResult[]) => void;
@@ -109,6 +112,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const previousStatus: SiteStatus = site.status === 'discovering' ? 'healthy' : site.status;
     const toolResults: ToolHealthSummary[] = [];
     let healedAny = false;
+    let pendingHealAny = false;
     let anyTransientFailure = false;
     let anyNonTransientFailure = false;
     let anyAuthExpired = false;
@@ -135,11 +139,58 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         });
         if (result.healed) {
           healedAny = true;
+          options.eventBus?.emit({
+            id: crypto.randomUUID(),
+            type: 'heal_event',
+            siteSlug: currentSite.slug,
+            siteId: currentSite.id,
+            toolName: tool.name,
+            timestamp: result.healEvent?.timestamp ?? checkedAt,
+            summary: `Auto-healed "${tool.name}" on ${currentSite.name}${result.healEvent?.toVersion ? ` to v${result.healEvent.toVersion}` : ''}`,
+            data: {
+              status: result.healEvent?.status ?? 'healed',
+              ...(result.healEvent
+                ? {
+                    healEventId: result.healEvent.id,
+                    winningTier: result.healEvent.winningTier,
+                    fromVersion: result.healEvent.fromVersion,
+                    toVersion: result.healEvent.toVersion,
+                  }
+                : {}),
+            },
+          });
+        }
+        if (result.pendingHealEvent) {
+          pendingHealAny = true;
+          options.eventBus?.emit({
+            id: crypto.randomUUID(),
+            type: 'pending_heal',
+            siteSlug: currentSite.slug,
+            siteId: currentSite.id,
+            toolName: tool.name,
+            timestamp: result.pendingHealEvent.timestamp,
+            summary: `Heal proposal queued for "${tool.name}" on ${currentSite.name}`,
+            data: {
+              status: result.pendingHealEvent.status,
+              healEventId: result.pendingHealEvent.id,
+              fromVersion: result.pendingHealEvent.fromVersion,
+            },
+          });
         }
         if (!result.ok) {
           if (result.errorKind === 'auth_expired') {
             anyAuthExpired = true;
             anyNonTransientFailure = true;
+            options.eventBus?.emit({
+              id: crypto.randomUUID(),
+              type: 'auth_expired',
+              siteSlug: currentSite.slug,
+              siteId: currentSite.id,
+              toolName: tool.name,
+              timestamp: checkedAt,
+              summary: result.error ?? `Session expired for ${currentSite.name}`,
+              data: { errorKind: 'auth_expired' },
+            });
           } else if (isTransientFailure(result)) {
             anyTransientFailure = true;
           } else {
@@ -206,6 +257,24 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     if (healedAny || status !== previousStatus) {
       await options.notificationHub?.notifySiteUpdated(currentSite.slug);
     }
+
+    options.eventBus?.emit({
+      id: crypto.randomUUID(),
+      type: 'watchdog_result',
+      siteSlug: currentSite.slug,
+      siteId: currentSite.id,
+      timestamp: checkedAt,
+      summary: `Watchdog checked ${currentSite.name}: ${status} (${passed}/${total} ok${healedAny ? ', healed' : ''}${pendingHealAny ? ', proposal queued' : ''})`,
+      data: {
+        status,
+        healedAny,
+        pendingHealAny,
+        passed,
+        total,
+        blueprintVersion: updated?.version ?? currentSite.version,
+        ...(firstError ? { error: firstError } : {}),
+      },
+    });
 
     const settings = await options.store.getSettings();
     const webhook = settings.webhook;

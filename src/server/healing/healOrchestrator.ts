@@ -4,6 +4,7 @@ import type {
   CapturedApiEndpoint,
   HealAttempt,
   HealEvent,
+  HealPolicy,
   HealTier,
   LlmProviderConfig,
   RevisionSource,
@@ -44,10 +45,13 @@ export interface HealToolDirectOptions {
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
   isFilteredSearch?: boolean;
+  beforeData?: unknown;
+  healPolicy?: HealPolicy;
 }
 
 export interface HealToolDirectResult {
   healed: boolean;
+  pending?: boolean;
   updatedBlueprint?: SiteBlueprint;
   updatedTool?: ToolSpec;
   healEvent: HealEvent;
@@ -73,11 +77,77 @@ export interface HealJsonToolDirectOptions {
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
   isFilteredSearch?: boolean;
+  beforeData?: unknown;
+  healPolicy?: HealPolicy;
 }
 
 export interface HealJsonToolDirectResult extends HealToolDirectResult {
   rediscoveredPayload?: unknown;
   rediscoveredUrl?: string;
+}
+
+function truncateSampleString(value: string, maxStrLen: number): string {
+  if (value.length <= maxStrLen) return value;
+  if (maxStrLen <= 3) return value.slice(0, Math.max(0, maxStrLen));
+  return `${value.slice(0, maxStrLen - 3)}...`;
+}
+
+function compactSampleValue(value: unknown, maxStrLen: number, depth: number): unknown {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') return truncateSampleString(value, maxStrLen);
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) {
+    if (depth >= 2) {
+      return truncateSampleString(JSON.stringify(value), maxStrLen);
+    }
+    return value.slice(0, 5).map((item) => compactSampleValue(item, maxStrLen, depth + 1));
+  }
+  if (typeof value === 'object') {
+    if (depth >= 2) {
+      return truncateSampleString(JSON.stringify(value), maxStrLen);
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      out[k] = compactSampleValue(v, maxStrLen, depth + 1);
+    }
+    return out;
+  }
+  return truncateSampleString(String(value), maxStrLen);
+}
+
+export function compactHealSamples(
+  data: unknown,
+  maxRows = 2,
+  maxStrLen = 120,
+): Record<string, unknown>[] {
+  if (data === null || data === undefined || maxRows <= 0) {
+    return [];
+  }
+  const safeMaxRows = Math.max(0, Math.floor(maxRows));
+  const safeMaxStrLen = Math.max(1, Math.floor(maxStrLen));
+
+  const toRow = (entry: unknown): Record<string, unknown> | undefined => {
+    if (entry === null || entry === undefined) return undefined;
+    if (typeof entry === 'object' && !Array.isArray(entry)) {
+      const compact = compactSampleValue(entry, safeMaxStrLen, 0) as Record<string, unknown>;
+      return Object.keys(compact).length > 0 ? compact : undefined;
+    }
+    return { value: compactSampleValue(entry, safeMaxStrLen, 0) };
+  };
+
+  if (Array.isArray(data)) {
+    const rows: Record<string, unknown>[] = [];
+    for (const item of data) {
+      if (rows.length >= safeMaxRows) break;
+      const row = toRow(item);
+      if (row) rows.push(row);
+    }
+    return rows;
+  }
+
+  const single = toRow(data);
+  return single ? [single] : [];
 }
 
 function tierToRevisionSource(tier: HealTier): RevisionSource {
@@ -167,9 +237,51 @@ export async function healToolOnHtml(
 
   const now = new Date().toISOString();
   const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
+  const effectivePolicy: HealPolicy = options.healPolicy ?? blueprint.healPolicy ?? 'auto';
+  const rawBeforeData =
+    options.beforeData !== undefined
+      ? options.beforeData
+      : extractToolData(html, tool, url, {}, $).data;
+  const beforeSamples = compactHealSamples(rawBeforeData);
 
   if (repairedTool && winningTier && winningCanary) {
     preserveOrHealPagination($, tool, repairedTool, url);
+    const afterExtraction = winningExtraction ?? extractToolData(html, repairedTool, url, {}, $);
+    const afterSamples = compactHealSamples(afterExtraction.data);
+
+    if (effectivePolicy === 'propose') {
+      const pendingEvent: HealEvent = {
+        id: eventId,
+        siteId: blueprint.id,
+        toolName: tool.name,
+        timestamp: now,
+        status: 'pending',
+        winningTier,
+        confidence: winningConfidence,
+        fromVersion: blueprint.version,
+        triggerReason,
+        diffs: winningDiffs,
+        attempts,
+        validationSummary: winningValidation,
+        canaryPassed: true,
+        canaryNotes: winningCanary.notes,
+        beforeSamples,
+        afterSamples,
+        proposedTool: deepClone(repairedTool),
+        durationMs: Date.now() - startedAt,
+      };
+
+      if (store) {
+        await store.appendHealEvent(pendingEvent);
+      }
+
+      return {
+        healed: false,
+        pending: true,
+        healEvent: pendingEvent,
+      };
+    }
+
     repairedTool.lastVerifiedAt = now;
 
     let fromVersion = blueprint.version;
@@ -221,6 +333,8 @@ export async function healToolOnHtml(
       validationSummary: winningValidation,
       canaryPassed: true,
       canaryNotes: winningCanary.notes,
+      beforeSamples,
+      afterSamples,
       durationMs: Date.now() - startedAt,
     };
 
@@ -233,7 +347,7 @@ export async function healToolOnHtml(
       updatedBlueprint,
       updatedTool: repairedTool,
       healEvent,
-      extraction: winningExtraction ?? extractToolData(html, repairedTool, url, {}, $),
+      extraction: afterExtraction,
       validation: winningValidation,
     };
   }
@@ -249,6 +363,7 @@ export async function healToolOnHtml(
     triggerReason,
     diffs: [],
     attempts,
+    ...(beforeSamples.length > 0 ? { beforeSamples } : {}),
     ...(lastCanaryRejection
       ? { canaryPassed: false, canaryNotes: lastCanaryRejection.notes }
       : {}),
@@ -383,8 +498,53 @@ export async function healToolOnJson(
 
   const now = new Date().toISOString();
   const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
+  const effectivePolicy: HealPolicy = options.healPolicy ?? blueprint.healPolicy ?? 'auto';
+  const rawBeforeData =
+    options.beforeData !== undefined
+      ? options.beforeData
+      : options.jsonPayload !== undefined
+        ? extractJsonToolData(options.jsonPayload, tool, url, {}).data
+        : undefined;
+  const beforeSamples = compactHealSamples(rawBeforeData);
 
   if (repairedTool && winningTier && winningCanary) {
+    const afterExtraction =
+      winningExtraction ?? extractJsonToolData(activePayload, repairedTool, activeUrl, {});
+    const afterSamples = compactHealSamples(afterExtraction.data);
+
+    if (effectivePolicy === 'propose') {
+      const pendingEvent: HealEvent = {
+        id: eventId,
+        siteId: blueprint.id,
+        toolName: tool.name,
+        timestamp: now,
+        status: 'pending',
+        winningTier,
+        confidence: winningConfidence,
+        fromVersion: blueprint.version,
+        triggerReason,
+        diffs: winningDiffs,
+        attempts,
+        validationSummary: winningValidation,
+        canaryPassed: true,
+        canaryNotes: winningCanary.notes,
+        beforeSamples,
+        afterSamples,
+        proposedTool: deepClone(repairedTool),
+        durationMs: Date.now() - startedAt,
+      };
+
+      if (store) {
+        await store.appendHealEvent(pendingEvent);
+      }
+
+      return {
+        healed: false,
+        pending: true,
+        healEvent: pendingEvent,
+      };
+    }
+
     repairedTool.lastVerifiedAt = now;
 
     let fromVersion = blueprint.version;
@@ -443,6 +603,8 @@ export async function healToolOnJson(
       validationSummary: winningValidation,
       canaryPassed: true,
       canaryNotes: winningCanary.notes,
+      beforeSamples,
+      afterSamples,
       durationMs: Date.now() - startedAt,
     };
 
@@ -455,8 +617,7 @@ export async function healToolOnJson(
       updatedBlueprint,
       updatedTool: repairedTool,
       healEvent,
-      extraction:
-        winningExtraction ?? extractJsonToolData(activePayload, repairedTool, activeUrl, {}),
+      extraction: afterExtraction,
       validation: winningValidation,
       rediscoveredPayload: activePayload,
       rediscoveredUrl: activeUrl,
@@ -474,6 +635,7 @@ export async function healToolOnJson(
     triggerReason,
     diffs: [],
     attempts,
+    ...(beforeSamples.length > 0 ? { beforeSamples } : {}),
     ...(lastCanaryRejection
       ? { canaryPassed: false, canaryNotes: lastCanaryRejection.notes }
       : {}),

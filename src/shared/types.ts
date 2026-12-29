@@ -1,5 +1,7 @@
 export type SiteStatus = 'healthy' | 'healed' | 'degraded' | 'broken' | 'discovering';
 
+export type HealPolicy = 'auto' | 'propose' | 'off';
+
 export type ValueType =
   | 'text'
   | 'price'
@@ -111,6 +113,7 @@ export interface ToolSpec {
   minItems?: number;
   params: ToolParam[];
   fields: FieldRecipe[];
+  cacheTtlSeconds?: number;
   baselineSampleCount?: number;
   lastVerifiedAt?: string;
 }
@@ -174,6 +177,7 @@ export interface SiteBlueprint {
   renderedWithHeadless?: boolean;
   requiresAuth?: boolean;
   mcpCodeMode?: boolean;
+  healPolicy?: HealPolicy;
   capturedApis?: CapturedApiEndpoint[];
   headers?: Record<string, string>;
   tools: ToolSpec[];
@@ -244,12 +248,20 @@ export interface HealAttempt {
   validationSummary?: ValidationResult;
 }
 
+export type HealEventStatus =
+  | 'healed'
+  | 'failed'
+  | 'transient_error'
+  | 'rolled_back'
+  | 'pending'
+  | 'rejected';
+
 export interface HealEvent {
   id: string;
   siteId: string;
   toolName: string;
   timestamp: string;
-  status: 'healed' | 'failed' | 'transient_error';
+  status: HealEventStatus;
   winningTier?: HealTier;
   confidence: number;
   fromVersion: number;
@@ -260,6 +272,10 @@ export interface HealEvent {
   validationSummary?: ValidationResult;
   canaryPassed?: boolean;
   canaryNotes?: string[];
+  beforeSamples?: Record<string, unknown>[];
+  afterSamples?: Record<string, unknown>[];
+  proposedTool?: ToolSpec;
+  resolvedAt?: string;
   durationMs: number;
 }
 
@@ -287,6 +303,9 @@ export interface ExecutionResult<T = unknown> {
   capturedApis?: CapturedApiEndpoint[];
   healed: boolean;
   healEvent?: HealEvent;
+  pendingHealEvent?: HealEvent;
+  cached?: boolean;
+  cacheAgeMs?: number;
   validation: ValidationResult;
   error?: string;
   errorKind?: ExecutionErrorKind;
@@ -438,4 +457,22 @@ export interface CodeModeExecuteResult {
   toolCalls: CodeModeToolCallSummary[];
   durationMs: number;
   error?: string;
+}
+
+export type StudioEventType =
+  | 'site_updated'
+  | 'heal_event'
+  | 'pending_heal'
+  | 'watchdog_result'
+  | 'auth_expired';
+
+export interface StudioEvent {
+  id: string;
+  type: StudioEventType;
+  siteSlug?: string;
+  siteId?: string;
+  toolName?: string;
+  timestamp: string;
+  summary: string;
+  data?: Record<string, unknown>;
 }

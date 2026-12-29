@@ -21,6 +21,8 @@ interface PlaywrightLocator {
   getByText(text: string | RegExp, options?: { exact?: boolean }): PlaywrightLocator;
   getByPlaceholder(text: string | RegExp): PlaywrightLocator;
   click(options?: { timeout?: number }): Promise<void>;
+  check(options?: { timeout?: number }): Promise<void>;
+  uncheck(options?: { timeout?: number }): Promise<void>;
   fill(value: string, options?: { timeout?: number }): Promise<void>;
   selectOption(value: string, options?: { timeout?: number }): Promise<string[]>;
   inputValue(options?: { timeout?: number }): Promise<string>;
@@ -227,8 +229,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     });
 
     try {
-      await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 20000 });
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
 
+      await page.locator('aside').getByRole('button', { name: 'Discover Site' }).waitFor({ state: 'visible', timeout: 15000 });
       await page.locator('aside').getByRole('button', { name: 'Discover Site' }).click();
       await page.getByText('Discover Website').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/Ready/i).first().waitFor({ state: 'visible', timeout: 10000 });
@@ -402,7 +405,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         expect(res.status).toBe(201);
       }
 
-      await page.reload({ waitUntil: 'networkidle', timeout: 20000 });
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.locator('aside').getByText(`/${spaSlug}`).first().waitFor({ state: 'visible', timeout: 15000 });
       await page.locator('aside').getByText(`/${spaSlug}`).first().click();
       await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
       await page.getByText('GraphQL').first().waitFor({ state: 'visible', timeout: 10000 });
@@ -624,7 +628,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     }
 
     try {
-      await mobilePage.goto(baseUrl, { waitUntil: 'networkidle', timeout: 20000 });
+      await mobilePage.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
       await mobilePage.getByRole('button', { name: 'Invoke Tool' }).waitFor({ state: 'visible', timeout: 15000 });
       await mobilePage.getByRole('button', { name: 'Invoke Tool' }).click();
       await mobilePage.getByText('Success').waitFor({ state: 'visible', timeout: 15000 });
@@ -706,6 +710,150 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     expect(pageErrors, `Unexpected uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
   }, 120000);
 
+  it('supports Heal Policy propose/approve workflow, before/after sample diffing, cacheTtlSeconds + Bypass Cache, and mobile 390x844 overflow checks', async () => {
+    expect(browser).not.toBeNull();
+
+    webApp.setLabVersion('shop', 'v1');
+    const discoverRes = await fetch(`${baseUrl}/api/sites/discover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        url: `${baseUrl}/lab/shop`,
+        slug: 'trust-shop',
+        name: 'Trust Lab Shop',
+        allowLocalhost: true,
+      }),
+    });
+    expect(discoverRes.status).toBe(201);
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    let expectingIntentional502 = false;
+
+    const desktopCtx = await browser!.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await desktopCtx.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (expectingIntentional502 && text.includes('status of 502')) {
+          return;
+        }
+        consoleErrors.push(`[trust desktop console.error] ${text}`);
+      }
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(`[trust desktop pageerror] ${err.message}`);
+    });
+
+    try {
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.locator('aside').getByText('/trust-shop').first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.locator('aside').getByText('/trust-shop').first().click();
+
+      await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await page.getByText('Trust Lab Shop — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
+
+      const policyGroup = page.getByRole('group', { name: 'Heal Policy' });
+      await policyGroup.waitFor({ state: 'visible', timeout: 10000 });
+      await policyGroup.getByRole('button', { name: 'Propose Only', exact: true }).click();
+      await page.getByText('Propose Only', { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 });
+
+      const cacheInput = page.getByLabel('Cache TTL in seconds for list_products');
+      await cacheInput.waitFor({ state: 'visible', timeout: 10000 });
+      await cacheInput.fill('60');
+      await page.getByRole('button', { name: 'Save TTL', exact: true }).first().click();
+      await page.getByText('Cache 60s', { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 });
+
+      await page.locator('aside nav').getByRole('button', { name: /Playground/i }).click();
+      await page.getByText('Trust Lab Shop — Playground').waitFor({ state: 'visible', timeout: 10000 });
+      await page.locator('#playground-tool-select').selectOption('list_products');
+
+      const bypassCheckbox = page.getByLabel(/Bypass Cache/i);
+      await bypassCheckbox.waitFor({ state: 'visible', timeout: 10000 });
+      expect(await bypassCheckbox.isChecked()).toBe(false);
+
+      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
+      expect(await page.getByText(/Cached \(\d+ms old\)/).count()).toBe(0);
+
+      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByText(/Cached \(\d+ms old\)/).first().waitFor({ state: 'visible', timeout: 10000 });
+
+      await bypassCheckbox.check();
+      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(150);
+      expect(await page.getByText(/Cached \(\d+ms old\)/).count()).toBe(0);
+
+      webApp.setLabVersion('shop', 'v2');
+
+      expectingIntentional502 = true;
+      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByText(/Heal Proposed — Review & Approve/).waitFor({ state: 'visible', timeout: 15000 });
+      expectingIntentional502 = false;
+
+      await page.getByRole('button', { name: /Review Proposal/i }).click();
+      await page.getByText('Self-Heal Log & Revisions').waitFor({ state: 'visible', timeout: 10000 });
+
+      const pendingSection = page.locator('section[aria-label="Pending Heal Proposals"]');
+      await pendingSection.waitFor({ state: 'visible', timeout: 10000 });
+      await pendingSection.getByText('Before vs. After Sample Data').first().waitFor({ state: 'visible', timeout: 10000 });
+
+      const mobileCtx = await browser!.newContext({ viewport: { width: 390, height: 844 } });
+      const mobilePage = await mobileCtx.newPage();
+      mobilePage.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          consoleErrors.push(`[trust mobile console.error] ${msg.text()}`);
+        }
+      });
+      mobilePage.on('pageerror', (err) => {
+        pageErrors.push(`[trust mobile pageerror] ${err.message}`);
+      });
+      try {
+        await mobilePage.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await mobilePage.getByLabel('Open navigation').waitFor({ state: 'visible', timeout: 15000 });
+        await mobilePage.getByLabel('Open navigation').click();
+        await mobilePage.locator('aside').last().getByText('/trust-shop').first().click();
+
+        await mobilePage.getByLabel('Open navigation').click();
+        await mobilePage.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+        await mobilePage.getByText('Trust Lab Shop — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
+        await mobilePage.waitForTimeout(150);
+        await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Blueprint Heal Policy & Cache');
+
+        await mobilePage.getByLabel('Open navigation').click();
+        await mobilePage.locator('aside nav').getByRole('button', { name: /Self-Heal Log/i }).click();
+        await mobilePage.locator('section[aria-label="Pending Heal Proposals"]').waitFor({ state: 'visible', timeout: 10000 });
+        await mobilePage.waitForTimeout(150);
+        await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Pending Heal Proposals & Samples');
+      } finally {
+        await mobileCtx.close();
+      }
+
+      await pendingSection.getByRole('button', { name: /Approve & Apply/i }).first().click();
+      await pendingSection.waitFor({ state: 'hidden', timeout: 15000 });
+
+      const siteAfterApprove = (await (await fetch(`${baseUrl}/api/sites/trust-shop`)).json()) as {
+        site: { version: number; status: string };
+      };
+      expect(siteAfterApprove.site.version).toBe(4);
+      expect(siteAfterApprove.site.status).toBe('healed');
+
+      await page.locator('aside nav').getByRole('button', { name: /Playground/i }).click();
+      await page.getByText('Trust Lab Shop — Playground').waitFor({ state: 'visible', timeout: 10000 });
+      await page.locator('#playground-tool-select').selectOption('list_products');
+      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByText('Success').first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 10000 });
+    } finally {
+      webApp.setLabVersion('shop', 'v1');
+      await desktopCtx.close();
+    }
+
+    expect(consoleErrors, `Unexpected trust console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+    expect(pageErrors, `Unexpected trust page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+  }, 120000);
+
   it('enforces Unlock Studio modal when apiToken is enabled, rejects invalid token cleanly, unlocks with valid token, and locks via Settings', async () => {
     expect(browser).not.toBeNull();
 
@@ -729,7 +877,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     });
 
     try {
-      await page.goto(authBaseUrl, { waitUntil: 'networkidle', timeout: 20000 });
+      await page.goto(authBaseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
 
       const dialog = page.getByRole('dialog');
       await dialog.waitFor({ state: 'visible', timeout: 10000 });

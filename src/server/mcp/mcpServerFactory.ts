@@ -19,7 +19,7 @@ export type McpToolExecutor = (
   site: SiteBlueprint,
   toolName: string,
   params: Record<string, unknown>,
-  options?: { autoHeal?: boolean; allowLocalhost?: boolean; dryRun?: boolean },
+  options?: { autoHeal?: boolean; allowLocalhost?: boolean; dryRun?: boolean; skipCache?: boolean },
 ) => Promise<ExecutionResult>;
 
 export interface McpServerFactoryOptions {
@@ -219,6 +219,11 @@ function registerBlueprintTool(
             ? { capturedApis: result.capturedApis }
             : {}),
           healed: result.healed,
+          ...(result.cached !== undefined ? { cached: result.cached } : {}),
+          ...(result.cacheAgeMs !== undefined ? { cacheAgeMs: result.cacheAgeMs } : {}),
+          ...(result.pendingHealEvent
+            ? { pendingHealEventId: result.pendingHealEvent.id }
+            : {}),
           healEvent: result.healEvent
             ? {
                 id: result.healEvent.id,

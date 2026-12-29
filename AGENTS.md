@@ -5,11 +5,11 @@
 ## Where Everything Lives
 
 - `src/shared/` — Shared TypeScript types (`types.ts`) and Zod schemas (`schemas.ts`)
-- `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
+- `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing (`healPolicy` auto/propose/off, before/after samples, response cache), live SSE `StudioEventBus`, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
-- `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner)
+- `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
 - `scripts/` — Live benchmark harness (`eval-live.ts`) and unified dev launcher (`dev-all.ts`)
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Drift Lab, UI E2E, zero-comments guard)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, UI E2E, zero-comments guard)
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 

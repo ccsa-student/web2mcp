@@ -27,6 +27,10 @@ import {
   createV1RestRouter,
   type DiscoverSiteFn,
 } from './routes/apiRouter.js';
+import {
+  createStudioEventBus,
+  type StudioEventBus,
+} from './routes/eventBus.js';
 import { createBlueprintStore, type BlueprintStore } from './store/blueprintStore.js';
 import { createSessionVault, type SessionVault } from './store/sessionVault.js';
 import {
@@ -38,6 +42,7 @@ export interface CreateAppOptions {
   store?: BlueprintStore;
   sessionVault?: SessionVault;
   notificationHub?: McpNotificationHub;
+  eventBus?: StudioEventBus;
   labState?: Partial<Record<LabSite, LabVersion>>;
   startWatchdog?: boolean;
   baseUrl?: string;
@@ -59,6 +64,7 @@ export interface Web2McpApp {
   store: BlueprintStore;
   sessionVault: SessionVault;
   notificationHub: McpNotificationHub;
+  eventBus: StudioEventBus;
   watchdog: WatchdogScheduler;
   driftLab: DriftLabController;
   getLabState(): Record<LabSite, LabSiteState>;
@@ -83,6 +89,7 @@ export function createDefaultToolExecutor(
       sessionVault: effectiveVault,
       autoHeal: opts?.autoHeal ?? true,
       dryRun: isDryRun,
+      skipCache: opts?.skipCache,
       allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
       llmConfig: settings.llm,
       fetchOptions: {
@@ -98,6 +105,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     options.store ?? createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
   const sessionVault = options.sessionVault ?? createSessionVault(store.dataDir);
   const notificationHub = options.notificationHub ?? createMcpNotificationHub();
+  const eventBus = options.eventBus ?? createStudioEventBus();
   const discoverSiteFn = options.discoverSiteFn ?? discoverSite;
   const executeToolFn =
     options.executeToolFn ??
@@ -113,6 +121,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     executeToolFn,
     allowLocalhost: options.allowLocalhost,
     notificationHub,
+    eventBus,
     webhookAllowLocalhost: options.webhookAllowLocalhost,
     webhookFetchImpl: options.webhookFetchImpl,
   });
@@ -157,6 +166,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     driftLab,
     watchdog,
     notificationHub,
+    eventBus,
     sessionVault,
     webhookAllowLocalhost: options.webhookAllowLocalhost,
     webhookFetchImpl: options.webhookFetchImpl,
@@ -225,12 +235,14 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     store,
     sessionVault,
     notificationHub,
+    eventBus,
     watchdog,
     driftLab,
     getLabState: () => driftLab.getLabState(),
     setLabVersion: (site, version) => driftLab.setLabVersion(site, version),
     close: async () => {
       watchdog.stop();
+      eventBus.closeAll();
       await closeHeadlessBrowser();
     },
   };

@@ -22,15 +22,15 @@ One unified spec handles HTML DOM extraction (`sourceMode: 'html'`), **Direct JS
 - Identity & HTTP: `id`, `name`, `description`, `kind` (`collection` | `detail` | `search` | `structured` | `action`), `method` (`GET` | `POST`), `urlTemplate`
 - Mode, GraphQL, Action & pagination: `sourceMode?: 'html' | 'json_api'`, `fallbackToolName?: string`, `requestBodyTemplate?`, `isGraphql?: boolean`, `actionSteps?: ActionStep[]`, `jsonPagination?: JsonPaginationConfig`
 - Container / JSON root: `containerSelector`, `containerFallbackSelectors`, `containerFingerprint`, `paginationSelector`, `itemsJsonPath`, `minItems`
-- Contract: `params: ToolParam[]` (`in`: `query` | `path` | `filter` | `url` | `body` | `variable`), `fields: FieldRecipe[]`, `baselineSampleCount`, `lastVerifiedAt`
+- Contract & caching: `params: ToolParam[]` (`in`: `query` | `path` | `filter` | `url` | `body` | `variable`), `fields: FieldRecipe[]`, `cacheTtlSeconds?: number` (`0`–`3600`s, `0` disables caching), `baselineSampleCount`, `lastVerifiedAt`
 
-Citations: `src/shared/types.ts:61-116`, `src/shared/schemas.ts:72-131`
+Citations: `src/shared/types.ts:61-120`, `src/shared/schemas.ts`
 
 ## Connected to
 
 - **owns:** [field-recipe.md](field-recipe.md)
 - **owned-by:** [site-blueprint.md](site-blueprint.md)
-- **joins:** [execution-result.md](../healing/execution-result.md) (by `toolName`), [heal-event.md](../healing/heal-event.md) (by `toolName`)
+- **joins:** [execution-result.md](../healing/execution-result.md) (by `toolName`), [heal-event.md](../healing/heal-event.md) (by `toolName`), [response-cache.md](../runtime/response-cache.md) (`cacheTtlSeconds`)
 - **looks-like-but-is-not:** [captured-api-endpoint.md](captured-api-endpoint.md) — a captured endpoint is raw discovery telemetry; it becomes a `ToolSpec` only after promotion (`promoteCapturedApiToTool`).
 
 ## If you change this

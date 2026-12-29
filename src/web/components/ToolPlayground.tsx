@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Code2,
   ExternalLink,
   FileJson,
@@ -154,6 +155,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [selectedToolName, setSelectedToolName] = useState<string>('');
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
+  const [skipCache, setSkipCache] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -253,6 +255,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       }
     }
     setParamValues(defaults);
+    setSkipCache(false);
     setResult(null);
     setError(null);
     if (!codeDirty) {
@@ -324,10 +327,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     if (!site || !activeTool) return;
     setRunning(true);
     setError(null);
+    const hasCache = (activeTool.cacheTtlSeconds ?? 0) > 0;
     try {
       const res = await api.invokeTool(site.slug, activeTool.name, {
         params: typedParams,
         skipHealing,
+        ...(hasCache && skipCache ? { skipCache: true } : {}),
       });
       setResult(res);
       try {
@@ -387,11 +392,19 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     : `npx web2mcp mcp ${site.url}`;
   const openApiUrl = `${window.location.origin}/api/sites/${encodeURIComponent(site.slug)}/openapi.json`;
 
+  const activeToolHasCache = Boolean(activeTool && (activeTool.cacheTtlSeconds ?? 0) > 0);
+
   const snippetContent = (() => {
     if (!activeTool) return '';
     switch (snippetTab) {
       case 'curl':
-        return buildCurlSnippet(site.slug, activeTool, typedParams, skipHealing);
+        return buildCurlSnippet(
+          site.slug,
+          activeTool,
+          typedParams,
+          skipHealing,
+          activeToolHasCache && skipCache,
+        );
       case 'claude':
         return JSON.stringify(effectiveMcp.claudeDesktop, null, 2);
       case 'cursor':
@@ -810,6 +823,29 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               )}
 
               <div className="mt-4 space-y-3 border-t border-zinc-800 pt-4">
+                {activeToolHasCache && (
+                  <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-sky-500/25 bg-sky-500/5 p-2.5">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-sky-200">
+                        <Clock className="h-3.5 w-3.5 text-sky-400" />
+                        Bypass Cache
+                        <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                          {activeTool?.cacheTtlSeconds}s TTL
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-zinc-400">
+                        Fetch live data instead of serving a cached response.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={skipCache}
+                      onChange={(e) => setSkipCache(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-sky-500 focus:ring-sky-500/40"
+                    />
+                  </label>
+                )}
+
                 <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
@@ -998,6 +1034,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         Hybrid Fallback Used
                       </span>
                     )}
+                    {result.cached && (
+                      <span className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                        <Clock className="h-2.5 w-2.5 shrink-0" />
+                        Cached ({Math.max(0, Math.round(result.cacheAgeMs ?? 0))}ms old)
+                      </span>
+                    )}
                     {result.healEvent?.canaryPassed !== undefined && (
                       <CanaryBadge passed={result.healEvent.canaryPassed} />
                     )}
@@ -1055,6 +1097,37 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {result.pendingHealEvent && (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                        <span className="text-xs font-semibold text-amber-200">
+                          Heal Proposed — Review &amp; Approve
+                        </span>
+                        {result.pendingHealEvent.winningTier && (
+                          <TierBadge tier={result.pendingHealEvent.winningTier} short />
+                        )}
+                        {result.pendingHealEvent.canaryPassed !== undefined && (
+                          <CanaryBadge passed={result.pendingHealEvent.canaryPassed} />
+                        )}
+                      </div>
+                      {onJumpToHealLog && (
+                        <button
+                          type="button"
+                          onClick={onJumpToHealLog}
+                          className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-500"
+                        >
+                          Review Proposal <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-2 break-words text-[11px] text-amber-100/85">
+                      {result.pendingHealEvent.triggerReason}
+                    </p>
+                  </div>
+                )}
 
                 {result.healed && result.healEvent && (
                   <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-4">

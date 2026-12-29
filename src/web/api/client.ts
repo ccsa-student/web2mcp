@@ -3,6 +3,7 @@ import type {
   CodeModeExecuteResult,
   ExecutionResult,
   HealEvent,
+  HealPolicy,
   HealTier,
   HeadlessEnvironmentStatus,
   HealthCheckResult,
@@ -16,6 +17,7 @@ import type {
   PublicAppSettings,
   SessionStatus,
   SiteBlueprint,
+  StudioEvent,
   ToolSpec,
   WebhookConfig,
 } from '../../shared/types';
@@ -115,6 +117,7 @@ export interface DiscoverSitePayload {
 export interface InvokeToolPayload {
   params: Record<string, unknown>;
   skipHealing?: boolean;
+  skipCache?: boolean;
   autoHeal?: boolean;
   dryRun?: boolean;
 }
@@ -337,9 +340,18 @@ export function buildCurlSnippet(
   tool: ToolSpec,
   params: Record<string, unknown>,
   skipHealing = false,
+  skipCache = false,
 ): string {
   const origin = window.location.origin.replace(/\/+$/, '');
-  const body = JSON.stringify({ params, ...(skipHealing ? { skipHealing: true } : {}) }, null, 2);
+  const body = JSON.stringify(
+    {
+      params,
+      ...(skipHealing ? { skipHealing: true } : {}),
+      ...(skipCache ? { skipCache: true } : {}),
+    },
+    null,
+    2,
+  );
   return `curl -sS -X POST "${origin}/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(tool.name)}/invoke" \\\n  -H "Content-Type: application/json" \\\n  -d '${body.replace(/'/g, "'\\''")}'`;
 }
 
@@ -432,7 +444,7 @@ export const api = {
     patch: Partial<
       Pick<
         SiteBlueprint,
-        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode'
+        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode' | 'healPolicy'
       >
     >,
   ): Promise<SiteBlueprint> {
@@ -448,7 +460,7 @@ export const api = {
     patch: Partial<
       Pick<
         SiteBlueprint,
-        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode'
+        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode' | 'healPolicy'
       >
     >,
   ): Promise<SiteBlueprint> {
@@ -551,6 +563,7 @@ export const api = {
         body: JSON.stringify({
           params: payload.params,
           skipHealing: payload.skipHealing,
+          ...(payload.skipCache !== undefined ? { skipCache: payload.skipCache } : {}),
           autoHeal: payload.autoHeal ?? (payload.skipHealing !== undefined ? !payload.skipHealing : true),
           dryRun: payload.dryRun,
         }),
@@ -742,6 +755,29 @@ export const api = {
     return unwrapArray<HealEvent>(res, ['events', 'healEvents', 'items', 'data']);
   },
 
+  async approveHealEvent(
+    slug: string,
+    eventId: string,
+  ): Promise<{ site: SiteBlueprint; healEvent: HealEvent }> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/heals/${encodeURIComponent(eventId)}/approve`,
+      { method: 'POST' },
+    );
+    const rec = asRecord(res);
+    return {
+      site: unwrapObject<SiteBlueprint>(rec?.site ?? res, ['site', 'blueprint']),
+      healEvent: unwrapObject<HealEvent>(rec?.healEvent ?? res, ['healEvent', 'event']),
+    };
+  },
+
+  async rejectHealEvent(slug: string, eventId: string): Promise<HealEvent> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/heals/${encodeURIComponent(eventId)}/reject`,
+      { method: 'POST' },
+    );
+    return unwrapObject<HealEvent>(res, ['healEvent', 'event', 'data']);
+  },
+
   async getSettings(): Promise<PublicAppSettings> {
     const res = await requestJson<unknown>('/api/settings');
     return unwrapObject<PublicAppSettings>(res, ['settings', 'data']);
@@ -920,3 +956,111 @@ export const api = {
     };
   },
 };
+
+export function subscribeStudioEvents(onEvent: (event: StudioEvent) => void): () => void {
+  let disposed = false;
+  let retryAttempt = 0;
+  let retryTimer: number | null = null;
+  let activeController: AbortController | null = null;
+
+  const scheduleReconnect = () => {
+    if (disposed) return;
+    const delayMs = Math.min(15000, 1000 * Math.pow(2, Math.min(retryAttempt, 4)));
+    retryAttempt += 1;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      void connect();
+    }, delayMs);
+  };
+
+  const emitChunk = (rawBlock: string) => {
+    const lines = rawBlock.split(/\r?\n/);
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith(':')) continue;
+      if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).replace(/^ /, ''));
+      }
+    }
+    if (dataLines.length === 0) return;
+    const joined = dataLines.join('\n').trim();
+    if (!joined) return;
+    try {
+      const parsed = JSON.parse(joined) as unknown;
+      const rec = asRecord(parsed);
+      if (rec && typeof rec.type === 'string' && typeof rec.id === 'string') {
+        onEvent(parsed as StudioEvent);
+      }
+    } catch {
+      void 0;
+    }
+  };
+
+  const connect = async () => {
+    if (disposed) return;
+    const controller = new AbortController();
+    activeController = controller;
+    try {
+      const res = await fetch('/api/events', {
+        method: 'GET',
+        headers: buildAuthHeaders({ Accept: 'text/event-stream' }),
+        signal: controller.signal,
+      });
+      if (res.status === 401) {
+        notifyIfUnauthorized(401);
+        return;
+      }
+      if (!res.ok || !res.body) {
+        scheduleReconnect();
+        return;
+      }
+      retryAttempt = 0;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!disposed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.search(/\r?\n\r?\n/);
+        while (boundary !== -1) {
+          const match = buffer.slice(boundary).match(/^\r?\n\r?\n/);
+          const sepLen = match ? match[0].length : 2;
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + sepLen);
+          emitChunk(block);
+          boundary = buffer.search(/\r?\n\r?\n/);
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim().length > 0) {
+        emitChunk(buffer);
+      }
+      if (!disposed) {
+        scheduleReconnect();
+      }
+    } catch {
+      if (!disposed && !controller.signal.aborted) {
+        scheduleReconnect();
+      }
+    } finally {
+      if (activeController === controller) {
+        activeController = null;
+      }
+    }
+  };
+
+  void connect();
+
+  return () => {
+    disposed = true;
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+  };
+}

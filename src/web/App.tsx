@@ -8,6 +8,7 @@ import {
   getStoredApiToken,
   setStoredApiToken,
   setUnauthorizedHandler,
+  subscribeStudioEvents,
 } from './api/client';
 import { BlueprintInspector } from './components/BlueprintInspector';
 import { CommandPalette } from './components/CommandPalette';
@@ -42,6 +43,8 @@ export function App() {
   const [authRequired, setAuthRequired] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [hasToken, setHasToken] = useState(() => Boolean(getStoredApiToken()));
+  const [studioReady, setStudioReady] = useState(false);
+  const [studioRefreshNonce, setStudioRefreshNonce] = useState(0);
   const [unlockTokenInput, setUnlockTokenInput] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
@@ -61,9 +64,12 @@ export function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const loadSites = useCallback(async () => {
-    setLoadingSites(true);
-    setGlobalError(null);
+  const loadSites = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      setLoadingSites(true);
+      setGlobalError(null);
+    }
     try {
       const list = await api.listSites();
       setSites(list);
@@ -76,7 +82,7 @@ export function App() {
         setAuthRequired(true);
         setAuthModalOpen(true);
         setGlobalError(null);
-      } else {
+      } else if (!silent) {
         setGlobalError(
           err instanceof Error
             ? `${err.message} — ensure the web2mcp server is running on port 4321.`
@@ -84,7 +90,9 @@ export function App() {
         );
       }
     } finally {
-      setLoadingSites(false);
+      if (!silent) {
+        setLoadingSites(false);
+      }
     }
   }, []);
 
@@ -115,12 +123,86 @@ export function App() {
         if (cancelled) return;
       }
       await loadSites();
+      if (!cancelled) {
+        setStudioReady(true);
+      }
     };
     void boot();
     return () => {
       cancelled = true;
     };
   }, [loadSites]);
+
+  useEffect(() => {
+    if (!studioReady || authModalOpen || (authRequired && !hasToken)) {
+      return;
+    }
+    return subscribeStudioEvents((event) => {
+      if (
+        event.type === 'site_updated' ||
+        event.type === 'heal_event' ||
+        event.type === 'pending_heal' ||
+        event.type === 'watchdog_result'
+      ) {
+        void loadSites({ silent: true });
+      }
+      if (
+        event.type === 'heal_event' ||
+        event.type === 'pending_heal' ||
+        event.type === 'watchdog_result'
+      ) {
+        setStudioRefreshNonce((n) => n + 1);
+      }
+
+      if (event.type === 'pending_heal') {
+        pushToast(
+          'warning',
+          `Heal proposed: ${event.toolName ?? event.siteSlug ?? 'tool'}`,
+          event.summary,
+        );
+      } else if (event.type === 'heal_event') {
+        const status =
+          event.data && typeof event.data.status === 'string'
+            ? event.data.status
+            : undefined;
+        const tone: ToastMessage['tone'] =
+          status === 'healed'
+            ? 'success'
+            : status === 'pending'
+              ? 'warning'
+              : status === 'failed'
+                ? 'error'
+                : 'info';
+        pushToast(tone, event.toolName ? `Heal event: ${event.toolName}` : 'Heal event', event.summary);
+      } else if (event.type === 'auth_expired') {
+        pushToast(
+          'warning',
+          `Session expired: ${event.siteSlug ?? 'site'}`,
+          event.summary,
+        );
+      } else if (event.type === 'watchdog_result') {
+        const healedCount =
+          event.data && typeof event.data.healedCount === 'number'
+            ? event.data.healedCount
+            : 0;
+        const pendingCount =
+          event.data && typeof event.data.pendingCount === 'number'
+            ? event.data.pendingCount
+            : 0;
+        const failedCount =
+          event.data && typeof event.data.failedCount === 'number'
+            ? event.data.failedCount
+            : 0;
+        if (healedCount > 0 || pendingCount > 0 || failedCount > 0) {
+          pushToast(
+            pendingCount > 0 ? 'warning' : failedCount > 0 ? 'error' : 'info',
+            'Watchdog completed',
+            event.summary,
+          );
+        }
+      }
+    });
+  }, [studioReady, authModalOpen, authRequired, hasToken, loadSites, pushToast]);
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,6 +218,7 @@ export function App() {
       setStoredApiToken(trimmed);
       setHasToken(true);
       setAuthModalOpen(false);
+      setStudioReady(true);
       setUnlockTokenInput('');
       setGlobalError(null);
       setSites(list);
@@ -354,6 +437,7 @@ export function App() {
               <HealTimeline
                 sites={sites}
                 activeSite={activeSite}
+                refreshKey={studioRefreshNonce}
                 onSiteUpdated={upsertSite}
                 onToast={pushToast}
               />

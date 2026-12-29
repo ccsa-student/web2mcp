@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import type {
   ExecutionResult,
   HealEvent,
+  HealPolicy,
   HealTier,
   LlmProviderConfig,
   RevisionSource,
@@ -30,7 +31,9 @@ import {
   extractToolData,
   validateExtraction,
 } from './contractValidator.js';
+import { compactHealSamples } from './healOrchestrator.js';
 import { deepClone } from './jsonPathMapper.js';
+import type { ToolResponseCache } from './responseCache.js';
 import { hasActiveSearchFilter } from './toolUrlBuilder.js';
 
 export interface ExecuteActionToolArgs {
@@ -41,6 +44,8 @@ export interface ExecuteActionToolArgs {
   allowLocalhost: boolean;
   timeoutMs: number;
   autoHeal: boolean;
+  healPolicy?: HealPolicy;
+  responseCache?: ToolResponseCache;
   persistStore?: BlueprintStore;
   fetchOptions?: Partial<FetchOptions>;
   llmConfig?: LlmProviderConfig;
@@ -58,8 +63,11 @@ export interface ExecuteActionToolArgs {
     llmConfig?: LlmProviderConfig;
     llmFetchImpl?: typeof fetch;
     isFilteredSearch?: boolean;
+    beforeData?: unknown;
+    healPolicy?: HealPolicy;
   }) => Promise<{
     healed: boolean;
+    pending?: boolean;
     updatedBlueprint?: SiteBlueprint;
     updatedTool?: ToolSpec;
     healEvent: HealEvent;
@@ -231,9 +239,9 @@ export async function executeActionTool(
     });
   }
 
-  if (actionRes.healedSteps.length > 0) {
-    activeTool.actionSteps = actionRes.updatedSteps;
-    activeTool.lastVerifiedAt = now;
+  if (actionRes.healedSteps.length > 0 && args.healPolicy !== 'off') {
+    const proposedStepTool = deepClone(activeTool);
+    proposedStepTool.actionSteps = actionRes.updatedSteps;
     const stepDiffs: SelectorDiff[] = actionRes.healedSteps.map((hs) => ({
       toolName: tool.name,
       fieldName: `step[${hs.stepIndex}]`,
@@ -245,6 +253,75 @@ export async function executeActionTool(
     const winningTier: HealTier = allFallback ? 1 : 2;
     const revisionSource: RevisionSource = winningTier === 1 ? 'heal_tier1' : 'heal_tier2';
     const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
+    const afterSamples = compactHealSamples(initialExtraction?.data);
+
+    if (args.healPolicy === 'propose') {
+      const pendingStepEvent: HealEvent = {
+        id: eventId,
+        siteId: blueprint.id,
+        toolName: tool.name,
+        timestamp: now,
+        status: 'pending',
+        winningTier,
+        confidence: allFallback ? 0.92 : 0.85,
+        fromVersion: blueprint.version,
+        triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
+        diffs: stepDiffs,
+        attempts: [
+          {
+            tier: winningTier,
+            strategyName: allFallback ? 'action_fallback_selector' : 'action_semantic_recovery',
+            succeeded: true,
+            confidence: allFallback ? 0.92 : 0.85,
+            durationMs: Date.now() - startedAt,
+            reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
+            diffs: stepDiffs,
+          },
+        ],
+        canaryPassed: true,
+        canaryNotes: [
+          `Action workflow completed and proposed repair for ${actionRes.healedSteps.length} step(s)`,
+        ],
+        beforeSamples: [],
+        afterSamples,
+        proposedTool: proposedStepTool,
+        durationMs: Date.now() - startedAt,
+      };
+      if (persistStore) {
+        await persistStore.appendHealEvent(pendingStepEvent);
+      }
+      return {
+        ok: false,
+        siteId: blueprint.id,
+        toolName: tool.name,
+        url: actionRes.url,
+        sourceMode: tool.sourceMode ?? 'html',
+        statusCode: actionRes.statusCode,
+        blueprintVersion: blueprint.version,
+        data: initialExtraction?.data ?? null,
+        itemCount: initialExtraction?.rawItemCount ?? 0,
+        pagesFetched: 1,
+        ...(actionRes.capturedApis.length > 0 ? { capturedApis: actionRes.capturedApis } : {}),
+        healed: false,
+        healEvent: pendingStepEvent,
+        pendingHealEvent: pendingStepEvent,
+        validation: {
+          valid: false,
+          failureKind: 'empty_collection',
+          itemCount: initialExtraction?.rawItemCount ?? 0,
+          requiredCoverage: 0,
+          typeAccuracy: 0,
+          issues: [pendingStepEvent.triggerReason],
+        },
+        error: 'Drift detected — heal proposal queued for approval',
+        errorKind: 'dom_drift',
+        durationMs: Date.now() - startedAt,
+        executedAt: now,
+      };
+    }
+
+    activeTool = proposedStepTool;
+    activeTool.lastVerifiedAt = now;
     let fromVersion = blueprint.version;
     let toVersion = blueprint.version + 1;
 
@@ -266,6 +343,8 @@ export async function executeActionTool(
         toVersion = atomicRes.toVersion;
       }
     }
+
+    args.responseCache?.invalidateSite(blueprint.id);
 
     stepHealEvent = {
       id: eventId,
@@ -292,6 +371,8 @@ export async function executeActionTool(
       ],
       canaryPassed: true,
       canaryNotes: [`Action workflow completed and repaired ${actionRes.healedSteps.length} step(s)`],
+      beforeSamples: [],
+      afterSamples,
       durationMs: Date.now() - startedAt,
     };
 
@@ -388,8 +469,34 @@ export async function executeActionTool(
       llmConfig: args.llmConfig,
       llmFetchImpl: args.llmFetchImpl,
       isFilteredSearch: allowEmptySearch,
+      beforeData: extraction.data,
+      healPolicy: args.healPolicy,
     });
+    if (htmlHeal.pending) {
+      return {
+        ok: false,
+        siteId: blueprint.id,
+        toolName: tool.name,
+        url: actionRes.url,
+        sourceMode: activeTool.sourceMode ?? 'html',
+        statusCode: actionRes.statusCode,
+        blueprintVersion: activeBlueprint.version,
+        data: extraction.data,
+        itemCount: extraction.rawItemCount,
+        pagesFetched: 1,
+        ...(actionRes.capturedApis.length > 0 ? { capturedApis: actionRes.capturedApis } : {}),
+        healed: false,
+        healEvent: htmlHeal.healEvent,
+        pendingHealEvent: htmlHeal.healEvent,
+        validation,
+        error: 'Drift detected — heal proposal queued for approval',
+        errorKind: 'dom_drift',
+        durationMs: Date.now() - startedAt,
+        executedAt: now,
+      };
+    }
     if (htmlHeal.healed && htmlHeal.updatedTool && htmlHeal.updatedBlueprint) {
+      args.responseCache?.invalidateSite(blueprint.id);
       const healedExtraction = extractToolData(
         actionRes.html,
         htmlHeal.updatedTool,

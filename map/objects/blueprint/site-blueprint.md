@@ -20,11 +20,11 @@ Separating site-level identity (`id`, `slug`, `origin`, `headers`, `useHeadless`
 ## Shape
 
 - Identity & routing: `id`, `slug`, `name`, `url`, `origin`, `status` (`SiteStatus`), `version` (monotonic integer)
-- Execution flags: `allowLocalhost`, `useHeadless`, `renderedWithHeadless`, `requiresAuth`, `mcpCodeMode`, `headers` (scoped strictly to `origin`)
+- Execution flags: `allowLocalhost`, `useHeadless`, `renderedWithHeadless`, `requiresAuth`, `mcpCodeMode`, `healPolicy?: 'auto' | 'propose' | 'off'` (defaults to `'auto'`), `headers` (scoped strictly to `origin`)
 - Owned collections: `tools: ToolSpec[]`, `capturedApis?: CapturedApiEndpoint[]`, `structuredData?: StructuredDataSummary`
 - Timestamps: `createdAt`, `updatedAt`, `lastCheckedAt`, `lastHealedAt`, `lastError`
 
-Citations: `src/shared/types.ts:163-186`, `src/shared/schemas.ts:178-201`
+Citations: `src/shared/types.ts:3`, `src/shared/types.ts:163-189`, `src/shared/schemas.ts`
 
 ## Connected to
 

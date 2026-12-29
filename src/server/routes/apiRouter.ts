@@ -11,6 +11,7 @@ import type {
 } from '../../shared/types.js';
 import {
   codeModeExecuteRequestSchema,
+  healPolicySchema,
   labSiteSchema,
   labVersionSchema,
   pickerSelectorPreviewRequestSchema,
@@ -28,6 +29,7 @@ import {
   previewPickerSelector,
 } from '../discovery/visualPicker.js';
 import { buildPortableExportBundle } from '../export/portableExporter.js';
+import { toolResponseCache } from '../healing/responseCache.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
 import {
   executeCodeModeScript,
@@ -44,6 +46,7 @@ import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
 import { sendDriftWebhook } from '../watchdog/webhookNotifier.js';
+import type { StudioEventBus } from './eventBus.js';
 
 export type DiscoverSiteFn = (options: DiscoverSiteOptions) => Promise<SiteBlueprint>;
 
@@ -54,6 +57,7 @@ export interface ApiRouterDeps {
   driftLab: DriftLabController;
   watchdog: WatchdogScheduler;
   notificationHub?: McpNotificationHub;
+  eventBus?: StudioEventBus;
   sessionVault?: SessionVault;
   webhookAllowLocalhost?: boolean;
   webhookFetchImpl?: typeof fetch;
@@ -84,6 +88,7 @@ const patchSiteSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   requiresAuth: z.boolean().optional(),
   mcpCodeMode: z.boolean().optional(),
+  healPolicy: healPolicySchema.optional(),
   status: z.enum(['healthy', 'healed', 'degraded', 'broken', 'discovering']).optional(),
 });
 
@@ -91,6 +96,7 @@ const invokeBodySchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
   autoHeal: z.boolean().optional(),
   skipHealing: z.boolean().optional(),
+  skipCache: z.boolean().optional(),
   dryRun: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
 });
@@ -221,12 +227,24 @@ async function handleToolInvocation(
   let params: Record<string, unknown> = {};
   let autoHeal = true;
   let dryRun = false;
+  let skipCache = false;
   let allowLocalhostOverride: boolean | undefined;
 
   if (options.fromV1Alias) {
-    params = (
-      req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
-    ) as Record<string, unknown>;
+    const rawBody =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const toolHasSkipCacheParam = tool.params.some((p) => p.name === 'skipCache');
+    const querySkipCache = req.query.skipCache === 'true' || req.query.skipCache === '1';
+    if (!toolHasSkipCacheParam && typeof rawBody.skipCache === 'boolean') {
+      skipCache = rawBody.skipCache;
+      const { skipCache: _ignoredSkipCache, ...restParams } = rawBody;
+      params = restParams;
+    } else {
+      params = rawBody;
+      skipCache = querySkipCache;
+    }
   } else {
     const parsed = invokeBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -235,6 +253,7 @@ async function handleToolInvocation(
     }
     params = parsed.data.params ?? {};
     dryRun = parsed.data.dryRun === true;
+    skipCache = parsed.data.skipCache === true;
     if (parsed.data.skipHealing === true) {
       autoHeal = false;
     } else if (parsed.data.autoHeal !== undefined) {
@@ -253,11 +272,62 @@ async function handleToolInvocation(
     const result: ExecutionResult = await deps.executeToolFn(site, tool.name, params, {
       autoHeal,
       dryRun,
+      skipCache,
       allowLocalhost: effectiveAllowLocalhost,
     });
 
     if (result.healed) {
       await deps.notificationHub?.notifySiteUpdated(site.slug);
+      deps.eventBus?.emit({
+        id: crypto.randomUUID(),
+        type: 'heal_event',
+        siteSlug: site.slug,
+        siteId: site.id,
+        toolName: tool.name,
+        timestamp: result.healEvent?.timestamp ?? result.executedAt,
+        summary: `Auto-healed "${tool.name}" on ${site.name}${result.healEvent?.toVersion ? ` to v${result.healEvent.toVersion}` : ''}`,
+        data: {
+          status: result.healEvent?.status ?? 'healed',
+          ...(result.healEvent
+            ? {
+                healEventId: result.healEvent.id,
+                winningTier: result.healEvent.winningTier,
+                fromVersion: result.healEvent.fromVersion,
+                toVersion: result.healEvent.toVersion,
+              }
+            : {}),
+        },
+      });
+    }
+
+    if (result.pendingHealEvent) {
+      deps.eventBus?.emit({
+        id: crypto.randomUUID(),
+        type: 'pending_heal',
+        siteSlug: site.slug,
+        siteId: site.id,
+        toolName: tool.name,
+        timestamp: result.pendingHealEvent.timestamp,
+        summary: `Heal proposal queued for "${tool.name}" on ${site.name}`,
+        data: {
+          status: result.pendingHealEvent.status,
+          healEventId: result.pendingHealEvent.id,
+          fromVersion: result.pendingHealEvent.fromVersion,
+        },
+      });
+    }
+
+    if (result.errorKind === 'auth_expired') {
+      deps.eventBus?.emit({
+        id: crypto.randomUUID(),
+        type: 'auth_expired',
+        siteSlug: site.slug,
+        siteId: site.id,
+        toolName: tool.name,
+        timestamp: result.executedAt,
+        summary: result.error ?? `Session expired for ${site.name}`,
+        data: { errorKind: 'auth_expired' },
+      });
     }
 
     const statusCode = result.ok
@@ -288,6 +358,14 @@ async function handleToolInvocation(
 export function createApiRouter(deps: ApiRouterDeps): Router {
   const router = Router();
 
+  router.get('/events', (req: Request, res: Response) => {
+    if (!deps.eventBus) {
+      res.status(503).json({ error: 'Event stream is not configured.' });
+      return;
+    }
+    deps.eventBus.attachSseHandler(req, res);
+  });
+
   router.get('/sites', asyncHandler(async (_req: Request, res: Response) => {
     const sites = await deps.store.listSites();
     res.json({ sites });
@@ -308,6 +386,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       reason: 'Manual blueprint creation',
       source: 'manual',
     });
+    toolResponseCache.invalidateSite(saved.id);
     await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.status(201).json({ site: saved });
   }));
@@ -346,7 +425,17 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         reason: `Initial discovery from ${parsed.data.url}`,
         source: 'discovery',
       });
+      toolResponseCache.invalidateSite(saved.id);
       await deps.notificationHub?.notifySiteUpdated(saved.slug);
+      deps.eventBus?.emit({
+        id: crypto.randomUUID(),
+        type: 'site_updated',
+        siteSlug: saved.slug,
+        siteId: saved.id,
+        timestamp: saved.updatedAt,
+        summary: `Discovered "${saved.name}" with ${saved.tools.length} tool(s)`,
+        data: { version: saved.version, toolCount: saved.tools.length, source: 'discovery' },
+      });
       res.status(201).json({ site: saved });
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
@@ -389,15 +478,20 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       reason: 'Site metadata updated',
       source: 'manual',
     });
+    toolResponseCache.invalidateSite(saved.id);
     await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.json({ site: saved });
   }));
 
   router.delete('/sites/:slug', asyncHandler(async (req: Request, res: Response) => {
+    const existing = await deps.store.getSite(req.params.slug);
     const deleted = await deps.store.deleteSite(req.params.slug);
     if (!deleted) {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
       return;
+    }
+    if (existing) {
+      toolResponseCache.invalidateSite(existing.id);
     }
     res.json({ ok: true, deleted: req.params.slug });
   }));
@@ -448,6 +542,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         (existingIdx >= 0 ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`),
       source: 'manual',
     });
+    toolResponseCache.invalidateSite(saved.id);
     await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.status(existingIdx >= 0 ? 200 : 201).json({ site: saved, tool });
   }));
@@ -519,6 +614,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         reason: `Promoted captured JSON API "${apiUrl}" to tool "${tool.name}"`,
         source: 'manual',
       });
+      toolResponseCache.invalidateSite(saved.id);
       await deps.notificationHub?.notifySiteUpdated(saved.slug);
       res.status(201).json({ site: saved, tool, promotedApi: updatedApi });
     } catch (err) {
@@ -564,6 +660,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       reason: `Deleted tool "${toolName}"`,
       source: 'manual',
     });
+    toolResponseCache.invalidateSite(saved.id);
     await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.json({ ok: true, deleted: toolName, site: saved });
   }));
@@ -632,8 +729,97 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(404).json({ error: `Revision v${version} not found for "${site.slug}".` });
       return;
     }
+    toolResponseCache.invalidateSite(result.blueprint.id);
     await deps.notificationHub?.notifySiteUpdated(result.blueprint.slug);
+    deps.eventBus?.emit({
+      id: crypto.randomUUID(),
+      type: 'site_updated',
+      siteSlug: result.blueprint.slug,
+      siteId: result.blueprint.id,
+      timestamp: result.blueprint.updatedAt,
+      summary: `Rolled back "${result.blueprint.name}" to v${version} (now v${result.blueprint.version})`,
+      data: { version: result.blueprint.version, rolledBackFromVersion: version, source: 'rollback' },
+    });
     res.json({ site: result.blueprint, revision: result.revision });
+  }));
+
+  router.post('/sites/:slug/heals/:eventId/approve', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    try {
+      const { site: updatedSite, healEvent } = await deps.store.approvePendingHeal(
+        site.id,
+        req.params.eventId,
+      );
+      toolResponseCache.invalidateSite(updatedSite.id);
+      await deps.notificationHub?.notifySiteUpdated(updatedSite.slug);
+      deps.eventBus?.emit({
+        id: crypto.randomUUID(),
+        type: 'heal_event',
+        siteSlug: updatedSite.slug,
+        siteId: updatedSite.id,
+        toolName: healEvent.toolName,
+        timestamp: healEvent.resolvedAt ?? new Date().toISOString(),
+        summary: `Approved heal proposal for "${healEvent.toolName}" on ${updatedSite.name}${healEvent.toVersion ? ` (v${healEvent.toVersion})` : ''}`,
+        data: {
+          status: healEvent.status,
+          healEventId: healEvent.id,
+          fromVersion: healEvent.fromVersion,
+          toVersion: healEvent.toVersion,
+          winningTier: healEvent.winningTier,
+        },
+      });
+      res.status(200).json({ site: updatedSite, healEvent });
+    } catch (err) {
+      const statusCode =
+        err && typeof err === 'object' && 'statusCode' in err
+          ? (err as { statusCode?: number }).statusCode
+          : undefined;
+      if (statusCode === 404 || statusCode === 409) {
+        res.status(statusCode).json({ error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      throw err;
+    }
+  }));
+
+  router.post('/sites/:slug/heals/:eventId/reject', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    try {
+      const healEvent = await deps.store.rejectPendingHeal(site.id, req.params.eventId);
+      deps.eventBus?.emit({
+        id: crypto.randomUUID(),
+        type: 'heal_event',
+        siteSlug: site.slug,
+        siteId: site.id,
+        toolName: healEvent.toolName,
+        timestamp: healEvent.resolvedAt ?? new Date().toISOString(),
+        summary: `Rejected heal proposal for "${healEvent.toolName}" on ${site.name}`,
+        data: {
+          status: healEvent.status,
+          healEventId: healEvent.id,
+          fromVersion: healEvent.fromVersion,
+        },
+      });
+      res.status(200).json({ healEvent });
+    } catch (err) {
+      const statusCode =
+        err && typeof err === 'object' && 'statusCode' in err
+          ? (err as { statusCode?: number }).statusCode
+          : undefined;
+      if (statusCode === 404 || statusCode === 409) {
+        res.status(statusCode).json({ error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      throw err;
+    }
   }));
 
   router.get('/sites/:slug/session', asyncHandler(async (req: Request, res: Response) => {
@@ -682,6 +868,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       })),
     };
     const status = await deps.sessionVault.saveSession(site.id, storageState);
+    toolResponseCache.invalidateSite(site.id);
     res.json(status);
   }));
 
@@ -696,6 +883,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const deleted = await deps.sessionVault.deleteSession(site.id);
+    toolResponseCache.invalidateSite(site.id);
     res.json({ ok: true, deleted });
   }));
 
@@ -897,7 +1085,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
 
     const validStatus: HealEvent['status'] | undefined =
-      outcome === 'healed' || outcome === 'failed' || outcome === 'transient_error'
+      outcome === 'healed' ||
+      outcome === 'failed' ||
+      outcome === 'transient_error' ||
+      outcome === 'rolled_back' ||
+      outcome === 'pending' ||
+      outcome === 'rejected'
         ? outcome
         : undefined;
 

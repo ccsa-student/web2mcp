@@ -21,10 +21,10 @@ Every caller needs both the extracted `data` and machine-readable trust signals 
 
 - Identity & payload: `ok`, `siteId`, `toolName`, `url`, `blueprintVersion`, `data`, `itemCount`, `durationMs`, `executedAt`
 - Mode & provenance: `sourceMode?: 'html' | 'json_api'`, `fallbackUsed?: boolean`, `fallbackFromTool?: string`, `pagesFetched?: number`, `statusCode?: number`, `capturedApis?: CapturedApiEndpoint[]`
-- Healing & validation: `healed: boolean`, `healEvent?: HealEvent`, `validation: ValidationResult` (`valid`, `failureKind`, `requiredCoverage`, `typeAccuracy`, `issues`)
+- Healing, caching & validation: `healed: boolean`, `healEvent?: HealEvent`, `pendingHealEvent?: HealEvent`, `cached?: boolean`, `cacheAgeMs?: number`, `validation: ValidationResult` (`valid`, `failureKind`, `requiredCoverage`, `typeAccuracy`, `issues`)
 - Failure classification: `error?: string`, `errorKind?: 'transient_http' | 'dom_drift' | 'validation_failed' | 'invalid_input' | 'not_found' | 'auth_expired'`
 
-Citations: `src/shared/types.ts:265-294`, `src/server/healing/healingEngine.ts:135`, `src/server/healing/authGuard.ts:115`
+Citations: `src/shared/types.ts:286-314`, `src/server/healing/healingEngine.ts:147`, `src/server/healing/authGuard.ts:115`
 
 ## Connected to
 

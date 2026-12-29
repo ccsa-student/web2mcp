@@ -8,6 +8,8 @@ export const siteStatusSchema = z.enum([
   'discovering',
 ]);
 
+export const healPolicySchema = z.enum(['auto', 'propose', 'off']);
+
 export const valueTypeSchema = z.enum([
   'text',
   'price',
@@ -126,6 +128,7 @@ export const toolSpecSchema = z.object({
   minItems: z.number().int().nonnegative().optional(),
   params: z.array(toolParamSchema),
   fields: z.array(fieldRecipeSchema),
+  cacheTtlSeconds: z.number().int().min(0).max(3600).optional(),
   baselineSampleCount: z.number().int().nonnegative().optional(),
   lastVerifiedAt: z.string().optional(),
 });
@@ -189,6 +192,7 @@ export const siteBlueprintSchema = z.object({
   renderedWithHeadless: z.boolean().optional(),
   requiresAuth: z.boolean().optional(),
   mcpCodeMode: z.boolean().optional(),
+  healPolicy: healPolicySchema.optional(),
   capturedApis: z.array(capturedApiEndpointSchema).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   tools: z.array(toolSpecSchema),
@@ -259,12 +263,21 @@ export const healAttemptSchema = z.object({
   validationSummary: validationResultSchema.optional(),
 });
 
+export const healEventStatusSchema = z.enum([
+  'healed',
+  'failed',
+  'transient_error',
+  'rolled_back',
+  'pending',
+  'rejected',
+]);
+
 export const healEventSchema = z.object({
   id: z.string().min(1),
   siteId: z.string().min(1),
   toolName: z.string().min(1),
   timestamp: z.string(),
-  status: z.enum(['healed', 'failed', 'transient_error']),
+  status: healEventStatusSchema,
   winningTier: healTierSchema.optional(),
   confidence: z.number().min(0).max(1),
   fromVersion: z.number().int().positive(),
@@ -275,6 +288,10 @@ export const healEventSchema = z.object({
   validationSummary: validationResultSchema.optional(),
   canaryPassed: z.boolean().optional(),
   canaryNotes: z.array(z.string()).optional(),
+  beforeSamples: z.array(z.record(z.string(), z.unknown())).optional(),
+  afterSamples: z.array(z.record(z.string(), z.unknown())).optional(),
+  proposedTool: toolSpecSchema.optional(),
+  resolvedAt: z.string().optional(),
   durationMs: z.number().nonnegative(),
 });
 
@@ -357,6 +374,7 @@ export const executeToolRequestSchema = z.object({
   params: z.record(z.string(), z.unknown()).default({}),
   autoHeal: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
+  skipCache: z.boolean().optional(),
 });
 
 export const rollbackRevisionRequestSchema = z.object({
@@ -452,4 +470,23 @@ export const codeModeExecuteResultSchema = z.object({
   toolCalls: z.array(codeModeToolCallSummarySchema),
   durationMs: z.number().nonnegative(),
   error: z.string().optional(),
+});
+
+export const studioEventTypeSchema = z.enum([
+  'site_updated',
+  'heal_event',
+  'pending_heal',
+  'watchdog_result',
+  'auth_expired',
+]);
+
+export const studioEventSchema = z.object({
+  id: z.string().min(1),
+  type: studioEventTypeSchema,
+  siteSlug: z.string().optional(),
+  siteId: z.string().optional(),
+  toolName: z.string().optional(),
+  timestamp: z.string(),
+  summary: z.string(),
+  data: z.record(z.string(), z.unknown()).optional(),
 });

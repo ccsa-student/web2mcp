@@ -1,5 +1,6 @@
 import type {
   ExecutionResult,
+  HealPolicy,
   LlmProviderConfig,
   SiteBlueprint,
   ToolSpec,
@@ -29,6 +30,7 @@ import {
   validateExtraction,
 } from './contractValidator.js';
 import { runJsonPagination } from './paginationRunner.js';
+import type { ToolResponseCache } from './responseCache.js';
 import {
   buildJsonRequestHeaders,
   buildToolRequestBody,
@@ -60,6 +62,8 @@ export interface ExecuteJsonApiToolArgs {
   defaultTimeoutMs: number;
   defaultMaxRetries: number;
   autoHeal: boolean;
+  healPolicy?: HealPolicy;
+  responseCache?: ToolResponseCache;
   persistStore?: BlueprintStore;
   fetchOptions?: Partial<FetchOptions>;
   llmConfig?: LlmProviderConfig;
@@ -88,8 +92,11 @@ export interface ExecuteJsonApiToolArgs {
     llmConfig?: LlmProviderConfig;
     llmFetchImpl?: typeof fetch;
     isFilteredSearch?: boolean;
+    beforeData?: unknown;
+    healPolicy?: HealPolicy;
   }) => Promise<{
     healed: boolean;
+    pending?: boolean;
     updatedBlueprint?: SiteBlueprint;
     updatedTool?: ToolSpec;
     healEvent: ExecutionResult['healEvent'];
@@ -230,7 +237,38 @@ export async function executeJsonApiTool(
         llmConfig: args.llmConfig,
         llmFetchImpl: args.llmFetchImpl,
         isFilteredSearch: allowEmptySearch,
+        beforeData: null,
+        healPolicy: args.healPolicy,
       });
+
+      if (healOutcome.pending) {
+        return {
+          ok: false,
+          siteId: blueprint.id,
+          toolName: tool.name,
+          url: fetched.url,
+          sourceMode: 'json_api',
+          statusCode: fetched.statusCode,
+          blueprintVersion: blueprint.version,
+          data: null,
+          itemCount: 0,
+          healed: false,
+          healEvent: healOutcome.healEvent,
+          pendingHealEvent: healOutcome.healEvent,
+          validation: {
+            valid: false,
+            failureKind: 'empty_collection',
+            itemCount: 0,
+            requiredCoverage: 0,
+            typeAccuracy: 0,
+            issues: [triggerReason],
+          },
+          error: 'Drift detected — heal proposal queued for approval',
+          errorKind: 'dom_drift',
+          durationMs: Date.now() - startedAt,
+          executedAt: now,
+        };
+      }
 
       if (
         healOutcome.healed &&
@@ -238,6 +276,7 @@ export async function executeJsonApiTool(
         healOutcome.updatedBlueprint &&
         healOutcome.rediscoveredPayload !== undefined
       ) {
+        args.responseCache?.invalidateSite(blueprint.id);
         const healedUrl = healOutcome.rediscoveredUrl ?? healOutcome.updatedTool.urlTemplate;
         const healedExtraction = extractJsonToolData(
           healOutcome.rediscoveredPayload,
@@ -525,9 +564,35 @@ export async function executeJsonApiTool(
     llmConfig: args.llmConfig,
     llmFetchImpl: args.llmFetchImpl,
     isFilteredSearch: allowEmptySearch,
+    beforeData: extraction.data,
+    healPolicy: args.healPolicy,
   });
 
+  if (healOutcome.pending) {
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName: tool.name,
+      url: fetched.url,
+      sourceMode: 'json_api',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: extraction.data,
+      itemCount: extraction.rawItemCount,
+      pagesFetched: 1,
+      healed: false,
+      healEvent: healOutcome.healEvent,
+      pendingHealEvent: healOutcome.healEvent,
+      validation,
+      error: 'Drift detected — heal proposal queued for approval',
+      errorKind: 'dom_drift',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+
   if (healOutcome.healed && healOutcome.updatedTool && healOutcome.updatedBlueprint) {
+    args.responseCache?.invalidateSite(blueprint.id);
     const healedExtraction = extractJsonToolData(
       jsonPayload,
       healOutcome.updatedTool,
