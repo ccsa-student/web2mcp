@@ -10,6 +10,10 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
+import {
+  executeCodeModeScript,
+  generateCodeModeSdkTypes,
+} from './codeModeSandbox.js';
 
 export type McpToolExecutor = (
   site: SiteBlueprint,
@@ -22,6 +26,7 @@ export interface McpServerFactoryOptions {
   store: BlueprintStore;
   executeToolFn: McpToolExecutor;
   allowLocalhost?: boolean;
+  codeMode?: boolean;
 }
 
 export interface McpClientConfigs {
@@ -87,25 +92,27 @@ export function buildMcpClientConfigs(
   slug: string,
   baseUrl = 'http://127.0.0.1:4321',
   dataDir?: string,
-  options?: { authEnabled?: boolean; siteUrl?: string },
+  options?: { authEnabled?: boolean; siteUrl?: string; codeMode?: boolean },
 ): McpClientConfigs {
   const cleanBase = baseUrl.replace(/\/+$/, '');
-  const streamableHttpUrl = `${cleanBase}/mcp/${encodeURIComponent(slug)}`;
+  const codeModeEnabled = Boolean(options?.codeMode);
+  const streamableHttpUrl = `${cleanBase}/mcp/${encodeURIComponent(slug)}${codeModeEnabled ? '?mode=code' : ''}`;
   const serverKey = `web2mcp-${slug}`;
 
   const projectRoot = resolveProjectRoot();
   const distCliPath = path.join(projectRoot, 'dist', 'cli', 'index.js');
   const srcCliPath = path.join(projectRoot, 'src', 'cli', 'index.ts');
   const resolvedDataDir = dataDir ? path.resolve(dataDir) : path.join(projectRoot, 'data');
+  const codeModeArgs = codeModeEnabled ? ['--code-mode'] : [];
 
   const stdioCommand = fs.existsSync(distCliPath)
     ? {
         command: 'node',
-        args: [distCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir],
+        args: [distCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir, ...codeModeArgs],
       }
     : {
         command: 'npx',
-        args: ['tsx', srcCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir],
+        args: ['tsx', srcCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir, ...codeModeArgs],
       };
 
   const authHeaders = options?.authEnabled
@@ -119,7 +126,7 @@ export function buildMcpClientConfigs(
   const instantCommand = options?.siteUrl
     ? {
         command: 'npx',
-        args: ['web2mcp', 'mcp', options.siteUrl],
+        args: ['web2mcp', 'mcp', options.siteUrl, ...codeModeArgs],
       }
     : undefined;
 
@@ -300,6 +307,7 @@ export function createMcpNotificationHub(): McpNotificationHub {
         `site://${slug}/spec`,
         `site://${slug}/health`,
         `site://${slug}/heal-log`,
+        `site://${slug}/sdk.d.ts`,
       ];
       const targets = Array.from(set);
       const tasks: Array<Promise<void>> = [];
@@ -332,6 +340,123 @@ export function createMcpNotificationHub(): McpNotificationHub {
   };
 }
 
+function registerCodeModeTools(
+  server: McpServer,
+  blueprint: SiteBlueprint,
+  options: McpServerFactoryOptions,
+): void {
+  server.registerTool(
+    'describe_tools',
+    {
+      description: `Describe available self-healing tools and TypeScript SDK declarations for ${blueprint.slug}.`,
+      inputSchema: {},
+    },
+    async () => {
+      const latest = (await options.store.getSite(blueprint.slug)) ?? blueprint;
+      const payload = {
+        ok: true,
+        site: {
+          id: latest.id,
+          slug: latest.slug,
+          name: latest.name,
+          url: latest.url,
+          description: latest.description,
+          version: latest.version,
+          status: latest.status,
+        },
+        tools: latest.tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          kind: t.kind,
+          method: t.method,
+          ...(t.sourceMode ? { sourceMode: t.sourceMode } : {}),
+          params: t.params,
+          fields: t.fields.map((f) => ({
+            name: f.name,
+            description: f.description,
+            valueType: f.valueType,
+            required: f.required,
+            ...(f.multiple ? { multiple: f.multiple } : {}),
+          })),
+        })),
+        sdkTypes: generateCodeModeSdkTypes(latest),
+      };
+      return {
+        isError: false,
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(payload, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    'execute_code',
+    {
+      description: `Execute a sandboxed async JavaScript snippet against the "${blueprint.slug}" site SDK (use describe_tools first to inspect available site.<toolName> methods).`,
+      inputSchema: {
+        code: z
+          .string()
+          .min(1)
+          .max(32000)
+          .describe('Async JavaScript function body using `await site.<toolName>(params)` and returning a JSON-serializable result.'),
+        timeoutMs: z
+          .number()
+          .int()
+          .min(100)
+          .max(15000)
+          .optional()
+          .describe('Execution timeout in milliseconds (100-15000, default 5000).'),
+      },
+    },
+    async (rawArgs: { code: string; timeoutMs?: number }) => {
+      const latestSite = await options.store.getSite(blueprint.slug);
+      if (!latestSite) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  error: `Site "${blueprint.slug}" no longer exists in store.`,
+                  logs: [],
+                  toolCalls: [],
+                  durationMs: 0,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
+      const result = await executeCodeModeScript({
+        blueprint: latestSite,
+        code: rawArgs.code,
+        executeToolFn: options.executeToolFn,
+        timeoutMs: rawArgs.timeoutMs,
+        allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
+      });
+
+      return {
+        isError: !result.ok,
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    },
+  );
+}
+
 export function createSiteMcpServer(
   blueprint: SiteBlueprint,
   options: McpServerFactoryOptions,
@@ -351,8 +476,13 @@ export function createSiteMcpServer(
     },
   );
 
-  for (const tool of blueprint.tools) {
-    registerBlueprintTool(server, blueprint.slug, tool, options);
+  const effectiveCodeMode = options.codeMode ?? Boolean(blueprint.mcpCodeMode);
+  if (effectiveCodeMode) {
+    registerCodeModeTools(server, blueprint, options);
+  } else {
+    for (const tool of blueprint.tools) {
+      registerBlueprintTool(server, blueprint.slug, tool, options);
+    }
   }
 
   server.registerResource(
@@ -434,5 +564,29 @@ export function createSiteMcpServer(
     },
   );
 
+  server.registerResource(
+    'sdk',
+    `site://${blueprint.slug}/sdk.d.ts`,
+    {
+      title: `${blueprint.name} Code Mode SDK Types`,
+      description: `TypeScript SDK declarations for Code Mode scripting against ${blueprint.slug}.`,
+      mimeType: 'text/plain',
+    },
+    async (uri) => {
+      const latest = (await options.store.getSite(blueprint.slug)) ?? blueprint;
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'text/plain',
+            text: generateCodeModeSdkTypes(latest),
+          },
+        ],
+      };
+    },
+  );
+
   return server;
 }
+
+export const createBlueprintMcpServer = createSiteMcpServer;

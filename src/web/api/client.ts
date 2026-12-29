@@ -1,5 +1,6 @@
 import type {
   BlueprintRevision,
+  CodeModeExecuteResult,
   ExecutionResult,
   HealEvent,
   HealTier,
@@ -116,6 +117,11 @@ export interface InvokeToolPayload {
   skipHealing?: boolean;
   autoHeal?: boolean;
   dryRun?: boolean;
+}
+
+export interface CodeModeExecutePayload {
+  code: string;
+  timeoutMs?: number;
 }
 
 export interface McpConfigResponse {
@@ -287,12 +293,15 @@ export function buildDefaultMcpConfigs(
   slug: string,
   baseUrl = window.location.origin,
   siteUrl?: string,
+  mode?: 'code' | 'standard',
 ): McpConfigResponse {
   const cleanBase = baseUrl.replace(/\/+$/, '');
-  const streamableHttpUrl = `${cleanBase}/mcp/${slug}`;
-  const stdioCommand = `web2mcp serve-mcp ${slug}`;
+  const codeFlag = mode === 'code';
+  const streamableHttpUrl = `${cleanBase}/mcp/${slug}${codeFlag ? '?mode=code' : ''}`;
+  const stdioArgs = codeFlag ? ['serve-mcp', slug, '--code-mode'] : ['serve-mcp', slug];
+  const stdioCommand = `web2mcp ${stdioArgs.join(' ')}`;
   const instantCommand = siteUrl
-    ? { command: 'npx', args: ['web2mcp', 'mcp', siteUrl] }
+    ? { command: 'npx', args: codeFlag ? ['web2mcp', 'mcp', siteUrl, '--code-mode'] : ['web2mcp', 'mcp', siteUrl] }
     : undefined;
   return {
     streamableHttpUrl,
@@ -302,7 +311,7 @@ export function buildDefaultMcpConfigs(
       mcpServers: {
         [`web2mcp-${slug}`]: {
           command: 'npx',
-          args: ['web2mcp', 'serve-mcp', slug],
+          args: ['web2mcp', ...stdioArgs],
         },
       },
     },
@@ -420,13 +429,30 @@ export const api = {
 
   async updateSite(
     slug: string,
-    patch: Partial<Pick<SiteBlueprint, 'name' | 'description' | 'url' | 'allowLocalhost' | 'headers'>>,
+    patch: Partial<
+      Pick<
+        SiteBlueprint,
+        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode'
+      >
+    >,
   ): Promise<SiteBlueprint> {
     const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
     return unwrapObject<SiteBlueprint>(res, ['site', 'blueprint', 'data']);
+  },
+
+  async patchSite(
+    slug: string,
+    patch: Partial<
+      Pick<
+        SiteBlueprint,
+        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode'
+      >
+    >,
+  ): Promise<SiteBlueprint> {
+    return this.updateSite(slug, patch);
   },
 
   async deleteSite(slug: string): Promise<void> {
@@ -588,10 +614,13 @@ export const api = {
     );
   },
 
-  async getMcpConfig(slug: string): Promise<McpConfigResponse> {
-    const defaults = buildDefaultMcpConfigs(slug);
+  async getMcpConfig(slug: string, mode?: 'code' | 'standard'): Promise<McpConfigResponse> {
+    const defaults = buildDefaultMcpConfigs(slug, window.location.origin, undefined, mode);
+    const qs = mode ? `?mode=${encodeURIComponent(mode)}` : '';
     try {
-      const raw = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}/mcp-config`);
+      const raw = await requestJson<unknown>(
+        `/api/sites/${encodeURIComponent(slug)}/mcp-config${qs}`,
+      );
       const rec = asRecord(raw);
       if (!rec) return defaults;
       const inner = asRecord(rec.configs) ?? rec;
@@ -635,6 +664,32 @@ export const api = {
     } catch {
       return defaults;
     }
+  },
+
+  async getCodeModeSdk(slug: string): Promise<string> {
+    const res = await fetch(`/api/sites/${encodeURIComponent(slug)}/code-mode/sdk.d.ts`, {
+      headers: buildAuthHeaders({ Accept: 'text/plain' }),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      notifyIfUnauthorized(res.status);
+      throw new ApiError(`Failed to load Code Mode SDK (${res.status})`, res.status, text);
+    }
+    return text;
+  },
+
+  async executeCodeMode(
+    slug: string,
+    body: CodeModeExecutePayload,
+  ): Promise<CodeModeExecuteResult> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/code-mode/execute`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+    return unwrapObject<CodeModeExecuteResult>(res, ['execution', 'data']);
   },
 
   async getExportBundle(

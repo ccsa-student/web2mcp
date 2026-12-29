@@ -188,6 +188,7 @@ export const siteBlueprintSchema = z.object({
   useHeadless: z.boolean().optional(),
   renderedWithHeadless: z.boolean().optional(),
   requiresAuth: z.boolean().optional(),
+  mcpCodeMode: z.boolean().optional(),
   capturedApis: z.array(capturedApiEndpointSchema).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   tools: z.array(toolSpecSchema),
@@ -428,4 +429,27 @@ export const pickerSelectorPreviewResponseSchema = z.object({
   containerCount: z.number().int().nonnegative(),
   samples: z.array(z.string()),
   inferredValueType: valueTypeSchema,
+});
+
+export const codeModeExecuteRequestSchema = z.object({
+  code: z.string().min(1).max(32000),
+  timeoutMs: z.number().int().min(100).max(15000).optional(),
+});
+
+export const codeModeToolCallSummarySchema = z.object({
+  toolName: z.string().min(1),
+  ok: z.boolean(),
+  itemCount: z.number().int().nonnegative(),
+  healed: z.boolean(),
+  durationMs: z.number().nonnegative(),
+  error: z.string().optional(),
+});
+
+export const codeModeExecuteResultSchema = z.object({
+  ok: z.boolean(),
+  result: z.unknown().optional(),
+  logs: z.array(z.string()),
+  toolCalls: z.array(codeModeToolCallSummarySchema),
+  durationMs: z.number().nonnegative(),
+  error: z.string().optional(),
 });

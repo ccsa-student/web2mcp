@@ -11,6 +11,7 @@ import {
 export interface RunStdioMcpOptions {
   notificationHub?: McpNotificationHub;
   sessionVault?: SessionVault;
+  codeMode?: boolean;
 }
 
 function isSessionVault(
@@ -48,7 +49,7 @@ export async function runStdioMcp(
   slug: string,
   store: BlueprintStore = createBlueprintStore(),
   sessionVaultOrOptions?: SessionVault | RunStdioMcpOptions,
-  options?: { notificationHub?: McpNotificationHub },
+  options?: { notificationHub?: McpNotificationHub; codeMode?: boolean },
 ): Promise<void> {
   const vault = isSessionVault(sessionVaultOrOptions)
     ? sessionVaultOrOptions
@@ -56,6 +57,9 @@ export async function runStdioMcp(
   const notificationHub =
     options?.notificationHub ??
     (isSessionVault(sessionVaultOrOptions) ? undefined : sessionVaultOrOptions?.notificationHub);
+  const codeMode =
+    options?.codeMode ??
+    (isSessionVault(sessionVaultOrOptions) ? undefined : sessionVaultOrOptions?.codeMode);
 
   const blueprint = await store.getSite(slug);
   if (!blueprint) {
@@ -66,12 +70,16 @@ export async function runStdioMcp(
     store,
     executeToolFn: createStdioToolExecutor(store, vault),
     allowLocalhost: blueprint.allowLocalhost,
+    ...(codeMode !== undefined ? { codeMode } : {}),
   });
   notificationHub?.register(blueprint.slug, server);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error(`[web2mcp] stdio MCP server ready for "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
+  const effectiveCodeMode = codeMode ?? Boolean(blueprint.mcpCodeMode);
+  console.error(
+    `[web2mcp] stdio MCP server ready for "${blueprint.slug}" (${effectiveCodeMode ? 'code mode: describe_tools + execute_code' : `${blueprint.tools.length} tool(s)`})`,
+  );
 
   const shutdown = () => {
     notificationHub?.unregister(blueprint.slug, server);

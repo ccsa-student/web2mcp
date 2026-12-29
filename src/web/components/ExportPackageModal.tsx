@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   Download,
   FileCode2,
   FileJson,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint } from '../../shared/types';
 import { api } from '../api/client';
+import { buildZipBlob } from '../utils/zipBuilder';
 import { cn, CopyButton, ErrorBanner, Modal } from './ui';
 
 interface ExportPackageModalProps {
@@ -40,8 +42,7 @@ function sortExportFiles(files: ExportedFile[]): ExportedFile[] {
   });
 }
 
-function triggerDownload(filename: string, content: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
+function triggerBlobDownload(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -50,6 +51,10 @@ function triggerDownload(filename: string, content: string, mimeType: string): v
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function triggerDownload(filename: string, content: string, mimeType: string): void {
+  triggerBlobDownload(filename, new Blob([content], { type: mimeType }));
 }
 
 export const ExportPackageModal: React.FC<ExportPackageModalProps> = ({
@@ -114,6 +119,14 @@ export const ExportPackageModal: React.FC<ExportPackageModalProps> = ({
     onToast('success', `Downloaded ${baseName}`);
   };
 
+  const handleDownloadZip = () => {
+    if (!bundle) return;
+    const filename = `web2mcp-${bundle.slug}.zip`;
+    const blob = buildZipBlob(bundle.files);
+    triggerBlobDownload(filename, blob);
+    onToast('success', `Downloaded ${filename}`, `${bundle.files.length} files packed in zip.`);
+  };
+
   const handleDownloadBundleJson = () => {
     if (!bundle) return;
     const filename = `${site.slug}-mcp-bundle.json`;
@@ -162,10 +175,19 @@ export const ExportPackageModal: React.FC<ExportPackageModalProps> = ({
               type="button"
               onClick={handleDownloadBundleJson}
               disabled={!bundle || loading}
-              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700 disabled:opacity-50"
             >
               <FileJson className="h-3.5 w-3.5" />
               Download Bundle JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadZip}
+              disabled={!bundle || loading}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Download .zip
             </button>
           </div>
         </div>

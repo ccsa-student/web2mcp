@@ -173,6 +173,7 @@ export interface SiteBlueprint {
   useHeadless?: boolean;
   renderedWithHeadless?: boolean;
   requiresAuth?: boolean;
+  mcpCodeMode?: boolean;
   capturedApis?: CapturedApiEndpoint[];
   headers?: Record<string, string>;
   tools: ToolSpec[];
@@ -419,4 +420,22 @@ export interface PickerSelectorPreviewResponse {
   containerCount: number;
   samples: string[];
   inferredValueType: ValueType;
+}
+
+export interface CodeModeToolCallSummary {
+  toolName: string;
+  ok: boolean;
+  itemCount: number;
+  healed: boolean;
+  durationMs: number;
+  error?: string;
+}
+
+export interface CodeModeExecuteResult {
+  ok: boolean;
+  result?: unknown;
+  logs: string[];
+  toolCalls: CodeModeToolCallSummary[];
+  durationMs: number;
+  error?: string;
 }

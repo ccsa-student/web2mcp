@@ -114,6 +114,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [showPicker, setShowPicker] = useState(false);
   const [pickerInitialToolName, setPickerInitialToolName] = useState<string | undefined>(undefined);
   const [showExport, setShowExport] = useState(false);
+  const [togglingCodeMode, setTogglingCodeMode] = useState(false);
   const [toolName, setToolName] = useState('');
   const [toolDesc, setToolDesc] = useState('');
   const [toolKind, setToolKind] = useState<ToolKind>('collection');
@@ -195,6 +196,27 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       setError(err instanceof Error ? err.message : 'Failed to update site metadata');
     } finally {
       setSavingMeta(false);
+    }
+  };
+
+  const handleToggleCodeMode = async () => {
+    setTogglingCodeMode(true);
+    setError(null);
+    const next = !site.mcpCodeMode;
+    try {
+      const updated = await api.patchSite(site.slug, { mcpCodeMode: next });
+      onSiteUpdated(updated);
+      onToast(
+        'success',
+        next ? 'MCP Code Mode enabled' : 'MCP Code Mode disabled',
+        `/${updated.slug} now exposes ${next ? 'describe_tools + execute_code' : 'individual tools'}.`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to toggle MCP Code Mode';
+      setError(msg);
+      onToast('error', 'Code Mode update failed', msg);
+    } finally {
+      setTogglingCodeMode(false);
     }
   };
 
@@ -464,6 +486,11 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   <KeyRound className="h-3 w-3" /> Auth Required
                 </span>
               )}
+              {site.mcpCodeMode && (
+                <span className="inline-flex items-center gap-1 rounded border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-violet-300">
+                  <Code2 className="h-3 w-3" /> Code Mode
+                </span>
+              )}
             </div>
             <div className="mt-1 break-all font-mono text-xs text-zinc-400">{site.url}</div>
             {site.description && <p className="mt-1.5 break-words text-xs text-zinc-400">{site.description}</p>}
@@ -546,6 +573,53 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             </div>
           </form>
         )}
+
+        <div className="mt-4 flex flex-col gap-3 border-t border-zinc-800/70 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                <Code2 className="h-3.5 w-3.5 text-violet-400" />
+                MCP Code Mode
+              </span>
+              <span
+                className={cn(
+                  'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
+                  site.mcpCodeMode
+                    ? 'border-violet-500/35 bg-violet-500/15 text-violet-300'
+                    : 'border-zinc-700 bg-zinc-800 text-zinc-400',
+                )}
+              >
+                {site.mcpCodeMode ? 'Enabled' : 'Standard'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              Expose compact <code className="font-mono text-zinc-300">describe_tools</code> +{' '}
+              <code className="font-mono text-zinc-300">execute_code</code> sandbox instead of
+              individual tool schemas.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(site.mcpCodeMode)}
+            aria-label="Toggle MCP Code Mode"
+            disabled={togglingCodeMode}
+            onClick={() => void handleToggleCodeMode()}
+            className={cn(
+              'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:cursor-not-allowed disabled:opacity-50',
+              site.mcpCodeMode
+                ? 'border-violet-500/60 bg-violet-600'
+                : 'border-zinc-700 bg-zinc-800',
+            )}
+          >
+            <span
+              className={cn(
+                'inline-block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                site.mcpCodeMode ? 'translate-x-5' : 'translate-x-0.5',
+              )}
+            />
+          </button>
+        </div>
 
         {site.structuredData && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-800/70 pt-3 text-[11px] text-zinc-400">

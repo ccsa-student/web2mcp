@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   BoxSelect,
   Check,
   Cpu,
@@ -10,6 +12,7 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import type {
@@ -49,6 +52,9 @@ interface PickerSelectMessage {
   matchCount?: number;
   containerMatchCount?: number;
   inferredValueType?: ValueType;
+  canExpandParent?: boolean;
+  canNarrowChild?: boolean;
+  historyDepth?: number;
 }
 
 const VALID_VALUE_TYPES: ValueType[] = [
@@ -216,6 +222,10 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const [canExpandParent, setCanExpandParent] = useState(false);
+  const [canNarrowChild, setCanNarrowChild] = useState(false);
+  const [historyDepth, setHistoryDepth] = useState(0);
+
   const effectiveAttribute = useMemo(() => {
     if (attrPreset === 'text') return undefined;
     if (attrPreset === 'custom') return customAttr.trim() || undefined;
@@ -245,12 +255,21 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
     );
   }, [mode, containerSelector, highlightSelectors]);
 
+  const handleNudge = useCallback((direction: 'parent' | 'child' | 'undo') => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage({ type: 'web2mcp:picker-nudge', direction }, '*');
+  }, []);
+
   const loadSnapshot = useCallback(
     async (urlOverride?: string, headlessOverride?: boolean) => {
       const nextUrl = (urlOverride ?? targetUrl).trim() || site.url;
       const nextHeadless = headlessOverride ?? useHeadless;
       setLoadingSnapshot(true);
       setSnapshotError(null);
+      setCanExpandParent(false);
+      setCanNarrowChild(false);
+      setHistoryDepth(0);
       try {
         const res = await api.capturePickerSnapshot(site.slug, {
           url: nextUrl,
@@ -321,11 +340,21 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.altKey && e.key === 'ArrowUp' && canExpandParent) {
+        e.preventDefault();
+        handleNudge('parent');
+      } else if (e.altKey && e.key === 'ArrowDown' && canNarrowChild) {
+        e.preventDefault();
+        handleNudge('child');
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, canExpandParent, canNarrowChild, handleNudge]);
 
   useEffect(() => {
     if (!open || !snapshot) return;
@@ -339,6 +368,16 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
       if (!iframeWin || event.source !== iframeWin) return;
       const data = event.data as PickerSelectMessage | null | undefined;
       if (!data || typeof data !== 'object' || data.type !== 'web2mcp:picker-select') return;
+
+      if (typeof data.canExpandParent === 'boolean') {
+        setCanExpandParent(data.canExpandParent);
+      }
+      if (typeof data.canNarrowChild === 'boolean') {
+        setCanNarrowChild(data.canNarrowChild);
+      }
+      if (typeof data.historyDepth === 'number') {
+        setHistoryDepth(data.historyDepth);
+      }
 
       const selectedMode = data.mode ?? mode;
       if (selectedMode === 'container') {
@@ -716,11 +755,45 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                   </span>
                 )}
               </div>
-              {snapshot?.renderedWithHeadless && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
-                  <Cpu className="h-3 w-3" /> JS Rendered
-                </span>
-              )}
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <div className="inline-flex items-center rounded border border-zinc-700/80 bg-zinc-900 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleNudge('parent')}
+                    disabled={!snapshot || !canExpandParent}
+                    title="Expand selection to parent element (Alt+↑)"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:bg-zinc-800 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowUp className="h-3 w-3" />
+                    Parent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNudge('child')}
+                    disabled={!snapshot || !canNarrowChild}
+                    title="Narrow selection to child element (Alt+↓)"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:bg-zinc-800 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ArrowDown className="h-3 w-3" />
+                    Child
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNudge('undo')}
+                    disabled={!snapshot || historyDepth <= 0}
+                    title="Undo last selection nudge"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:bg-zinc-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    Undo{historyDepth > 0 ? ` (${historyDepth})` : ''}
+                  </button>
+                </div>
+                {snapshot?.renderedWithHeadless && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-300">
+                    <Cpu className="h-3 w-3" /> JS Rendered
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="relative min-h-[300px] flex-1 bg-white">

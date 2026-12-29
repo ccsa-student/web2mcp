@@ -57,6 +57,11 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
       return;
     }
 
+    const modeParam =
+      typeof req.query.mode === 'string' ? req.query.mode.toLowerCase() : undefined;
+    const codeModeOverride =
+      modeParam === 'code' ? true : modeParam === 'standard' ? false : undefined;
+
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -65,6 +70,7 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
       store: options.store,
       executeToolFn: options.executeToolFn,
       allowLocalhost: options.allowLocalhost ?? blueprint.allowLocalhost,
+      ...(codeModeOverride !== undefined ? { codeMode: codeModeOverride } : {}),
     });
     options.notificationHub?.register(blueprint.slug, server);
 

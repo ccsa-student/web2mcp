@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   Sparkles,
   X,
@@ -26,6 +27,7 @@ interface SidebarProps {
   onSelectSite: (slug: string) => void;
   onSelectTab: (tab: StudioTab) => void;
   onOpenDiscover: () => void;
+  onOpenCommandPalette: () => void;
   onRefresh: () => void;
 }
 
@@ -47,6 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSite,
   onSelectTab,
   onOpenDiscover,
+  onOpenCommandPalette,
   onRefresh,
 }) => {
   const sidebarContent = (
@@ -75,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      <div className="px-3 pt-3">
+      <div className="space-y-2 px-3 pt-3">
         <button
           type="button"
           onClick={() => {
@@ -86,6 +89,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Plus className="h-3.5 w-3.5" />
           Discover Site
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenCommandPalette();
+            onCloseMobile();
+          }}
+          className="flex w-full items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-[11px] text-zinc-400 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Search className="h-3.5 w-3.5" />
+            Search…
+          </span>
+          <kbd className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] text-zinc-400">
+            Ctrl+K
+          </kbd>
         </button>
       </div>
 

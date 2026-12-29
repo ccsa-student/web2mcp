@@ -37,6 +37,11 @@ interface PlaywrightFrameLocator {
   locator(selector: string): PlaywrightLocator;
 }
 
+interface PlaywrightDownload {
+  suggestedFilename(): string;
+  path(): Promise<string | null>;
+}
+
 interface PlaywrightPage {
   on(event: 'console', listener: (msg: { type(): string; text(): string }) => void): void;
   on(event: 'pageerror', listener: (err: Error) => void): void;
@@ -48,6 +53,10 @@ interface PlaywrightPage {
   getByText(text: string | RegExp, options?: { exact?: boolean }): PlaywrightLocator;
   getByPlaceholder(text: string | RegExp): PlaywrightLocator;
   getByLabel(text: string | RegExp): PlaywrightLocator;
+  keyboard: {
+    press(key: string): Promise<void>;
+  };
+  waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
   waitForTimeout(timeout: number): Promise<void>;
   evaluate<T>(fn: () => T): Promise<T>;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<Buffer>;
@@ -60,7 +69,7 @@ interface PlaywrightContext {
 }
 
 interface PlaywrightBrowser {
-  newContext(options?: { viewport?: { width: number; height: number } }): Promise<PlaywrightContext>;
+  newContext(options?: { viewport?: { width: number; height: number }; acceptDownloads?: boolean }): Promise<PlaywrightContext>;
   close(): Promise<void>;
 }
 
@@ -199,7 +208,10 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     const pageErrors: string[] = [];
     let expectingIntentional502 = false;
 
-    const desktopCtx = await browser!.newContext({ viewport: { width: 1440, height: 900 } });
+    const desktopCtx = await browser!.newContext({
+      viewport: { width: 1440, height: 900 },
+      acceptDownloads: true,
+    });
     const page = await desktopCtx.newPage();
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -503,7 +515,27 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect(await pickerIframe.getAttribute('sandbox')).toBe('allow-scripts');
 
       const pickerFrame = page.frameLocator('iframe[title="Visual Field Picker"]');
-      await pickerFrame.locator('.product-stock').first().waitFor({ state: 'visible', timeout: 15000 });
+      await pickerFrame.locator('.product-link').first().waitFor({ state: 'visible', timeout: 15000 });
+      await pickerFrame.locator('.product-link').first().click();
+      await page.waitForTimeout(150);
+      const childSelector = await page.locator('#picker-field-selector').inputValue();
+      expect(childSelector.length).toBeGreaterThan(0);
+
+      const parentBtn = page.getByRole('button', { name: 'Parent', exact: true });
+      await parentBtn.waitFor({ state: 'visible', timeout: 5000 });
+      expect(await parentBtn.isDisabled()).toBe(false);
+      await parentBtn.click();
+      await page.waitForTimeout(150);
+      const expandedSelector = await page.locator('#picker-field-selector').inputValue();
+      expect(expandedSelector).not.toBe(childSelector);
+
+      const undoBtn = page.getByRole('button', { name: /^Undo/ });
+      expect(await undoBtn.isDisabled()).toBe(false);
+      await undoBtn.click();
+      await page.waitForTimeout(150);
+      const revertedSelector = await page.locator('#picker-field-selector').inputValue();
+      expect(revertedSelector).toBe(childSelector);
+
       await pickerFrame.locator('.product-stock').first().click();
 
       await page.getByText('Live Sample Preview').waitFor({ state: 'visible', timeout: 10000 });
@@ -527,8 +559,46 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByText('FROM node:22-alpine').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: 'blueprint.json', exact: true }).click();
       await page.getByText('"slug": "lab-shop"').first().waitFor({ state: 'visible', timeout: 10000 });
+
+      const downloadPromise = page.waitForEvent('download', { timeout: 10000 });
+      await page.getByRole('button', { name: 'Download .zip', exact: true }).click();
+      const zipDownload = await downloadPromise;
+      expect(zipDownload.suggestedFilename()).toMatch(/\.zip$/);
+
       await page.getByRole('button', { name: 'Close modal' }).click();
       await page.getByText('Export Standalone MCP Server').waitFor({ state: 'hidden', timeout: 10000 });
+
+      const codeModeSwitch = page.getByRole('switch', { name: 'Toggle MCP Code Mode' });
+      await codeModeSwitch.waitFor({ state: 'visible', timeout: 10000 });
+      await codeModeSwitch.click();
+      await page.getByText('Code Mode', { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 });
+
+      await page.keyboard.press('Control+k');
+      const paletteDialog = page.getByRole('dialog', { name: 'Command Palette' });
+      await paletteDialog.waitFor({ state: 'visible', timeout: 10000 });
+      const paletteInput = page.getByPlaceholder('Search sites, tools, or actions…');
+      await paletteInput.fill('Drift Lab Shop');
+      await paletteDialog.getByText('Open Playground for /lab-shop').first().waitFor({ state: 'visible', timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await paletteDialog.waitFor({ state: 'hidden', timeout: 5000 });
+
+      await page.keyboard.press('Control+k');
+      await paletteDialog.waitFor({ state: 'visible', timeout: 5000 });
+      await paletteInput.fill('list_products');
+      await page.keyboard.press('Enter');
+      await paletteDialog.waitFor({ state: 'hidden', timeout: 5000 });
+      await page.getByText('Drift Lab Shop — Playground').waitFor({ state: 'visible', timeout: 10000 });
+
+      await page.getByRole('button', { name: /Code Mode/i }).first().click();
+      const codeEditor = page.locator('#codemode-script-editor');
+      await codeEditor.waitFor({ state: 'visible', timeout: 10000 });
+      await codeEditor.fill(
+        `const res = await site.list_products({ limit: 4 });\nconsole.log('sliced', res.itemCount);\nreturn { count: res.itemCount, topTwo: res.data.slice(0, 2).map((p) => p.title) };`,
+      );
+      await page.getByRole('button', { name: 'Run Code', exact: true }).click();
+      await page.getByText('Tool Calls Timeline').waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByText('1 tool call').waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText('"topTwo"').first().waitFor({ state: 'visible', timeout: 10000 });
     } finally {
       await desktopCtx.close();
     }
@@ -560,6 +630,19 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await mobilePage.getByText('Success').waitFor({ state: 'visible', timeout: 15000 });
       await mobilePage.waitForTimeout(200);
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Playground');
+
+      await mobilePage.getByRole('button', { name: /Code Mode/i }).first().click();
+      await mobilePage.locator('#codemode-script-editor').waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.waitForTimeout(150);
+      await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Playground Code Mode');
+
+      await mobilePage.keyboard.press('Control+k');
+      const mobilePalette = mobilePage.getByRole('dialog', { name: 'Command Palette' });
+      await mobilePalette.waitFor({ state: 'visible', timeout: 5000 });
+      await mobilePage.waitForTimeout(100);
+      await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 CommandPalette');
+      await mobilePage.keyboard.press('Escape');
+      await mobilePalette.waitFor({ state: 'hidden', timeout: 5000 });
 
       await mobilePage.getByLabel('Open navigation').click();
       await mobilePage.locator('aside').last().getByText('/lab-spa').click();

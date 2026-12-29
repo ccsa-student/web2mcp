@@ -5,11 +5,11 @@
 ## Where Everything Lives
 
 - `src/shared/` — Shared TypeScript types (`types.ts`) and Zod schemas (`schemas.ts`)
-- `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing, MCP, OpenAPI, store, security, watchdog, Drift Lab
-- `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`)
-- `src/web/` — React + Vite + Tailwind Studio UI (including Visual Field Picker & Export Standalone MCP modals)
-- `scripts/` — Tracked live benchmark harness (`eval-live.ts`)
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, Drift Lab, UI E2E, zero-comments guard)
+- `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
+- `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
+- `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner)
+- `scripts/` — Live benchmark harness (`eval-live.ts`) and unified dev launcher (`dev-all.ts`)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Drift Lab, UI E2E, zero-comments guard)
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 
@@ -31,6 +31,7 @@
 
 ## Key Commands
 
+- Run unified dev server + Vite: `npm.cmd run dev:all`
 - Build server + Studio UI: `npm.cmd run build`
 - Typecheck server + web: `npm.cmd run typecheck`
 - Run full test suite: `npm.cmd test`

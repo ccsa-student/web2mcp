@@ -21,9 +21,10 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 
 - Bundle (`PortableExportBundle`): `slug`, `siteName`, `exportedAt`, `files` (`ExportedFile[]`), `redactedHeaders`, `envVars`
 - Emitted files: `blueprint.json`, `package.json`, `server.mjs` (line-1 shebang, zero non-shebang comments, `--stdio` default & `--http [--port 4321]` with `/mcp`, `/health`, timing-safe `WEB2MCP_API_TOKEN`), `Dockerfile` (omitted when `includeDocker: false`), `.env.example`, `README.md`
+- Browser ZIP packing: `src/web/utils/zipBuilder.ts` (`buildZipBytes`, `buildZipBlob`) packs `bundle.files` client-side in zero-dependency pure-TS STORE-mode ZIP (CRC-32, UTF-8 flag `0x0800`) for one-click `web2mcp-<slug>.zip` downloads in `ExportPackageModal.tsx`
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:391-403`, `src/shared/schemas.ts:385-397`, `src/server/export/portableExporter.ts:10-115`, `src/server/export/portableExporter.ts:1925-1996`, `src/server/routes/apiRouter.ts:721-730`, `src/cli/index.ts:374-403`
+Citations: `src/shared/types.ts:391-404`, `src/shared/schemas.ts:385-397`, `src/server/export/portableExporter.ts:10-115`, `src/server/export/portableExporter.ts:1925-1996`, `src/web/utils/zipBuilder.ts:44-168`, `src/server/routes/apiRouter.ts:786-794`, `src/cli/index.ts:387-416`
 
 ## Connected to
 
@@ -34,7 +35,7 @@ Citations: `src/shared/types.ts:391-403`, `src/shared/schemas.ts:385-397`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/export/portableExporter.ts`, `src/shared/types.ts:391-403`, `src/shared/schemas.ts:385-397`, `src/server/routes/apiRouter.ts:721-730`, `src/cli/index.ts:374-403`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`
+- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:391-404`, `src/shared/schemas.ts:385-397`, `src/server/routes/apiRouter.ts:786-794`, `src/cli/index.ts:387-416`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/store/sessionVault.ts`
 
 ## Surfaces
@@ -43,10 +44,10 @@ Citations: `src/shared/types.ts:391-403`, `src/shared/schemas.ts:385-397`, `src/
 |---|---|
 | `GET /api/sites/:slug/export-bundle` (`?docker=false`) | returns JSON `PortableExportBundle` for Studio UI |
 | `web2mcp export <slug> [--out <dir>] [--no-docker]` | writes standalone package files to disk |
-| `ExportPackageModal.tsx` (`BlueprintInspector.tsx`) | previews file tabs, redacted-header warnings, copy/download actions |
+| `ExportPackageModal.tsx` (`BlueprintInspector.tsx`, `zipBuilder.ts`) | previews file tabs, redacted-header warnings, copy/download `.zip`, bundle JSON, and single files |
 
 ## See
 
 - Process: [../../processes/serve-mcp-and-api.md](../../processes/serve-mcp-and-api.md)
 - Source: `src/server/export/portableExporter.ts`
-- Tests: `tests/pillar3-ux.test.ts`, `tests/ui-e2e.test.ts`
+- Tests: `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`

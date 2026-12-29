@@ -10,6 +10,7 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import {
+  codeModeExecuteRequestSchema,
   labSiteSchema,
   labVersionSchema,
   pickerSelectorPreviewRequestSchema,
@@ -28,6 +29,10 @@ import {
 } from '../discovery/visualPicker.js';
 import { buildPortableExportBundle } from '../export/portableExporter.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
+import {
+  executeCodeModeScript,
+  generateCodeModeSdkTypes,
+} from '../mcp/codeModeSandbox.js';
 import {
   buildMcpClientConfigs,
   type McpNotificationHub,
@@ -78,6 +83,7 @@ const patchSiteSchema = z.object({
   allowLocalhost: z.boolean().optional(),
   headers: z.record(z.string(), z.string()).optional(),
   requiresAuth: z.boolean().optional(),
+  mcpCodeMode: z.boolean().optional(),
   status: z.enum(['healthy', 'healed', 'degraded', 'broken', 'discovering']).optional(),
 });
 
@@ -710,12 +716,69 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const baseUrl = resolveBaseUrl(req, deps.baseUrl);
+    const modeParam = typeof req.query.mode === 'string' ? req.query.mode.toLowerCase() : undefined;
+    const effectiveCodeMode =
+      modeParam === 'code' ? true : modeParam === 'standard' ? false : site.mcpCodeMode;
     res.json(
       buildMcpClientConfigs(site.slug, baseUrl, deps.store.dataDir, {
         authEnabled: deps.authEnabled ?? deps.security?.authRequired ?? false,
         siteUrl: site.url,
+        codeMode: effectiveCodeMode,
       }),
     );
+  }));
+
+  router.get('/sites/:slug/code-mode/sdk.d.ts', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    res.type('text/plain; charset=utf-8').send(generateCodeModeSdkTypes(site));
+  }));
+
+  router.post('/sites/:slug/code-mode/execute', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({
+        ok: false,
+        error: `Site "${req.params.slug}" not found.`,
+        logs: [],
+        toolCalls: [],
+        durationMs: 0,
+      });
+      return;
+    }
+    const parsed = codeModeExecuteRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: 'Invalid Code Mode execution payload',
+        details: parsed.error.flatten(),
+        logs: [],
+        toolCalls: [],
+        durationMs: 0,
+      });
+      return;
+    }
+    const settings = await deps.store.getSettings();
+    const effectiveAllowLocalhost =
+      site.allowLocalhost ??
+      (settings.allowLocalhost && isLocalLabTarget(site.url) ? true : undefined);
+
+    const result = await executeCodeModeScript({
+      blueprint: site,
+      code: parsed.data.code,
+      executeToolFn: deps.executeToolFn,
+      timeoutMs: parsed.data.timeoutMs,
+      allowLocalhost: effectiveAllowLocalhost,
+    });
+
+    if (result.toolCalls.some((call) => call.healed)) {
+      await deps.notificationHub?.notifySiteUpdated(site.slug);
+    }
+
+    res.json(result);
   }));
 
   router.get('/sites/:slug/export-bundle', asyncHandler(async (req: Request, res: Response) => {

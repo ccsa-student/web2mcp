@@ -167,6 +167,9 @@ function buildOverlayScriptTag(): string {
 (function () {
   var state = { mode: 'field', containerSelector: '', highlightSelectors: [] };
   var hoveredEl = null;
+  var lastPickedEl = null;
+  var pickHistory = [];
+  var MAX_PICK_HISTORY = 25;
   var tooltip = document.createElement('div');
   tooltip.id = 'w2m-picker-tooltip';
   if (document.body) {
@@ -446,12 +449,57 @@ function buildOverlayScriptTag(): string {
     e.stopPropagation();
   }, true);
 
-  document.addEventListener('click', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-    var target = e.target;
-    if (!target || target.nodeType !== 1 || target === tooltip) return;
+  function isOverlayNode(el) {
+    if (!el || el.nodeType !== 1) return true;
+    if (el === tooltip || el.id === 'w2m-picker-tooltip') return true;
+    if (typeof el.getAttribute === 'function' && el.getAttribute('data-web2mcp-picker') !== null) return true;
+    return false;
+  }
+
+  function getValidParent(el) {
+    if (!el) return null;
+    var parent = el.parentElement;
+    if (!parent || parent === document.body || parent === document.documentElement || isOverlayNode(parent)) {
+      return null;
+    }
+    return parent;
+  }
+
+  function getFirstValidChild(el) {
+    if (!el || !el.children) return null;
+    for (var i = 0; i < el.children.length; i++) {
+      var child = el.children[i];
+      if (!child || child.nodeType !== 1 || isOverlayNode(child)) continue;
+      var cTag = child.tagName ? child.tagName.toLowerCase() : '';
+      if (cTag === 'style' || cTag === 'script' || cTag === 'meta' || cTag === 'link') continue;
+      return child;
+    }
+    return null;
+  }
+
+  function highlightPickedElement(target, isContainerMode, selector, relativeSelector) {
+    applyHighlights();
+    if (!target || target.nodeType !== 1) return;
+    if (isContainerMode) {
+      var prevContainers = document.querySelectorAll('.w2m-picker-container');
+      for (var i = 0; i < prevContainers.length; i++) prevContainers[i].classList.remove('w2m-picker-container');
+      var matchedContainers = querySafe(document, selector);
+      for (var j = 0; j < matchedContainers.length; j++) matchedContainers[j].classList.add('w2m-picker-container');
+      target.classList.add('w2m-picker-container');
+    } else {
+      target.classList.add('w2m-picker-selected');
+      var containers = state.containerSelector ? querySafe(document, state.containerSelector) : [];
+      if (containers.length > 0 && relativeSelector) {
+        for (var ci = 0; ci < containers.length; ci++) {
+          var matches = relativeSelector === ':scope' ? [containers[ci]] : querySafe(containers[ci], relativeSelector);
+          for (var mi = 0; mi < matches.length; mi++) matches[mi].classList.add('w2m-picker-selected');
+        }
+      }
+    }
+  }
+
+  function emitSelection(target) {
+    if (!target || target.nodeType !== 1 || isOverlayNode(target)) return;
 
     var isContainerMode = state.mode === 'container';
     var selector = computeSelector(target, null, isContainerMode);
@@ -465,12 +513,17 @@ function buildOverlayScriptTag(): string {
         ? containers.filter(function (c) { return relativeSelector === ':scope' || querySafe(c, relativeSelector).length > 0; }).length
         : querySafe(document, selector).length;
 
+    highlightPickedElement(target, isContainerMode, selector, relativeSelector);
+
     var tag = target.tagName ? target.tagName.toLowerCase() : '';
     var text = (target.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
     var anchor = tag === 'a' ? target : (typeof target.closest === 'function' ? target.closest('a[href]') : null);
     var href = anchor ? (anchor.getAttribute('href') || '') : '';
     var src = target.getAttribute('src') || '';
     var inferredValueType = inferType(text, tag, href, src);
+    var canExpandParent = Boolean(getValidParent(target));
+    var canNarrowChild = Boolean(getFirstValidChild(target));
+    var historyDepth = pickHistory.length;
 
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({
@@ -484,14 +537,67 @@ function buildOverlayScriptTag(): string {
         src: src,
         matchCount: matchCount,
         containerMatchCount: containerMatchCount,
-        inferredValueType: inferredValueType
+        inferredValueType: inferredValueType,
+        canExpandParent: canExpandParent,
+        canNarrowChild: canNarrowChild,
+        historyDepth: historyDepth
       }, '*');
     }
+  }
+
+  document.addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+    var target = e.target;
+    if (!target || target.nodeType !== 1 || isOverlayNode(target)) return;
+
+    if (lastPickedEl && lastPickedEl !== target) {
+      if (pickHistory.length >= MAX_PICK_HISTORY) pickHistory.shift();
+      pickHistory.push(lastPickedEl);
+    }
+    lastPickedEl = target;
+    emitSelection(target);
   }, true);
 
   window.addEventListener('message', function (event) {
     var data = event && event.data;
-    if (!data || data.type !== 'web2mcp:picker-config') return;
+    if (!data) return;
+
+    if (data.type === 'web2mcp:picker-nudge') {
+      var direction = data.direction;
+      if (direction === 'parent') {
+        var nextParent = getValidParent(lastPickedEl);
+        if (!nextParent) return;
+        if (lastPickedEl) {
+          if (pickHistory.length >= MAX_PICK_HISTORY) pickHistory.shift();
+          pickHistory.push(lastPickedEl);
+        }
+        lastPickedEl = nextParent;
+        emitSelection(nextParent);
+      } else if (direction === 'child') {
+        var nextChild = getFirstValidChild(lastPickedEl);
+        if (!nextChild) return;
+        if (lastPickedEl) {
+          if (pickHistory.length >= MAX_PICK_HISTORY) pickHistory.shift();
+          pickHistory.push(lastPickedEl);
+        }
+        lastPickedEl = nextChild;
+        emitSelection(nextChild);
+      } else if (direction === 'undo') {
+        while (pickHistory.length > 0) {
+          var prev = pickHistory.pop();
+          if (prev && prev.isConnected !== false && !isOverlayNode(prev)) {
+            lastPickedEl = prev;
+            emitSelection(prev);
+            break;
+          }
+        }
+      }
+      return;
+    }
+
+    if (data.type !== 'web2mcp:picker-config') return;
     if (data.mode === 'container' || data.mode === 'field') {
       state.mode = data.mode;
     }

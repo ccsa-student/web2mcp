@@ -16,6 +16,12 @@ import {
   type PlaywrightStorageState,
 } from '../server/store/sessionVault.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
+import {
+  installMcpClientConfig,
+  type InstallMode,
+  type McpClientName,
+} from './clientInstaller.js';
+import { formatDoctorReport, runDoctorChecks } from './doctor.js';
 
 function printUsage(): void {
   console.error(`web2mcp CLI
@@ -23,12 +29,16 @@ function printUsage(): void {
 Usage:
   web2mcp serve [--port 4321] [--host 127.0.0.1] [--data-dir <path>]
   web2mcp discover <url> [--name "Site Name"] [--slug my-site] [--allow-localhost] [--headless] [--data-dir <path>]
-  web2mcp mcp <url> [--slug <slug>] [--name "Site Name"] [--headless] [--allow-localhost] [--refresh] [--print-config] [--data-dir <path>]
+  web2mcp mcp <url> [--slug <slug>] [--name "Site Name"] [--headless] [--allow-localhost] [--refresh] [--print-config] [--code-mode] [--data-dir <path>]
   web2mcp export <slug> [--out <dir>] [--no-docker] [--data-dir <path>]
   web2mcp login <url-or-slug> [--data-dir <path>]
-  web2mcp serve-mcp <slug> [--data-dir <path>]
+  web2mcp serve-mcp <slug> [--code-mode] [--data-dir <path>]
   web2mcp check <slug> [--data-dir <path>]
   web2mcp invoke <slug> <tool> [jsonParams] [--no-heal] [--dry-run] [--data-dir <path>]
+  web2mcp doctor [--data-dir <path>] [--port 4321] [--json]
+  web2mcp list [--data-dir <path>] [--json]
+  web2mcp status [slug] [--data-dir <path>] [--json]
+  web2mcp install <slug> --client claude|cursor|antigravity [--mode stdio|http|instant] [--code-mode] [--dry-run] [--config-path <path>] [--base-url <url>] [--data-dir <path>]
 `);
 }
 
@@ -277,6 +287,7 @@ async function main(): Promise<void> {
       const allowLocalhost = hasFlag(args, '--allow-localhost');
       const refresh = hasFlag(args, '--refresh');
       const printConfig = hasFlag(args, '--print-config');
+      const codeModeFlag = hasFlag(args, '--code-mode');
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);
       const sessionVault = createSessionVault(store.dataDir);
       const settings = await store.getSettings();
@@ -335,6 +346,7 @@ async function main(): Promise<void> {
         if (slugFlag) extraFlags.push('--slug', slugFlag);
         if (useHeadless) extraFlags.push('--headless');
         if (allowLocalhost) extraFlags.push('--allow-localhost');
+        if (codeModeFlag || blueprint.mcpCodeMode) extraFlags.push('--code-mode');
         if (dataDir) extraFlags.push('--data-dir', dataDir);
         const npxArgs = ['web2mcp', 'mcp', normalizedUrl, ...extraFlags];
         const localArgs = [distCliPath, 'mcp', normalizedUrl, ...extraFlags];
@@ -367,7 +379,10 @@ async function main(): Promise<void> {
         return;
       }
 
-      await runStdioMcp(blueprint.slug, store, sessionVault);
+      await runStdioMcp(blueprint.slug, store, {
+        sessionVault,
+        ...(codeModeFlag ? { codeMode: true } : {}),
+      });
       return;
     }
 
@@ -404,12 +419,218 @@ async function main(): Promise<void> {
 
     case 'serve-mcp': {
       const slug = args[1];
-      if (!slug) {
+      if (!slug || slug.startsWith('--')) {
         console.error('Error: missing <slug>');
         printUsage();
         process.exit(1);
       }
-      await runStdioMcp(slug, store);
+      const codeModeFlag = hasFlag(args, '--code-mode');
+      await runStdioMcp(slug, store, codeModeFlag ? { codeMode: true } : undefined);
+      return;
+    }
+
+    case 'doctor': {
+      const rawPort = getFlagValue(args, '--port') ?? process.env.PORT ?? '4321';
+      const port = Number.parseInt(rawPort, 10);
+      const asJson = hasFlag(args, '--json');
+      const sessionVault = createSessionVault(store.dataDir);
+      const report = await runDoctorChecks({
+        dataDir: store.dataDir,
+        port,
+        store,
+        sessionVault,
+      });
+      if (asJson) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(formatDoctorReport(report));
+      }
+      if (!report.ok) {
+        process.exit(1);
+      }
+      return;
+    }
+
+    case 'list': {
+      const asJson = hasFlag(args, '--json');
+      const sites = await store.listSites();
+      const rows = sites.map((site) => ({
+        id: site.id,
+        slug: site.slug,
+        name: site.name,
+        url: site.url,
+        status: site.status,
+        version: site.version,
+        toolCount: site.tools.length,
+        mcpCodeMode: Boolean(site.mcpCodeMode),
+        lastCheckedAt: site.lastCheckedAt,
+        lastHealedAt: site.lastHealedAt,
+      }));
+      if (asJson) {
+        console.log(JSON.stringify(rows, null, 2));
+        return;
+      }
+      if (rows.length === 0) {
+        console.log('No registered sites.');
+        return;
+      }
+      for (const row of rows) {
+        const modeTag = row.mcpCodeMode ? ' [code-mode]' : '';
+        console.log(
+          `${row.slug}\t${row.status}\tv${row.version}\t${row.toolCount} tool(s)${modeTag}\t${row.url}`,
+        );
+      }
+      return;
+    }
+
+    case 'status': {
+      const asJson = hasFlag(args, '--json');
+      const slug = args[1] && !args[1].startsWith('--') ? args[1] : undefined;
+      const sessionVault = createSessionVault(store.dataDir);
+
+      if (slug) {
+        const site = await store.getSite(slug);
+        if (!site) {
+          console.error(`Error: site "${slug}" not found.`);
+          process.exit(1);
+        }
+        const session = await sessionVault.getSessionStatus(site.id);
+        const recentHeals = await store.listHealEvents({ siteId: site.id, limit: 5 });
+        const payload = {
+          id: site.id,
+          slug: site.slug,
+          name: site.name,
+          url: site.url,
+          status: site.status,
+          version: site.version,
+          toolCount: site.tools.length,
+          mcpCodeMode: Boolean(site.mcpCodeMode),
+          lastCheckedAt: site.lastCheckedAt,
+          lastHealedAt: site.lastHealedAt,
+          lastError: site.lastError,
+          session,
+          recentHeals,
+        };
+        if (asJson) {
+          console.log(JSON.stringify(payload, null, 2));
+          return;
+        }
+        console.log(`${site.slug} (${site.name})`);
+        console.log(`  Status: ${site.status} (v${site.version}, ${site.tools.length} tool(s))`);
+        console.log(`  URL: ${site.url}`);
+        console.log(`  Code mode: ${site.mcpCodeMode ? 'enabled' : 'disabled'}`);
+        console.log(
+          `  Session: ${session.hasSession ? `saved (${session.cookieCount ?? 0} cookies${session.expiresAt ? `, expires ${session.expiresAt}` : ''})` : 'none'}`,
+        );
+        if (site.lastCheckedAt) console.log(`  Last checked: ${site.lastCheckedAt}`);
+        if (site.lastHealedAt) console.log(`  Last healed: ${site.lastHealedAt}`);
+        if (site.lastError) console.log(`  Last error: ${site.lastError}`);
+        console.log(`  Recent heal events: ${recentHeals.length}`);
+        return;
+      }
+
+      const sites = await store.listSites();
+      const byStatus: Record<string, number> = {
+        healthy: 0,
+        healed: 0,
+        degraded: 0,
+        broken: 0,
+        discovering: 0,
+      };
+      let totalTools = 0;
+      let sessionCount = 0;
+      let expiredSessionCount = 0;
+      const nowMs = Date.now();
+      for (const site of sites) {
+        byStatus[site.status] = (byStatus[site.status] ?? 0) + 1;
+        totalTools += site.tools.length;
+        const session = await sessionVault.getSessionStatus(site.id);
+        if (session.hasSession) {
+          sessionCount += 1;
+          if (session.expiresAt) {
+            const expMs = Date.parse(session.expiresAt);
+            if (Number.isFinite(expMs) && expMs <= nowMs) {
+              expiredSessionCount += 1;
+            }
+          }
+        }
+      }
+      const recentHeals = await store.listHealEvents({ limit: 10 });
+      const payload = {
+        dataDir: store.dataDir,
+        totalSites: sites.length,
+        totalTools,
+        byStatus,
+        sessions: {
+          saved: sessionCount,
+          expired: expiredSessionCount,
+        },
+        recentHealsCount: recentHeals.length,
+        recentHeals,
+      };
+      if (asJson) {
+        console.log(JSON.stringify(payload, null, 2));
+        return;
+      }
+      console.log(`web2mcp status (${store.dataDir})`);
+      console.log(`  Sites: ${sites.length} (${totalTools} tool(s))`);
+      console.log(
+        `  By status: healthy=${byStatus.healthy}, healed=${byStatus.healed}, degraded=${byStatus.degraded}, broken=${byStatus.broken}, discovering=${byStatus.discovering}`,
+      );
+      console.log(`  Sessions: ${sessionCount} saved, ${expiredSessionCount} expired`);
+      console.log(`  Recent heal events: ${recentHeals.length}`);
+      return;
+    }
+
+    case 'install': {
+      const slug = args[1];
+      if (!slug || slug.startsWith('--')) {
+        console.error('Error: missing <slug>');
+        printUsage();
+        process.exit(1);
+      }
+      const rawClient = getFlagValue(args, '--client');
+      if (rawClient !== 'claude' && rawClient !== 'cursor' && rawClient !== 'antigravity') {
+        console.error('Error: --client must be one of claude, cursor, antigravity.');
+        printUsage();
+        process.exit(1);
+      }
+      const rawMode = getFlagValue(args, '--mode');
+      let mode: InstallMode | undefined;
+      if (rawMode !== undefined) {
+        if (rawMode !== 'stdio' && rawMode !== 'http' && rawMode !== 'instant') {
+          console.error('Error: --mode must be one of stdio, http, instant.');
+          printUsage();
+          process.exit(1);
+        }
+        mode = rawMode;
+      }
+      const site = await store.getSite(slug);
+      if (!site) {
+        console.error(`Error: site "${slug}" not found.`);
+        process.exit(1);
+      }
+      const codeModeFlag = hasFlag(args, '--code-mode');
+      const dryRun = hasFlag(args, '--dry-run');
+      const configPath = getFlagValue(args, '--config-path');
+      const baseUrl =
+        getFlagValue(args, '--base-url') ??
+        process.env.PUBLIC_BASE_URL ??
+        `http://127.0.0.1:${process.env.PORT ?? '4321'}`;
+      const authEnabled = Boolean(process.env.WEB2MCP_API_TOKEN?.trim());
+      const result = await installMcpClientConfig({
+        client: rawClient as McpClientName,
+        slug: site.slug,
+        mode,
+        codeMode: codeModeFlag ? true : Boolean(site.mcpCodeMode),
+        dryRun,
+        configPath,
+        baseUrl,
+        dataDir: dataDir ?? store.dataDir,
+        siteUrl: site.url,
+        authEnabled,
+      });
+      console.log(JSON.stringify(result, null, 2));
       return;
     }
 

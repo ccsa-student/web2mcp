@@ -21,10 +21,10 @@ Rendering arbitrary third-party HTML inside Studio UI would expose the app to XS
 
 - Snapshot (`PickerSnapshotResponse`): `url`, `finalUrl`, `title`, `renderedWithHeadless`, `sanitizedHtml`, `capturedAt`
 - Preview (`PickerSelectorPreviewResponse`): `containerSelector?`, `fieldSelector`, `attribute?`, `matchCount`, `containerCount`, `samples` (up to 8), `inferredValueType`
-- Bridge messages: iframe -> parent `web2mcp:picker-select`, parent -> iframe `web2mcp:picker-config` (`mode`, `containerSelector`, `highlightSelectors`)
+- Bridge messages: iframe -> parent `web2mcp:picker-select` (including `canExpandParent`, `canNarrowChild`, `historyDepth`), parent -> iframe `web2mcp:picker-config` (`mode`, `containerSelector`, `highlightSelectors`) and `web2mcp:picker-nudge` (`direction: 'parent' | 'child' | 'undo'`, backed by a 25-entry selection history stack + `Alt+ArrowUp` / `Alt+ArrowDown` shortcuts in `VisualFieldPickerModal.tsx`)
 - Cache: `MAX_CACHE_ENTRIES = 10`, `CACHE_TTL_MS = 10 * 60 * 1000`, cleared via `clearPickerSnapshotCache()`
 
-Citations: `src/shared/types.ts:405-423`, `src/shared/schemas.ts:399-432`, `src/server/discovery/visualPicker.ts:15-113`, `src/server/discovery/visualPicker.ts:512-812`, `src/server/routes/apiRouter.ts:732-808`
+Citations: `src/shared/types.ts:406-423`, `src/shared/schemas.ts:399-432`, `src/server/discovery/visualPicker.ts:15-113`, `src/server/discovery/visualPicker.ts:451-620`, `src/server/routes/apiRouter.ts:796-875`
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:405-423`, `src/shared/schemas.ts:399-432`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/visualPicker.ts`, `src/shared/types.ts:405-423`, `src/shared/schemas.ts:399-432`, `src/server/routes/apiRouter.ts:732-808`, `src/web/components/VisualFieldPickerModal.tsx`, `src/web/components/BlueprintInspector.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/ui-e2e.test.ts`
+- **Hits:** `src/server/discovery/visualPicker.ts`, `src/shared/types.ts:406-423`, `src/shared/schemas.ts:399-432`, `src/server/routes/apiRouter.ts:796-875`, `src/web/components/VisualFieldPickerModal.tsx`, `src/web/components/BlueprintInspector.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/mcp/mcpServerFactory.ts`
 
 ## Surfaces
@@ -50,4 +50,4 @@ Citations: `src/shared/types.ts:405-423`, `src/shared/schemas.ts:399-432`, `src/
 
 - Process: [../../processes/serve-mcp-and-api.md](../../processes/serve-mcp-and-api.md)
 - Source: `src/server/discovery/visualPicker.ts`
-- Tests: `tests/pillar3-ux.test.ts`, `tests/ui-e2e.test.ts`
+- Tests: `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`

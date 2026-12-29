@@ -10,6 +10,7 @@ import {
   setUnauthorizedHandler,
 } from './api/client';
 import { BlueprintInspector } from './components/BlueprintInspector';
+import { CommandPalette } from './components/CommandPalette';
 import { DiscoverModal } from './components/DiscoverModal';
 import { DriftLabPanel } from './components/DriftLabPanel';
 import { HealTimeline } from './components/HealTimeline';
@@ -30,6 +31,12 @@ export function App() {
   const [loadingSites, setLoadingSites] = useState(true);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [requestedTool, setRequestedTool] = useState<{
+    slug: string;
+    toolName: string;
+    nonce: number;
+  } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [authRequired, setAuthRequired] = useState(false);
@@ -184,6 +191,60 @@ export function App() {
     [upsertSite, pushToast],
   );
 
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (authModalOpen) return;
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [authModalOpen]);
+
+  const handlePaletteHealthCheck = useCallback(async () => {
+    if (!activeSite) return;
+    try {
+      const check = await api.checkSite(activeSite.slug);
+      const updated = await api.getSite(activeSite.slug);
+      upsertSite(updated);
+      pushToast(
+        check.status === 'healthy' || check.status === 'healed' ? 'success' : 'warning',
+        `Health check: ${check.status}`,
+        check.healedAny
+          ? 'One or more drifted tools were auto-healed.'
+          : `Checked ${check.toolResults.length} tools in ${check.durationMs}ms.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        'Health check failed',
+        err instanceof Error ? err.message : 'Unable to check site health.',
+      );
+    }
+  }, [activeSite, upsertSite, pushToast]);
+
+  const handlePaletteToggleCodeMode = useCallback(async () => {
+    if (!activeSite) return;
+    const next = !activeSite.mcpCodeMode;
+    try {
+      const updated = await api.patchSite(activeSite.slug, { mcpCodeMode: next });
+      upsertSite(updated);
+      pushToast(
+        'success',
+        next ? 'MCP Code Mode enabled' : 'MCP Code Mode disabled',
+        `/${updated.slug} now exposes ${next ? 'describe_tools + execute_code' : 'individual tools'}.`,
+      );
+    } catch (err) {
+      pushToast(
+        'error',
+        'Failed to update Code Mode',
+        err instanceof Error ? err.message : 'Could not save mcpCodeMode setting.',
+      );
+    }
+  }, [activeSite, upsertSite, pushToast]);
+
   const handleSiteDeleted = useCallback((slug: string) => {
     setSites((prev) => {
       const next = prev.filter((s) => s.slug !== slug);
@@ -207,6 +268,7 @@ export function App() {
         }}
         onSelectTab={setActiveTab}
         onOpenDiscover={() => setDiscoverOpen(true)}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
         onRefresh={() => void loadSites()}
       />
 
@@ -267,6 +329,11 @@ export function App() {
             {activeTab === 'playground' && (
               <ToolPlayground
                 site={activeSite}
+                requestedTool={
+                  activeSite && requestedTool?.slug === activeSite.slug
+                    ? { toolName: requestedTool.toolName, nonce: requestedTool.nonce }
+                    : null
+                }
                 onSiteUpdated={upsertSite}
                 onOpenDiscover={() => setDiscoverOpen(true)}
                 onJumpToHealLog={() => setActiveTab('heal-log')}
@@ -317,6 +384,26 @@ export function App() {
         open={discoverOpen}
         onClose={() => setDiscoverOpen(false)}
         onDiscovered={handleSiteDiscovered}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        sites={sites}
+        activeSite={activeSite}
+        onClose={() => setPaletteOpen(false)}
+        onSelectSite={(slug, tab) => {
+          setActiveSlug(slug);
+          setActiveTab(tab);
+        }}
+        onSelectTool={(slug, toolName) => {
+          setActiveSlug(slug);
+          setActiveTab('playground');
+          setRequestedTool({ slug, toolName, nonce: Date.now() });
+        }}
+        onSelectTab={setActiveTab}
+        onOpenDiscover={() => setDiscoverOpen(true)}
+        onRunHealthCheck={() => void handlePaletteHealthCheck()}
+        onToggleCodeMode={() => void handlePaletteToggleCodeMode()}
       />
 
       {authModalOpen && (

@@ -3,19 +3,27 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Code2,
   ExternalLink,
   FileJson,
   KeyRound,
   Loader2,
   Play,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
   Table as TableIcon,
   Terminal,
   XCircle,
 } from 'lucide-react';
-import type { ExecutionResult, SiteBlueprint, ToolSpec } from '../../shared/types';
+import type {
+  CodeModeExecuteResult,
+  ExecutionResult,
+  SiteBlueprint,
+  ToolSpec,
+} from '../../shared/types';
 import {
   api,
   buildCurlSnippet,
@@ -37,13 +45,31 @@ import {
 
 interface ToolPlaygroundProps {
   site: SiteBlueprint | null;
+  requestedTool?: { toolName: string; nonce: number } | null;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onOpenDiscover: () => void;
   onJumpToHealLog?: () => void;
 }
 
+type RunnerMode = 'standard' | 'code';
 type ResultViewMode = 'table' | 'json';
 type SnippetTab = 'curl' | 'claude' | 'cursor' | 'antigravity' | 'openapi';
+
+function buildCodeModeStarter(tool: ToolSpec | null): string {
+  if (!tool) {
+    return `console.log('No tools available on this site');\nreturn { ok: true };`;
+  }
+  const sampleArgs: Record<string, unknown> = {};
+  for (const p of tool.params) {
+    if (p.defaultValue !== undefined) {
+      sampleArgs[p.name] = p.defaultValue;
+    } else if (p.required) {
+      sampleArgs[p.name] = p.type === 'number' ? 1 : p.type === 'boolean' ? true : '';
+    }
+  }
+  const argText = Object.keys(sampleArgs).length > 0 ? JSON.stringify(sampleArgs) : '';
+  return `const res = await site.${tool.name}(${argText});\nconsole.log('${tool.name} items:', res.itemCount);\nreturn res.ok ? res.data : { error: res.error };`;
+}
 
 function extractRows(data: unknown): Array<Record<string, unknown>> {
   if (Array.isArray(data)) {
@@ -119,10 +145,12 @@ function renderCellValue(val: unknown): React.ReactNode {
 
 export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   site,
+  requestedTool,
   onSiteUpdated,
   onOpenDiscover,
   onJumpToHealLog,
 }) => {
+  const [runnerMode, setRunnerMode] = useState<RunnerMode>('standard');
   const [selectedToolName, setSelectedToolName] = useState<string>('');
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
@@ -134,6 +162,16 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [mcpConfig, setMcpConfig] = useState<McpConfigResponse | null>(null);
   const [openApiJson, setOpenApiJson] = useState<Record<string, unknown> | null>(null);
   const [loadingOpenApi, setLoadingOpenApi] = useState(false);
+
+  const [codeScript, setCodeScript] = useState('');
+  const [codeDirty, setCodeDirty] = useState(false);
+  const [codeTimeoutMs, setCodeTimeoutMs] = useState(5000);
+  const [codeRunning, setCodeRunning] = useState(false);
+  const [codeResult, setCodeResult] = useState<CodeModeExecuteResult | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [sdkOpen, setSdkOpen] = useState(false);
+  const [sdkText, setSdkText] = useState<string | null>(null);
+  const [loadingSdk, setLoadingSdk] = useState(false);
 
   const activeTool: ToolSpec | null = useMemo(() => {
     if (!site || site.tools.length === 0) return null;
@@ -147,6 +185,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       setError(null);
       setMcpConfig(null);
       setOpenApiJson(null);
+      setSdkText(null);
+      setCodeResult(null);
+      setCodeError(null);
+      setCodeDirty(false);
       return;
     }
     if (!site.tools.some((t) => t.name === selectedToolName)) {
@@ -155,14 +197,49 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setResult(null);
     setError(null);
     setOpenApiJson(null);
-    void api.getMcpConfig(site.slug).then(setMcpConfig).catch(() => {
-      setMcpConfig(buildDefaultMcpConfigs(site.slug, window.location.origin, site.url));
-    });
+    setSdkText(null);
+    setCodeResult(null);
+    setCodeError(null);
+    setCodeDirty(false);
   }, [site?.slug]);
+
+  useEffect(() => {
+    if (!site) return;
+    const mode = site.mcpCodeMode ? 'code' : undefined;
+    void api
+      .getMcpConfig(site.slug, mode)
+      .then(setMcpConfig)
+      .catch(() => {
+        setMcpConfig(buildDefaultMcpConfigs(site.slug, window.location.origin, site.url, mode));
+      });
+  }, [site?.slug, site?.mcpCodeMode]);
+
+  useEffect(() => {
+    if (!requestedTool || !site) return;
+    if (site.tools.some((t) => t.name === requestedTool.toolName)) {
+      setSelectedToolName(requestedTool.toolName);
+      setRunnerMode('standard');
+    }
+  }, [requestedTool?.nonce, site]);
+
+  useEffect(() => {
+    if (runnerMode !== 'code' || !site || sdkText !== null || loadingSdk) return;
+    setLoadingSdk(true);
+    void api
+      .getCodeModeSdk(site.slug)
+      .then(setSdkText)
+      .catch((err) => {
+        setSdkText(
+          `Failed to load sdk.d.ts: ${err instanceof Error ? err.message : 'unknown error'}`,
+        );
+      })
+      .finally(() => setLoadingSdk(false));
+  }, [runnerMode, site?.slug, sdkText, loadingSdk]);
 
   useEffect(() => {
     if (!activeTool) {
       setParamValues({});
+      if (!codeDirty) setCodeScript(buildCodeModeStarter(null));
       return;
     }
     const defaults: Record<string, string | boolean> = {};
@@ -178,7 +255,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setParamValues(defaults);
     setResult(null);
     setError(null);
-  }, [activeTool?.id]);
+    if (!codeDirty) {
+      setCodeScript(buildCodeModeStarter(activeTool));
+    }
+  }, [activeTool?.id, codeDirty]);
 
   useEffect(() => {
     if (snippetTab === 'openapi' && site && !openApiJson && !loadingOpenApi) {
@@ -209,6 +289,36 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     }
     return out;
   }, [activeTool, paramValues]);
+
+  const handleRunCode = async () => {
+    if (!site) return;
+    if (!codeScript.trim()) {
+      setCodeError('Enter JavaScript code to execute.');
+      return;
+    }
+    setCodeRunning(true);
+    setCodeError(null);
+    try {
+      const clampedTimeout = Math.max(100, Math.min(15000, Math.round(codeTimeoutMs || 5000)));
+      const res = await api.executeCodeMode(site.slug, {
+        code: codeScript,
+        timeoutMs: clampedTimeout,
+      });
+      setCodeResult(res);
+      if (res.toolCalls.some((c) => c.healed)) {
+        try {
+          const refreshed = await api.getSite(site.slug);
+          onSiteUpdated(refreshed);
+        } catch {
+          void 0;
+        }
+      }
+    } catch (err) {
+      setCodeError(err instanceof Error ? err.message : 'Code Mode execution failed');
+    } finally {
+      setCodeRunning(false);
+    }
+  };
 
   const handleInvoke = async () => {
     if (!site || !activeTool) return;
@@ -264,7 +374,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     );
   }
 
-  const effectiveMcp = mcpConfig ?? buildDefaultMcpConfigs(site.slug, window.location.origin, site.url);
+  const effectiveMcp =
+    mcpConfig ??
+    buildDefaultMcpConfigs(
+      site.slug,
+      window.location.origin,
+      site.url,
+      site.mcpCodeMode ? 'code' : undefined,
+    );
   const instantCliCommand = effectiveMcp.instantCommand
     ? [effectiveMcp.instantCommand.command, ...effectiveMcp.instantCommand.args].join(' ')
     : `npx web2mcp mcp ${site.url}`;
@@ -311,6 +428,278 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           description="Add a custom tool in the Blueprint Inspector or re-discover this site."
         />
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
+              <button
+                type="button"
+                onClick={() => setRunnerMode('standard')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                  runnerMode === 'standard'
+                    ? 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200',
+                )}
+              >
+                <Play className="h-3.5 w-3.5 text-emerald-400" />
+                Standard Tool
+              </button>
+              <button
+                type="button"
+                onClick={() => setRunnerMode('code')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                  runnerMode === 'code'
+                    ? 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200',
+                )}
+              >
+                <Code2 className="h-3.5 w-3.5 text-violet-400" />
+                Code Mode
+                {site.mcpCodeMode && (
+                  <span className="rounded border border-violet-500/35 bg-violet-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-violet-300">
+                    ON
+                  </span>
+                )}
+              </button>
+            </div>
+            {runnerMode === 'code' && (
+              <span className="text-[11px] text-zinc-500">
+                Sandboxed async JS · <code className="font-mono text-zinc-300">site.&lt;tool&gt;()</code>
+              </span>
+            )}
+          </div>
+
+          {runnerMode === 'code' ? (
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+              <div className="min-w-0 space-y-4 xl:col-span-6">
+                <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/60">
+                  <button
+                    type="button"
+                    onClick={() => setSdkOpen((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-zinc-800/50"
+                  >
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                      {sdkOpen ? (
+                        <ChevronDown className="h-4 w-4 text-zinc-500" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-zinc-500" />
+                      )}
+                      <FileJson className="h-3.5 w-3.5 text-violet-400" />
+                      Typed SDK (<code className="font-mono text-[11px] text-violet-300">sdk.d.ts</code>)
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-500">
+                      {loadingSdk ? 'Loading…' : sdkOpen ? 'Hide' : 'Show'}
+                    </span>
+                  </button>
+                  {sdkOpen && (
+                    <div className="border-t border-zinc-800 bg-zinc-950/90 p-3">
+                      <div className="mb-2 flex justify-end">
+                        <CopyButton text={sdkText ?? ''} label="Copy SDK" size="xs" />
+                      </div>
+                      <pre className="max-h-56 max-w-full overflow-auto font-mono text-[11px] leading-relaxed text-violet-200/90">
+                        {loadingSdk ? 'Loading sdk.d.ts…' : (sdkText ?? '')}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="codemode-script-editor"
+                      className="text-xs font-semibold uppercase tracking-wider text-zinc-400"
+                    >
+                      Async JS Script
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCodeScript(buildCodeModeStarter(activeTool));
+                          setCodeDirty(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-700"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset Starter
+                      </button>
+                      <label className="inline-flex items-center gap-1.5 text-[10px] text-zinc-400">
+                        Timeout (ms)
+                        <input
+                          type="number"
+                          min={100}
+                          max={15000}
+                          step={500}
+                          value={codeTimeoutMs}
+                          onChange={(e) => setCodeTimeoutMs(Number(e.target.value))}
+                          className="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-violet-500 focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <textarea
+                    id="codemode-script-editor"
+                    rows={11}
+                    spellCheck={false}
+                    value={codeScript}
+                    onChange={(e) => {
+                      setCodeScript(e.target.value);
+                      setCodeDirty(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleRunCode();
+                      }
+                    }}
+                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-emerald-200 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] text-zinc-500">
+                      Press <kbd className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 font-mono text-zinc-400">Ctrl+Enter</kbd> to run
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleRunCode()}
+                      disabled={codeRunning}
+                      className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:opacity-60"
+                    >
+                      {codeRunning ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      {codeRunning ? 'Running…' : 'Run Code'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="min-w-0 space-y-4 xl:col-span-6">
+                {codeError && (
+                  <ErrorBanner message={codeError} onDismiss={() => setCodeError(null)} />
+                )}
+
+                {!codeResult && !codeRunning && (
+                  <div className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center">
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-violet-400">
+                      <Code2 className="h-5 w-5" />
+                    </div>
+                    <h3 className="text-sm font-semibold text-zinc-200">Code Mode Runner</h3>
+                    <p className="mt-1 max-w-sm text-xs text-zinc-500">
+                      Chain multiple <code className="font-mono text-zinc-300">site.*</code> tool
+                      calls inside a strictly sandboxed VM and return distilled JSON.
+                    </p>
+                  </div>
+                )}
+
+                {codeRunning && (
+                  <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/50 p-8">
+                    <Loader2 className="mb-3 h-7 w-7 animate-spin text-violet-400" />
+                    <div className="text-sm font-medium text-zinc-200">
+                      Executing sandboxed script…
+                    </div>
+                  </div>
+                )}
+
+                {codeResult && !codeRunning && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {codeResult.ok ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Success
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-300">
+                            <XCircle className="h-3.5 w-3.5" /> Failed
+                          </span>
+                        )}
+                        <span className="font-mono text-xs text-zinc-300">
+                          {codeResult.toolCalls.length}{' '}
+                          {codeResult.toolCalls.length === 1 ? 'tool call' : 'tool calls'}
+                        </span>
+                        <span className="text-zinc-700">·</span>
+                        <span className="font-mono text-xs text-zinc-400">
+                          {formatDuration(codeResult.durationMs)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {codeResult.error && (
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-200 [overflow-wrap:anywhere]">
+                        {codeResult.error}
+                      </div>
+                    )}
+
+                    {codeResult.toolCalls.length > 0 && (
+                      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3.5">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Tool Calls Timeline
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {codeResult.toolCalls.map((call, idx) => (
+                            <span
+                              key={`${call.toolName}-${idx}`}
+                              title={call.error ?? `${call.itemCount} items in ${call.durationMs}ms`}
+                              className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px]',
+                                call.ok
+                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                                  : 'border-rose-500/30 bg-rose-500/10 text-rose-200',
+                              )}
+                            >
+                              {call.ok ? (
+                                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
+                              ) : (
+                                <XCircle className="h-3 w-3 shrink-0 text-rose-400" />
+                              )}
+                              <span>{call.toolName}</span>
+                              <span className="text-zinc-400">({call.itemCount})</span>
+                              {call.healed && (
+                                <Sparkles className="h-3 w-3 shrink-0 text-sky-400" />
+                              )}
+                              <span className="text-[10px] text-zinc-500">
+                                {formatDuration(call.durationMs)}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {codeResult.logs.length > 0 && (
+                      <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/90">
+                        <div className="border-b border-zinc-800 px-3.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Console Logs ({codeResult.logs.length})
+                        </div>
+                        <pre className="max-h-40 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-amber-200/90">
+                          {codeResult.logs.join('\n')}
+                        </pre>
+                      </div>
+                    )}
+
+                    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80">
+                      <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
+                        <span className="font-mono text-[11px] text-zinc-400">Returned JSON</span>
+                        <CopyButton
+                          text={JSON.stringify(codeResult.result ?? null, null, 2)}
+                          label="Copy JSON"
+                          size="xs"
+                        />
+                      </div>
+                      <pre className="max-h-[420px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-300">
+                        {JSON.stringify(codeResult.result ?? null, null, 2)}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           <div className="min-w-0 space-y-4 xl:col-span-5">
             <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
@@ -879,6 +1268,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               </div>
             )}
           </div>
+        </div>
+          )}
         </div>
       )}
     </div>

@@ -1082,12 +1082,13 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
 
       await expect(hub.notifySiteUpdated('notify-demo')).resolves.toBeUndefined();
 
-      expect(healthySpy).toHaveBeenCalledTimes(3);
-      expect(closedSpy).toHaveBeenCalledTimes(3);
+      expect(healthySpy).toHaveBeenCalledTimes(4);
+      expect(closedSpy).toHaveBeenCalledTimes(4);
       expect(notifiedUris).toEqual([
         'site://notify-demo/spec',
         'site://notify-demo/health',
         'site://notify-demo/heal-log',
+        'site://notify-demo/sdk.d.ts',
       ]);
 
       hub.unregister('notify-demo', healthyServer);
