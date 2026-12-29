@@ -471,6 +471,39 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     }
   }
 
+  if (!usedNames.has('url')) {
+    const matchedEls: Element[] = [];
+    const values: string[] = [];
+    for (const container of containers) {
+      if (getElementTag(container) !== 'a') continue;
+      const href = container.attribs?.href?.trim();
+      if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+        matchedEls.push(container);
+        values.push(href);
+      }
+    }
+    if (values.length / containers.length >= 0.6) {
+      usedNames.add('url');
+      fields.push({
+        name: 'url',
+        description: 'Link to item detail page',
+        strategy: 'attribute',
+        selector: ':scope',
+        attribute: 'href',
+        fallbackSelectors: [],
+        valueType: 'url',
+        required: values.length / containers.length >= 0.9,
+        transform: 'url',
+        fingerprint: buildSemanticFingerprint($, matchedEls, values, {
+          rootEl: firstContainer,
+          attribute: 'href',
+          fieldName: 'url',
+          valueType: 'url',
+        }),
+      });
+    }
+  }
+
   return fields;
 }
 

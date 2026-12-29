@@ -765,4 +765,86 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     expect(arxTool?.containerSelector).toBe('#articles > dd');
     expect(arxTool?.baselineSampleCount).toBe(3);
   });
+
+  it('discovers nested anchor cards across multi-section hubs and extracts self href via :scope', async () => {
+    const sections = ['Product updates', 'Best practices', 'Perspectives', 'Insights', 'Enterprise', 'All articles'];
+    const sectionsHtml = sections
+      .map(
+        (heading, sIdx) => `
+      <section class="index-section">
+        <h2>${heading}</h2>
+        <div class="resources-grid">
+          ${Array.from({ length: 4 }, (_, cIdx) => {
+            const num = sIdx * 4 + cIdx + 1;
+            return `<a class="ResourceCard__card" href="/resources/articles/article-${num}">
+              <span class="badge">Article</span>
+              <span class="date">Dec ${Math.min(28, num)}, 2026</span>
+              <h3>Article Title Number ${num}</h3>
+              <p>Summary description for article number ${num} in ${heading}.</p>
+            </a>`;
+          }).join('\n')}
+        </div>
+      </section>`,
+      )
+      .join('\n');
+
+    const hubHtml = `<!doctype html>
+<html>
+  <head><title>Articles</title></head>
+  <body>
+    <main>
+      <div class="ResourcesIndex__groups">
+        ${sectionsHtml}
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const hubServer = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(hubHtml);
+    });
+    let hubBaseUrl = '';
+    await new Promise<void>((resolve) => {
+      hubServer.listen(0, '127.0.0.1', () => {
+        const addr = hubServer.address();
+        if (addr && typeof addr === 'object') {
+          hubBaseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    try {
+      const hubUrl = `${hubBaseUrl}/resources/articles`;
+      const bp = await discoverSite({
+        url: hubUrl,
+        slug: 'anchor-hub-test',
+        allowLocalhost: true,
+      });
+
+      const listTool = bp.tools.find((t) => t.kind === 'collection');
+      expect(listTool).toBeDefined();
+      expect(listTool?.containerSelector).not.toContain('section');
+      const urlField = listTool?.fields.find((f) => f.name === 'url');
+      expect(urlField).toBeDefined();
+      expect(urlField?.selector).toBe(':scope');
+      expect(urlField?.attribute).toBe('href');
+
+      const exec = (await executeTool({
+        blueprint: bp,
+        toolName: listTool!.name,
+        allowLocalhost: true,
+      })) as ExecutionResult<Array<Record<string, unknown>>>;
+      expect(exec.ok).toBe(true);
+      expect(exec.itemCount).toBe(24);
+      expect(exec.data[0]?.title).toBe('Article Title Number 1');
+      expect(exec.data[0]?.url).toBe(`${hubBaseUrl}/resources/articles/article-1`);
+      expect(Object.values(exec.data[0] ?? {}).join(' ')).toContain(
+        'Summary description for article number 1',
+      );
+    } finally {
+      await new Promise<void>((resolve) => hubServer.close(() => resolve()));
+    }
+  });
 });

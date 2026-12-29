@@ -28,6 +28,12 @@ export interface CandidateGroup {
   entityHint: string;
 }
 
+function isRichAnchorCard($: CheerioAPI, el: Element): boolean {
+  if (getElementTag(el) !== 'a') return false;
+  if ($(el).find('h1, h2, h3, h4, h5, p, img, time, article').length > 0) return true;
+  return RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0;
+}
+
 function buildListParentSelectors(listEl: Element, itemTag: string): string[] {
   const listTag = getElementTag(listEl);
   const selectors: string[] = [];
@@ -427,7 +433,9 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       .children()
       .toArray()
       .filter(
-        (c): c is Element => c.type === 'tag' && STRUCTURAL_CONTAINER_TAGS.has(getElementTag(c)),
+        (c): c is Element =>
+          c.type === 'tag' &&
+          (STRUCTURAL_CONTAINER_TAGS.has(getElementTag(c)) || isRichAnchorCard($, c)),
       );
     if (children.length < 2) return;
 
@@ -540,15 +548,16 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         !hasRichClass;
 
       const wrapsNestedCardGrid =
-        firstTag === 'div' &&
-        elems.length <= 3 &&
+        (firstTag === 'div' || firstTag === 'section') &&
+        elems.length <= 12 &&
         elems.some(
           (el) =>
-            $(el).find('.thumbnail, .card, article, .product, [class*="card"], [class*="product"]')
-              .length >= 3,
+            $(el).find(
+              '.thumbnail, .card, article, .product, [class*="card" i], [class*="product" i]',
+            ).length >= 3 || $(el).find('h2, h3, h4').length >= 4,
         );
       const isGiantLayoutWrapper =
-        firstTag === 'div' && elems.length <= 3 && avgTextLen > 1500;
+        (firstTag === 'div' || firstTag === 'section') && elems.length <= 8 && avgTextLen > 1500;
 
       const { primary, fallbacks } = buildGroupSelector($, elems);
       const score =
