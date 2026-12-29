@@ -22,10 +22,11 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     options: [
       '--port <number>       HTTP port (default: 4321 or PORT)',
       '--host <address>      Bind address (default: 127.0.0.1 or HOST)',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--open                Open the Studio UI in your default browser on start',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
-      'web2mcp serve',
+      'web2mcp serve --open',
       'web2mcp serve --port 8080 --data-dir ./my-data',
     ],
   },
@@ -40,7 +41,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--refresh             Re-discover even if a saved blueprint exists',
       '--print-config        Print MCP client JSON config instead of starting stdio',
       '--code-mode           Enable sandboxed MCP Code Mode (describe_tools + execute_code)',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp mcp https://books.toscrape.com/',
@@ -58,7 +59,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--dry-run             Preview changes without modifying the config file',
       '--config-path <path>  Override the client config file path',
       '--base-url <url>      Server base URL for http mode',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp install books --client claude --dry-run',
@@ -73,7 +74,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--slug <slug>         Custom slug for the saved blueprint',
       '--allow-localhost     Allow discovering localhost URLs',
       '--headless            Force headless browser rendering',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp discover https://books.toscrape.com/ --slug books',
@@ -85,7 +86,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     summary: 'List all saved site blueprints in the current data directory.',
     options: [
       '--json                Output JSON array instead of tab-separated rows',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp list',
@@ -97,7 +98,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     summary: 'Show health, versions, tools, and session info for one site or all sites.',
     options: [
       '--json                Output JSON instead of formatted text',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp status',
@@ -108,7 +109,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     usage: 'web2mcp login <url-or-slug> [options]',
     summary: 'Open a browser window to sign in and save encrypted cookies/storage locally.',
     options: [
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp login my-site',
@@ -121,7 +122,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     options: [
       '--out <dir>           Output directory (default: ./web2mcp-export-<slug>)',
       '--no-docker           Skip generating the Dockerfile',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp export books --out ./books-mcp',
@@ -134,7 +135,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     options: [
       '--no-heal             Disable automatic self-healing on drift',
       '--dry-run             Do not persist healed blueprint changes',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp invoke books list_items \'{"maxPages":2}\'',
@@ -145,7 +146,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     usage: 'web2mcp check <slug> [options]',
     summary: 'Run a health check (and healing if enabled) against a saved site.',
     options: [
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp check books',
@@ -157,7 +158,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     options: [
       '--port <number>       Port to inspect (default: 4321 or PORT)',
       '--json                Output JSON report',
-      '--data-dir <path>     Data directory (default: ./data or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
       'web2mcp doctor',
@@ -210,7 +211,7 @@ Test & Diagnostics:
   doctor                        Check runtime, browser, data store, and config health
 
 Global Options:
-  --data-dir <path>             Override data directory (or set WEB2MCP_DATA_DIR)
+  --data-dir <path>             Override data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)
   -h, --help                    Show help
   -v, --version                 Show version
 

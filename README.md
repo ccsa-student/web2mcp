@@ -22,6 +22,29 @@ Open `http://127.0.0.1:4321` for the Studio UI. Your tools are served at:
 - **REST Tool Invocation:** `http://127.0.0.1:4321/api/v1/<slug>/<toolName>`
 - **Built-in Drift Lab:** `http://127.0.0.1:4321/lab/shop`, `/lab/jobs`, and `/lab/spa`
 
+### Install Globally (`npm` / `npx`)
+
+Install from npm (or run without installing via `npx`) and launch the Studio UI straight into your browser:
+
+```bash
+npm install -g web2mcp
+web2mcp serve --open
+```
+
+When no `--data-dir` or `WEB2MCP_DATA_DIR` is set, blueprints and encrypted sessions are stored in your OS user-data directory (`%APPDATA%\web2mcp` on Windows, `~/Library/Application Support/web2mcp` on macOS, or `~/.local/share/web2mcp` on Linux). `playwright-core` is listed as an optional dependency so headless SPA features work automatically using your installed Edge or Chrome browser.
+
+### Desktop App (Electron)
+
+An Electron desktop wrapper lives in `desktop/` and ships the local server and Studio UI in a native window with a system tray icon, clean browser shutdown on quit, and GitHub Releases auto-update support (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`):
+
+```bash
+npm run desktop:install
+npm run desktop:dev
+npm run desktop:dist
+```
+
+Tagging a release `v*` triggers `.github/workflows/release-desktop.yml` to build desktop installers for Windows, macOS, and Linux. Code signing certificates should be configured before public distribution to avoid OS SmartScreen/Gatekeeper warnings.
+
 ### Instant MCP CLI
 
 Discover a site (or pass a saved slug) and serve it immediately over stdio, or wire it into your MCP client:
@@ -94,7 +117,7 @@ All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_
 
 | Command | Example | Purpose |
 | --- | --- | --- |
-| `serve` | `web2mcp serve --port 4321` | Start the Studio UI, REST API, and Streamable HTTP MCP server. |
+| `serve` | `web2mcp serve --open` | Start the Studio UI, REST API, and Streamable HTTP MCP server (and optionally open the browser). |
 | `mcp` | `web2mcp mcp https://books.toscrape.com/ --code-mode` | Serve a saved slug or discover a URL over stdio MCP (`--print-config` prints client JSON; `serve-mcp` alias supported). |
 | `install` | `web2mcp install books --client claude --dry-run` | Add a saved site to Claude Desktop, Cursor, or Antigravity config (`--mode http`, `--code-mode`). |
 | `discover` | `web2mcp discover https://books.toscrape.com/ --slug books` | Crawl a site and save its blueprint (`--allow-localhost`, `--headless` supported). |
@@ -130,7 +153,7 @@ npm run eval:live -- --max-sites 6
 You can also run the backend (`npm run dev`) and Vite frontend (`npm run dev:web`) separately.
 
 ### Good to Know
-- **Optional headless browser:** `playwright-core` is not bundled in dependencies. When installed locally or in a parent `node_modules` alongside Microsoft Edge or Chromium, web2mcp enables SPA rendering, Tier 2.5 rediscovery, and action macros automatically; otherwise it falls back gracefully to static HTTP.
+- **Optional headless browser:** `playwright-core` is an optional dependency. When installed alongside Microsoft Edge or Chromium, web2mcp enables SPA rendering, Tier 2.5 rediscovery, and action macros automatically; otherwise it falls back gracefully to static HTTP.
 - **Dependency audit note:** After upgrading `zod` to `4.6.7`, `npm audit --omit=dev` reports 9 remaining transitive advisories under `cheerio@1.2.0` (`css-what`, `domutils`, `parse5`) whose suggested fix downgrades to `cheerio@0.22.0` (`--force`), which is intentionally avoided.
 
 For architecture, full endpoint lists, test suite details, and contributor conventions, see [AGENTS.md](AGENTS.md), [map/AGENTS.md](map/AGENTS.md), and [map/effects/CONTEXT.md](map/effects/CONTEXT.md).

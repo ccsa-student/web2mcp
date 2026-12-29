@@ -17,6 +17,7 @@ import type {
 } from '../../shared/types.js';
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
 import { toolResponseCache } from '../healing/responseCache.js';
+import { getDefaultDataDir } from './dataDir.js';
 
 export class StoreHttpError extends Error {
   statusCode: number;
@@ -234,7 +235,7 @@ async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
 }
 
 export function createBlueprintStore(
-  dataDir: string = path.resolve(process.cwd(), 'data'),
+  dataDir: string = getDefaultDataDir(),
 ): BlueprintStore {
   const resolvedDir = path.resolve(dataDir);
   const sitesFile = path.join(resolvedDir, 'sites.json');

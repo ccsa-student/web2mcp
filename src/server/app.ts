@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { LabSite, LabSiteState, LabVersion } from '../shared/types.js';
 import { discoverSite } from './discovery/discoverSite.js';
@@ -100,6 +101,22 @@ export function createDefaultToolExecutor(
   };
 }
 
+export function resolveDefaultWebDistDir(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(currentDir, '..', 'web'),
+    path.resolve(currentDir, '..', '..', 'dist', 'web'),
+    path.resolve(process.cwd(), 'dist', 'web'),
+  ];
+  for (const candidate of candidates) {
+    const parentName = path.basename(path.dirname(candidate));
+    if (parentName !== 'src' && fs.existsSync(path.join(candidate, 'index.html'))) {
+      return candidate;
+    }
+  }
+  return candidates[1];
+}
+
 export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   const store =
     options.store ?? createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
@@ -189,7 +206,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     }),
   );
 
-  const webDistDir = options.webDistDir ?? path.resolve(process.cwd(), 'dist', 'web');
+  const webDistDir = options.webDistDir ?? resolveDefaultWebDistDir();
   const indexHtmlPath = path.join(webDistDir, 'index.html');
   if (fs.existsSync(indexHtmlPath)) {
     app.use(express.static(webDistDir));

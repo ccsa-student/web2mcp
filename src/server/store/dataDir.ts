@@ -1,0 +1,22 @@
+import os from 'node:os';
+import path from 'node:path';
+
+export function getDefaultDataDir(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = os.homedir(),
+): string {
+  const fromEnv = env.WEB2MCP_DATA_DIR?.trim();
+  if (fromEnv && fromEnv.length > 0) {
+    return path.resolve(fromEnv);
+  }
+  if (platform === 'win32') {
+    const appData = env.APPDATA?.trim() || path.join(homeDir, 'AppData', 'Roaming');
+    return path.join(appData, 'web2mcp');
+  }
+  if (platform === 'darwin') {
+    return path.join(homeDir, 'Library', 'Application Support', 'web2mcp');
+  }
+  const xdgDataHome = env.XDG_DATA_HOME?.trim() || path.join(homeDir, '.local', 'share');
+  return path.join(xdgDataHome, 'web2mcp');
+}

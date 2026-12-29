@@ -1,0 +1,104 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import { resolveDefaultWebDistDir } from '../src/server/app.js';
+import { getDefaultDataDir } from '../src/server/store/dataDir.js';
+
+const execFileAsync = promisify(execFile);
+
+describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
+  it('resolves OS user-data directories and respects WEB2MCP_DATA_DIR override', () => {
+    const winWithAppData = getDefaultDataDir(
+      { APPDATA: 'C:\\Users\\alice\\AppData\\Roaming' },
+      'win32',
+      'C:\\Users\\alice',
+    );
+    expect(winWithAppData).toBe(path.join('C:\\Users\\alice\\AppData\\Roaming', 'web2mcp'));
+
+    const winFallback = getDefaultDataDir({}, 'win32', 'C:\\Users\\bob');
+    expect(winFallback).toBe(path.join('C:\\Users\\bob', 'AppData', 'Roaming', 'web2mcp'));
+
+    const macDir = getDefaultDataDir({}, 'darwin', '/Users/carol');
+    expect(macDir).toBe(path.join('/Users/carol', 'Library', 'Application Support', 'web2mcp'));
+
+    const linuxWithXdg = getDefaultDataDir(
+      { XDG_DATA_HOME: '/custom/share' },
+      'linux',
+      '/home/dave',
+    );
+    expect(linuxWithXdg).toBe(path.join('/custom/share', 'web2mcp'));
+
+    const linuxFallback = getDefaultDataDir({}, 'linux', '/home/dave');
+    expect(linuxFallback).toBe(path.join('/home/dave', '.local', 'share', 'web2mcp'));
+
+    const overrideDir = getDefaultDataDir(
+      { WEB2MCP_DATA_DIR: './custom-data-dir' },
+      'win32',
+      'C:\\Users\\alice',
+    );
+    expect(overrideDir).toBe(path.resolve('./custom-data-dir'));
+  });
+
+  it('resolves dist/web/index.html regardless of process.cwd()', () => {
+    const originalCwd = process.cwd();
+    const repoRoot = path.resolve(originalCwd);
+    const expectedWebDist = path.join(repoRoot, 'dist', 'web');
+    expect(fs.existsSync(path.join(expectedWebDist, 'index.html'))).toBe(true);
+
+    const parentDir = path.dirname(repoRoot);
+    process.chdir(parentDir);
+    try {
+      const resolved = resolveDefaultWebDistDir();
+      expect(path.resolve(resolved)).toBe(path.resolve(expectedWebDist));
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  it('documents --open and OS user-data dir in web2mcp serve --help', async () => {
+    const cliPath = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');
+    expect(fs.existsSync(cliPath)).toBe(true);
+
+    const { stdout } = await execFileAsync(process.execPath, [cliPath, 'serve', '--help']);
+    expect(stdout).toContain('--open');
+    expect(stdout).toContain('OS user-data dir');
+  });
+
+  it('contains valid npm packaging metadata and line-1 shebang on compiled CLI', () => {
+    const repoRoot = path.resolve(process.cwd());
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+      bin?: Record<string, string>;
+      files?: string[];
+      optionalDependencies?: Record<string, string>;
+    };
+
+    expect(pkg.bin?.web2mcp).toBe('./dist/cli/index.js');
+    expect(pkg.files).toEqual(
+      expect.arrayContaining(['dist/cli', 'dist/server', 'dist/shared', 'dist/web', 'README.md', 'AGENTS.md']),
+    );
+    expect(pkg.optionalDependencies?.['playwright-core']).toBeTruthy();
+
+    const cliContent = fs.readFileSync(path.join(repoRoot, 'dist', 'cli', 'index.js'), 'utf8');
+    const firstLine = cliContent.split(/\r?\n/, 1)[0];
+    expect(firstLine).toBe('#!/usr/bin/env node');
+  });
+
+  it('includes Electron desktop package, tsconfig, and multi-OS electron-builder config', () => {
+    const repoRoot = path.resolve(process.cwd());
+    const desktopPkgPath = path.join(repoRoot, 'desktop', 'package.json');
+    const desktopTsconfigPath = path.join(repoRoot, 'desktop', 'tsconfig.json');
+    const builderConfigPath = path.join(repoRoot, 'desktop', 'electron-builder.yml');
+
+    expect(fs.existsSync(desktopPkgPath)).toBe(true);
+    expect(fs.existsSync(desktopTsconfigPath)).toBe(true);
+    expect(fs.existsSync(builderConfigPath)).toBe(true);
+
+    const builderRaw = fs.readFileSync(builderConfigPath, 'utf8');
+    expect(builderRaw).toContain('nsis');
+    expect(builderRaw).toContain('dmg');
+    expect(builderRaw).toContain('AppImage');
+    expect(builderRaw).toContain('ccsa-student');
+  });
+});

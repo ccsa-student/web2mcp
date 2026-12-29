@@ -1,0 +1,26 @@
+appId: com.ccsa.web2mcp
+productName: web2mcp
+directories:
+  output: release
+files:
+  - dist/**
+  - app-dist/**
+  - package.json
+  - node_modules/**
+  - "!**/playwright-core/.local-browsers/**"
+  - "!**/*.map"
+win:
+  target:
+    - nsis
+    - portable
+mac:
+  target:
+    - dmg
+    - zip
+linux:
+  target:
+    - AppImage
+publish:
+  provider: github
+  owner: ccsa-student
+  repo: web2mcp

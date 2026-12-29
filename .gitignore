@@ -1,5 +1,9 @@
 node_modules/
 dist/
+desktop/node_modules/
+desktop/dist/
+desktop/release/
+desktop/app-dist/
 coverage/
 .env
 .env.*

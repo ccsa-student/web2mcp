@@ -1,0 +1,322 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  BrowserWindow,
+  Menu,
+  Tray,
+  app,
+  clipboard,
+  nativeImage,
+  shell,
+} from 'electron';
+import electronUpdater from 'electron-updater';
+
+const { autoUpdater } = electronUpdater;
+
+const TRAY_ICON_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIklEQVR42mP8//8/AyWAiYFCwKhBgwYNGjRo0KBBg4YAAP1CAwN2N/6mAAAAAElFTkSuQmCC';
+
+interface RunningBackend {
+  port: number;
+  url: string;
+  dataDir: string;
+  close(): Promise<void>;
+}
+
+interface ServerAppModule {
+  createApp(options: {
+    store: unknown;
+    baseUrl: string;
+    bindHost: string;
+    startWatchdog: boolean;
+    webDistDir: string;
+  }): {
+    app: http.RequestListener;
+    watchdog: { start(): Promise<void> };
+    close(): Promise<void>;
+  };
+}
+
+interface BlueprintStoreModule {
+  createBlueprintStore(dataDir: string): unknown;
+}
+
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let backend: RunningBackend | null = null;
+let isQuitting = false;
+let shutdownPromise: Promise<void> | null = null;
+
+function resolveBundleRoot(): string {
+  const packagedPath = path.resolve(currentDir, '..', 'app-dist');
+  if (fs.existsSync(path.join(packagedPath, 'server', 'app.js'))) {
+    return packagedPath;
+  }
+  return path.resolve(currentDir, '..', '..', 'dist');
+}
+
+function listenOnPreferredPort(
+  server: http.Server,
+  preferredPort: number,
+  host: string,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const attempt = (port: number) => {
+      const onError = (err: NodeJS.ErrnoException) => {
+        server.off('listening', onListening);
+        if (err.code === 'EADDRINUSE' && port !== 0) {
+          attempt(0);
+          return;
+        }
+        reject(err);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        const addr = server.address();
+        if (addr && typeof addr === 'object') {
+          resolve(addr.port);
+        } else {
+          resolve(port);
+        }
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, host);
+    };
+    attempt(preferredPort);
+  });
+}
+
+async function startBackend(): Promise<RunningBackend> {
+  const bundleRoot = resolveBundleRoot();
+  const appModuleUrl = pathToFileURL(path.join(bundleRoot, 'server', 'app.js')).href;
+  const storeModuleUrl = pathToFileURL(
+    path.join(bundleRoot, 'server', 'store', 'blueprintStore.js'),
+  ).href;
+  const webDistDir = path.join(bundleRoot, 'web');
+  const dataDir = process.env.WEB2MCP_DATA_DIR?.trim() || app.getPath('userData');
+  await fs.promises.mkdir(dataDir, { recursive: true });
+
+  const serverModule = (await import(appModuleUrl)) as ServerAppModule;
+  const storeModule = (await import(storeModuleUrl)) as BlueprintStoreModule;
+  const store = storeModule.createBlueprintStore(dataDir);
+  const host = '127.0.0.1';
+  const preferredPort = Number.parseInt(process.env.PORT ?? '4321', 10) || 4321;
+
+  const placeholderUrl = `http://${host}:${preferredPort}`;
+  const web2mcpApp = serverModule.createApp({
+    store,
+    baseUrl: placeholderUrl,
+    bindHost: host,
+    startWatchdog: false,
+    webDistDir,
+  });
+
+  const server = http.createServer(web2mcpApp.app);
+  const port = await listenOnPreferredPort(server, preferredPort, host);
+  await web2mcpApp.watchdog.start();
+
+  return {
+    port,
+    url: `http://${host}:${port}`,
+    dataDir,
+    async close() {
+      await web2mcpApp.close().catch(() => undefined);
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    },
+  };
+}
+
+function showWindow(): void {
+  if (!mainWindow) {
+    if (backend) {
+      createMainWindow(backend.url);
+    }
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createMainWindow(url: string): BrowserWindow {
+  const preloadPath = path.resolve(currentDir, 'preload.js');
+  const win = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 900,
+    minHeight: 640,
+    backgroundColor: '#09090b',
+    title: 'web2mcp Studio',
+    webPreferences: {
+      preload: preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  win.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    void shell.openExternal(targetUrl);
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    try {
+      const currentOrigin = new URL(url).origin;
+      const targetOrigin = new URL(targetUrl).origin;
+      if (targetOrigin !== currentOrigin) {
+        event.preventDefault();
+        void shell.openExternal(targetUrl);
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+
+  win.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      win.hide();
+    }
+  });
+
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+  });
+
+  void win.loadURL(url);
+  mainWindow = win;
+  return win;
+}
+
+function createSystemTray(running: RunningBackend): Tray {
+  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+  const systemTray = new Tray(icon);
+  systemTray.setToolTip(`web2mcp Studio (${running.url})`);
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Open web2mcp Studio',
+      click: () => showWindow(),
+    },
+    {
+      label: `Server: ${running.url}`,
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: 'Copy MCP Base URL',
+      click: () => {
+        clipboard.writeText(`${running.url}/mcp`);
+      },
+    },
+    {
+      label: 'Open Data Folder',
+      click: () => {
+        void shell.openPath(running.dataDir);
+      },
+    },
+    {
+      label: 'Check for Updates',
+      click: () => {
+        if (app.isPackaged) {
+          void autoUpdater.checkForUpdatesAndNotify();
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit web2mcp',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+
+  systemTray.setContextMenu(menu);
+  systemTray.on('click', () => showWindow());
+  systemTray.on('double-click', () => showWindow());
+  return systemTray;
+}
+
+function configureAutoUpdater(): void {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  void autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
+}
+
+async function cleanupBackend(): Promise<void> {
+  if (!backend) return;
+  if (!shutdownPromise) {
+    const active = backend;
+    backend = null;
+    shutdownPromise = active.close();
+  }
+  await shutdownPromise;
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    showWindow();
+  });
+
+  app.on('before-quit', (event) => {
+    isQuitting = true;
+    if (backend && !shutdownPromise) {
+      event.preventDefault();
+      void cleanupBackend().finally(() => {
+        app.quit();
+      });
+    }
+  });
+
+  app.on('window-all-closed', () => {
+    if (isQuitting) {
+      app.quit();
+    }
+  });
+
+  app.on('activate', () => {
+    showWindow();
+  });
+
+  const handleSignal = () => {
+    isQuitting = true;
+    void cleanupBackend().finally(() => {
+      app.quit();
+    });
+  };
+  process.on('SIGINT', handleSignal);
+  process.on('SIGTERM', handleSignal);
+
+  void app
+    .whenReady()
+    .then(async () => {
+      backend = await startBackend();
+      createMainWindow(backend.url);
+      tray = createSystemTray(backend);
+      configureAutoUpdater();
+    })
+    .catch((err) => {
+      console.error('Failed to launch web2mcp desktop:', err);
+      isQuitting = true;
+      void cleanupBackend().finally(() => {
+        app.exit(1);
+      });
+    });
+}

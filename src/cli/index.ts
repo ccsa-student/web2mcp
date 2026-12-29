@@ -32,6 +32,7 @@ import {
   printMainHelp,
   resolveCommandAlias,
 } from './help.js';
+import { openBrowserUrl } from './openBrowser.js';
 
 const GLOBAL_VALUE_FLAGS = new Set(['--data-dir']);
 
@@ -179,7 +180,12 @@ async function main(): Promise<void> {
         server.listen(port, host, () => resolve());
       });
       await watchdog.start();
-      console.log(`web2mcp server listening at http://${host}:${port}`);
+      const serverUrl = `http://${host}:${port}`;
+      console.log(`web2mcp server listening at ${serverUrl}`);
+      if (hasFlag(cmdArgs, '--open')) {
+        const openHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+        openBrowserUrl(`http://${openHost}:${port}`);
+      }
       let shuttingDown = false;
       const shutdown = () => {
         if (shuttingDown) return;

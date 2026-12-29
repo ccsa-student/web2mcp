@@ -7,7 +7,10 @@
     "web2mcp": "./dist/cli/index.js"
   },
   "files": [
-    "dist",
+    "dist/cli",
+    "dist/server",
+    "dist/shared",
+    "dist/web",
     "README.md",
     "AGENTS.md"
   ],
@@ -26,7 +29,12 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc --noEmit",
     "cli": "tsx src/cli/index.ts",
-    "eval:live": "tsx scripts/eval-live.ts"
+    "eval:live": "tsx scripts/eval-live.ts",
+    "prepack": "npm run build",
+    "desktop:install": "npm --prefix desktop install",
+    "desktop:build": "npm run build && npm --prefix desktop run build",
+    "desktop:dev": "npm run build && npm --prefix desktop run dev",
+    "desktop:dist": "npm run build && npm --prefix desktop run dist"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
@@ -37,6 +45,9 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "playwright-core": "^1.50.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
