@@ -752,7 +752,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           <div
             role="group"
             aria-label="Heal Policy"
-            className="inline-flex w-full shrink-0 rounded-lg border border-white/75 bg-white/55 p-1 sm:w-auto"
+            className="inline-flex w-full shrink-0 glass-well rounded-lg p-1 sm:w-auto"
           >
             {(
               [
@@ -1439,7 +1439,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             {toolFields.map((f, idx) => (
               <div
                 key={idx}
-                className="space-y-2 rounded-lg border border-white/75 bg-white/60 p-3"
+                className="space-y-2 glass-well rounded-lg p-3"
               >
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input

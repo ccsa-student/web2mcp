@@ -338,6 +338,8 @@ export function App() {
 
   return (
     <div className="studio-canvas flex h-full overflow-hidden text-zinc-900">
+      <div aria-hidden="true" className="studio-ambient-orbs" />
+      <div className="relative z-10 flex h-full w-full min-w-0 overflow-hidden lg:gap-3 lg:p-3">
       <Sidebar
         sites={sites}
         activeSlug={activeSlug}
@@ -355,8 +357,8 @@ export function App() {
         onRefresh={() => void loadSites()}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/75 bg-white/45 px-3 backdrop-blur-xl sm:px-4 lg:px-6">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden lg:gap-2">
+        <header className="glass-header flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4 lg:rounded-2xl lg:border lg:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -399,7 +401,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="studio-grid-bg min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6 lg:px-8">
+        <main className="studio-grid-bg min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6 lg:rounded-2xl lg:px-6">
           <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
             {globalError && (
               <ErrorBanner
@@ -572,6 +574,7 @@ export function App() {
       )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
     </div>
   );
 }

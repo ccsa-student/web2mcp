@@ -399,7 +399,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                       {ev.diffs.map((d, idx) => (
                         <div
                           key={idx}
-                          className="rounded-lg border border-white/75 bg-white/65 p-2.5"
+                          className="glass-well rounded-lg p-2.5"
                         >
                           <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-600">
                             <span className="font-mono font-medium uppercase">
@@ -631,7 +631,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                         {(ev.canaryPassed !== undefined ||
                           (ev.canaryNotes && ev.canaryNotes.length > 0)) && (
-                          <div className="rounded-lg border border-white/75 bg-white/55 p-3">
+                          <div className="glass-well rounded-lg p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
                                 Canary Verification
@@ -661,7 +661,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               {ev.diffs.map((d, idx) => (
                                 <div
                                   key={idx}
-                                  className="rounded-lg border border-white/75 bg-white/55 p-2.5"
+                                  className="glass-well rounded-lg p-2.5"
                                 >
                                   <div className="mb-1.5 flex items-center justify-between text-[10px] text-zinc-600">
                                     <span className="font-mono font-medium uppercase">
@@ -697,7 +697,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                         />
 
                         {ev.validationSummary && (
-                          <div className="rounded-lg border border-white/75 bg-white/55 p-3">
+                          <div className="glass-well rounded-lg p-3">
                             <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
                               Validation Summary
                             </div>

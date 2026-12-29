@@ -535,7 +535,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 glass-well rounded-lg p-3">
                     <input
                       type="checkbox"
                       checked={allowFallbacks}
@@ -552,7 +552,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     </span>
                   </label>
 
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 glass-well rounded-lg p-3">
                     <input
                       type="checkbox"
                       checked={reasoningEnabled}
@@ -580,7 +580,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
+              <label className="flex cursor-pointer items-start gap-2.5 glass-well rounded-lg p-3">
                 <input
                   type="checkbox"
                   checked={watchdogEnabled}
@@ -597,7 +597,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </span>
               </label>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
+              <label className="flex cursor-pointer items-start gap-2.5 glass-well rounded-lg p-3">
                 <input
                   type="checkbox"
                   checked={allowLocalhost}
@@ -755,7 +755,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-white/75 bg-white/55 p-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 glass-well rounded-lg p-3">
                 <input
                   type="checkbox"
                   checked={notifyOnHeal}
@@ -770,7 +770,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </span>
               </label>
 
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-white/75 bg-white/55 p-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 glass-well rounded-lg p-3">
                 <input
                   type="checkbox"
                   checked={notifyOnFailure}
@@ -785,7 +785,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </span>
               </label>
 
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-white/75 bg-white/55 p-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 glass-well rounded-lg p-3">
                 <input
                   type="checkbox"
                   checked={notifyOnAuthExpired}

@@ -443,7 +443,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg border border-white/75 bg-white/55 p-1">
+            <div className="inline-flex glass-well rounded-lg p-1">
               <button
                 type="button"
                 onClick={() => setRunnerMode('standard')}
@@ -567,7 +567,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         void handleRunCode();
                       }
                     }}
-                    className="w-full rounded-lg border border-zinc-300/75 bg-white/55 p-3 font-mono text-xs leading-relaxed text-emerald-800 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    className="w-full glass-input rounded-lg border border-zinc-300/60 p-3 font-mono text-xs leading-relaxed text-emerald-800 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -737,7 +737,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 id="playground-tool-select"
                 value={activeTool?.name ?? ''}
                 onChange={(e) => setSelectedToolName(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full glass-input rounded-lg border border-zinc-300/60 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
               >
                 {site.tools.map((t) => (
                   <option key={t.id} value={t.name}>
@@ -846,7 +846,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </label>
                 )}
 
-                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-white/75 bg-white/60 p-2.5">
+                <label className="flex cursor-pointer items-start justify-between gap-3 glass-well rounded-lg p-2.5">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
                       <ShieldAlert className="h-3.5 w-3.5 text-amber-700" />
@@ -955,7 +955,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 <div className="absolute right-2 top-2 z-10">
                   <CopyButton text={snippetContent} size="xs" />
                 </div>
-                <pre className="max-h-56 max-w-full overflow-auto rounded-lg border border-white/75 bg-white/55 p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-700">
+                <pre className="max-h-56 max-w-full overflow-auto glass-well rounded-lg p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-700">
                   {loadingOpenApi && snippetTab === 'openapi' ? 'Loading OpenAPI 3.1 schema…' : snippetContent}
                 </pre>
               </div>
@@ -1260,7 +1260,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
                 {result.validation && (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    <div className="min-w-0 rounded-lg border border-white/75 bg-white/55 px-3 py-2">
+                    <div className="min-w-0 glass-well rounded-lg px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Required Coverage
                       </div>
@@ -1268,7 +1268,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {Math.round(result.validation.requiredCoverage * 100)}%
                       </div>
                     </div>
-                    <div className="min-w-0 rounded-lg border border-white/75 bg-white/55 px-3 py-2">
+                    <div className="min-w-0 glass-well rounded-lg px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Type Accuracy
                       </div>
@@ -1276,7 +1276,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {Math.round(result.validation.typeAccuracy * 100)}%
                       </div>
                     </div>
-                    <div className="col-span-2 min-w-0 rounded-lg border border-white/75 bg-white/55 px-3 py-2 sm:col-span-1">
+                    <div className="col-span-2 min-w-0 glass-well rounded-lg px-3 py-2 sm:col-span-1">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Failure Kind
                       </div>

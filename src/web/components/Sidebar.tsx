@@ -53,7 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRefresh,
 }) => {
   const sidebarContent = (
-    <aside className="glass-sidebar flex h-full w-64 max-w-[85vw] shrink-0 flex-col border-r">
+    <aside className="glass-sidebar flex h-full w-64 max-w-[85vw] shrink-0 flex-col border-r lg:rounded-2xl lg:border">
       <div className="flex items-center justify-between border-b border-zinc-200/80 px-4 py-3.5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-600">
@@ -126,8 +126,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className={cn(
                     'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
                     active
-                      ? 'border border-white/90 bg-white/85 text-zinc-900 shadow-sm'
-                      : 'border border-transparent text-zinc-600 hover:bg-white/60 hover:text-zinc-900',
+                      ? 'glass-pill text-zinc-900'
+                      : 'border border-transparent text-zinc-600 hover:bg-white/45 hover:text-zinc-900',
                   )}
                 >
                   <span className={active ? 'text-emerald-600' : 'text-zinc-500'}>{item.icon}</span>
@@ -182,8 +182,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className={cn(
                     'group w-full rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
                     selected
-                      ? 'border-emerald-500/35 bg-emerald-500/5 text-zinc-900'
-                      : 'border-transparent bg-transparent text-zinc-700 hover:border-white/80 hover:bg-white/65 hover:text-zinc-900',
+                      ? 'glass-pill border-emerald-500/35 bg-emerald-500/10 text-zinc-900'
+                      : 'border-transparent bg-transparent text-zinc-700 hover:border-white/75 hover:bg-white/45 hover:text-zinc-900',
                   )}
                 >
                   <div className="flex min-w-0 items-center justify-between gap-2">

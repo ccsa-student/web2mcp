@@ -267,7 +267,7 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex w-full flex-wrap gap-1 rounded-lg border border-white/75 bg-white/65 p-1 sm:inline-flex sm:w-auto">
+        <div className="flex w-full flex-wrap gap-1 glass-well rounded-lg p-1 sm:inline-flex sm:w-auto">
           <button
             type="button"
             onClick={() => {
