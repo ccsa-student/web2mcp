@@ -95,6 +95,20 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     expect(fs.existsSync(desktopTsconfigPath)).toBe(true);
     expect(fs.existsSync(builderConfigPath)).toBe(true);
 
+    const desktopPkg = JSON.parse(fs.readFileSync(desktopPkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    expect(desktopPkg.dependencies).toMatchObject({
+      '@modelcontextprotocol/sdk': expect.any(String),
+      cheerio: expect.any(String),
+      cors: expect.any(String),
+      'electron-updater': expect.any(String),
+      express: expect.any(String),
+      zod: expect.any(String),
+    });
+    expect(desktopPkg.optionalDependencies?.['playwright-core']).toBeTruthy();
+
     const builderRaw = fs.readFileSync(builderConfigPath, 'utf8');
     expect(builderRaw).toContain('nsis');
     expect(builderRaw).toContain('dmg');
