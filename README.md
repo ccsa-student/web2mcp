@@ -24,13 +24,16 @@ Open `http://127.0.0.1:4321` for the Studio UI. Your tools are served at:
 
 ### Instant MCP CLI
 
-Discover a site and serve it immediately over stdio, or wire a saved site into your MCP client:
+Discover a site (or pass a saved slug) and serve it immediately over stdio, or wire it into your MCP client:
 
 ```bash
-node dist/cli/index.js mcp https://books.toscrape.com/
-node dist/cli/index.js install books --client claude
-node dist/cli/index.js install books --client cursor
+web2mcp mcp https://books.toscrape.com/
+web2mcp mcp books
+web2mcp install books --client claude
+web2mcp install books --client cursor
 ```
+
+Run `npm link` once after `npm run build` to enable the `web2mcp` command globally, or use `npm run cli -- <command>` without linking.
 
 > **Windows PowerShell note:** If script execution policy blocks `npm` or `npx`, use `npm.cmd` and `npx.cmd` instead.
 
@@ -87,19 +90,21 @@ A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted 
 
 ## Common CLI Commands
 
-All commands accept `--data-dir <path>` (or the `WEB2MCP_DATA_DIR` environment variable). Run them with `node dist/cli/index.js <command>` or `npm run cli -- <command>`.
+All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_DIR`). Run `web2mcp <command> --help` for options and examples, or `web2mcp --version` for the installed version.
 
 | Command | Example | Purpose |
 | --- | --- | --- |
-| `serve` | `node dist/cli/index.js serve --port 4321` | Start the Studio UI, REST API, and Streamable HTTP MCP server. |
-| `discover` | `node dist/cli/index.js discover https://books.toscrape.com/ --slug books` | Crawl a site and save its blueprint (`--allow-localhost`, `--headless` supported). |
-| `mcp` | `node dist/cli/index.js mcp https://books.toscrape.com/ --code-mode` | Discover and immediately serve a site over stdio MCP (`--print-config` prints client JSON). |
-| `install` | `node dist/cli/index.js install books --client claude --dry-run` | Add a saved site to Claude Desktop or Cursor config (`--mode http`, `--code-mode`). |
-| `login` | `node dist/cli/index.js login my-site` | Open a browser session and store encrypted cookies/storage locally. |
-| `export` | `node dist/cli/index.js export books --out ./books-mcp` | Generate a standalone portable MCP server folder with redacted header placeholders. |
-| `doctor` | `node dist/cli/index.js doctor --json` | Check Node, browser/Playwright readiness, data store, and config health. |
-| `list` | `node dist/cli/index.js list --json` | List all saved sites in the current data directory. |
-| `status` | `node dist/cli/index.js status books --json` | Inspect health, versions, and tools for a saved site (or omit slug for summary). |
+| `serve` | `web2mcp serve --port 4321` | Start the Studio UI, REST API, and Streamable HTTP MCP server. |
+| `mcp` | `web2mcp mcp https://books.toscrape.com/ --code-mode` | Serve a saved slug or discover a URL over stdio MCP (`--print-config` prints client JSON; `serve-mcp` alias supported). |
+| `install` | `web2mcp install books --client claude --dry-run` | Add a saved site to Claude Desktop, Cursor, or Antigravity config (`--mode http`, `--code-mode`). |
+| `discover` | `web2mcp discover https://books.toscrape.com/ --slug books` | Crawl a site and save its blueprint (`--allow-localhost`, `--headless` supported). |
+| `list` (`ls`) | `web2mcp ls --json` | List all saved sites in the current data directory. |
+| `status` | `web2mcp status books --json` | Inspect health, versions, tools, and session info for a saved site (or omit slug for summary). |
+| `login` | `web2mcp login my-site` | Open a browser session and store encrypted cookies/storage locally. |
+| `export` | `web2mcp export books --out ./books-mcp` | Generate a standalone portable MCP server folder with redacted header placeholders. |
+| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). |
+| `check` | `web2mcp check books` | Run a health check against a saved site. |
+| `doctor` | `web2mcp doctor --json` | Check Node, browser/Playwright readiness, data store, and config health. |
 
 ## Configuration & Security Defaults
 

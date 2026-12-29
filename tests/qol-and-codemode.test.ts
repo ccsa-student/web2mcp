@@ -657,6 +657,68 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       expect(instantCodeJson.entry.args).toContain('mcp');
       expect(instantCodeJson.entry.args).toContain('--code-mode');
     }, 45000);
+
+    it('supports --version, grouped --help, per-command help, --flag=value, flag-before-positional, ls alias, and unified mcp <slug>', async () => {
+      const cliDataDir = path.join(tmpRoot, 'cli-cleanup-data');
+      const cliStore = createBlueprintStore(cliDataDir);
+      webApp.setLabVersion('shop', 'v1');
+      const bp = await discoverSite({
+        url: `${baseUrl}/lab/shop`,
+        name: 'Cleanup Shop',
+        slug: 'cleanup-shop',
+        allowLocalhost: true,
+      });
+      await cliStore.saveSite(bp);
+
+      const versionRes = await runCli(['--version']);
+      expect(versionRes.exitCode).toBe(0);
+      expect(versionRes.stdout.trim()).toMatch(/^web2mcp v\d+\.\d+\.\d+/);
+
+      const shortVersionRes = await runCli(['-v']);
+      expect(shortVersionRes.exitCode).toBe(0);
+      expect(shortVersionRes.stdout.trim()).toBe(versionRes.stdout.trim());
+
+      const helpRes = await runCli(['--help']);
+      expect(helpRes.exitCode).toBe(0);
+      expect(helpRes.stdout).toContain('Start & Connect:');
+      expect(helpRes.stdout).toContain('Discover & Manage:');
+      expect(helpRes.stdout).toContain('Test & Diagnostics:');
+      expect(helpRes.stdout).toContain('Global Options:');
+      expect(helpRes.stdout).toContain('Aliases:');
+
+      const mcpHelpRes = await runCli(['mcp', '--help']);
+      expect(mcpHelpRes.exitCode).toBe(0);
+      expect(mcpHelpRes.stdout).toContain('web2mcp mcp <url-or-slug>');
+      expect(mcpHelpRes.stdout).toContain('--print-config');
+
+      const discoverHelpRes = await runCli(['help', 'discover']);
+      expect(discoverHelpRes.exitCode).toBe(0);
+      expect(discoverHelpRes.stdout).toContain('web2mcp discover <url>');
+      expect(discoverHelpRes.stdout).toContain('--allow-localhost');
+
+      const lsRes = await runCli([`--data-dir=${cliDataDir}`, 'ls', '--json']);
+      expect(lsRes.exitCode).toBe(0);
+      const lsJson = JSON.parse(lsRes.stdout) as Array<{ slug: string }>;
+      expect(lsJson.map((r) => r.slug)).toEqual(['cleanup-shop']);
+
+      const statusRes = await runCli(['status', '--json', 'cleanup-shop', `--data-dir=${cliDataDir}`]);
+      expect(statusRes.exitCode).toBe(0);
+      const statusJson = JSON.parse(statusRes.stdout) as { slug: string; version: number };
+      expect(statusJson).toMatchObject({ slug: 'cleanup-shop', version: 1 });
+
+      const mcpSlugRes = await runCli(['mcp', 'cleanup-shop', '--print-config', `--data-dir=${cliDataDir}`]);
+      expect(mcpSlugRes.exitCode).toBe(0);
+      const mcpSlugJson = JSON.parse(mcpSlugRes.stdout) as {
+        slug: string;
+        url: string;
+        npx: { mcpServers: Record<string, { command: string; args: string[] }> };
+        local: { mcpServers: Record<string, { command: string; args: string[] }> };
+      };
+      expect(mcpSlugJson.slug).toBe('cleanup-shop');
+      expect(mcpSlugJson.url).toBe(`${baseUrl}/lab/shop`);
+      expect(mcpSlugJson.npx.mcpServers['web2mcp-cleanup-shop']?.command).toBe('npx');
+      expect(mcpSlugJson.local.mcpServers['web2mcp-cleanup-shop']?.command).toBe('node');
+    }, 30000);
   });
 
   describe('Visual Picker Nudge Overlay', () => {

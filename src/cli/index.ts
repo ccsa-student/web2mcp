@@ -22,25 +22,33 @@ import {
   type McpClientName,
 } from './clientInstaller.js';
 import { formatDoctorReport, runDoctorChecks } from './doctor.js';
+import {
+  extractCommandAndArgs,
+  getCliVersion,
+  getFlagValue,
+  getPositionalArgs,
+  hasFlag,
+  printCommandHelp,
+  printMainHelp,
+  resolveCommandAlias,
+} from './help.js';
 
-function printUsage(): void {
-  console.error(`web2mcp CLI
+const GLOBAL_VALUE_FLAGS = new Set(['--data-dir']);
 
-Usage:
-  web2mcp serve [--port 4321] [--host 127.0.0.1] [--data-dir <path>]
-  web2mcp discover <url> [--name "Site Name"] [--slug my-site] [--allow-localhost] [--headless] [--data-dir <path>]
-  web2mcp mcp <url> [--slug <slug>] [--name "Site Name"] [--headless] [--allow-localhost] [--refresh] [--print-config] [--code-mode] [--data-dir <path>]
-  web2mcp export <slug> [--out <dir>] [--no-docker] [--data-dir <path>]
-  web2mcp login <url-or-slug> [--data-dir <path>]
-  web2mcp serve-mcp <slug> [--code-mode] [--data-dir <path>]
-  web2mcp check <slug> [--data-dir <path>]
-  web2mcp invoke <slug> <tool> [jsonParams] [--no-heal] [--dry-run] [--data-dir <path>]
-  web2mcp doctor [--data-dir <path>] [--port 4321] [--json]
-  web2mcp list [--data-dir <path>] [--json]
-  web2mcp status [slug] [--data-dir <path>] [--json]
-  web2mcp install <slug> --client claude|cursor|antigravity [--mode stdio|http|instant] [--code-mode] [--dry-run] [--config-path <path>] [--base-url <url>] [--data-dir <path>]
-`);
-}
+const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  serve: new Set(['--data-dir', '--port', '--host']),
+  discover: new Set(['--data-dir', '--name', '--slug']),
+  mcp: new Set(['--data-dir', '--slug', '--name']),
+  export: new Set(['--data-dir', '--out']),
+  login: new Set(['--data-dir']),
+  'serve-mcp': new Set(['--data-dir']),
+  doctor: new Set(['--data-dir', '--port']),
+  list: new Set(['--data-dir']),
+  status: new Set(['--data-dir']),
+  install: new Set(['--data-dir', '--client', '--mode', '--config-path', '--base-url']),
+  check: new Set(['--data-dir']),
+  invoke: new Set(['--data-dir']),
+};
 
 function waitForEnter(promptText: string): Promise<void> {
   return new Promise((resolve) => {
@@ -98,18 +106,6 @@ interface LoginPlaywrightModule {
   };
 }
 
-function getFlagValue(args: string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag);
-  if (idx >= 0 && idx + 1 < args.length) {
-    return args[idx + 1];
-  }
-  return undefined;
-}
-
-function hasFlag(args: string[], flag: string): boolean {
-  return args.includes(flag);
-}
-
 function resolveDataDir(args: string[]): string | undefined {
   const fromFlag = getFlagValue(args, '--data-dir');
   if (fromFlag) return path.resolve(fromFlag);
@@ -120,21 +116,60 @@ function resolveDataDir(args: string[]): string | undefined {
 
 async function main(): Promise<void> {
   loadDotEnv();
-  const args = process.argv.slice(2);
-  const command = args[0];
+  const argv = process.argv.slice(2);
+  const { command: rawCommand, cmdArgs } = extractCommandAndArgs(argv, GLOBAL_VALUE_FLAGS);
 
-  if (!command || command === '--help' || command === '-h') {
-    printUsage();
-    process.exit(command ? 0 : 1);
+  if (!rawCommand) {
+    if (hasFlag(argv, '--version') || hasFlag(argv, '-v')) {
+      console.log(`web2mcp v${getCliVersion()}`);
+      process.exit(0);
+    }
+    if (hasFlag(argv, '--help') || hasFlag(argv, '-h')) {
+      printMainHelp(console.log);
+      process.exit(0);
+    }
+    printMainHelp(console.error);
+    process.exit(1);
   }
 
-  const dataDir = resolveDataDir(args);
+  if (rawCommand === 'help') {
+    const target = getPositionalArgs(cmdArgs, GLOBAL_VALUE_FLAGS)[0];
+    if (!target) {
+      printMainHelp(console.log);
+      process.exit(0);
+    }
+    if (!printCommandHelp(target, console.log)) {
+      console.error(`Unknown command: "${target}"`);
+      printMainHelp(console.error);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
+
+  const command = rawCommand === 'serve-mcp' ? 'serve-mcp' : resolveCommandAlias(rawCommand);
+
+  if (hasFlag(cmdArgs, '--help') || hasFlag(cmdArgs, '-h')) {
+    if (printCommandHelp(command, console.log)) {
+      process.exit(0);
+    }
+    printMainHelp(console.error);
+    process.exit(1);
+  }
+
+  if (hasFlag(cmdArgs, '--version') || hasFlag(cmdArgs, '-v')) {
+    console.log(`web2mcp v${getCliVersion()}`);
+    process.exit(0);
+  }
+
+  const valueFlags = COMMAND_VALUE_FLAGS[command] ?? GLOBAL_VALUE_FLAGS;
+  const positionals = getPositionalArgs(cmdArgs, valueFlags);
+  const dataDir = resolveDataDir(argv);
   const store = createBlueprintStore(dataDir);
 
   switch (command) {
     case 'serve': {
-      const port = Number.parseInt(getFlagValue(args, '--port') ?? process.env.PORT ?? '4321', 10);
-      const host = getFlagValue(args, '--host') ?? process.env.HOST ?? '127.0.0.1';
+      const port = Number.parseInt(getFlagValue(cmdArgs, '--port') ?? process.env.PORT ?? '4321', 10);
+      const host = getFlagValue(cmdArgs, '--host') ?? process.env.HOST ?? '127.0.0.1';
       const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://${host}:${port}`;
       assertSafeBindConfig(host, process.env);
       const { app, watchdog, close } = createApp({ store, baseUrl, bindHost: host, startWatchdog: false });
@@ -160,16 +195,16 @@ async function main(): Promise<void> {
     }
 
     case 'discover': {
-      const url = args[1];
+      const url = positionals[0];
       if (!url) {
         console.error('Error: missing <url>');
-        printUsage();
+        printCommandHelp('discover', console.error);
         process.exit(1);
       }
-      const name = getFlagValue(args, '--name');
-      const slug = getFlagValue(args, '--slug');
-      const allowLocalhost = hasFlag(args, '--allow-localhost');
-      const useHeadless = hasFlag(args, '--headless');
+      const name = getFlagValue(cmdArgs, '--name');
+      const slug = getFlagValue(cmdArgs, '--slug');
+      const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
+      const useHeadless = hasFlag(cmdArgs, '--headless');
       const settings = await store.getSettings();
 
       const bp = await discoverSite({
@@ -192,10 +227,10 @@ async function main(): Promise<void> {
     }
 
     case 'login': {
-      const target = args[1];
+      const target = positionals[0];
       if (!target) {
         console.error('Error: missing <url-or-slug>');
-        printUsage();
+        printCommandHelp('login', console.error);
         process.exit(1);
       }
 
@@ -267,39 +302,49 @@ async function main(): Promise<void> {
     }
 
     case 'mcp': {
-      const rawUrl = args[1];
-      if (!rawUrl || rawUrl.startsWith('--')) {
-        console.error('Error: missing <url>');
-        printUsage();
+      const target = positionals[0];
+      if (!target) {
+        console.error('Error: missing <url-or-slug>');
+        printCommandHelp('mcp', console.error);
         process.exit(1);
       }
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(rawUrl);
-      } catch {
-        console.error(`Error: invalid URL "${rawUrl}".`);
-        process.exit(1);
-      }
-      const normalizedUrl = parsedUrl.toString();
-      const slugFlag = getFlagValue(args, '--slug');
-      const nameFlag = getFlagValue(args, '--name');
-      const useHeadless = hasFlag(args, '--headless');
-      const allowLocalhost = hasFlag(args, '--allow-localhost');
-      const refresh = hasFlag(args, '--refresh');
-      const printConfig = hasFlag(args, '--print-config');
-      const codeModeFlag = hasFlag(args, '--code-mode');
-      const derivedSlug = deriveSlugFromUrl(normalizedUrl);
+
+      const slugFlag = getFlagValue(cmdArgs, '--slug');
+      const nameFlag = getFlagValue(cmdArgs, '--name');
+      const useHeadless = hasFlag(cmdArgs, '--headless');
+      const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
+      const refresh = hasFlag(cmdArgs, '--refresh');
+      const printConfig = hasFlag(cmdArgs, '--print-config');
+      const codeModeFlag = hasFlag(cmdArgs, '--code-mode');
       const sessionVault = createSessionVault(store.dataDir);
       const settings = await store.getSettings();
 
-      let blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
-      if (!blueprint) {
-        blueprint = await store.getSite(derivedSlug);
+      let blueprint = await store.getSite(target);
+      let normalizedUrl: string;
+
+      if (blueprint) {
+        normalizedUrl = normalizeUrlForLookup(blueprint.url);
+      } else {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(target);
+        } catch {
+          console.error(`Error: "${target}" is neither a known site slug nor a valid URL.`);
+          process.exit(1);
+        }
+        normalizedUrl = parsedUrl.toString();
+        const derivedSlug = deriveSlugFromUrl(normalizedUrl);
+        blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
+        if (!blueprint) {
+          blueprint = await store.getSite(derivedSlug);
+        }
+        if (!blueprint) {
+          const allSites = await store.listSites();
+          blueprint = allSites.find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
+        }
       }
-      if (!blueprint) {
-        const allSites = await store.listSites();
-        blueprint = allSites.find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
-      }
+
+      const derivedSlug = deriveSlugFromUrl(normalizedUrl);
 
       if (!blueprint || refresh) {
         const candidateKeys = Array.from(
@@ -387,10 +432,10 @@ async function main(): Promise<void> {
     }
 
     case 'export': {
-      const slug = args[1];
-      if (!slug || slug.startsWith('--')) {
+      const slug = positionals[0];
+      if (!slug) {
         console.error('Error: missing <slug>');
-        printUsage();
+        printCommandHelp('export', console.error);
         process.exit(1);
       }
       const site = await store.getSite(slug);
@@ -398,8 +443,8 @@ async function main(): Promise<void> {
         console.error(`Error: site "${slug}" not found.`);
         process.exit(1);
       }
-      const outDir = path.resolve(getFlagValue(args, '--out') ?? `./web2mcp-export-${site.slug}`);
-      const includeDocker = !hasFlag(args, '--no-docker');
+      const outDir = path.resolve(getFlagValue(cmdArgs, '--out') ?? `./web2mcp-export-${site.slug}`);
+      const includeDocker = !hasFlag(cmdArgs, '--no-docker');
       const bundle = await writePortableExportToDir(site, outDir, { includeDocker });
       console.log(
         JSON.stringify(
@@ -418,21 +463,21 @@ async function main(): Promise<void> {
     }
 
     case 'serve-mcp': {
-      const slug = args[1];
-      if (!slug || slug.startsWith('--')) {
+      const slug = positionals[0];
+      if (!slug) {
         console.error('Error: missing <slug>');
-        printUsage();
+        printCommandHelp('mcp', console.error);
         process.exit(1);
       }
-      const codeModeFlag = hasFlag(args, '--code-mode');
+      const codeModeFlag = hasFlag(cmdArgs, '--code-mode');
       await runStdioMcp(slug, store, codeModeFlag ? { codeMode: true } : undefined);
       return;
     }
 
     case 'doctor': {
-      const rawPort = getFlagValue(args, '--port') ?? process.env.PORT ?? '4321';
+      const rawPort = getFlagValue(cmdArgs, '--port') ?? process.env.PORT ?? '4321';
       const port = Number.parseInt(rawPort, 10);
-      const asJson = hasFlag(args, '--json');
+      const asJson = hasFlag(cmdArgs, '--json');
       const sessionVault = createSessionVault(store.dataDir);
       const report = await runDoctorChecks({
         dataDir: store.dataDir,
@@ -452,7 +497,7 @@ async function main(): Promise<void> {
     }
 
     case 'list': {
-      const asJson = hasFlag(args, '--json');
+      const asJson = hasFlag(cmdArgs, '--json');
       const sites = await store.listSites();
       const rows = sites.map((site) => ({
         id: site.id,
@@ -484,8 +529,8 @@ async function main(): Promise<void> {
     }
 
     case 'status': {
-      const asJson = hasFlag(args, '--json');
-      const slug = args[1] && !args[1].startsWith('--') ? args[1] : undefined;
+      const asJson = hasFlag(cmdArgs, '--json');
+      const slug = positionals[0];
       const sessionVault = createSessionVault(store.dataDir);
 
       if (slug) {
@@ -583,24 +628,22 @@ async function main(): Promise<void> {
     }
 
     case 'install': {
-      const slug = args[1];
-      if (!slug || slug.startsWith('--')) {
+      const slug = positionals[0];
+      if (!slug) {
         console.error('Error: missing <slug>');
-        printUsage();
+        printCommandHelp('install', console.error);
         process.exit(1);
       }
-      const rawClient = getFlagValue(args, '--client');
+      const rawClient = getFlagValue(cmdArgs, '--client');
       if (rawClient !== 'claude' && rawClient !== 'cursor' && rawClient !== 'antigravity') {
         console.error('Error: --client must be one of claude, cursor, antigravity.');
-        printUsage();
         process.exit(1);
       }
-      const rawMode = getFlagValue(args, '--mode');
+      const rawMode = getFlagValue(cmdArgs, '--mode');
       let mode: InstallMode | undefined;
       if (rawMode !== undefined) {
         if (rawMode !== 'stdio' && rawMode !== 'http' && rawMode !== 'instant') {
           console.error('Error: --mode must be one of stdio, http, instant.');
-          printUsage();
           process.exit(1);
         }
         mode = rawMode;
@@ -610,11 +653,11 @@ async function main(): Promise<void> {
         console.error(`Error: site "${slug}" not found.`);
         process.exit(1);
       }
-      const codeModeFlag = hasFlag(args, '--code-mode');
-      const dryRun = hasFlag(args, '--dry-run');
-      const configPath = getFlagValue(args, '--config-path');
+      const codeModeFlag = hasFlag(cmdArgs, '--code-mode');
+      const dryRun = hasFlag(cmdArgs, '--dry-run');
+      const configPath = getFlagValue(cmdArgs, '--config-path');
       const baseUrl =
-        getFlagValue(args, '--base-url') ??
+        getFlagValue(cmdArgs, '--base-url') ??
         process.env.PUBLIC_BASE_URL ??
         `http://127.0.0.1:${process.env.PORT ?? '4321'}`;
       const authEnabled = Boolean(process.env.WEB2MCP_API_TOKEN?.trim());
@@ -635,10 +678,10 @@ async function main(): Promise<void> {
     }
 
     case 'check': {
-      const slug = args[1];
+      const slug = positionals[0];
       if (!slug) {
         console.error('Error: missing <slug>');
-        printUsage();
+        printCommandHelp('check', console.error);
         process.exit(1);
       }
       const site = await store.getSite(slug);
@@ -659,14 +702,14 @@ async function main(): Promise<void> {
     }
 
     case 'invoke': {
-      const slug = args[1];
-      const toolName = args[2];
+      const slug = positionals[0];
+      const toolName = positionals[1];
       if (!slug || !toolName) {
         console.error('Error: missing <slug> or <tool>');
-        printUsage();
+        printCommandHelp('invoke', console.error);
         process.exit(1);
       }
-      const rawParamsArg = args[3] && !args[3].startsWith('--') ? args[3] : undefined;
+      const rawParamsArg = positionals[2];
       let params: Record<string, unknown> = {};
       if (rawParamsArg) {
         try {
@@ -681,8 +724,8 @@ async function main(): Promise<void> {
         console.error(`Error: site "${slug}" not found.`);
         process.exit(1);
       }
-      const autoHeal = !hasFlag(args, '--no-heal');
-      const dryRun = hasFlag(args, '--dry-run');
+      const autoHeal = !hasFlag(cmdArgs, '--no-heal');
+      const dryRun = hasFlag(cmdArgs, '--dry-run');
       const executor = createDefaultToolExecutor(store);
       const result = await executor(site, toolName, params, {
         autoHeal,
@@ -697,8 +740,8 @@ async function main(): Promise<void> {
     }
 
     default:
-      console.error(`Unknown command: "${command}"`);
-      printUsage();
+      console.error(`Unknown command: "${rawCommand}"`);
+      printMainHelp(console.error);
       process.exit(1);
   }
 }
