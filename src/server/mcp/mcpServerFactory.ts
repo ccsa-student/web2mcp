@@ -31,6 +31,10 @@ export interface McpClientConfigs {
     command: string;
     args: string[];
   };
+  instantCommand?: {
+    command: string;
+    args: string[];
+  };
   claudeDesktop: {
     mcpServers: Record<string, unknown>;
   };
@@ -83,7 +87,7 @@ export function buildMcpClientConfigs(
   slug: string,
   baseUrl = 'http://127.0.0.1:4321',
   dataDir?: string,
-  options?: { authEnabled?: boolean },
+  options?: { authEnabled?: boolean; siteUrl?: string },
 ): McpClientConfigs {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const streamableHttpUrl = `${cleanBase}/mcp/${encodeURIComponent(slug)}`;
@@ -112,10 +116,18 @@ export function buildMcpClientConfigs(
       }
     : {};
 
+  const instantCommand = options?.siteUrl
+    ? {
+        command: 'npx',
+        args: ['web2mcp', 'mcp', options.siteUrl],
+      }
+    : undefined;
+
   return {
     slug,
     streamableHttpUrl,
     stdioCommand,
+    ...(instantCommand ? { instantCommand } : {}),
     claudeDesktop: {
       mcpServers: {
         [serverKey]: {

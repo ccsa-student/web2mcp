@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Code2,
   Cpu,
+  Crosshair,
   Database,
   Edit3,
   KeyRound,
   Layers,
   Loader2,
+  Package,
   Plus,
   Radio,
   RefreshCw,
@@ -32,6 +34,8 @@ import type {
   ValueType,
 } from '../../shared/types';
 import { api } from '../api/client';
+import { ExportPackageModal } from './ExportPackageModal';
+import { VisualFieldPickerModal } from './VisualFieldPickerModal';
 import {
   cn,
   ConfirmDialog,
@@ -107,6 +111,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [deleting, setDeleting] = useState(false);
 
   const [showAddTool, setShowAddTool] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
+  const [pickerInitialToolName, setPickerInitialToolName] = useState<string | undefined>(undefined);
+  const [showExport, setShowExport] = useState(false);
   const [toolName, setToolName] = useState('');
   const [toolDesc, setToolDesc] = useState('');
   const [toolKind, setToolKind] = useState<ToolKind>('collection');
@@ -399,6 +406,25 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             >
               <RefreshCw className={cn('h-3.5 w-3.5', checking && 'animate-spin')} />
               Run Health Check
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPickerInitialToolName(undefined);
+                setShowPicker(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700"
+            >
+              <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
+              Visual Field Picker
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowExport(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-zinc-700"
+            >
+              <Package className="h-3.5 w-3.5 text-sky-400" />
+              Export Standalone MCP
             </button>
             <button
               type="button"
@@ -852,6 +878,20 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     )}
                   </div>
                 </button>
+                {tool.sourceMode !== 'json_api' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerInitialToolName(tool.name);
+                      setShowPicker(true);
+                    }}
+                    aria-label={`Pick fields for ${tool.name}`}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-emerald-500/40 hover:bg-zinc-800 hover:text-emerald-300"
+                  >
+                    <Crosshair className="h-3 w-3" />
+                    <span className="hidden sm:inline">Pick Fields</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setToolToDelete(tool.name)}
@@ -1260,6 +1300,22 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         busy={deleting}
         onConfirm={() => void handleDeleteSite()}
         onCancel={() => setConfirmDeleteSite(false)}
+      />
+
+      <VisualFieldPickerModal
+        open={showPicker}
+        site={site}
+        initialToolName={pickerInitialToolName}
+        onClose={() => setShowPicker(false)}
+        onSiteUpdated={onSiteUpdated}
+        onToast={onToast}
+      />
+
+      <ExportPackageModal
+        open={showExport}
+        site={site}
+        onClose={() => setShowExport(false)}
+        onToast={onToast}
       />
     </div>
   );

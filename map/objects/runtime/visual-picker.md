@@ -1,0 +1,53 @@
+---
+type: object
+cluster: runtime
+universe: live
+status: verified
+verified: 2026-12-29
+branch: main
+entity: src/server/discovery/visualPicker.ts
+description: Sanitized iframe snapshot capture and live CSS selector preview backend for the Studio Visual Field Picker
+---
+
+# VisualPicker
+
+The **Visual Field Picker** backend (code: `capturePickerSnapshot`, `previewPickerSelector`, `sanitizePickerHtml`, types `PickerSnapshotResponse` / `PickerSelectorPreviewResponse`) fetches a target page with SSRF protection, strips active scripts and dangerous markup, injects a zero-comment click-to-select overlay for sandboxed `<iframe sandbox="allow-scripts">` rendering, and previews CSS selector matches with inferred value types.
+
+## Why this shape
+
+Rendering arbitrary third-party HTML inside Studio UI would expose the app to XSS, navigation hijacking, and SSRF if done naively. Stripping `<script>`, `<iframe>`, `<object>`, `on*` handlers, `javascript:`/`vbscript:`/`data:text/html` URLs, and CSP/refresh `<meta>` tags on the server, rendering inside `<iframe sandbox="allow-scripts">` (strictly without `allow-same-origin`), and validating every URL through `fetchPage` (with DNS-resolved SSRF checks, same-origin headers, and optional `SessionVault` cookies) keeps picking safe while a bounded LRU/TTL raw HTML cache (10 entries, 10 min) keeps live selector previews fast.
+
+## Shape
+
+- Snapshot (`PickerSnapshotResponse`): `url`, `finalUrl`, `title`, `renderedWithHeadless`, `sanitizedHtml`, `capturedAt`
+- Preview (`PickerSelectorPreviewResponse`): `containerSelector?`, `fieldSelector`, `attribute?`, `matchCount`, `containerCount`, `samples` (up to 8), `inferredValueType`
+- Bridge messages: iframe -> parent `web2mcp:picker-select`, parent -> iframe `web2mcp:picker-config` (`mode`, `containerSelector`, `highlightSelectors`)
+- Cache: `MAX_CACHE_ENTRIES = 10`, `CACHE_TTL_MS = 10 * 60 * 1000`, cleared via `clearPickerSnapshotCache()`
+
+Citations: `src/shared/types.ts:405-423`, `src/shared/schemas.ts:399-432`, `src/server/discovery/visualPicker.ts:15-113`, `src/server/discovery/visualPicker.ts:512-812`, `src/server/routes/apiRouter.ts:732-808`
+
+## Connected to
+
+- **owns:** HTML sanitizer (`sanitizePickerHtml`), injected picker overlay script/styles, and bounded LRU/TTL raw snapshot cache
+- **owned-by:** `POST /api/sites/:slug/picker/snapshot` and `POST /api/sites/:slug/picker/preview-selector` (`src/server/routes/apiRouter.ts:732-808`)
+- **joins:** [../blueprint/tool-spec.md](../blueprint/tool-spec.md), [../blueprint/field-recipe.md](../blueprint/field-recipe.md), [session-vault.md](session-vault.md)
+- **looks-like-but-is-not:** `discoverSite` (`src/server/discovery/discoverSite.ts`) — `discoverSite` automatically infers whole blueprints, whereas `VisualPicker` lets humans visually refine or author container and field selectors on a sanitized snapshot and save via `POST /api/sites/:slug/tools`.
+
+## If you change this
+
+- **Hits:** `src/server/discovery/visualPicker.ts`, `src/shared/types.ts:405-423`, `src/shared/schemas.ts:399-432`, `src/server/routes/apiRouter.ts:732-808`, `src/web/components/VisualFieldPickerModal.tsx`, `src/web/components/BlueprintInspector.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/ui-e2e.test.ts`
+- **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/mcp/mcpServerFactory.ts`
+
+## Surfaces
+
+| Surface | Role |
+|---|---|
+| `POST /api/sites/:slug/picker/snapshot` (`src/server/routes/apiRouter.ts:732`) | fetches and sanitizes HTML snapshot (`403` on `UnsafeUrlError`) |
+| `POST /api/sites/:slug/picker/preview-selector` (`src/server/routes/apiRouter.ts:771`) | evaluates container/field selector against cached or freshly fetched HTML |
+| `VisualFieldPickerModal.tsx` (`BlueprintInspector.tsx`) | renders `<iframe sandbox="allow-scripts">`, live sample preview, and saves via `api.saveTool` |
+
+## See
+
+- Process: [../../processes/serve-mcp-and-api.md](../../processes/serve-mcp-and-api.md)
+- Source: `src/server/discovery/visualPicker.ts`
+- Tests: `tests/pillar3-ux.test.ts`, `tests/ui-e2e.test.ts`

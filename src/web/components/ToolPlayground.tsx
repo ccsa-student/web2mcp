@@ -156,7 +156,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setError(null);
     setOpenApiJson(null);
     void api.getMcpConfig(site.slug).then(setMcpConfig).catch(() => {
-      setMcpConfig(buildDefaultMcpConfigs(site.slug));
+      setMcpConfig(buildDefaultMcpConfigs(site.slug, window.location.origin, site.url));
     });
   }, [site?.slug]);
 
@@ -264,7 +264,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     );
   }
 
-  const effectiveMcp = mcpConfig ?? buildDefaultMcpConfigs(site.slug);
+  const effectiveMcp = mcpConfig ?? buildDefaultMcpConfigs(site.slug, window.location.origin, site.url);
+  const instantCliCommand = effectiveMcp.instantCommand
+    ? [effectiveMcp.instantCommand.command, ...effectiveMcp.instantCommand.args].join(' ')
+    : `npx web2mcp mcp ${site.url}`;
   const openApiUrl = `${window.location.origin}/api/sites/${encodeURIComponent(site.slug)}/openapi.json`;
 
   const snippetContent = (() => {
@@ -513,6 +516,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       stdio: {effectiveMcp.stdioCommand}
                     </span>
                     <CopyButton text={effectiveMcp.stdioCommand} label="Copy CLI" size="xs" className="shrink-0" />
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
+                    <span className="min-w-0 flex-1 truncate text-emerald-300">
+                      Instant CLI: {instantCliCommand}
+                    </span>
+                    <CopyButton text={instantCliCommand} label="Copy CLI" size="xs" className="shrink-0" />
                   </div>
                 </div>
               )}

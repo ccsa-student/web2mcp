@@ -5,4 +5,4 @@
 - [execute-and-heal](execute-and-heal.md) - Execute an HTML, Direct JSON/GraphQL/POST API, or Action Macro tool with Session Vault auth checks, Canary-gated multi-tier self-healing, pagination, and hybrid fallback (verified)
 - [promote-captured-api](promote-captured-api.md) - Probe a captured XHR JSON endpoint over plain HTTP and promote it into a Direct JSON API ToolSpec (verified)
 - [rollback-revision](rollback-revision.md) - Restore a SiteBlueprint to a historical BlueprintRevision by creating a new forward version (verified)
-- [serve-mcp-and-api](serve-mcp-and-api.md) - Boot Express + security + Watchdog + Drift Lab and expose REST, OpenAPI 3.1, Streamable HTTP MCP, and stdio MCP (verified)
+- [serve-mcp-and-api](serve-mcp-and-api.md) - Boot Express + security + Watchdog + Drift Lab and expose REST, OpenAPI 3.1, Streamable HTTP MCP, instant stdio MCP, visual picker, and portable export (verified)

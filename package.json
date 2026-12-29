@@ -6,6 +6,14 @@
   "bin": {
     "web2mcp": "./dist/cli/index.js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "AGENTS.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "tsx watch src/server/index.ts",
     "dev:web": "vite",

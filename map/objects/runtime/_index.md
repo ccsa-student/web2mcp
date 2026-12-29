@@ -5,6 +5,8 @@
 - [AppSettings](app-settings.md) - Runtime configuration for Tier 3 LLM provider, Watchdog cadence, timeouts, and localhost policy (verified)
 - [BlueprintStore](blueprint-store.md) - Pure-JS atomic temp-file-rename JSON persistence layer with cross-process advisory file locks (verified)
 - [DriftLab](drift-lab.md) - Built-in 3-site mutating test harness (/lab/shop, /lab/jobs, /lab/spa) across versions v1-v4 (verified)
+- [PortableExporter](portable-exporter.md) - Standalone portable Node.js MCP package exporter with secret header redaction and built-in Tier 1/2 self-healing (verified)
 - [SecurityBundle](security-bundle.md) - Loopback CORS, DNS-rebinding Host guard, timing-safe Bearer/API-key auth, and non-loopback bind safety (verified)
 - [SessionVault](session-vault.md) - AES-256-GCM encrypted local Playwright storageState vault with RFC 6265 cookie scoping (verified)
+- [VisualPicker](visual-picker.md) - Sanitized iframe snapshot capture and live CSS selector preview backend for the Studio Visual Field Picker (verified)
 - [WebhookNotifier](webhook-notifier.md) - SSRF-guarded HMAC-SHA256 drift alert webhook dispatcher for Watchdog and Settings test pings (verified)

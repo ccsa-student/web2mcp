@@ -1,30 +1,62 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { executeTool } from '../healing/healingEngine.js';
 import { createBlueprintStore, type BlueprintStore } from '../store/blueprintStore.js';
+import { createSessionVault, type SessionVault } from '../store/sessionVault.js';
 import {
   createSiteMcpServer,
   type McpNotificationHub,
   type McpToolExecutor,
 } from './mcpServerFactory.js';
 
-export function createStdioToolExecutor(store: BlueprintStore): McpToolExecutor {
-  return (site, toolName, params, opts) =>
-    executeTool({
+export interface RunStdioMcpOptions {
+  notificationHub?: McpNotificationHub;
+  sessionVault?: SessionVault;
+}
+
+function isSessionVault(
+  value: SessionVault | RunStdioMcpOptions | undefined,
+): value is SessionVault {
+  return Boolean(value && typeof value === 'object' && 'loadSession' in value);
+}
+
+export function createStdioToolExecutor(
+  store: BlueprintStore,
+  sessionVault?: SessionVault,
+): McpToolExecutor {
+  const effectiveVault = sessionVault ?? createSessionVault(store.dataDir);
+  return async (site, toolName, params, opts) => {
+    const settings = await store.getSettings();
+    return executeTool({
       blueprint: site,
       toolName,
       params,
       store: opts?.dryRun ? undefined : store,
+      sessionVault: effectiveVault,
       autoHeal: opts?.autoHeal ?? true,
       dryRun: opts?.dryRun,
       allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost,
+      llmConfig: settings.llm,
+      fetchOptions: {
+        timeoutMs: settings.defaultTimeoutMs,
+        maxRetries: settings.maxRetries,
+      },
     });
+  };
 }
 
 export async function runStdioMcp(
   slug: string,
   store: BlueprintStore = createBlueprintStore(),
+  sessionVaultOrOptions?: SessionVault | RunStdioMcpOptions,
   options?: { notificationHub?: McpNotificationHub },
 ): Promise<void> {
+  const vault = isSessionVault(sessionVaultOrOptions)
+    ? sessionVaultOrOptions
+    : sessionVaultOrOptions?.sessionVault;
+  const notificationHub =
+    options?.notificationHub ??
+    (isSessionVault(sessionVaultOrOptions) ? undefined : sessionVaultOrOptions?.notificationHub);
+
   const blueprint = await store.getSite(slug);
   if (!blueprint) {
     throw new Error(`Site "${slug}" not found in store (${store.dataDir}).`);
@@ -32,17 +64,17 @@ export async function runStdioMcp(
 
   const server = createSiteMcpServer(blueprint, {
     store,
-    executeToolFn: createStdioToolExecutor(store),
+    executeToolFn: createStdioToolExecutor(store, vault),
     allowLocalhost: blueprint.allowLocalhost,
   });
-  options?.notificationHub?.register(blueprint.slug, server);
+  notificationHub?.register(blueprint.slug, server);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(`[web2mcp] stdio MCP server ready for "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
 
   const shutdown = () => {
-    options?.notificationHub?.unregister(blueprint.slug, server);
+    notificationHub?.unregister(blueprint.slug, server);
     void transport.close().finally(() => {
       void server.close().finally(() => process.exit(0));
     });

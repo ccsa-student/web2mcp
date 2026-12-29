@@ -381,3 +381,51 @@ export const updateToolRecipeRequestSchema = z.object({
   tool: toolSpecSchema,
   reason: z.string().max(300).optional(),
 });
+
+export const exportedFileSchema = z.object({
+  path: z.string().min(1),
+  content: z.string(),
+});
+
+export const portableExportBundleSchema = z.object({
+  slug: z.string().min(1),
+  siteName: z.string().min(1),
+  exportedAt: z.string(),
+  files: z.array(exportedFileSchema),
+  redactedHeaders: z.array(z.string()),
+  envVars: z.array(z.string()),
+});
+
+export const pickerSnapshotRequestSchema = z.object({
+  url: z.string().url().optional(),
+  useHeadless: z.boolean().optional(),
+  allowLocalhost: z.boolean().optional(),
+});
+
+export const pickerSnapshotResponseSchema = z.object({
+  url: z.string(),
+  finalUrl: z.string(),
+  title: z.string(),
+  renderedWithHeadless: z.boolean(),
+  sanitizedHtml: z.string(),
+  capturedAt: z.string(),
+});
+
+export const pickerSelectorPreviewRequestSchema = z.object({
+  url: z.string().url().optional(),
+  containerSelector: z.string().optional(),
+  fieldSelector: z.string().min(1),
+  attribute: z.string().optional(),
+  useHeadless: z.boolean().optional(),
+  allowLocalhost: z.boolean().optional(),
+});
+
+export const pickerSelectorPreviewResponseSchema = z.object({
+  containerSelector: z.string().optional(),
+  fieldSelector: z.string(),
+  attribute: z.string().optional(),
+  matchCount: z.number().int().nonnegative(),
+  containerCount: z.number().int().nonnegative(),
+  samples: z.array(z.string()),
+  inferredValueType: valueTypeSchema,
+});

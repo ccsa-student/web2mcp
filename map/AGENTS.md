@@ -18,6 +18,9 @@ Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `s
 | **Unlock Studio** modal | `WEB2MCP_API_TOKEN` auth gate (`src/server/middleware/security.ts`, `src/web/App.tsx`) |
 | **Using env key** pill | `PublicLlmProviderConfig.apiKeyFromEnv` (`src/server/store/blueprintStore.ts`, `src/server/store/envLoader.ts`) |
 | **Hybrid Fallback** | `ToolSpec.fallbackToolName` JSON-to-DOM fallback in `src/server/healing/healingEngine.ts` |
+| **Instant MCP CLI** | `web2mcp mcp <url>` (`src/cli/index.ts:259`, `McpClientConfigs.instantCommand` in `src/server/mcp/mcpServerFactory.ts:27`) |
+| **Export Standalone MCP** | `buildPortableExportBundle` / `writePortableExportToDir` (`src/server/export/portableExporter.ts`, `ExportPackageModal.tsx`, `web2mcp export <slug>`) |
+| **Visual Field Picker** | `capturePickerSnapshot` / `previewPickerSelector` (`src/server/discovery/visualPicker.ts`, `VisualFieldPickerModal.tsx`) |
 
 ## 2-Hop Routing
 

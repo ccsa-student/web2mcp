@@ -12,6 +12,8 @@ import type {
 import {
   labSiteSchema,
   labVersionSchema,
+  pickerSelectorPreviewRequestSchema,
+  pickerSnapshotRequestSchema,
   siteBlueprintSchema,
   toolSpecSchema,
   updateSettingsRequestSchema,
@@ -20,6 +22,11 @@ import {
 import { ApiPromotionError, promoteCapturedApiToTool } from '../discovery/apiPromoter.js';
 import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
 import { getHeadlessEnvironmentStatus, UnsafeUrlError } from '../discovery/fetcher.js';
+import {
+  capturePickerSnapshot,
+  previewPickerSelector,
+} from '../discovery/visualPicker.js';
+import { buildPortableExportBundle } from '../export/portableExporter.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
 import {
   buildMcpClientConfigs,
@@ -706,8 +713,101 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json(
       buildMcpClientConfigs(site.slug, baseUrl, deps.store.dataDir, {
         authEnabled: deps.authEnabled ?? deps.security?.authRequired ?? false,
+        siteUrl: site.url,
       }),
     );
+  }));
+
+  router.get('/sites/:slug/export-bundle', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const includeDocker = req.query.docker !== 'false';
+    const bundle = buildPortableExportBundle(site, { includeDocker });
+    res.json(bundle);
+  }));
+
+  router.post('/sites/:slug/picker/snapshot', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const parsed = pickerSnapshotRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid picker snapshot request', details: parsed.error.flatten() });
+      return;
+    }
+    const settings = await deps.store.getSettings();
+    const targetUrl = parsed.data.url ?? site.url;
+    const allowLocalhost =
+      parsed.data.allowLocalhost ??
+      site.allowLocalhost ??
+      (isLocalLabTarget(targetUrl) ? true : settings.allowLocalhost);
+    try {
+      const snapshot = await capturePickerSnapshot({
+        url: targetUrl,
+        useHeadless: parsed.data.useHeadless ?? site.useHeadless,
+        allowLocalhost,
+        headers: site.headers,
+        timeoutMs: settings.defaultTimeoutMs,
+        sessionVault: deps.sessionVault,
+        siteId: site.id,
+      });
+      res.json(snapshot);
+    } catch (err) {
+      if (err instanceof UnsafeUrlError) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to capture picker snapshot',
+      });
+    }
+  }));
+
+  router.post('/sites/:slug/picker/preview-selector', asyncHandler(async (req: Request, res: Response) => {
+    const site = await deps.store.getSite(req.params.slug);
+    if (!site) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
+    const parsed = pickerSelectorPreviewRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid picker selector preview request', details: parsed.error.flatten() });
+      return;
+    }
+    const settings = await deps.store.getSettings();
+    const targetUrl = parsed.data.url ?? site.url;
+    const allowLocalhost =
+      parsed.data.allowLocalhost ??
+      site.allowLocalhost ??
+      (isLocalLabTarget(targetUrl) ? true : settings.allowLocalhost);
+    try {
+      const preview = await previewPickerSelector({
+        url: targetUrl,
+        containerSelector: parsed.data.containerSelector,
+        fieldSelector: parsed.data.fieldSelector,
+        attribute: parsed.data.attribute,
+        useHeadless: parsed.data.useHeadless ?? site.useHeadless,
+        allowLocalhost,
+        headers: site.headers,
+        timeoutMs: settings.defaultTimeoutMs,
+        sessionVault: deps.sessionVault,
+        siteId: site.id,
+      });
+      res.json(preview);
+    } catch (err) {
+      if (err instanceof UnsafeUrlError) {
+        res.status(403).json({ error: err.message });
+        return;
+      }
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to preview selector',
+      });
+    }
   }));
 
   router.get('/heal-events', asyncHandler(async (req: Request, res: Response) => {

@@ -387,3 +387,36 @@ export interface LabSiteState {
   updatedAt: string;
   siteUrl: string;
 }
+
+export interface ExportedFile {
+  path: string;
+  content: string;
+}
+
+export interface PortableExportBundle {
+  slug: string;
+  siteName: string;
+  exportedAt: string;
+  files: ExportedFile[];
+  redactedHeaders: string[];
+  envVars: string[];
+}
+
+export interface PickerSnapshotResponse {
+  url: string;
+  finalUrl: string;
+  title: string;
+  renderedWithHeadless: boolean;
+  sanitizedHtml: string;
+  capturedAt: string;
+}
+
+export interface PickerSelectorPreviewResponse {
+  containerSelector?: string;
+  fieldSelector: string;
+  attribute?: string;
+  matchCount: number;
+  containerCount: number;
+  samples: string[];
+  inferredValueType: ValueType;
+}

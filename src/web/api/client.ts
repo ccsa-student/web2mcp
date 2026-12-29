@@ -9,6 +9,9 @@ import type {
   LabSiteState,
   LabVersion,
   LlmProviderName,
+  PickerSelectorPreviewResponse,
+  PickerSnapshotResponse,
+  PortableExportBundle,
   PublicAppSettings,
   SessionStatus,
   SiteBlueprint,
@@ -118,9 +121,25 @@ export interface InvokeToolPayload {
 export interface McpConfigResponse {
   streamableHttpUrl: string;
   stdioCommand: string;
+  instantCommand?: { command: string; args: string[] };
   claudeDesktop: unknown;
   cursor: unknown;
   antigravity: unknown;
+}
+
+export interface PickerSnapshotPayload {
+  url?: string;
+  useHeadless?: boolean;
+  allowLocalhost?: boolean;
+}
+
+export interface PickerSelectorPreviewPayload {
+  url?: string;
+  containerSelector?: string;
+  fieldSelector: string;
+  attribute?: string;
+  useHeadless?: boolean;
+  allowLocalhost?: boolean;
 }
 
 export interface WatchdogStatus {
@@ -264,13 +283,21 @@ function unwrapObject<T>(payload: unknown, keys: string[]): T {
   return payload as T;
 }
 
-export function buildDefaultMcpConfigs(slug: string, baseUrl = window.location.origin): McpConfigResponse {
+export function buildDefaultMcpConfigs(
+  slug: string,
+  baseUrl = window.location.origin,
+  siteUrl?: string,
+): McpConfigResponse {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const streamableHttpUrl = `${cleanBase}/mcp/${slug}`;
   const stdioCommand = `web2mcp serve-mcp ${slug}`;
+  const instantCommand = siteUrl
+    ? { command: 'npx', args: ['web2mcp', 'mcp', siteUrl] }
+    : undefined;
   return {
     streamableHttpUrl,
     stdioCommand,
+    instantCommand,
     claudeDesktop: {
       mcpServers: {
         [`web2mcp-${slug}`]: {
@@ -568,6 +595,16 @@ export const api = {
       const rec = asRecord(raw);
       if (!rec) return defaults;
       const inner = asRecord(rec.configs) ?? rec;
+      const rawInstant = asRecord(rec.instantCommand) ?? asRecord(inner.instantCommand);
+      const instantCommand =
+        rawInstant &&
+        typeof rawInstant.command === 'string' &&
+        Array.isArray(rawInstant.args)
+          ? {
+              command: rawInstant.command,
+              args: rawInstant.args.map(String),
+            }
+          : defaults.instantCommand;
       return {
         streamableHttpUrl:
           typeof rec.streamableHttpUrl === 'string'
@@ -590,6 +627,7 @@ export const api = {
               : typeof inner.stdioCommand === 'string'
                 ? inner.stdioCommand
                 : defaults.stdioCommand,
+        instantCommand,
         claudeDesktop: inner.claudeDesktop ?? inner.claude ?? defaults.claudeDesktop,
         cursor: inner.cursor ?? defaults.cursor,
         antigravity: inner.antigravity ?? defaults.antigravity,
@@ -597,6 +635,45 @@ export const api = {
     } catch {
       return defaults;
     }
+  },
+
+  async getExportBundle(
+    slug: string,
+    opts?: { includeDocker?: boolean },
+  ): Promise<PortableExportBundle> {
+    const qs = opts?.includeDocker === false ? '?docker=false' : '';
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/export-bundle${qs}`,
+    );
+    return unwrapObject<PortableExportBundle>(res, ['bundle', 'export', 'data']);
+  },
+
+  async capturePickerSnapshot(
+    slug: string,
+    body?: PickerSnapshotPayload,
+  ): Promise<PickerSnapshotResponse> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/picker/snapshot`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body ?? {}),
+      },
+    );
+    return unwrapObject<PickerSnapshotResponse>(res, ['snapshot', 'data']);
+  },
+
+  async previewPickerSelector(
+    slug: string,
+    body: PickerSelectorPreviewPayload,
+  ): Promise<PickerSelectorPreviewResponse> {
+    const res = await requestJson<unknown>(
+      `/api/sites/${encodeURIComponent(slug)}/picker/preview-selector`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+    return unwrapObject<PickerSelectorPreviewResponse>(res, ['preview', 'data']);
   },
 
   async listHealEvents(filter: HealEventsFilter = {}): Promise<HealEvent[]> {

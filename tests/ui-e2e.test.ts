@@ -24,6 +24,7 @@ interface PlaywrightLocator {
   fill(value: string, options?: { timeout?: number }): Promise<void>;
   selectOption(value: string, options?: { timeout?: number }): Promise<string[]>;
   inputValue(options?: { timeout?: number }): Promise<string>;
+  getAttribute(name: string, options?: { timeout?: number }): Promise<string | null>;
   waitFor(options?: { state?: 'visible' | 'hidden' | 'attached' | 'detached'; timeout?: number }): Promise<void>;
   textContent(options?: { timeout?: number }): Promise<string | null>;
   isVisible(): Promise<boolean>;
@@ -32,12 +33,17 @@ interface PlaywrightLocator {
   count(): Promise<number>;
 }
 
+interface PlaywrightFrameLocator {
+  locator(selector: string): PlaywrightLocator;
+}
+
 interface PlaywrightPage {
   on(event: 'console', listener: (msg: { type(): string; text(): string }) => void): void;
   on(event: 'pageerror', listener: (err: Error) => void): void;
   goto(url: string, options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   reload(options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   locator(selector: string): PlaywrightLocator;
+  frameLocator(selector: string): PlaywrightFrameLocator;
   getByRole(role: string, options?: { name?: string | RegExp; exact?: boolean }): PlaywrightLocator;
   getByText(text: string | RegExp, options?: { exact?: boolean }): PlaywrightLocator;
   getByPlaceholder(text: string | RegExp): PlaywrightLocator;
@@ -232,6 +238,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.getByRole('button', { name: 'Antigravity', exact: true }).click();
       await page.getByText('/mcp/lab-shop').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText(/Instant CLI:.*npx web2mcp mcp/).first().waitFor({ state: 'visible', timeout: 10000 });
 
       await page.evaluate(() => {
         document.querySelector('main')?.scrollTo(0, 0);
@@ -483,6 +490,45 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByRole('button', { name: /Send Test Ping/i }).click();
       await page.getByText('Test ping delivered').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('HTTP 200').first().waitFor({ state: 'visible', timeout: 10000 });
+
+      webApp.setLabVersion('shop', 'v1');
+      await page.locator('aside').getByText('/lab-shop').first().click();
+      await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await page.getByText('Drift Lab Shop — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
+
+      await page.getByRole('button', { name: /Visual Field Picker/i }).click();
+      await page.getByText('Visual Field Picker — Drift Lab Shop').waitFor({ state: 'visible', timeout: 10000 });
+      const pickerIframe = page.locator('iframe[title="Visual Field Picker"]');
+      await pickerIframe.waitFor({ state: 'visible', timeout: 15000 });
+      expect(await pickerIframe.getAttribute('sandbox')).toBe('allow-scripts');
+
+      const pickerFrame = page.frameLocator('iframe[title="Visual Field Picker"]');
+      await pickerFrame.locator('.product-stock').first().waitFor({ state: 'visible', timeout: 15000 });
+      await pickerFrame.locator('.product-stock').first().click();
+
+      await page.getByText('Live Sample Preview').waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText(/10 matches/i).first().waitFor({ state: 'visible', timeout: 10000 });
+      const populatedSelector = await page.locator('#picker-field-selector').inputValue();
+      expect(populatedSelector.length).toBeGreaterThan(0);
+
+      await page.locator('#picker-field-name').fill('picked_stock_status');
+      await page.getByRole('button', { name: /^Add Field$/ }).click();
+      await page.getByText('picked_stock_status').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('button', { name: /Save Tool to Blueprint/i }).click();
+      await page.getByText('Visual Field Picker — Drift Lab Shop').waitFor({ state: 'hidden', timeout: 15000 });
+      await page.getByText('picked_stock_status').first().waitFor({ state: 'visible', timeout: 10000 });
+
+      await page.getByRole('button', { name: /Export Standalone MCP/i }).click();
+      await page.getByText('Export Standalone MCP Server').waitFor({ state: 'visible', timeout: 10000 });
+      for (const tabName of ['server.mjs', 'Dockerfile', 'blueprint.json', '.env.example', 'README.md']) {
+        await page.getByRole('button', { name: tabName, exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+      }
+      await page.getByRole('button', { name: 'Dockerfile', exact: true }).click();
+      await page.getByText('FROM node:22-alpine').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('button', { name: 'blueprint.json', exact: true }).click();
+      await page.getByText('"slug": "lab-shop"').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('button', { name: 'Close modal' }).click();
+      await page.getByText('Export Standalone MCP Server').waitFor({ state: 'hidden', timeout: 10000 });
     } finally {
       await desktopCtx.close();
     }
@@ -515,12 +561,32 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await mobilePage.waitForTimeout(200);
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Playground');
 
-      await openMobileNavAndClick(/Blueprint/i);
+      await mobilePage.getByLabel('Open navigation').click();
+      await mobilePage.locator('aside').last().getByText('/lab-spa').click();
+      await mobilePage.getByLabel('Open navigation').click();
+      await mobilePage.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await mobilePage.waitForTimeout(250);
       await mobilePage.getByText(/— Blueprint/).waitFor({ state: 'visible', timeout: 10000 });
       await mobilePage.getByText('Session Vault').first().waitFor({ state: 'visible', timeout: 10000 });
       await mobilePage.getByText('Captured XHR / JSON APIs').waitFor({ state: 'visible', timeout: 10000 });
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Blueprint');
       await saveShot(mobilePage, 'ui-v2-mobile-390-blueprint.png');
+
+      await mobilePage.getByRole('button', { name: /Export Standalone MCP/i }).click();
+      await mobilePage.getByText('Export Standalone MCP Server').waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.getByRole('button', { name: 'server.mjs', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.waitForTimeout(150);
+      await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 ExportPackageModal');
+      await mobilePage.getByRole('button', { name: 'Close modal' }).click();
+      await mobilePage.getByText('Export Standalone MCP Server').waitFor({ state: 'hidden', timeout: 10000 });
+
+      await mobilePage.getByRole('button', { name: /Visual Field Picker/i }).click();
+      await mobilePage.getByText(/Visual Field Picker —/).waitFor({ state: 'visible', timeout: 10000 });
+      await mobilePage.locator('iframe[title="Visual Field Picker"]').waitFor({ state: 'visible', timeout: 15000 });
+      await mobilePage.waitForTimeout(150);
+      await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 VisualFieldPickerModal');
+      await mobilePage.getByRole('button', { name: 'Close modal' }).click();
+      await mobilePage.getByText(/Visual Field Picker —/).waitFor({ state: 'hidden', timeout: 10000 });
 
       await openMobileNavAndClick(/Self-Heal Log/i);
       await mobilePage.getByText('Self-Heal Log & Revisions').waitFor({ state: 'visible', timeout: 10000 });

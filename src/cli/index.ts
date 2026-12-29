@@ -2,9 +2,11 @@
 import http from 'node:http';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
 import { detectHeadlessEnvironment } from '../server/discovery/headlessBrowser.js';
+import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
@@ -21,6 +23,8 @@ function printUsage(): void {
 Usage:
   web2mcp serve [--port 4321] [--host 127.0.0.1] [--data-dir <path>]
   web2mcp discover <url> [--name "Site Name"] [--slug my-site] [--allow-localhost] [--headless] [--data-dir <path>]
+  web2mcp mcp <url> [--slug <slug>] [--name "Site Name"] [--headless] [--allow-localhost] [--refresh] [--print-config] [--data-dir <path>]
+  web2mcp export <slug> [--out <dir>] [--no-docker] [--data-dir <path>]
   web2mcp login <url-or-slug> [--data-dir <path>]
   web2mcp serve-mcp <slug> [--data-dir <path>]
   web2mcp check <slug> [--data-dir <path>]
@@ -52,6 +56,19 @@ function deriveSlugFromUrl(rawUrl: string): string {
   } catch {
     return 'site';
   }
+}
+
+function normalizeUrlForLookup(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).toString();
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
+function resolveDistCliPath(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(currentDir, '..', '..', 'dist', 'cli', 'index.js');
 }
 
 interface LoginBrowserContext {
@@ -236,6 +253,152 @@ async function main(): Promise<void> {
       } finally {
         await browser.close().catch(() => undefined);
       }
+      return;
+    }
+
+    case 'mcp': {
+      const rawUrl = args[1];
+      if (!rawUrl || rawUrl.startsWith('--')) {
+        console.error('Error: missing <url>');
+        printUsage();
+        process.exit(1);
+      }
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        console.error(`Error: invalid URL "${rawUrl}".`);
+        process.exit(1);
+      }
+      const normalizedUrl = parsedUrl.toString();
+      const slugFlag = getFlagValue(args, '--slug');
+      const nameFlag = getFlagValue(args, '--name');
+      const useHeadless = hasFlag(args, '--headless');
+      const allowLocalhost = hasFlag(args, '--allow-localhost');
+      const refresh = hasFlag(args, '--refresh');
+      const printConfig = hasFlag(args, '--print-config');
+      const derivedSlug = deriveSlugFromUrl(normalizedUrl);
+      const sessionVault = createSessionVault(store.dataDir);
+      const settings = await store.getSettings();
+
+      let blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
+      if (!blueprint) {
+        blueprint = await store.getSite(derivedSlug);
+      }
+      if (!blueprint) {
+        const allSites = await store.listSites();
+        blueprint = allSites.find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
+      }
+
+      if (!blueprint || refresh) {
+        const candidateKeys = Array.from(
+          new Set([blueprint?.id, slugFlag, derivedSlug].filter((k): k is string => Boolean(k))),
+        );
+        let storageState: PlaywrightStorageState | undefined;
+        for (const key of candidateKeys) {
+          storageState = await sessionVault.loadSession(key);
+          if (storageState) {
+            console.error(`[web2mcp] loaded saved session for "${key}"`);
+            break;
+          }
+        }
+        console.error(`[web2mcp] discovering ${normalizedUrl}...`);
+        const discovered = await discoverSite({
+          url: normalizedUrl,
+          name: nameFlag ?? blueprint?.name,
+          allowLocalhost: allowLocalhost || blueprint?.allowLocalhost || settings.allowLocalhost,
+          useHeadless: useHeadless || blueprint?.useHeadless,
+          headers: blueprint?.headers,
+          storageState,
+          timeoutMs: settings.defaultTimeoutMs,
+          maxRetries: settings.maxRetries,
+        });
+        if (slugFlag) {
+          discovered.slug = slugFlag;
+        } else if (blueprint) {
+          discovered.id = blueprint.id;
+          discovered.slug = blueprint.slug;
+        }
+        blueprint = await store.saveSite(discovered, {
+          reason: `Instant MCP CLI discovery from ${normalizedUrl}`,
+          source: 'discovery',
+        });
+        console.error(`[web2mcp] saved blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
+      } else {
+        console.error(`[web2mcp] using cached blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
+      }
+
+      if (printConfig) {
+        const serverKey = `web2mcp-${blueprint.slug}`;
+        const distCliPath = resolveDistCliPath();
+        const extraFlags: string[] = [];
+        if (slugFlag) extraFlags.push('--slug', slugFlag);
+        if (useHeadless) extraFlags.push('--headless');
+        if (allowLocalhost) extraFlags.push('--allow-localhost');
+        if (dataDir) extraFlags.push('--data-dir', dataDir);
+        const npxArgs = ['web2mcp', 'mcp', normalizedUrl, ...extraFlags];
+        const localArgs = [distCliPath, 'mcp', normalizedUrl, ...extraFlags];
+        console.log(
+          JSON.stringify(
+            {
+              slug: blueprint.slug,
+              url: normalizedUrl,
+              npx: {
+                mcpServers: {
+                  [serverKey]: {
+                    command: 'npx',
+                    args: npxArgs,
+                  },
+                },
+              },
+              local: {
+                mcpServers: {
+                  [serverKey]: {
+                    command: 'node',
+                    args: localArgs,
+                  },
+                },
+              },
+            },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+
+      await runStdioMcp(blueprint.slug, store, sessionVault);
+      return;
+    }
+
+    case 'export': {
+      const slug = args[1];
+      if (!slug || slug.startsWith('--')) {
+        console.error('Error: missing <slug>');
+        printUsage();
+        process.exit(1);
+      }
+      const site = await store.getSite(slug);
+      if (!site) {
+        console.error(`Error: site "${slug}" not found.`);
+        process.exit(1);
+      }
+      const outDir = path.resolve(getFlagValue(args, '--out') ?? `./web2mcp-export-${site.slug}`);
+      const includeDocker = !hasFlag(args, '--no-docker');
+      const bundle = await writePortableExportToDir(site, outDir, { includeDocker });
+      console.log(
+        JSON.stringify(
+          {
+            outDir,
+            slug: bundle.slug,
+            files: bundle.files.map((f) => f.path),
+            redactedHeaders: bundle.redactedHeaders,
+            envVars: bundle.envVars,
+          },
+          null,
+          2,
+        ),
+      );
       return;
     }
 
