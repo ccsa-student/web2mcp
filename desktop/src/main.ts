@@ -8,6 +8,7 @@ import {
   Tray,
   app,
   clipboard,
+  dialog,
   nativeImage,
   shell,
 } from 'electron';
@@ -51,6 +52,9 @@ let tray: Tray | null = null;
 let backend: RunningBackend | null = null;
 let isQuitting = false;
 let shutdownPromise: Promise<void> | null = null;
+let manualUpdateCheck = false;
+let updateCheckInFlight = false;
+const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 function resolveBundleRoot(): string {
   const packagedPath = path.resolve(currentDir, '..', 'app-dist');
@@ -240,9 +244,7 @@ function createSystemTray(running: RunningBackend): Tray {
     {
       label: 'Check for Updates',
       click: () => {
-        if (app.isPackaged) {
-          void autoUpdater.checkForUpdatesAndNotify();
-        }
+        triggerUpdateCheck(true);
       },
     },
     { type: 'separator' },
@@ -261,10 +263,106 @@ function createSystemTray(running: RunningBackend): Tray {
   return systemTray;
 }
 
+function showMessageDialog(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return dialog.showMessageBox(mainWindow, options);
+  }
+  return dialog.showMessageBox(options);
+}
+
+function triggerUpdateCheck(manual: boolean): void {
+  if (!app.isPackaged) {
+    if (manual) {
+      void showMessageDialog({
+        type: 'info',
+        title: 'Updates',
+        message: `Running development build (v${app.getVersion()}).`,
+        detail: 'Automatic updates are enabled in packaged releases from GitHub Releases.',
+      });
+    }
+    return;
+  }
+  if (updateCheckInFlight) return;
+  updateCheckInFlight = true;
+  manualUpdateCheck = manual;
+  void autoUpdater.checkForUpdates().catch(() => {
+    updateCheckInFlight = false;
+  });
+}
+
 function configureAutoUpdater(): void {
-  if (!app.isPackaged) return;
-  autoUpdater.autoDownload = true;
-  void autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('update-available', (info) => {
+    updateCheckInFlight = false;
+    manualUpdateCheck = false;
+    void showMessageDialog({
+      type: 'info',
+      title: 'Update Available',
+      message: `web2mcp v${info.version} is available.`,
+      detail: 'Would you like to download it now?',
+      buttons: ['Download Update', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+    }).then(({ response }) => {
+      if (response === 0) {
+        void autoUpdater.downloadUpdate().catch((err) => {
+          console.error('Failed to download update:', err);
+        });
+      }
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    updateCheckInFlight = false;
+    if (!manualUpdateCheck) return;
+    manualUpdateCheck = false;
+    void showMessageDialog({
+      type: 'info',
+      title: "You're up to date",
+      message: `web2mcp v${app.getVersion()} is the latest version.`,
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    void showMessageDialog({
+      type: 'info',
+      title: 'Update Ready',
+      message: `web2mcp v${info.version} is ready to install.`,
+      detail: 'Restart web2mcp now to apply the update?',
+      buttons: ['Restart & Install', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+    }).then(({ response }) => {
+      if (response === 0) {
+        isQuitting = true;
+        void cleanupBackend().finally(() => {
+          autoUpdater.quitAndInstall(false, true);
+        });
+      }
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    updateCheckInFlight = false;
+    console.error('Auto-updater error:', err);
+    if (!manualUpdateCheck) return;
+    manualUpdateCheck = false;
+    void showMessageDialog({
+      type: 'warning',
+      title: 'Update Check Failed',
+      message: 'Could not check for updates.',
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  });
+
+  setTimeout(() => {
+    triggerUpdateCheck(false);
+  }, 3000).unref();
+  setInterval(() => {
+    triggerUpdateCheck(false);
+  }, UPDATE_CHECK_INTERVAL_MS).unref();
 }
 
 async function cleanupBackend(): Promise<void> {

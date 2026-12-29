@@ -114,5 +114,11 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     expect(builderRaw).toContain('dmg');
     expect(builderRaw).toContain('AppImage');
     expect(builderRaw).toContain('ccsa-student');
+
+    const mainTsRaw = fs.readFileSync(path.join(repoRoot, 'desktop', 'src', 'main.ts'), 'utf8');
+    expect(mainTsRaw).toContain('update-available');
+    expect(mainTsRaw).toContain('update-downloaded');
+    expect(mainTsRaw).toContain('dialog.showMessageBox');
+    expect(mainTsRaw).toContain('quitAndInstall');
   });
 });
