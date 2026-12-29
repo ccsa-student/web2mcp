@@ -120,7 +120,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
       maxWidth="max-w-xl"
     >
       <div className="mb-5 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
-        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-800">
           <FlaskConical className="h-3.5 w-3.5" />
           Quick-Launch Built-In Drift Lab
         </div>
@@ -129,42 +129,42 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
             type="button"
             disabled={busy}
             onClick={() => quickLaunch('shop')}
-            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-amber-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
+            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-300/70 bg-white/80 px-3 py-2 text-left transition hover:border-amber-500/40 hover:bg-white/80 disabled:opacity-50"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-amber-500/15 text-amber-300">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-amber-500/15 text-amber-800">
               <ShoppingBag className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-zinc-100">Drift Lab Shop</div>
-              <div className="truncate font-mono text-[10px] text-zinc-400">/lab/shop</div>
+              <div className="truncate text-xs font-medium text-zinc-900">Drift Lab Shop</div>
+              <div className="truncate font-mono text-[10px] text-zinc-600">/lab/shop</div>
             </div>
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => quickLaunch('jobs')}
-            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-sky-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
+            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-300/70 bg-white/80 px-3 py-2 text-left transition hover:border-sky-500/40 hover:bg-white/80 disabled:opacity-50"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-sky-500/15 text-sky-300">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-sky-500/15 text-sky-700">
               <Briefcase className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-zinc-100">Drift Lab Jobs</div>
-              <div className="truncate font-mono text-[10px] text-zinc-400">/lab/jobs</div>
+              <div className="truncate text-xs font-medium text-zinc-900">Drift Lab Jobs</div>
+              <div className="truncate font-mono text-[10px] text-zinc-600">/lab/jobs</div>
             </div>
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => quickLaunch('spa')}
-            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-700/80 bg-zinc-900/90 px-3 py-2 text-left transition hover:border-violet-500/40 hover:bg-zinc-800/80 disabled:opacity-50"
+            className="flex min-w-0 items-center gap-2.5 rounded-md border border-zinc-300/70 bg-white/80 px-3 py-2 text-left transition hover:border-violet-500/40 hover:bg-white/80 disabled:opacity-50"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-violet-500/15 text-violet-300">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-violet-500/15 text-violet-700">
               <Cpu className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-zinc-100">JS-Rendered SPA</div>
-              <div className="truncate font-mono text-[10px] text-zinc-400">/lab/spa</div>
+              <div className="truncate text-xs font-medium text-zinc-900">JS-Rendered SPA</div>
+              <div className="truncate font-mono text-[10px] text-zinc-600">/lab/spa</div>
             </div>
           </button>
         </div>
@@ -178,8 +178,8 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label htmlFor="discover-url" className="mb-1 block text-xs font-medium text-zinc-300">
-            Target URL <span className="text-rose-400">*</span>
+          <label htmlFor="discover-url" className="mb-1 block text-xs font-medium text-zinc-700">
+            Target URL <span className="text-rose-600">*</span>
           </label>
           <div className="relative">
             <Globe className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-zinc-500" />
@@ -191,14 +191,14 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://example.com/catalog"
-              className="w-full rounded-md border border-zinc-700 bg-zinc-950 py-2 pl-9 pr-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              className="w-full rounded-md border border-zinc-300/75 bg-white/55 py-2 pl-9 pr-3 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="discover-name" className="mb-1 block text-xs font-medium text-zinc-300">
+            <label htmlFor="discover-name" className="mb-1 block text-xs font-medium text-zinc-700">
               Display Name <span className="text-zinc-500">(optional)</span>
             </label>
             <input
@@ -207,11 +207,11 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Acme Catalog"
-              className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
             />
           </div>
           <div>
-            <label htmlFor="discover-slug" className="mb-1 block text-xs font-medium text-zinc-300">
+            <label htmlFor="discover-slug" className="mb-1 block text-xs font-medium text-zinc-700">
               Slug <span className="text-zinc-500">(optional)</span>
             </label>
             <input
@@ -220,24 +220,24 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
               placeholder="e.g. acme-catalog"
-              className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
             />
           </div>
         </div>
 
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-300">Custom HTTP Headers</span>
+            <span className="text-xs font-medium text-zinc-700">Custom HTTP Headers</span>
             <button
               type="button"
               onClick={() => setHeaders((prev) => [...prev, { key: '', value: '' }])}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-400 hover:bg-emerald-500/10"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10"
             >
               <Plus className="h-3 w-3" /> Add Header
             </button>
           </div>
           {headers.length === 0 ? (
-            <div className="rounded-md border border-dashed border-zinc-800 px-3 py-2 text-[11px] text-zinc-500">
+            <div className="rounded-md border border-dashed border-white/75 px-3 py-2 text-[11px] text-zinc-500">
               No custom headers configured.
             </div>
           ) : (
@@ -253,7 +253,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
                       )
                     }
                     placeholder="Header-Name"
-                    className="min-w-0 w-2/5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
+                    className="min-w-0 w-2/5 rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
                   />
                   <input
                     type="text"
@@ -264,13 +264,13 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
                       )
                     }
                     placeholder="value"
-                    className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setHeaders((prev) => prev.filter((_, i) => i !== idx))}
                     aria-label="Remove header"
-                    className="rounded p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400"
+                    className="rounded p-1.5 text-zinc-500 hover:bg-white/85 hover:text-rose-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -280,16 +280,16 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 rounded-lg border border-white/75 bg-white/55 p-3 sm:grid-cols-2">
           <label className="flex cursor-pointer items-start gap-2.5">
             <input
               type="checkbox"
               checked={allowLocalhost}
               onChange={(e) => setAllowLocalhost(e.target.checked)}
-              className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-900 text-emerald-500 focus:ring-emerald-500/40"
+              className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/65 text-emerald-500 focus:ring-emerald-500/40"
             />
             <span>
-              <span className="block text-xs font-medium text-zinc-200">Allow Localhost</span>
+              <span className="block text-xs font-medium text-zinc-800">Allow Localhost</span>
               <span className="block text-[10px] text-zinc-500">
                 Required for Drift Lab & local dev sites
               </span>
@@ -300,18 +300,18 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               type="checkbox"
               checked={renderJs}
               onChange={(e) => setRenderJs(e.target.checked)}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-emerald-500 focus:ring-emerald-500/40"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-white/65 text-emerald-500 focus:ring-emerald-500/40"
             />
             <span className="min-w-0">
-              <span className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-200">
+              <span className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-800">
                 <span>Render JavaScript (Headless)</span>
                 {runtime && (
                   <span
                     className={cn(
                       'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide',
                       runtime.ready
-                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                        : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-800',
                     )}
                   >
                     <span
@@ -333,12 +333,12 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
           </label>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-zinc-800 pt-4">
+        <div className="flex items-center justify-end gap-2 border-t border-white/75 pt-4">
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="rounded-md border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700 disabled:opacity-50"
+            className="rounded-md border border-zinc-300/75 bg-white/75 px-3.5 py-2 text-xs font-medium text-zinc-800 transition hover:bg-white/95 disabled:opacity-50"
           >
             Cancel
           </button>

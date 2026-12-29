@@ -88,11 +88,11 @@ function extractRows(data: unknown): Array<Record<string, unknown>> {
 
 function renderCellValue(val: unknown): React.ReactNode {
   if (val === null || val === undefined) {
-    return <span className="text-zinc-600">null</span>;
+    return <span className="text-zinc-400">null</span>;
   }
   if (typeof val === 'boolean') {
     return (
-      <span className={cn('font-mono text-[11px]', val ? 'text-emerald-400' : 'text-zinc-500')}>
+      <span className={cn('font-mono text-[11px]', val ? 'text-emerald-600' : 'text-zinc-500')}>
         {String(val)}
       </span>
     );
@@ -103,9 +103,9 @@ function renderCellValue(val: unknown): React.ReactNode {
         <img
           src={val}
           alt="Inline preview"
-          className="h-7 w-10 shrink-0 rounded border border-zinc-800 bg-zinc-900 object-contain"
+          className="h-7 w-10 shrink-0 rounded border border-white/75 bg-white/65 object-contain"
         />
-        <span className="truncate font-mono text-[10px] text-zinc-400">inline image</span>
+        <span className="truncate font-mono text-[10px] text-zinc-600">inline image</span>
       </div>
     );
   }
@@ -116,7 +116,7 @@ function renderCellValue(val: unknown): React.ReactNode {
         target="_blank"
         rel="noreferrer"
         title={val}
-        className="inline-flex max-w-[220px] items-center gap-1 whitespace-nowrap font-mono text-[11px] text-sky-400 hover:underline"
+        className="inline-flex max-w-[220px] items-center gap-1 whitespace-nowrap font-mono text-[11px] text-sky-600 hover:underline"
       >
         <span className="block truncate">{val}</span>
         <ExternalLink className="h-3 w-3 shrink-0" />
@@ -124,21 +124,21 @@ function renderCellValue(val: unknown): React.ReactNode {
     );
   }
   if (typeof val === 'number') {
-    return <span className="whitespace-nowrap font-mono text-xs text-zinc-200">{String(val)}</span>;
+    return <span className="whitespace-nowrap font-mono text-xs text-zinc-800">{String(val)}</span>;
   }
   if (typeof val === 'object') {
     return (
-      <span className="block min-w-[160px] max-w-[240px] break-words font-mono text-[11px] text-zinc-400">
+      <span className="block min-w-[160px] max-w-[240px] break-words font-mono text-[11px] text-zinc-600">
         {JSON.stringify(val).slice(0, 80)}
       </span>
     );
   }
   const str = String(val);
   if (str.length <= 28) {
-    return <span className="whitespace-nowrap text-xs text-zinc-200">{str}</span>;
+    return <span className="whitespace-nowrap text-xs text-zinc-800">{str}</span>;
   }
   return (
-    <span className="block min-w-[180px] max-w-[260px] break-words text-xs leading-relaxed text-zinc-200">
+    <span className="block min-w-[180px] max-w-[260px] break-words text-xs leading-relaxed text-zinc-800">
       {str.length > 110 ? `${str.slice(0, 110)}…` : str}
     </span>
   );
@@ -428,7 +428,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               text={effectiveMcp.streamableHttpUrl}
               label={`MCP: /mcp/${site.slug}`}
               size="xs"
-              className="font-mono text-[11px] text-zinc-300"
+              className="font-mono text-[11px] text-zinc-700"
             />
           </div>
         }
@@ -443,18 +443,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
+            <div className="inline-flex rounded-lg border border-white/75 bg-white/55 p-1">
               <button
                 type="button"
                 onClick={() => setRunnerMode('standard')}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
                   runnerMode === 'standard'
-                    ? 'bg-zinc-800 text-zinc-100'
-                    : 'text-zinc-400 hover:text-zinc-200',
+                    ? 'bg-white/75 text-zinc-900'
+                    : 'text-zinc-600 hover:text-zinc-900',
                 )}
               >
-                <Play className="h-3.5 w-3.5 text-emerald-400" />
+                <Play className="h-3.5 w-3.5 text-emerald-600" />
                 Standard Tool
               </button>
               <button
@@ -463,14 +463,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
                   runnerMode === 'code'
-                    ? 'bg-zinc-800 text-zinc-100'
-                    : 'text-zinc-400 hover:text-zinc-200',
+                    ? 'bg-white/75 text-zinc-900'
+                    : 'text-zinc-600 hover:text-zinc-900',
                 )}
               >
-                <Code2 className="h-3.5 w-3.5 text-violet-400" />
+                <Code2 className="h-3.5 w-3.5 text-violet-600" />
                 Code Mode
                 {site.mcpCodeMode && (
-                  <span className="rounded border border-violet-500/35 bg-violet-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-violet-300">
+                  <span className="rounded border border-violet-500/35 bg-violet-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-violet-700">
                     ON
                   </span>
                 )}
@@ -478,7 +478,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             </div>
             {runnerMode === 'code' && (
               <span className="text-[11px] text-zinc-500">
-                Sandboxed async JS · <code className="font-mono text-zinc-300">site.&lt;tool&gt;()</code>
+                Sandboxed async JS · <code className="font-mono text-zinc-700">site.&lt;tool&gt;()</code>
               </span>
             )}
           </div>
@@ -486,27 +486,27 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           {runnerMode === 'code' ? (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
               <div className="min-w-0 space-y-4 xl:col-span-6">
-                <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/60">
+                <div className="overflow-hidden glass-panel rounded-xl border">
                   <button
                     type="button"
                     onClick={() => setSdkOpen((v) => !v)}
-                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-zinc-800/50"
+                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-zinc-900/[0.04]"
                   >
-                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-800">
                       {sdkOpen ? (
                         <ChevronDown className="h-4 w-4 text-zinc-500" />
                       ) : (
                         <ChevronRight className="h-4 w-4 text-zinc-500" />
                       )}
-                      <FileJson className="h-3.5 w-3.5 text-violet-400" />
-                      Typed SDK (<code className="font-mono text-[11px] text-violet-300">sdk.d.ts</code>)
+                      <FileJson className="h-3.5 w-3.5 text-violet-600" />
+                      Typed SDK (<code className="font-mono text-[11px] text-violet-700">sdk.d.ts</code>)
                     </span>
                     <span className="font-mono text-[10px] text-zinc-500">
                       {loadingSdk ? 'Loading…' : sdkOpen ? 'Hide' : 'Show'}
                     </span>
                   </button>
                   {sdkOpen && (
-                    <div className="border-t border-zinc-800 bg-zinc-950/90 p-3">
+                    <div className="border-t border-white/75 bg-white/75 p-3">
                       <div className="mb-2 flex justify-end">
                         <CopyButton text={sdkText ?? ''} label="Copy SDK" size="xs" />
                       </div>
@@ -517,11 +517,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-3 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+                <div className="space-y-3 glass-panel rounded-xl border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="codemode-script-editor"
-                      className="text-xs font-semibold uppercase tracking-wider text-zinc-400"
+                      className="text-xs font-semibold uppercase tracking-wider text-zinc-600"
                     >
                       Async JS Script
                     </label>
@@ -532,12 +532,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           setCodeScript(buildCodeModeStarter(activeTool));
                           setCodeDirty(false);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-300 hover:bg-zinc-700"
+                        className="inline-flex items-center gap-1 rounded border border-zinc-300/75 bg-white/75 px-2 py-1 text-[10px] font-medium text-zinc-700 hover:bg-white/95"
                       >
                         <RotateCcw className="h-3 w-3" />
                         Reset Starter
                       </button>
-                      <label className="inline-flex items-center gap-1.5 text-[10px] text-zinc-400">
+                      <label className="inline-flex items-center gap-1.5 text-[10px] text-zinc-600">
                         Timeout (ms)
                         <input
                           type="number"
@@ -546,7 +546,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           step={500}
                           value={codeTimeoutMs}
                           onChange={(e) => setCodeTimeoutMs(Number(e.target.value))}
-                          className="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200 focus:border-violet-500 focus:outline-none"
+                          className="w-20 rounded border border-zinc-300/75 bg-white/55 px-2 py-1 font-mono text-[11px] text-zinc-800 focus:border-violet-500 focus:outline-none"
                         />
                       </label>
                     </div>
@@ -567,12 +567,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         void handleRunCode();
                       }
                     }}
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-emerald-200 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    className="w-full rounded-lg border border-zinc-300/75 bg-white/55 p-3 font-mono text-xs leading-relaxed text-emerald-800 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] text-zinc-500">
-                      Press <kbd className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 font-mono text-zinc-400">Ctrl+Enter</kbd> to run
+                      Press <kbd className="rounded border border-zinc-300/75 bg-white/55 px-1 py-0.5 font-mono text-zinc-600">Ctrl+Enter</kbd> to run
                     </span>
                     <button
                       type="button"
@@ -597,22 +597,22 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 )}
 
                 {!codeResult && !codeRunning && (
-                  <div className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center">
-                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-violet-400">
+                  <div className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-white/75 bg-white/40 p-8 text-center">
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center glass-panel rounded-xl border text-violet-600">
                       <Code2 className="h-5 w-5" />
                     </div>
-                    <h3 className="text-sm font-semibold text-zinc-200">Code Mode Runner</h3>
+                    <h3 className="text-sm font-semibold text-zinc-800">Code Mode Runner</h3>
                     <p className="mt-1 max-w-sm text-xs text-zinc-500">
-                      Chain multiple <code className="font-mono text-zinc-300">site.*</code> tool
+                      Chain multiple <code className="font-mono text-zinc-700">site.*</code> tool
                       calls inside a strictly sandboxed VM and return distilled JSON.
                     </p>
                   </div>
                 )}
 
                 {codeRunning && (
-                  <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/50 p-8">
-                    <Loader2 className="mb-3 h-7 w-7 animate-spin text-violet-400" />
-                    <div className="text-sm font-medium text-zinc-200">
+                  <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-white/75 bg-white/55 p-8">
+                    <Loader2 className="mb-3 h-7 w-7 animate-spin text-violet-600" />
+                    <div className="text-sm font-medium text-zinc-800">
                       Executing sandboxed script…
                     </div>
                   </div>
@@ -620,37 +620,37 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
                 {codeResult && !codeRunning && (
                   <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 glass-panel rounded-xl border px-4 py-3">
                       <div className="flex flex-wrap items-center gap-2.5">
                         {codeResult.ok ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
                             <CheckCircle2 className="h-3.5 w-3.5" /> Success
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-300">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-700">
                             <XCircle className="h-3.5 w-3.5" /> Failed
                           </span>
                         )}
-                        <span className="font-mono text-xs text-zinc-300">
+                        <span className="font-mono text-xs text-zinc-700">
                           {codeResult.toolCalls.length}{' '}
                           {codeResult.toolCalls.length === 1 ? 'tool call' : 'tool calls'}
                         </span>
                         <span className="text-zinc-700">·</span>
-                        <span className="font-mono text-xs text-zinc-400">
+                        <span className="font-mono text-xs text-zinc-600">
                           {formatDuration(codeResult.durationMs)}
                         </span>
                       </div>
                     </div>
 
                     {codeResult.error && (
-                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-200 [overflow-wrap:anywhere]">
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-800 [overflow-wrap:anywhere]">
                         {codeResult.error}
                       </div>
                     )}
 
                     {codeResult.toolCalls.length > 0 && (
-                      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3.5">
-                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <div className="glass-panel rounded-xl border p-3.5">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
                           Tool Calls Timeline
                         </div>
                         <div className="flex flex-wrap gap-2">
@@ -661,19 +661,19 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                               className={cn(
                                 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px]',
                                 call.ok
-                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                                  : 'border-rose-500/30 bg-rose-500/10 text-rose-200',
+                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
+                                  : 'border-rose-500/30 bg-rose-500/10 text-rose-800',
                               )}
                             >
                               {call.ok ? (
-                                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
+                                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />
                               ) : (
-                                <XCircle className="h-3 w-3 shrink-0 text-rose-400" />
+                                <XCircle className="h-3 w-3 shrink-0 text-rose-600" />
                               )}
                               <span>{call.toolName}</span>
-                              <span className="text-zinc-400">({call.itemCount})</span>
+                              <span className="text-zinc-600">({call.itemCount})</span>
                               {call.healed && (
-                                <Sparkles className="h-3 w-3 shrink-0 text-sky-400" />
+                                <Sparkles className="h-3 w-3 shrink-0 text-sky-600" />
                               )}
                               <span className="text-[10px] text-zinc-500">
                                 {formatDuration(call.durationMs)}
@@ -685,26 +685,26 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     )}
 
                     {codeResult.logs.length > 0 && (
-                      <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/90">
-                        <div className="border-b border-zinc-800 px-3.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <div className="overflow-hidden rounded-xl border border-white/75 bg-white/75">
+                        <div className="border-b border-white/75 px-3.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
                           Console Logs ({codeResult.logs.length})
                         </div>
-                        <pre className="max-h-40 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-amber-200/90">
+                        <pre className="max-h-40 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-amber-900/90">
                           {codeResult.logs.join('\n')}
                         </pre>
                       </div>
                     )}
 
-                    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80">
-                      <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
-                        <span className="font-mono text-[11px] text-zinc-400">Returned JSON</span>
+                    <div className="min-w-0 overflow-hidden rounded-xl border border-white/75 bg-white/70">
+                      <div className="flex items-center justify-between border-b border-white/75 px-3.5 py-2">
+                        <span className="font-mono text-[11px] text-zinc-600">Returned JSON</span>
                         <CopyButton
                           text={JSON.stringify(codeResult.result ?? null, null, 2)}
                           label="Copy JSON"
                           size="xs"
                         />
                       </div>
-                      <pre className="max-h-[420px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-300">
+                      <pre className="max-h-[420px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-700">
                         {JSON.stringify(codeResult.result ?? null, null, 2)}
                       </pre>
                     </div>
@@ -715,18 +715,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           <div className="min-w-0 space-y-4 xl:col-span-5">
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+            <div className="glass-panel rounded-xl border p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="playground-tool-select"
-                  className="text-xs font-semibold uppercase tracking-wider text-zinc-400"
+                  className="text-xs font-semibold uppercase tracking-wider text-zinc-600"
                 >
                   Select Tool ({site.tools.length})
                 </label>
                 {activeTool && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <ToolModeBadges tool={activeTool} />
-                    <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                    <span className="rounded border border-zinc-300/75 bg-white/75 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-700">
                       {activeTool.kind} · {activeTool.method}
                     </span>
                   </div>
@@ -737,7 +737,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 id="playground-tool-select"
                 value={activeTool?.name ?? ''}
                 onChange={(e) => setSelectedToolName(e.target.value)}
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full rounded-lg border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
               >
                 {site.tools.map((t) => (
                   <option key={t.id} value={t.name}>
@@ -748,23 +748,23 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
               {activeTool && (
                 <>
-                  <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">
+                  <p className="mt-2.5 text-xs leading-relaxed text-zinc-600">
                     {activeTool.description}
                   </p>
-                  <div className="mt-2 truncate rounded bg-zinc-950/80 px-2.5 py-1.5 font-mono text-[11px] text-zinc-500">
+                  <div className="mt-2 truncate rounded bg-white/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-500">
                     {activeTool.urlTemplate}
                   </div>
                 </>
               )}
             </div>
 
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
-              <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            <div className="glass-panel rounded-xl border p-4">
+              <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-600">
                 Input Parameters
               </div>
 
               {activeTool && activeTool.params.length === 0 ? (
-                <p className="rounded-md border border-dashed border-zinc-800 px-3 py-2.5 text-xs text-zinc-500">
+                <p className="rounded-md border border-dashed border-white/75 px-3 py-2.5 text-xs text-zinc-500">
                   This tool requires no input parameters.
                 </p>
               ) : (
@@ -774,10 +774,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       <div className="mb-1 flex items-center justify-between">
                         <label
                           htmlFor={`param-${p.name}`}
-                          className="font-mono text-xs font-medium text-zinc-200"
+                          className="font-mono text-xs font-medium text-zinc-800"
                         >
                           {p.name}
-                          {p.required && <span className="ml-0.5 text-rose-400">*</span>}
+                          {p.required && <span className="ml-0.5 text-rose-600">*</span>}
                         </label>
                         <span className="font-mono text-[10px] text-zinc-500">
                           {p.type}
@@ -785,7 +785,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         </span>
                       </div>
                       {p.type === 'boolean' ? (
-                        <label className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-300">
+                        <label className="flex cursor-pointer items-center gap-2 rounded-md border border-white/75 bg-white/55 px-3 py-2 text-xs text-zinc-700">
                           <input
                             id={`param-${p.name}`}
                             type="checkbox"
@@ -793,7 +793,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                             onChange={(e) =>
                               setParamValues((prev) => ({ ...prev, [p.name]: e.target.checked }))
                             }
-                            className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-900 text-emerald-500 focus:ring-emerald-500/40"
+                            className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/65 text-emerald-500 focus:ring-emerald-500/40"
                           />
                           <span>{p.description || 'Enable option'}</span>
                         </label>
@@ -810,7 +810,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                               setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
                             }
                             placeholder={p.defaultValue !== undefined ? String(p.defaultValue) : p.description}
-                            className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                            className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                           />
                           {p.description && (
                             <p className="mt-1 text-[10px] text-zinc-500">{p.description}</p>
@@ -822,18 +822,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 </div>
               )}
 
-              <div className="mt-4 space-y-3 border-t border-zinc-800 pt-4">
+              <div className="mt-4 space-y-3 border-t border-white/75 pt-4">
                 {activeToolHasCache && (
                   <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-sky-500/25 bg-sky-500/5 p-2.5">
                     <div>
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-sky-200">
-                        <Clock className="h-3.5 w-3.5 text-sky-400" />
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-sky-800">
+                        <Clock className="h-3.5 w-3.5 text-sky-600" />
                         Bypass Cache
-                        <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                        <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-700">
                           {activeTool?.cacheTtlSeconds}s TTL
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[10px] text-zinc-400">
+                      <p className="mt-0.5 text-[10px] text-zinc-600">
                         Fetch live data instead of serving a cached response.
                       </p>
                     </div>
@@ -841,15 +841,15 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       type="checkbox"
                       checked={skipCache}
                       onChange={(e) => setSkipCache(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-sky-500 focus:ring-sky-500/40"
+                      className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-white/65 text-sky-500 focus:ring-sky-500/40"
                     />
                   </label>
                 )}
 
-                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5">
+                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-white/75 bg-white/60 p-2.5">
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-                      <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+                      <ShieldAlert className="h-3.5 w-3.5 text-amber-700" />
                       Skip Self-Healing
                     </div>
                     <p className="mt-0.5 text-[10px] text-zinc-500">
@@ -860,7 +860,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     type="checkbox"
                     checked={skipHealing}
                     onChange={(e) => setSkipHealing(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-amber-500 focus:ring-amber-500/40"
+                    className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-white/65 text-amber-500 focus:ring-amber-500/40"
                   />
                 </label>
 
@@ -885,9 +885,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4">
+            <div className="glass-panel rounded-xl border p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600">
                   <Terminal className="h-3.5 w-3.5" />
                   Connect & Snippets
                 </div>
@@ -895,14 +895,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   href={openApiUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline"
                 >
                   <FileJson className="h-3 w-3" /> OpenAPI JSON
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               </div>
 
-              <div className="mb-2.5 flex flex-wrap gap-1 rounded-lg bg-zinc-950 p-1">
+              <div className="mb-2.5 flex flex-wrap gap-1 rounded-lg bg-white/55 p-1">
                 {(
                   [
                     ['curl', 'curl'],
@@ -919,8 +919,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     className={cn(
                       'rounded-md px-2.5 py-1 text-[11px] font-medium transition',
                       snippetTab === id
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200',
+                        ? 'bg-white/75 text-zinc-900'
+                        : 'text-zinc-600 hover:text-zinc-900',
                     )}
                   >
                     {label}
@@ -929,21 +929,21 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               </div>
 
               {(snippetTab === 'antigravity' || snippetTab === 'cursor' || snippetTab === 'claude') && (
-                <div className="mb-2 space-y-1 text-[10px] text-zinc-400">
-                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
-                    <span className="min-w-0 flex-1 truncate text-zinc-300">
+                <div className="mb-2 space-y-1 text-[10px] text-zinc-600">
+                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-white/55 px-2 py-1 font-mono">
+                    <span className="min-w-0 flex-1 truncate text-zinc-700">
                       HTTP: {effectiveMcp.streamableHttpUrl}
                     </span>
                     <CopyButton text={effectiveMcp.streamableHttpUrl} label="Copy URL" size="xs" className="shrink-0" />
                   </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
-                    <span className="min-w-0 flex-1 truncate text-zinc-300">
+                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-white/55 px-2 py-1 font-mono">
+                    <span className="min-w-0 flex-1 truncate text-zinc-700">
                       stdio: {effectiveMcp.stdioCommand}
                     </span>
                     <CopyButton text={effectiveMcp.stdioCommand} label="Copy CLI" size="xs" className="shrink-0" />
                   </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-zinc-950 px-2 py-1 font-mono">
-                    <span className="min-w-0 flex-1 truncate text-emerald-300">
+                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-white/55 px-2 py-1 font-mono">
+                    <span className="min-w-0 flex-1 truncate text-emerald-700">
                       Instant CLI: {instantCliCommand}
                     </span>
                     <CopyButton text={instantCliCommand} label="Copy CLI" size="xs" className="shrink-0" />
@@ -955,7 +955,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 <div className="absolute right-2 top-2 z-10">
                   <CopyButton text={snippetContent} size="xs" />
                 </div>
-                <pre className="max-h-56 max-w-full overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-300">
+                <pre className="max-h-56 max-w-full overflow-auto rounded-lg border border-white/75 bg-white/55 p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-700">
                   {loadingOpenApi && snippetTab === 'openapi' ? 'Loading OpenAPI 3.1 schema…' : snippetContent}
                 </pre>
               </div>
@@ -966,13 +966,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
             {!result && !running && (
-              <div className="flex min-h-[380px] flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-500">
+              <div className="flex min-h-[380px] flex-col items-center justify-center rounded-xl border border-dashed border-white/75 bg-white/40 p-8 text-center">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center glass-panel rounded-xl border text-zinc-500">
                   <Play className="h-5 w-5" />
                 </div>
-                <h3 className="text-sm font-semibold text-zinc-200">Ready to execute</h3>
+                <h3 className="text-sm font-semibold text-zinc-800">Ready to execute</h3>
                 <p className="mt-1 max-w-sm text-xs text-zinc-500">
-                  Click <span className="font-medium text-emerald-400">Invoke Tool</span> to fetch
+                  Click <span className="font-medium text-emerald-600">Invoke Tool</span> to fetch
                   live data, validate against the blueprint contract, and trigger self-healing if
                   DOM drift is detected.
                 </p>
@@ -980,10 +980,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             )}
 
             {running && (
-              <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/50 p-8">
-                <Loader2 className="mb-3 h-7 w-7 animate-spin text-emerald-400" />
-                <div className="text-sm font-medium text-zinc-200">
-                  Running <span className="font-mono text-emerald-300">{activeTool?.name}</span>…
+              <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-white/75 bg-white/55 p-8">
+                <Loader2 className="mb-3 h-7 w-7 animate-spin text-emerald-600" />
+                <div className="text-sm font-medium text-zinc-800">
+                  Running <span className="font-mono text-emerald-700">{activeTool?.name}</span>…
                 </div>
                 <div className="mt-1 text-xs text-zinc-500">
                   {skipHealing
@@ -995,20 +995,20 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
             {result && !running && (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 glass-panel rounded-xl border px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2.5">
                     {result.ok ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Success
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-300">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-700">
                         <XCircle className="h-3.5 w-3.5" /> Failed
                         {result.errorKind ? ` · ${result.errorKind}` : ''}
                       </span>
                     )}
 
-                    <span className="font-mono text-xs text-zinc-300">
+                    <span className="font-mono text-xs text-zinc-700">
                       {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'}
                     </span>
                     {activeTool && (
@@ -1028,14 +1028,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                             ? `Fell back from ${result.fallbackFromTool}`
                             : 'Used hybrid fallback tool'
                         }
-                        className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300"
+                        className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800"
                       >
                         <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
                         Hybrid Fallback Used
                       </span>
                     )}
                     {result.cached && (
-                      <span className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                      <span className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700">
                         <Clock className="h-2.5 w-2.5 shrink-0" />
                         Cached ({Math.max(0, Math.round(result.cacheAgeMs ?? 0))}ms old)
                       </span>
@@ -1044,41 +1044,41 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       <CanaryBadge passed={result.healEvent.canaryPassed} />
                     )}
                     {result.pagesFetched !== undefined && result.pagesFetched > 1 && (
-                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-300">
+                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-700">
                         {result.pagesFetched} pages fetched
                       </span>
                     )}
                     {result.capturedApis && result.capturedApis.length > 0 && (
-                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300">
+                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700">
                         {result.capturedApis.length} {result.capturedApis.length === 1 ? 'API' : 'APIs'}
                       </span>
                     )}
                     <span className="text-zinc-700">·</span>
-                    <span className="font-mono text-xs text-zinc-400">
+                    <span className="font-mono text-xs text-zinc-600">
                       {formatDuration(result.durationMs)}
                     </span>
                     {result.statusCode !== undefined && (
                       <>
                         <span className="text-zinc-700">·</span>
-                        <span className="font-mono text-xs text-zinc-400">
+                        <span className="font-mono text-xs text-zinc-600">
                           HTTP {result.statusCode}
                         </span>
                       </>
                     )}
-                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                    <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
                       v{result.blueprintVersion}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1 rounded-md bg-zinc-950 p-0.5">
+                  <div className="flex items-center gap-1 rounded-md bg-white/55 p-0.5">
                     <button
                       type="button"
                       onClick={() => setViewMode('table')}
                       className={cn(
                         'inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition',
                         viewMode === 'table'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-400 hover:text-zinc-200',
+                          ? 'bg-white/75 text-zinc-900'
+                          : 'text-zinc-600 hover:text-zinc-900',
                       )}
                     >
                       <TableIcon className="h-3 w-3" /> Table
@@ -1089,8 +1089,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       className={cn(
                         'inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition',
                         viewMode === 'json'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-400 hover:text-zinc-200',
+                          ? 'bg-white/75 text-zinc-900'
+                          : 'text-zinc-600 hover:text-zinc-900',
                       )}
                     >
                       <Code2 className="h-3 w-3" /> JSON
@@ -1102,8 +1102,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
-                        <span className="text-xs font-semibold text-amber-200">
+                        <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
+                        <span className="text-xs font-semibold text-amber-900">
                           Heal Proposed — Review &amp; Approve
                         </span>
                         {result.pendingHealEvent.winningTier && (
@@ -1133,8 +1133,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-sky-400" />
-                        <span className="text-xs font-semibold text-sky-200">
+                        <Sparkles className="h-4 w-4 text-sky-600" />
+                        <span className="text-xs font-semibold text-sky-800">
                           Auto-Healed Automatically
                         </span>
                         {result.healEvent.winningTier && (
@@ -1143,7 +1143,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {result.healEvent.canaryPassed !== undefined && (
                           <CanaryBadge passed={result.healEvent.canaryPassed} />
                         )}
-                        <span className="font-mono text-[11px] text-sky-300">
+                        <span className="font-mono text-[11px] text-sky-700">
                           {Math.round(result.healEvent.confidence * 100)}% confidence
                         </span>
                       </div>
@@ -1155,7 +1155,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           <button
                             type="button"
                             onClick={onJumpToHealLog}
-                            className="inline-flex items-center gap-1 rounded bg-sky-500/20 px-2 py-0.5 font-medium text-sky-200 hover:bg-sky-500/30"
+                            className="inline-flex items-center gap-1 rounded bg-sky-500/20 px-2 py-0.5 font-medium text-sky-800 hover:bg-sky-500/30"
                           >
                             View Log <ArrowRight className="h-3 w-3" />
                           </button>
@@ -1164,11 +1164,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     </div>
 
                     {result.healEvent.canaryNotes && result.healEvent.canaryNotes.length > 0 && (
-                      <div className="mt-3 rounded-md border border-sky-500/20 bg-zinc-950/70 px-3 py-2">
-                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <div className="mt-3 rounded-md border border-sky-500/20 bg-white/60 px-3 py-2">
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
                           Canary Notes
                         </div>
-                        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-zinc-300">
+                        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-zinc-700">
                           {result.healEvent.canaryNotes.map((note, idx) => (
                             <li key={idx} className="[overflow-wrap:anywhere]">
                               {note}
@@ -1183,9 +1183,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         {result.healEvent.diffs.slice(0, 5).map((diff, i) => (
                           <div
                             key={i}
-                            className="rounded-md border border-sky-500/20 bg-zinc-950/70 px-3 py-2 font-mono text-[11px]"
+                            className="rounded-md border border-sky-500/20 bg-white/60 px-3 py-2 font-mono text-[11px]"
                           >
-                            <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-400">
+                            <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-600">
                               {diff.target === 'container'
                                 ? 'Container'
                                 : diff.target === 'endpoint'
@@ -1213,13 +1213,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 {!result.ok && result.errorKind === 'auth_expired' && (
                   <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
                     <div className="flex items-start gap-2.5">
-                      <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                      <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                       <div className="min-w-0 flex-1 space-y-2">
-                        <div className="text-xs font-semibold text-amber-200 [overflow-wrap:anywhere]">
+                        <div className="text-xs font-semibold text-amber-900 [overflow-wrap:anywhere]">
                           Session expired — re-authenticate via <code className="font-mono">web2mcp login</code>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <code className="rounded border border-amber-500/30 bg-zinc-950/80 px-2 py-0.5 font-mono text-[11px] text-amber-200 [overflow-wrap:anywhere]">
+                          <code className="rounded border border-amber-500/30 bg-white/70 px-2 py-0.5 font-mono text-[11px] text-amber-900 [overflow-wrap:anywhere]">
                             web2mcp login {site.slug}
                           </code>
                           <CopyButton
@@ -1229,7 +1229,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           />
                         </div>
                         {result.error && (
-                          <div className="text-[11px] text-amber-200/85 [overflow-wrap:anywhere]">
+                          <div className="text-[11px] text-amber-900/85 [overflow-wrap:anywhere]">
                             {result.error}
                           </div>
                         )}
@@ -1241,9 +1241,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 {!result.ok && result.errorKind !== 'auth_expired' && (
                   <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4">
                     <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-rose-200">
+                        <div className="text-xs font-semibold text-rose-800">
                           {result.error ?? 'Extraction failed contract validation'}
                         </div>
                         {result.validation?.issues?.length > 0 && (
@@ -1260,36 +1260,36 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
                 {result.validation && (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                    <div className="min-w-0 rounded-lg border border-white/75 bg-white/55 px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Required Coverage
                       </div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-100">
+                      <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-900">
                         {Math.round(result.validation.requiredCoverage * 100)}%
                       </div>
                     </div>
-                    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                    <div className="min-w-0 rounded-lg border border-white/75 bg-white/55 px-3 py-2">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Type Accuracy
                       </div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-100">
+                      <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-900">
                         {Math.round(result.validation.typeAccuracy * 100)}%
                       </div>
                     </div>
-                    <div className="col-span-2 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2 sm:col-span-1">
+                    <div className="col-span-2 min-w-0 rounded-lg border border-white/75 bg-white/55 px-3 py-2 sm:col-span-1">
                       <div className="text-[10px] uppercase tracking-wider text-zinc-500">
                         Failure Kind
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-xs font-medium text-zinc-300">
+                      <div className="mt-0.5 truncate font-mono text-xs font-medium text-zinc-700">
                         {result.validation.failureKind}
                       </div>
                     </div>
                   </div>
                 )}
 
-                <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/80">
-                  <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
-                    <span className="font-mono text-[11px] text-zinc-400">
+                <div className="min-w-0 overflow-hidden rounded-xl border border-white/75 bg-white/70">
+                  <div className="flex items-center justify-between border-b border-white/75 px-3.5 py-2">
+                    <span className="font-mono text-[11px] text-zinc-600">
                       {viewMode === 'table'
                         ? `Structured Output (${rows.length} rows)`
                         : 'Raw JSON Payload'}
@@ -1300,22 +1300,22 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   {viewMode === 'table' && rows.length > 0 && columns.length > 0 ? (
                     <div className="max-h-[460px] overflow-auto">
                       <table className="w-max min-w-full border-collapse text-left text-xs">
-                        <thead className="sticky top-0 bg-zinc-900 text-[10px] uppercase tracking-wider text-zinc-400">
+                        <thead className="sticky top-0 bg-white/65 text-[10px] uppercase tracking-wider text-zinc-600">
                           <tr>
-                            <th className="whitespace-nowrap border-b border-zinc-800 px-3 py-2 font-medium">#</th>
+                            <th className="whitespace-nowrap border-b border-white/75 px-3 py-2 font-medium">#</th>
                             {columns.map((col) => (
                               <th
                                 key={col}
-                                className="whitespace-nowrap border-b border-zinc-800 px-3 py-2 font-mono font-medium"
+                                className="whitespace-nowrap border-b border-white/75 px-3 py-2 font-mono font-medium"
                               >
                                 {col}
                               </th>
                             ))}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-800/70">
+                        <tbody className="divide-y divide-zinc-200/65">
                           {rows.map((row, idx) => (
-                            <tr key={idx} className="hover:bg-zinc-900/50">
+                            <tr key={idx} className="hover:bg-white/75">
                               <td className="whitespace-nowrap px-3 py-2 align-top font-mono text-[10px] text-zinc-500">
                                 {idx + 1}
                               </td>
@@ -1333,7 +1333,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       </table>
                     </div>
                   ) : (
-                    <pre className="max-h-[460px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-300">
+                    <pre className="max-h-[460px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-700">
                       {JSON.stringify(result.data ?? result, null, 2)}
                     </pre>
                   )}

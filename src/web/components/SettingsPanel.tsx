@@ -337,7 +337,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20 text-xs text-zinc-400">
+      <div className="flex items-center justify-center py-20 text-xs text-zinc-600">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading settings…
       </div>
     );
@@ -354,19 +354,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <form onSubmit={handleSave} className="min-w-0 space-y-5 xl:col-span-8">
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+          <div className="glass-panel rounded-xl border p-5">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-violet-400" />
-                <h2 className="text-sm font-semibold text-zinc-100">Tier-3 LLM Repair Provider</h2>
+                <Sparkles className="h-4 w-4 text-violet-600" />
+                <h2 className="text-sm font-semibold text-zinc-900">Tier-3 LLM Repair Provider</h2>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-700">
                 <input
                   type="checkbox"
                   disabled={provider === 'none'}
                   checked={provider !== 'none' && llmEnabled}
                   onChange={(e) => setLlmEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-violet-500"
+                  className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/55 text-violet-500"
                 />
                 Enabled
               </label>
@@ -374,11 +374,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-400">Provider</label>
+                <label className="mb-1 block text-xs font-medium text-zinc-600">Provider</label>
                 <select
                   value={provider}
                   onChange={(e) => handleProviderChange(e.target.value as LlmProviderName)}
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 text-xs text-zinc-900 focus:border-violet-500 focus:outline-none"
                 >
                   <option value="none">None (Tiers 1 & 2 deterministic only)</option>
                   <option value="gemini">Google Gemini</option>
@@ -389,14 +389,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-400">Model</label>
+                <label className="mb-1 block text-xs font-medium text-zinc-600">Model</label>
                 <input
                   type="text"
                   disabled={provider === 'none'}
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder={PROVIDER_DEFAULTS[provider].model || 'model name'}
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 disabled:opacity-40 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 disabled:opacity-40 focus:border-violet-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -404,19 +404,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             {provider !== 'none' && (
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-400">
+                  <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-600">
                     <span className="inline-flex items-center gap-1">
                       <KeyRound className="h-3 w-3" /> API Key
                     </span>
                     {settings?.llm.apiKeyFromEnv && !clearApiKey ? (
-                      <span className="ml-auto rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      <span className="ml-auto rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
                         Using env key
                         {PROVIDER_DEFAULTS[provider].envVar
                           ? ` (${PROVIDER_DEFAULTS[provider].envVar})`
                           : ''}
                       </span>
                     ) : settings?.llm.hasApiKey && !clearApiKey ? (
-                      <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
                         Configured
                       </span>
                     ) : null}
@@ -439,7 +439,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                               ? 'Enter API key…'
                               : 'Optional for Ollama'
                       }
-                      className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                      className="min-w-0 flex-1 rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
                     />
                     {settings?.llm.hasApiKey && !settings.llm.apiKeyFromEnv && !clearApiKey && (
                       <button
@@ -449,7 +449,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           setApiKeyInput('');
                         }}
                         title="Clear saved API key"
-                        className="rounded-md border border-zinc-700 bg-zinc-800 px-2.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                        className="rounded-md border border-zinc-300/75 bg-white/75 px-2.5 text-zinc-600 hover:border-rose-500/40 hover:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -461,7 +461,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Base URL <span className="text-zinc-500">(Ollama / custom)</span>
                   </label>
                   <input
@@ -475,16 +475,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           ? 'http://127.0.0.1:11434'
                           : 'Default provider endpoint'
                     }
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                    className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
             {provider === 'openrouter' && (
-              <div className="mt-4 space-y-4 rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-3.5">
+              <div className="mt-4 space-y-4 rounded-lg border border-zinc-200/80 bg-white/50 p-3.5">
                 <div className="min-w-0">
-                  <span className="mb-1.5 block text-xs font-medium text-zinc-400">
+                  <span className="mb-1.5 block text-xs font-medium text-zinc-600">
                     Quick-pick Models
                   </span>
                   <div className="flex flex-wrap gap-2">
@@ -505,8 +505,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           className={cn(
                             'max-w-full rounded-full border px-2.5 py-1 text-left font-mono text-[11px] leading-tight transition [overflow-wrap:anywhere]',
                             active
-                              ? 'border-violet-500/60 bg-violet-500/20 text-violet-200'
-                              : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-violet-500/40 hover:text-zinc-100',
+                              ? 'border-violet-500/60 bg-violet-500/20 text-violet-800'
+                              : 'border-zinc-300/75 bg-white/55 text-zinc-700 hover:border-violet-500/40 hover:text-zinc-900',
                           )}
                         >
                           {preset.model}
@@ -517,7 +517,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
 
                 <div className="min-w-0">
-                  <label className="mb-1 block text-xs font-medium text-zinc-400">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Provider Routing (only)
                   </label>
                   <input
@@ -525,25 +525,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     value={providerOnlyInput}
                     onChange={(e) => setProviderOnlyInput(e.target.value)}
                     placeholder="together/spot (DeepSeek only)"
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+                    className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none"
                   />
                   <p className="mt-1 text-[10px] text-zinc-500">
                     Comma-separated OpenRouter provider slugs parsed into a trimmed list on save.
-                    Default <span className="font-mono text-zinc-400">together/spot</span> applies
+                    Default <span className="font-mono text-zinc-600">together/spot</span> applies
                     to DeepSeek only (cleared automatically for Kimi).
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
                     <input
                       type="checkbox"
                       checked={allowFallbacks}
                       onChange={(e) => setAllowFallbacks(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-600 bg-zinc-900 text-violet-500"
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300/90 bg-white/65 text-violet-500"
                     />
                     <span className="min-w-0">
-                      <span className="block text-xs font-medium text-zinc-200">
+                      <span className="block text-xs font-medium text-zinc-800">
                         Allow Fallbacks
                       </span>
                       <span className="block text-[10px] text-zinc-500">
@@ -552,15 +552,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     </span>
                   </label>
 
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
                     <input
                       type="checkbox"
                       checked={reasoningEnabled}
                       onChange={(e) => setReasoningEnabled(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-600 bg-zinc-900 text-violet-500"
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300/90 bg-white/65 text-violet-500"
                     />
                     <span className="min-w-0">
-                      <span className="block text-xs font-medium text-zinc-200">
+                      <span className="block text-xs font-medium text-zinc-800">
                         Reasoning Mode (preserve reasoning_details)
                       </span>
                       <span className="block text-[10px] text-zinc-500">
@@ -573,22 +573,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             )}
           </div>
 
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+          <div className="glass-panel rounded-xl border p-5">
             <div className="mb-4 flex items-center gap-2">
-              <Settings className="h-4 w-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-zinc-100">Watchdog & Fetching</h2>
+              <Settings className="h-4 w-4 text-emerald-600" />
+              <h2 className="text-sm font-semibold text-zinc-900">Watchdog & Fetching</h2>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
                 <input
                   type="checkbox"
                   checked={watchdogEnabled}
                   onChange={(e) => setWatchdogEnabled(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-emerald-500"
+                  className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-white/65 text-emerald-500"
                 />
                 <span>
-                  <span className="block text-xs font-medium text-zinc-200">
+                  <span className="block text-xs font-medium text-zinc-800">
                     Enable Auto-Check Watchdog
                   </span>
                   <span className="block text-[10px] text-zinc-500">
@@ -597,15 +597,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </span>
               </label>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/75 bg-white/55 p-3">
                 <input
                   type="checkbox"
                   checked={allowLocalhost}
                   onChange={(e) => setAllowLocalhost(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-zinc-600 bg-zinc-900 text-emerald-500"
+                  className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-white/65 text-emerald-500"
                 />
                 <span>
-                  <span className="block text-xs font-medium text-zinc-200">
+                  <span className="block text-xs font-medium text-zinc-800">
                     Allow Localhost Targets
                   </span>
                   <span className="block text-[10px] text-zinc-500">
@@ -617,7 +617,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
                   Watchdog Interval (s)
                 </label>
                 <input
@@ -626,11 +626,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   max={86400}
                   value={watchdogInterval}
                   onChange={(e) => setWatchdogInterval(Number(e.target.value))}
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
                   Fetch Timeout (ms)
                 </label>
                 <input
@@ -640,22 +640,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   step={500}
                   value={defaultTimeoutMs}
                   onChange={(e) => setDefaultTimeoutMs(Number(e.target.value))}
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-400">Max Retries</label>
+                <label className="mb-1 block text-xs font-medium text-zinc-600">Max Retries</label>
                 <input
                   type="number"
                   min={0}
                   max={5}
                   value={maxRetries}
                   onChange={(e) => setMaxRetries(Number(e.target.value))}
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
                   LLM Timeout (ms)
                 </label>
                 <input
@@ -665,24 +665,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   step={1000}
                   value={llmTimeoutMs}
                   onChange={(e) => setLlmTimeoutMs(Number(e.target.value))}
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900"
                 />
               </div>
             </div>
           </div>
 
-          <div className="min-w-0 rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+          <div className="min-w-0 glass-panel rounded-xl border p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-amber-400" />
-                <h2 className="text-sm font-semibold text-zinc-100">Drift Alert Webhooks</h2>
+                <Bell className="h-4 w-4 text-amber-700" />
+                <h2 className="text-sm font-semibold text-zinc-900">Drift Alert Webhooks</h2>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-700">
                 <input
                   type="checkbox"
                   checked={webhookEnabled}
                   onChange={(e) => setWebhookEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 text-amber-500"
+                  className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/55 text-amber-500"
                 />
                 Enabled
               </label>
@@ -690,7 +690,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="min-w-0">
-                <label className="mb-1 block text-xs font-medium text-zinc-400">
+                <label className="mb-1 block text-xs font-medium text-zinc-600">
                   Webhook URL
                 </label>
                 <input
@@ -701,17 +701,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     if (webhookTestResult) setWebhookTestResult(null);
                   }}
                   placeholder="https://hooks.example.com/web2mcp"
-                  className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
+                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500 focus:outline-none"
                 />
               </div>
 
               <div className="min-w-0">
-                <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-400">
+                <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-600">
                   <span className="inline-flex items-center gap-1">
                     <KeyRound className="h-3 w-3" /> Signing Secret
                   </span>
                   {settings?.webhook?.hasSecret && !clearWebhookSecret && (
-                    <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                    <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
                       Configured
                     </span>
                   )}
@@ -732,7 +732,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           ? settings.webhook.secretMasked ?? 'Configured (leave blank to keep)'
                           : 'Optional HMAC secret…'
                     }
-                    className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500 focus:outline-none"
                   />
                   {settings?.webhook?.hasSecret && !clearWebhookSecret && (
                     <button
@@ -742,7 +742,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                         setWebhookSecretInput('');
                       }}
                       title="Clear saved webhook secret"
-                      className="rounded-md border border-zinc-700 bg-zinc-800 px-2.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                      className="rounded-md border border-zinc-300/75 bg-white/75 px-2.5 text-zinc-600 hover:border-rose-500/40 hover:text-rose-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -755,45 +755,45 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-white/75 bg-white/55 p-3">
                 <input
                   type="checkbox"
                   checked={notifyOnHeal}
                   onChange={(e) => setNotifyOnHeal(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-white/65 text-amber-500"
                 />
                 <span className="min-w-0">
-                  <span className="block text-xs font-medium text-zinc-200">On Auto-Heal</span>
+                  <span className="block text-xs font-medium text-zinc-800">On Auto-Heal</span>
                   <span className="block text-[10px] text-zinc-500">
                     Notify when selectors repair.
                   </span>
                 </span>
               </label>
 
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-white/75 bg-white/55 p-3">
                 <input
                   type="checkbox"
                   checked={notifyOnFailure}
                   onChange={(e) => setNotifyOnFailure(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-white/65 text-amber-500"
                 />
                 <span className="min-w-0">
-                  <span className="block text-xs font-medium text-zinc-200">On Failure</span>
+                  <span className="block text-xs font-medium text-zinc-800">On Failure</span>
                   <span className="block text-[10px] text-zinc-500">
                     Notify on unhealed drift.
                   </span>
                 </span>
               </label>
 
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-white/75 bg-white/55 p-3">
                 <input
                   type="checkbox"
                   checked={notifyOnAuthExpired}
                   onChange={(e) => setNotifyOnAuthExpired(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-600 bg-zinc-900 text-amber-500"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-white/65 text-amber-500"
                 />
                 <span className="min-w-0">
-                  <span className="block text-xs font-medium text-zinc-200">On Auth Expired</span>
+                  <span className="block text-xs font-medium text-zinc-800">On Auth Expired</span>
                   <span className="block text-[10px] text-zinc-500">
                     Notify when sessions expire.
                   </span>
@@ -801,7 +801,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </label>
             </div>
 
-            <div className="mt-4 flex flex-col gap-3 border-t border-zinc-800/80 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-4 flex flex-col gap-3 border-t border-zinc-200/80 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1 text-[11px] text-zinc-500">
                 Save settings first if you changed the URL or secret, then send a test ping.
               </div>
@@ -809,7 +809,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 type="button"
                 disabled={testingWebhook}
                 onClick={() => void handleTestWebhook()}
-                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50 sm:w-auto"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-500/20 disabled:opacity-50 sm:w-auto"
               >
                 {testingWebhook ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -826,14 +826,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 className={cn(
                   'mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
                   webhookTestResult.ok
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                    : 'border-rose-500/30 bg-rose-500/10 text-rose-200',
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-800',
                 )}
               >
                 {webhookTestResult.ok ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
                 ) : (
-                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
                 )}
                 <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <span className="font-semibold">
@@ -870,58 +870,58 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </form>
 
         <div className="min-w-0 space-y-5 xl:col-span-4">
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+          <div className="glass-panel rounded-xl border p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                <h2 className="text-sm font-semibold text-zinc-100">Security & Access</h2>
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                <h2 className="text-sm font-semibold text-zinc-900">Security & Access</h2>
               </div>
               <button
                 type="button"
                 onClick={() => void handleRefreshRuntime()}
                 disabled={checkingRuntime}
                 title="Refresh security status"
-                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50"
+                className="rounded p-1 text-zinc-500 transition hover:bg-white/85 hover:text-zinc-900 disabled:opacity-50"
               >
                 <RefreshCw className={cn('h-3.5 w-3.5', checkingRuntime && 'animate-spin')} />
               </button>
             </div>
 
             <dl className="space-y-2.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">CORS Policy</dt>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">CORS Policy</dt>
                 <dd
                   className={cn(
                     'rounded border px-2 py-0.5 font-mono text-[10px] font-medium',
                     runtime?.security?.corsPolicy === 'custom'
-                      ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+                      ? 'border-sky-500/30 bg-sky-500/10 text-sky-700'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700',
                   )}
                 >
                   {runtime?.security?.corsPolicy === 'custom' ? 'Custom' : 'Localhost Only'}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">Host Guard</dt>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">Host Guard</dt>
                 <dd
                   className={cn(
                     'rounded border px-2 py-0.5 font-mono text-[10px] font-medium',
                     runtime?.security?.hostGuardEnabled === false
-                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-800'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700',
                   )}
                 >
                   {runtime?.security?.hostGuardEnabled === false ? 'Off' : 'Enabled'}
                 </dd>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="shrink-0 text-zinc-400">Auth Mode</dt>
+                <dt className="shrink-0 text-zinc-600">Auth Mode</dt>
                 <dd
                   className={cn(
                     'rounded border px-2 py-0.5 font-mono text-[10px] font-medium',
                     runtime?.security?.authRequired
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      : 'border-zinc-700 bg-zinc-800 text-zinc-300',
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+                      : 'border-zinc-300/75 bg-white/75 text-zinc-700',
                   )}
                 >
                   {runtime?.security?.authRequired ? 'Bearer Token Active' : 'Open on Loopback'}
@@ -936,7 +936,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   onTokenCleared();
                   onToast('info', 'Token cleared', 'Removed API token from sessionStorage.');
                 }}
-                className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+                className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-900 transition hover:bg-amber-500/20"
               >
                 <Lock className="h-3.5 w-3.5" />
                 Lock / Clear Token
@@ -944,18 +944,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             )}
           </div>
 
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+          <div className="glass-panel rounded-xl border p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-emerald-400" />
-                <h2 className="text-sm font-semibold text-zinc-100">Headless Browser Engine</h2>
+                <Cpu className="h-4 w-4 text-emerald-600" />
+                <h2 className="text-sm font-semibold text-zinc-900">Headless Browser Engine</h2>
               </div>
               <button
                 type="button"
                 onClick={() => void handleRefreshRuntime()}
                 disabled={checkingRuntime}
                 title="Refresh headless browser status"
-                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50"
+                className="rounded p-1 text-zinc-500 transition hover:bg-white/85 hover:text-zinc-900 disabled:opacity-50"
               >
                 <RefreshCw className={cn('h-3.5 w-3.5', checkingRuntime && 'animate-spin')} />
               </button>
@@ -965,8 +965,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               className={cn(
                 'mb-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
                 runtime?.ready
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-800',
               )}
             >
               <span
@@ -983,9 +983,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
 
             <dl className="space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">playwright-core</dt>
-                <dd className="min-w-0 truncate text-right font-mono text-zinc-200">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">playwright-core</dt>
+                <dd className="min-w-0 truncate text-right font-mono text-zinc-800">
                   {runtime?.playwrightAvailable
                     ? runtime.playwrightVersion
                       ? `v${runtime.playwrightVersion}`
@@ -993,16 +993,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     : 'missing'}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">Browser</dt>
-                <dd className="min-w-0 truncate text-right font-mono text-zinc-200">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">Browser</dt>
+                <dd className="min-w-0 truncate text-right font-mono text-zinc-800">
                   {runtime?.browserAvailable ? runtime.browserName || 'Chromium' : 'not found'}
                 </dd>
               </div>
               {runtime?.browserPath && (
                 <div className="space-y-1 pt-0.5">
-                  <dt className="text-zinc-400">Binary Path</dt>
-                  <dd className="break-all rounded bg-zinc-950 px-2 py-1 font-mono text-[10px] text-zinc-300">
+                  <dt className="text-zinc-600">Binary Path</dt>
+                  <dd className="break-all rounded bg-white/55 px-2 py-1 font-mono text-[10px] text-zinc-700">
                     {runtime.browserPath}
                   </dd>
                 </div>
@@ -1010,29 +1010,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </dl>
 
             {!runtime?.ready && (
-              <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
-                Install <span className="font-mono text-zinc-200">playwright-core</span> and a
+              <p className="mt-3 text-[11px] leading-relaxed text-zinc-600">
+                Install <span className="font-mono text-zinc-800">playwright-core</span> and a
                 Chromium browser (Edge or Chrome), or set{' '}
-                <span className="font-mono text-zinc-200">WEB2MCP_BROWSER_PATH</span> to enable JS
+                <span className="font-mono text-zinc-800">WEB2MCP_BROWSER_PATH</span> to enable JS
                 SPA rendering and XHR API capture.
               </p>
             )}
           </div>
 
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5">
+          <div className="glass-panel rounded-xl border p-5">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-sky-400" />
-                <h2 className="text-sm font-semibold text-zinc-100">Watchdog Status</h2>
+                <Activity className="h-4 w-4 text-sky-600" />
+                <h2 className="text-sm font-semibold text-zinc-900">Watchdog Status</h2>
               </div>
               <span
                 className={cn(
                   'rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase',
                   watchdog?.running
-                    ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                    ? 'border-sky-500/30 bg-sky-500/10 text-sky-700'
                     : watchdog?.enabled
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      : 'border-zinc-700 bg-zinc-800 text-zinc-400',
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+                      : 'border-zinc-300/75 bg-white/75 text-zinc-600',
                 )}
               >
                 {watchdog?.running ? 'running' : watchdog?.enabled ? 'active' : 'paused'}
@@ -1040,26 +1040,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
 
             <dl className="space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">Interval</dt>
-                <dd className="text-right font-mono text-zinc-200">{watchdog?.intervalSeconds ?? watchdogInterval}s</dd>
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">Interval</dt>
+                <dd className="text-right font-mono text-zinc-800">{watchdog?.intervalSeconds ?? watchdogInterval}s</dd>
               </div>
-              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">Last Run</dt>
-                <dd className="text-right font-mono text-zinc-200">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">Last Run</dt>
+                <dd className="text-right font-mono text-zinc-800">
                   {formatRelativeTime(watchdog?.lastRunAt)}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3 border-b border-zinc-800/70 pb-2">
-                <dt className="shrink-0 text-zinc-400">Next Run</dt>
-                <dd className="text-right font-mono text-zinc-200">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-200/75 pb-2">
+                <dt className="shrink-0 text-zinc-600">Next Run</dt>
+                <dd className="text-right font-mono text-zinc-800">
                   {watchdog?.nextRunAt ? new Date(watchdog.nextRunAt).toLocaleTimeString() : '—'}
                 </dd>
               </div>
               {watchdog?.lastSummary && (
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="shrink-0 text-zinc-400">Last Duration</dt>
-                  <dd className="text-right font-mono text-zinc-200">
+                  <dt className="shrink-0 text-zinc-600">Last Duration</dt>
+                  <dd className="text-right font-mono text-zinc-800">
                     {formatDuration(watchdog.lastSummary.durationMs)}
                   </dd>
                 </div>
@@ -1070,7 +1070,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               type="button"
               disabled={runningWatchdog}
               onClick={() => void handleRunWatchdog()}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-50"
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-800 transition hover:bg-sky-500/20 disabled:opacity-50"
             >
               {runningWatchdog ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

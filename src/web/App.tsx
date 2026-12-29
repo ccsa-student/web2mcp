@@ -337,7 +337,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex h-full overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="studio-canvas flex h-full overflow-hidden text-zinc-900">
       <Sidebar
         sites={sites}
         activeSlug={activeSlug}
@@ -356,27 +356,27 @@ export function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-950/90 px-3 backdrop-blur sm:px-4 lg:px-6">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/75 bg-white/45 px-3 backdrop-blur-xl sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation"
-              className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 lg:hidden"
+              className="rounded-md p-1.5 text-zinc-600 hover:bg-white/85 hover:text-zinc-900 lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-zinc-300 lg:hidden">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-400" /> web2mcp
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-zinc-700 lg:hidden">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> web2mcp
               </span>
               {activeSite ? (
                 <div className="hidden min-w-0 items-center gap-2 sm:flex">
-                  <span className="truncate font-mono text-xs text-zinc-200">
+                  <span className="truncate font-mono text-xs text-zinc-800">
                     /{activeSite.slug}
                   </span>
                   <StatusBadge status={activeSite.status} compact />
-                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                  <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
                     v{activeSite.version}
                   </span>
                 </div>
@@ -392,7 +392,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveTab('drift-lab')}
-              className="whitespace-nowrap rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+              className="whitespace-nowrap rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition hover:bg-amber-500/20"
             >
               Drift Lab
             </button>
@@ -495,23 +495,23 @@ export function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="unlock-studio-title"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-zinc-900/20 p-4 backdrop-blur-md"
         >
-          <div className="w-full max-w-md min-w-0 rounded-xl border border-zinc-800 bg-zinc-900 p-5 shadow-2xl shadow-black/70 sm:p-6">
+          <div className="glass-modal w-full max-w-md min-w-0 rounded-2xl border p-5 sm:p-6">
             <div className="mb-4 flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
                 <Lock className="h-5 w-5" />
               </div>
               <div className="min-w-0">
                 <h2
                   id="unlock-studio-title"
-                  className="text-base font-semibold text-zinc-100"
+                  className="text-base font-semibold text-zinc-900"
                 >
                   Unlock Studio
                 </h2>
-                <p className="mt-0.5 text-xs leading-relaxed text-zinc-400 [overflow-wrap:anywhere]">
+                <p className="mt-0.5 text-xs leading-relaxed text-zinc-600 [overflow-wrap:anywhere]">
                   This server requires a Bearer token. Enter{' '}
-                  <span className="font-mono text-zinc-200">WEB2MCP_API_TOKEN</span> to access
+                  <span className="font-mono text-zinc-800">WEB2MCP_API_TOKEN</span> to access
                   the Studio UI.
                 </p>
               </div>
@@ -521,9 +521,9 @@ export function App() {
               <div>
                 <label
                   htmlFor="unlock-token-input"
-                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700"
                 >
-                  <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
+                  <KeyRound className="h-3.5 w-3.5 text-zinc-600" />
                   API Token
                 </label>
                 <input
@@ -537,14 +537,14 @@ export function App() {
                     if (unlockError) setUnlockError(null);
                   }}
                   placeholder="Paste WEB2MCP_API_TOKEN…"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  className="w-full rounded-lg border border-zinc-300/75 bg-white/55 px-3 py-2.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                 />
               </div>
 
               {unlockError && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 [overflow-wrap:anywhere]"
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800 [overflow-wrap:anywhere]"
                 >
                   {unlockError}
                 </div>
@@ -563,7 +563,7 @@ export function App() {
                 {unlocking ? 'Verifying Token…' : 'Unlock Studio'}
               </button>
               <p className="text-center text-[11px] text-zinc-500">
-                Stored only in <span className="font-mono text-zinc-400">sessionStorage</span> for
+                Stored only in <span className="font-mono text-zinc-600">sessionStorage</span> for
                 this tab.
               </p>
             </form>

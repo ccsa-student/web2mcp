@@ -66,7 +66,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Discover Site',
         subtitle: 'Analyze a URL and synthesize MCP tools',
         keywords: 'discover new add url site scrape',
-        icon: <Plus className="h-4 w-4 text-emerald-400" />,
+        icon: <Plus className="h-4 w-4 text-emerald-600" />,
         onSelect: () => {
           onOpenDiscover();
           onClose();
@@ -78,7 +78,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Drift Lab',
         subtitle: 'Test self-healing against live layout mutations',
         keywords: 'drift lab mutation test v1 v2 v3 v4',
-        icon: <FlaskConical className="h-4 w-4 text-amber-400" />,
+        icon: <FlaskConical className="h-4 w-4 text-amber-700" />,
         onSelect: () => {
           onSelectTab('drift-lab');
           onClose();
@@ -90,7 +90,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Self-Heal Log',
         subtitle: 'Inspect repair diffs, tiers, and revision rollbacks',
         keywords: 'heal log timeline repair rollback history',
-        icon: <Activity className="h-4 w-4 text-sky-400" />,
+        icon: <Activity className="h-4 w-4 text-sky-600" />,
         onSelect: () => {
           onSelectTab('heal-log');
           onClose();
@@ -102,7 +102,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Settings',
         subtitle: 'Configure LLM providers, webhooks, and watchdog',
         keywords: 'settings config llm webhook watchdog token',
-        icon: <Settings className="h-4 w-4 text-zinc-300" />,
+        icon: <Settings className="h-4 w-4 text-zinc-700" />,
         onSelect: () => {
           onSelectTab('settings');
           onClose();
@@ -117,7 +117,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Run Health Check',
         subtitle: `Check and auto-heal tools on /${activeSite.slug}`,
         keywords: `health check verify heal ${activeSite.slug} ${activeSite.name}`,
-        icon: <RefreshCw className="h-4 w-4 text-emerald-400" />,
+        icon: <RefreshCw className="h-4 w-4 text-emerald-600" />,
         onSelect: () => {
           onRunHealthCheck();
           onClose();
@@ -130,14 +130,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Toggle MCP Code Mode',
         subtitle: `Switch /${activeSite.slug} ${codeModeOn ? 'from Code Mode to Standard' : 'to Code Mode (execute_code)'}`,
         keywords: `code mode mcp execute_code sdk toggle ${activeSite.slug} ${activeSite.name}`,
-        icon: <Code2 className={cn('h-4 w-4', codeModeOn ? 'text-violet-400' : 'text-zinc-400')} />,
+        icon: <Code2 className={cn('h-4 w-4', codeModeOn ? 'text-violet-600' : 'text-zinc-600')} />,
         badge: (
           <span
             className={cn(
               'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
               codeModeOn
-                ? 'border-violet-500/35 bg-violet-500/15 text-violet-300'
-                : 'border-zinc-700 bg-zinc-800 text-zinc-400',
+                ? 'border-violet-500/35 bg-violet-500/15 text-violet-700'
+                : 'border-zinc-300/75 bg-white/75 text-zinc-600',
             )}
           >
             {codeModeOn ? 'ON' : 'OFF'}
@@ -156,9 +156,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: tool.name,
           subtitle: tool.description || `${tool.kind} tool on /${activeSite.slug}`,
           keywords: `${tool.name} ${tool.kind} ${tool.sourceMode ?? 'html'} ${tool.description} ${activeSite.slug}`,
-          icon: <Play className="h-4 w-4 text-emerald-400" />,
+          icon: <Play className="h-4 w-4 text-emerald-600" />,
           badge: (
-            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+            <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
               {tool.kind}
             </span>
           ),
@@ -177,7 +177,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: site.name,
         subtitle: `Open Playground for /${site.slug} (${site.tools.length} tools)`,
         keywords: `${site.name} ${site.slug} ${site.url} playground`,
-        icon: <Globe className="h-4 w-4 text-zinc-300" />,
+        icon: <Globe className="h-4 w-4 text-zinc-700" />,
         badge: <StatusBadge status={site.status} compact />,
         onSelect: () => {
           onSelectSite(site.slug, 'playground');
@@ -190,9 +190,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: `${site.name} — Blueprint`,
         subtitle: `Inspect recipes & settings for /${site.slug}`,
         keywords: `${site.name} ${site.slug} blueprint recipes selectors inspector`,
-        icon: <Layers className="h-4 w-4 text-zinc-400" />,
+        icon: <Layers className="h-4 w-4 text-zinc-600" />,
         badge: (
-          <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+          <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
             v{site.version}
           </span>
         ),
@@ -290,13 +290,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       className="fixed inset-0 z-[65] flex items-start justify-center p-3 pt-[10vh] sm:p-4 sm:pt-[12vh]"
     >
       <div
-        className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+        className="absolute inset-0 bg-zinc-900/20 backdrop-blur-md"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 flex max-h-[75vh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl shadow-black/70">
-        <div className="flex items-center gap-2.5 border-b border-zinc-800 px-3.5 py-3">
-          <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+      <div className="glass-modal relative z-10 flex max-h-[75vh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-2xl border">
+        <div className="flex items-center gap-2.5 border-b border-white/75 px-3.5 py-3">
+          <Search className="h-4 w-4 shrink-0 text-zinc-600" />
           <input
             ref={inputRef}
             type="text"
@@ -307,13 +307,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }}
             placeholder="Search sites, tools, or actions…"
             aria-label="Search commands"
-            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="shrink-0 rounded p-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+            className="shrink-0 rounded p-1 text-zinc-500 transition hover:bg-white/85 hover:text-zinc-900"
           >
             <X className="h-4 w-4" />
           </button>
@@ -348,8 +348,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           className={cn(
                             'flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition',
                             selected
-                              ? 'bg-zinc-800 text-zinc-100'
-                              : 'text-zinc-300 hover:bg-zinc-800/60',
+                              ? 'bg-white/75 text-zinc-900'
+                              : 'text-zinc-700 hover:bg-zinc-900/[0.05]',
                           )}
                         >
                           <span className="shrink-0">{item.icon}</span>
@@ -373,28 +373,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-950/60 px-3.5 py-2 text-[10px] text-zinc-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/75 bg-white/55 px-3.5 py-2 text-[10px] text-zinc-500">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-mono text-[9px] text-zinc-300">
+              <kbd className="rounded border border-zinc-300/75 bg-white/65 px-1 py-0.5 font-mono text-[9px] text-zinc-700">
                 ↑↓
               </kbd>
               Navigate
             </span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-mono text-[9px] text-zinc-300">
+              <kbd className="rounded border border-zinc-300/75 bg-white/65 px-1 py-0.5 font-mono text-[9px] text-zinc-700">
                 ↵
               </kbd>
               Select
             </span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 font-mono text-[9px] text-zinc-300">
+              <kbd className="rounded border border-zinc-300/75 bg-white/65 px-1 py-0.5 font-mono text-[9px] text-zinc-700">
                 Esc
               </kbd>
               Close
             </span>
           </div>
-          <span className="font-mono text-zinc-600">{filtered.length} items</span>
+          <span className="font-mono text-zinc-400">{filtered.length} items</span>
         </div>
       </div>
     </div>

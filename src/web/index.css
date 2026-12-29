@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   html,
@@ -21,6 +21,41 @@
   }
 }
 
+.studio-canvas {
+  background: linear-gradient(180deg, #F9F9F9 0%, #E6E6E6 100%);
+  background-attachment: fixed;
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.glass-sidebar {
+  background: rgba(255, 255, 255, 0.54);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 4px 0 24px rgba(15, 23, 42, 0.05);
+}
+
+.glass-modal {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.glass-input {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -31,25 +66,25 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.35);
+  background: rgba(100, 116, 139, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.5);
+  background: rgba(71, 85, 105, 0.42);
 }
 
 .studio-grid-bg {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
 .diff-line-add {
-  background-color: rgba(16, 185, 129, 0.12);
-  color: rgb(167, 243, 208);
+  background-color: rgba(16, 185, 129, 0.14);
+  color: rgb(6, 95, 70);
 }
 
 .diff-line-del {
-  background-color: rgba(244, 63, 94, 0.12);
-  color: rgb(254, 205, 211);
+  background-color: rgba(244, 63, 94, 0.14);
+  color: rgb(159, 18, 57);
 }
