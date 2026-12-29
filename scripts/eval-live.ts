@@ -19,6 +19,7 @@ interface EvalSiteResult {
   discoveryOk: boolean;
   executionOk: boolean;
   itemCount: number;
+  uniqueRatio: number;
   toolCount: number;
   primaryToolName?: string;
   primarySourceMode?: string;
@@ -83,6 +84,16 @@ const EVAL_TARGETS: EvalSiteTarget[] = [
     label: 'HTTPBin HTML',
     url: 'https://httpbin.org/html',
     category: 'html_dl',
+  },
+  {
+    label: 'Claude Articles',
+    url: 'https://claude.com/resources/articles',
+    category: 'html_list',
+  },
+  {
+    label: 'Linear Changelog',
+    url: 'https://linear.app/changelog',
+    category: 'html_list',
   },
 ];
 
@@ -198,6 +209,7 @@ async function evaluateTarget(target: EvalSiteTarget): Promise<EvalSiteResult> {
         discoveryOk: true,
         executionOk: false,
         itemCount: 0,
+        uniqueRatio: 0,
         toolCount: blueprint.tools.length,
         selectorCleanRatio,
         fieldCleanRatio,
@@ -224,6 +236,7 @@ async function evaluateTarget(target: EvalSiteTarget): Promise<EvalSiteResult> {
       discoveryOk: true,
       executionOk: execRes.ok,
       itemCount: execRes.itemCount,
+      uniqueRatio: Number(computeUniqueRatio(execRes.data).toFixed(3)),
       toolCount: blueprint.tools.length,
       primaryToolName: primaryTool.name,
       primarySourceMode: primaryTool.sourceMode ?? 'html',
@@ -242,6 +255,7 @@ async function evaluateTarget(target: EvalSiteTarget): Promise<EvalSiteResult> {
       discoveryOk: false,
       executionOk: false,
       itemCount: 0,
+      uniqueRatio: 0,
       toolCount: 0,
       selectorCleanRatio: 0,
       fieldCleanRatio: 0,
@@ -251,6 +265,21 @@ async function evaluateTarget(target: EvalSiteTarget): Promise<EvalSiteResult> {
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+function computeUniqueRatio(data: unknown): number {
+  if (!Array.isArray(data) || data.length === 0) return 0;
+  const seen = new Set<string>();
+  for (const item of data) {
+    if (item && typeof item === 'object') {
+      const rec = item as Record<string, unknown>;
+      const rawUrl = typeof rec.url === 'string' ? rec.url.trim().toLowerCase() : '';
+      seen.add(rawUrl.length > 0 ? `url:${rawUrl}` : `json:${JSON.stringify(rec)}`);
+    } else {
+      seen.add(String(item));
+    }
+  }
+  return seen.size / data.length;
 }
 
 function formatPct(ratio: number): string {
@@ -274,7 +303,7 @@ async function main(): Promise<void> {
       results.push(res);
       const statusTag = res.discoveryOk && res.executionOk ? 'PASS' : 'FAIL';
       console.log(
-        `[${statusTag}] ${res.label} (${res.category}) | tools=${res.toolCount} items=${res.itemCount} mode=${res.primarySourceMode ?? '-'} sel=${formatPct(res.selectorCleanRatio)} fields=${formatPct(res.fieldCleanRatio)} xhr=${res.capturedApiCount}/${res.promotedApiCount} (${res.durationMs}ms)${res.error ? ` | ${res.error}` : ''}`,
+        `[${statusTag}] ${res.label} (${res.category}) | tools=${res.toolCount} items=${res.itemCount} uniq=${formatPct(res.uniqueRatio)} mode=${res.primarySourceMode ?? '-'} sel=${formatPct(res.selectorCleanRatio)} fields=${formatPct(res.fieldCleanRatio)} xhr=${res.capturedApiCount}/${res.promotedApiCount} (${res.durationMs}ms)${res.error ? ` | ${res.error}` : ''}`,
       );
     }
   } finally {

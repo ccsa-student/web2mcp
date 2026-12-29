@@ -258,13 +258,29 @@ export function extractJsonToolData(
     };
   }
 
-  const filteredItems = applyClientFilters(rawItems, tool, params);
+  const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems);
+  const filteredItems = applyClientFilters(effectiveItems, tool, params);
   return {
     data: filteredItems,
-    items: rawItems,
-    rawItemCount: rawItems.length,
+    items: effectiveItems,
+    rawItemCount: effectiveItems.length,
     structured,
   };
+}
+
+export function dedupeCollectionItems(
+  items: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const seen = new Set<string>();
+  const out: Record<string, unknown>[] = [];
+  for (const item of items) {
+    const rawUrl = typeof item.url === 'string' ? item.url.trim().toLowerCase() : '';
+    const key = rawUrl.length > 0 ? `url:${rawUrl}` : `json:${JSON.stringify(item)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
 function resolveUrlMaybe(val: string, baseUrl: string): string {
@@ -548,11 +564,12 @@ export function extractToolData(
     if (hasAny) rawItems.push(record);
   }
 
-  const filteredItems = applyClientFilters(rawItems, tool, params);
+  const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems);
+  const filteredItems = applyClientFilters(effectiveItems, tool, params);
   return {
     data: filteredItems,
-    items: rawItems,
-    rawItemCount: rawItems.length,
+    items: effectiveItems,
+    rawItemCount: effectiveItems.length,
     structured,
   };
 }

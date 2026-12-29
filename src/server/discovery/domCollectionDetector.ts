@@ -28,10 +28,46 @@ export interface CandidateGroup {
   entityHint: string;
 }
 
-function isRichAnchorCard($: CheerioAPI, el: Element): boolean {
-  if (getElementTag(el) !== 'a') return false;
+function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
+  const tag = getElementTag(el);
+  const role = (el.attribs?.role ?? '').toLowerCase();
+  const isInteractive =
+    tag === 'a' || tag === 'button' || role === 'listitem' || role === 'article';
+  if (!isInteractive) return false;
   if ($(el).find('h1, h2, h3, h4, h5, p, img, time, article').length > 0) return true;
   return RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0;
+}
+
+function hasNestedRepeatingRichChildren($: CheerioAPI, rootEl: Element): boolean {
+  const containers = [rootEl, ...$(rootEl).find('div, ul, ol, section').toArray()].slice(0, 12);
+  for (const container of containers) {
+    const children = $(container)
+      .children()
+      .toArray()
+      .filter((c): c is Element => c.type === 'tag');
+    if (children.length < 2) continue;
+    const byTag = new Map<string, Element[]>();
+    for (const child of children) {
+      if (isSkippedChromeElement(child)) continue;
+      const tag = getElementTag(child);
+      if (tag === 'script' || tag === 'style' || tag === 'br' || tag === 'hr') continue;
+      const list = byTag.get(tag) ?? [];
+      list.push(child);
+      byTag.set(tag, list);
+    }
+    for (const group of byTag.values()) {
+      if (group.length < 2) continue;
+      const richCount = group.filter((child) => {
+        const $c = $(child);
+        if ($c.find('h1, h2, h3, h4, h5').length > 0) return true;
+        const hasLink = getElementTag(child) === 'a' || $c.find('a[href]').length > 0;
+        const textLen = $c.text().replace(/\s+/g, ' ').trim().length;
+        return hasLink && textLen >= 25;
+      }).length;
+      if (richCount >= 2) return true;
+    }
+  }
+  return false;
 }
 
 function buildListParentSelectors(listEl: Element, itemTag: string): string[] {
@@ -435,7 +471,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       .filter(
         (c): c is Element =>
           c.type === 'tag' &&
-          (STRUCTURAL_CONTAINER_TAGS.has(getElementTag(c)) || isRichAnchorCard($, c)),
+          (STRUCTURAL_CONTAINER_TAGS.has(getElementTag(c)) || isRichInteractiveCard($, c)),
       );
     if (children.length < 2) return;
 
@@ -554,7 +590,9 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
           (el) =>
             $(el).find(
               '.thumbnail, .card, article, .product, [class*="card" i], [class*="product" i]',
-            ).length >= 3 || $(el).find('h2, h3, h4').length >= 4,
+            ).length >= 3 ||
+            $(el).find('h2, h3, h4').length >= 4 ||
+            hasNestedRepeatingRichChildren($, el),
         );
       const isGiantLayoutWrapper =
         (firstTag === 'div' || firstTag === 'section') && elems.length <= 8 && avgTextLen > 1500;

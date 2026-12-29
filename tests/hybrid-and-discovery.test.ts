@@ -847,4 +847,205 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
       await new Promise<void>((resolve) => hubServer.close(() => resolve()));
     }
   });
+
+  it('deduplicates repeated cross-section cards by URL unless dedupe is false', async () => {
+    const dupHtml = `<!doctype html>
+<html>
+  <head><title>Featured Articles</title></head>
+  <body>
+    <main>
+      <div class="grid">
+        <a class="card" href="/articles/alpha">
+          <h3>Alpha Launch</h3>
+          <p>First announcement summary text.</p>
+        </a>
+        <a class="card" href="/articles/beta">
+          <h3>Beta Guide</h3>
+          <p>Second guide summary text.</p>
+        </a>
+        <a class="card" href="/articles/alpha">
+          <h3>Alpha Launch</h3>
+          <p>First announcement summary text.</p>
+        </a>
+        <a class="card" href="/articles/gamma">
+          <h3>Gamma Deep Dive</h3>
+          <p>Third deep dive summary text.</p>
+        </a>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const dupServer = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(dupHtml);
+    });
+    let dupBaseUrl = '';
+    await new Promise<void>((resolve) => {
+      dupServer.listen(0, '127.0.0.1', () => {
+        const addr = dupServer.address();
+        if (addr && typeof addr === 'object') {
+          dupBaseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    try {
+      const bp = await discoverSite({
+        url: `${dupBaseUrl}/articles`,
+        slug: 'dedupe-test',
+        allowLocalhost: true,
+      });
+      const listTool = bp.tools.find((t) => t.kind === 'collection');
+      expect(listTool).toBeDefined();
+
+      const deduped = (await executeTool({
+        blueprint: bp,
+        toolName: listTool!.name,
+        allowLocalhost: true,
+      })) as ExecutionResult<Array<Record<string, unknown>>>;
+      expect(deduped.ok).toBe(true);
+      expect(deduped.itemCount).toBe(3);
+
+      const raw = (await executeTool({
+        blueprint: bp,
+        toolName: listTool!.name,
+        params: { dedupe: false },
+        allowLocalhost: true,
+      })) as ExecutionResult<Array<Record<string, unknown>>>;
+      expect(raw.ok).toBe(true);
+      expect(raw.itemCount).toBe(4);
+    } finally {
+      await new Promise<void>((resolve) => dupServer.close(() => resolve()));
+    }
+  });
+
+  it('descends past classless section wrappers to repeating child items and discovers button/listitem cards', async () => {
+    const classlessHtml = `<!doctype html>
+<html>
+  <head><title>Plain Sections</title></head>
+  <body>
+    <main>
+      <div>
+        <section>
+          <div>
+            <div>
+              <h3>First Item Heading</h3>
+              <p>Concise summary sentence for the first item.</p>
+              <a href="/item/1">Read item one</a>
+            </div>
+            <div>
+              <h3>Second Item Heading</h3>
+              <p>Concise summary sentence for the second item.</p>
+              <a href="/item/2">Read item two</a>
+            </div>
+          </div>
+        </section>
+        <section>
+          <div>
+            <div>
+              <h3>Third Item Heading</h3>
+              <p>Concise summary sentence for the third item.</p>
+              <a href="/item/3">Read item three</a>
+            </div>
+            <div>
+              <h3>Fourth Item Heading</h3>
+              <p>Concise summary sentence for the fourth item.</p>
+              <a href="/item/4">Read item four</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const buttonCardsHtml = `<!doctype html>
+<html>
+  <head><title>Interactive Cards</title></head>
+  <body>
+    <main>
+      <div class="catalog-grid">
+        <button type="button" class="tile">
+          <h3>Starter Plan</h3>
+          <p>For small teams getting started fast.</p>
+        </button>
+        <button type="button" class="tile">
+          <h3>Pro Plan</h3>
+          <p>For growing teams shipping every day.</p>
+        </button>
+        <button type="button" class="tile">
+          <h3>Enterprise Plan</h3>
+          <p>For organizations needing SSO and SLAs.</p>
+        </button>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const roleListHtml = `<!doctype html>
+<html>
+  <head><title>Role List</title></head>
+  <body>
+    <main>
+      <div role="list">
+        <div role="listitem">
+          <h3>Release Notes 1.0</h3>
+          <p>Initial public release with core features.</p>
+        </div>
+        <div role="listitem">
+          <h3>Release Notes 1.1</h3>
+          <p>Improved speed and reliability across browsers.</p>
+        </div>
+        <div role="listitem">
+          <h3>Release Notes 1.2</h3>
+          <p>Added new diagnostics and export options.</p>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    const fakeLookup = (async () => [{ address: '93.184.216.34', family: 4 }]) as never;
+    const makeHtmlFetch = (body: string) =>
+      (async () =>
+        new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        })) as typeof fetch;
+
+    const classlessBp = await discoverSite({
+      url: 'https://plain.example/list',
+      slug: 'classless-descent',
+      lookupImpl: fakeLookup,
+      fetchImpl: makeHtmlFetch(classlessHtml),
+    });
+    const classlessTool = classlessBp.tools.find((t) => t.kind === 'collection');
+    expect(classlessTool).toBeDefined();
+    expect(classlessTool?.containerSelector).not.toMatch(/^section$|> section$/);
+    expect(classlessTool?.containerSelector).toContain('div > div');
+    expect(classlessTool?.baselineSampleCount).toBeGreaterThanOrEqual(2);
+
+    const buttonBp = await discoverSite({
+      url: 'https://buttons.example/plans',
+      slug: 'button-cards',
+      lookupImpl: fakeLookup,
+      fetchImpl: makeHtmlFetch(buttonCardsHtml),
+    });
+    const buttonTool = buttonBp.tools.find((t) => t.kind === 'collection');
+    expect(buttonTool).toBeDefined();
+    expect(buttonTool?.baselineSampleCount).toBe(3);
+    expect(buttonTool?.containerSelector).toMatch(/button|\.tile/);
+
+    const roleBp = await discoverSite({
+      url: 'https://roles.example/releases',
+      slug: 'role-list',
+      lookupImpl: fakeLookup,
+      fetchImpl: makeHtmlFetch(roleListHtml),
+    });
+    const roleTool = roleBp.tools.find((t) => t.kind === 'collection');
+    expect(roleTool).toBeDefined();
+    expect(roleTool?.baselineSampleCount).toBe(3);
+  });
 });
