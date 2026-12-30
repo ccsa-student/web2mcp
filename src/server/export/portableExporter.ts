@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
-import { HIDDEN, hideHeaders, withoutRequestHeaders } from '../store/headerPrivacy.js';
+import { HIDDEN, hideHeaders, shareableApis } from '../store/headerPrivacy.js';
 
 export interface PortableExportOptions {
   includeDocker?: boolean;
@@ -711,6 +711,9 @@ function buildToolRequestUrl(tool, params = {}) {
       }
     }
   }
+  if (template.split(/[?#]/)[0].split('/').some((segment) => segment === '.' || segment === '..')) {
+    throw new Error('A value must stay inside the address of its tool');
+  }
   let parsed;
   try {
     parsed = new URL(template);
@@ -769,7 +772,11 @@ function buildToolRequestBody(tool, params = {}) {
 
 function applyClientFilters(items, tool, params = {}) {
   let filtered = items;
-  const rawQuery = params.query ?? params.q ?? params.search;
+  const localValue = (name) =>
+    tool.kind !== 'search' && (tool.params || []).some((param) => param.name === name && param.in === 'query')
+      ? undefined
+      : params[name];
+  const rawQuery = localValue('query') ?? localValue('q') ?? localValue('search');
   if (typeof rawQuery === 'string' && rawQuery.trim().length > 0) {
     const q = rawQuery.trim().toLowerCase();
     const queryParam = (tool.params || []).find((p) => p.name === 'query' || p.name === 'q');
@@ -792,8 +799,10 @@ function applyClientFilters(items, tool, params = {}) {
       return fieldVal !== undefined && fieldVal !== null && String(fieldVal).toLowerCase().includes(needle);
     });
   }
-  const offset = typeof params.offset === 'number' && params.offset > 0 ? Math.floor(params.offset) : 0;
-  const limit = typeof params.limit === 'number' && params.limit > 0 ? Math.floor(params.limit) : undefined;
+  const rawOffset = localValue('offset');
+  const rawLimit = localValue('limit');
+  const offset = typeof rawOffset === 'number' && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+  const limit = typeof rawLimit === 'number' && rawLimit > 0 ? Math.floor(rawLimit) : undefined;
   if (offset > 0 || limit !== undefined) {
     filtered = filtered.slice(offset, limit !== undefined ? offset + limit : undefined);
   }
@@ -1628,7 +1637,7 @@ async function executeTool(toolIndex, params = {}) {
     let healed = false;
     let healTier;
     let diffs = [];
-    if (!validation.valid) {
+    if (!validation.valid && tool.kind !== 'detail') {
       const recovered = tryTier2JsonHeal(payload, tool, fetched.url);
       if (recovered.healed && recovered.updatedTool) {
         diffs = computeDiffs(tool, recovered.updatedTool);
@@ -1924,7 +1933,7 @@ export function buildPortableExportBundle(
       tools: liveTools(blueprint),
       tree: undefined,
       published: undefined,
-      capturedApis: withoutRequestHeaders(blueprint.capturedApis),
+      capturedApis: shareableApis(blueprint.capturedApis),
     }),
     headers,
   };

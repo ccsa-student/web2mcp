@@ -48,6 +48,8 @@ export interface RuntimeStatus extends HeadlessEnvironmentStatus {
 export interface PromoteCapturedApiPayload {
   apiUrl: string;
   toolName?: string;
+  method?: string;
+  params?: Record<string, string | number | boolean>;
 }
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -563,10 +565,7 @@ export const api = {
       `/api/sites/${encodeURIComponent(slug)}/tools/from-api`,
       {
         method: 'POST',
-        body: JSON.stringify({
-          apiUrl: payload.apiUrl,
-          ...(payload.toolName ? { toolName: payload.toolName } : {}),
-        }),
+        body: JSON.stringify(payload),
       },
     );
     const rec = asRecord(res);

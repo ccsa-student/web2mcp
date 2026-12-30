@@ -264,7 +264,7 @@ async function executeToolInternal(
   let effectiveParams = params;
   let resolvedFromQuery = false;
 
-  if (tool.kind === 'detail') {
+  if (tool.kind === 'detail' && tool.sourceMode !== 'json_api') {
     const rawQuery = typeof params.query === 'string' ? params.query.trim() : '';
     const rawUrl = typeof params.url === 'string' ? params.url.trim() : '';
     const shouldResolveByQuery =

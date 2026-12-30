@@ -32,7 +32,7 @@ import {
 } from './jsonHealer.js';
 import { deepClone } from './jsonPathMapper.js';
 import { mergeCapturedApis, preserveOrHealPagination } from './paginationRunner.js';
-import { hasCustomUrlOverride } from './toolUrlBuilder.js';
+import { hasCustomUrlOverride, isPatternTool } from './toolUrlBuilder.js';
 import { runTier1Fallback } from './tier1Fallback.js';
 import { runTier2Synthesizer } from './tier2Synthesizer.js';
 import { runTier3LlmHealer } from './tier3LlmHealer.js';
@@ -181,7 +181,7 @@ export function describeProposal(
     };
   }
   const advice =
-    tool.branchId && hasCustomUrlOverride(tool, params)
+    isPatternTool(tool) && hasCustomUrlOverride(tool, params)
       ? '. Running the tool with its default values queues it for approval'
       : '';
   return { healEvent, error: `Drift detected — repair not saved${advice}` };

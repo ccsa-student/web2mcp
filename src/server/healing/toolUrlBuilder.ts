@@ -1,4 +1,5 @@
 import type { ToolSpec } from '../../shared/types.js';
+import { UnsafeUrlError } from '../discovery/fetcher.js';
 
 export const PAGINATION_AND_SORT_PARAMS = new Set([
   'limit',
@@ -66,11 +67,15 @@ function hasOtherValues(tool: ToolSpec, params: Record<string, unknown>): boolea
   });
 }
 
+export function isPatternTool({ branchId, sourceMode, params }: ToolSpec): boolean {
+  return Boolean(branchId) || (sourceMode === 'json_api' && params.some(({ required }) => required));
+}
+
 export function hasCustomUrlOverride(
   tool: ToolSpec,
   params: Record<string, unknown>,
 ): boolean {
-  if (tool.branchId && hasOtherValues(tool, params)) return true;
+  if (isPatternTool(tool) && hasOtherValues(tool, params)) return true;
   return tool.params.some((param) => {
     if (param.in !== 'url') return false;
     const raw = params[param.name];
@@ -128,7 +133,7 @@ export function hasActiveSearchFilter(
 }
 
 export function buildToolRequestUrl(
-  tool: ToolSpec,
+  tool: Pick<ToolSpec, 'urlTemplate' | 'params'>,
   params: Record<string, unknown> = {},
 ): string {
   const urlParam = tool.params.find((p) => p.in === 'url');
@@ -147,6 +152,10 @@ export function buildToolRequestUrl(
         );
       }
     }
+  }
+
+  if (template.split(/[?#]/)[0].split('/').some((segment) => segment === '.' || segment === '..')) {
+    throw new UnsafeUrlError('A value must stay inside the address of its tool');
   }
 
   let parsed: URL;

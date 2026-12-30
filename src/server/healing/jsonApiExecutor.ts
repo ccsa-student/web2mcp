@@ -117,7 +117,6 @@ export async function executeJsonApiTool(
     targetUrl,
     params,
     allowLocalhost,
-    autoHeal,
     persistStore,
     sessionVault,
     sessionCtx,
@@ -125,6 +124,8 @@ export async function executeJsonApiTool(
     now,
   } = args;
 
+  const autoHeal = args.autoHeal && tool.kind !== 'detail';
+  const canRediscover = autoHeal && !tool.params.some(({ required }) => required);
   const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
   const method: 'GET' | 'POST' = isPostOrGraphqlTool(tool) ? 'POST' : 'GET';
   const builtBody = method === 'POST' ? buildToolRequestBody(tool, params) : {};
@@ -208,7 +209,7 @@ export async function executeJsonApiTool(
       }
     }
 
-    if ((fetched.statusCode === 404 || fetched.statusCode === 410) && autoHeal) {
+    if ((fetched.statusCode === 404 || fetched.statusCode === 410) && canRediscover) {
       const triggerReason = `JSON API endpoint returned HTTP ${fetched.statusCode}`;
       const pageUrl = pageUrlOf(blueprint, tool);
       const pageCookie = await buildSameOriginSessionCookie(

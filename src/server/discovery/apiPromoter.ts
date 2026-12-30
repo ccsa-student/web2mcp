@@ -9,6 +9,7 @@ import type {
   ValueType,
 } from '../../shared/types.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
+import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import {
   assertSafeResolvedUrl,
   fetchPage,
@@ -39,6 +40,7 @@ export interface DirectHttpProbeResult {
   payload?: unknown;
   itemsPath?: string;
   items?: Record<string, unknown>[];
+  single?: true;
   responseHeaders?: Record<string, string>;
   reason?: string;
 }
@@ -67,7 +69,7 @@ export class ApiPromotionError extends Error {
   }
 }
 
-const PREFERRED_COLLECTION_KEYS = new Set([
+export const PREFERRED_COLLECTION_KEYS = new Set([
   'items',
   'data',
   'results',
@@ -478,6 +480,17 @@ export async function probeCapturedApiDirectHttp(
         };
       }
     }
+    if (api.source && api.itemsJsonPath === '$' && isPlainObject(payload)) {
+      return {
+        ok: true,
+        statusCode: fetched.statusCode,
+        payload,
+        itemsPath: '$',
+        items: [payload],
+        single: true,
+        responseHeaders: fetched.headers,
+      };
+    }
   }
 
   const detected = findJsonItemsArray(payload);
@@ -632,7 +645,7 @@ function inferJsonFieldValueType(leaf: LeafFieldSummary): ValueType {
   return inferValueType(allStrings, { tokens });
 }
 
-function toSnakeCaseIdentifier(raw: string): string {
+export function toSnakeCaseIdentifier(raw: string): string {
   const cleaned = raw
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .toLowerCase()
@@ -702,6 +715,7 @@ function derivePromotedToolName(
   overrideName?: string,
   existingToolNames: string[] = [],
   graphqlOperationName?: string,
+  verb = 'fetch',
 ): string {
   const existing = new Set(existingToolNames);
   let baseName: string;
@@ -740,7 +754,7 @@ function derivePromotedToolName(
       }
     }
 
-    baseName = `fetch_${entity || 'items'}_api`;
+    baseName = `${verb}_${entity || 'items'}_api`;
   }
 
   if (!existing.has(baseName)) {
@@ -975,13 +989,13 @@ function buildPromotedToolParams(
   isGraphql: boolean,
   jsonPagination: JsonPaginationConfig | undefined,
 ): ToolParam[] {
-  const params: ToolParam[] = [];
-  const seenNames = new Set<string>();
+  const params: ToolParam[] = [...(api.params ?? [])];
+  const seenNames = new Set<string>(params.map(({ name }) => name));
 
-  const observedKeys = new Set<string>(api.queryParams ?? []);
+  const observedKeys = new Set<string>(api.params ? [] : api.queryParams);
   try {
     const parsed = new URL(api.url);
-    for (const key of parsed.searchParams.keys()) {
+    for (const key of api.params ? [] : parsed.searchParams.keys()) {
       observedKeys.add(key);
     }
   } catch {
@@ -1092,7 +1106,15 @@ export async function promoteCapturedApiToTool(
   api: CapturedApiEndpoint,
   opts: PromoteApiOptions = {},
 ): Promise<PromoteApiResult> {
-  const probe = await probeCapturedApiDirectHttp(api, opts);
+  const missing = (api.params ?? []).filter(
+    ({ required, defaultValue = '' }) => required && defaultValue === '',
+  );
+  if (missing.length > 0) {
+    const names = missing.map(({ name }) => name).join(', ');
+    throw new ApiPromotionError(`Give an example value for: ${names}`, 0, api);
+  }
+  const url = api.params ? buildToolRequestUrl({ urlTemplate: api.url, params: api.params }) : api.url;
+  const probe = await probeCapturedApiDirectHttp({ ...api, url }, opts);
 
   const observedQueryParams = new Set<string>(api.queryParams ?? []);
   try {
@@ -1156,7 +1178,7 @@ export async function promoteCapturedApiToTool(
   }
 
   const usedFieldNames = new Set<string>();
-  const fields: FieldRecipe[] = leafSummaries.map((leaf) => {
+  const fields: FieldRecipe[] = leafSummaries.map((leaf, index) => {
     const fieldName = assignUniqueFieldName(leaf.jsonPath, usedFieldNames);
     const valueType = inferJsonFieldValueType(leaf);
     const fingerprint = buildJsonFieldFingerprint(fieldName, leaf, valueType);
@@ -1171,7 +1193,7 @@ export async function promoteCapturedApiToTool(
       jsonPath: leaf.jsonPath,
       fallbackSelectors: [],
       valueType,
-      required: leaf.coverage >= 0.85,
+      required: probe.single ? index === 0 : leaf.coverage >= 0.85,
       ...(leaf.multiple ? { multiple: true } : {}),
       ...(transform ? { transform } : {}),
       fingerprint,
@@ -1204,33 +1226,33 @@ export async function promoteCapturedApiToTool(
         requestBodyTemplate.query.trim().length > 0),
   );
 
-  const jsonPagination = detectJsonPagination(
-    updatedApi,
-    requestBodyTemplate,
-    isGraphql,
-    probe.payload,
-    probe.responseHeaders,
-    probe.items.length,
-  );
+  const jsonPagination = probe.single
+    ? undefined
+    : detectJsonPagination(
+        updatedApi,
+        requestBodyTemplate,
+        isGraphql,
+        probe.payload,
+        probe.responseHeaders,
+        probe.items.length,
+      );
 
   const toolName = derivePromotedToolName(
-    api.url,
+    api.params ? api.url.replace(/\{\w+\}/g, '') : api.url,
     probe.itemsPath,
     opts.toolName,
     opts.existingToolNames,
     api.graphqlOperationName,
+    probe.single && 'get',
   );
-  const params = buildPromotedToolParams(
-    updatedApi,
-    requestBodyTemplate,
-    isGraphql,
-    jsonPagination,
-  );
+  const params = probe.single
+    ? (api.params ?? [])
+    : buildPromotedToolParams(updatedApi, requestBodyTemplate, isGraphql, jsonPagination);
   const now = new Date().toISOString();
 
   let displayPath = api.url;
   try {
-    displayPath = new URL(api.url).pathname;
+    displayPath = new URL(api.url).pathname.replace(/%7B(\w+)%7D/g, '{$1}');
   } catch {
     void 0;
   }
@@ -1244,8 +1266,8 @@ export async function promoteCapturedApiToTool(
   const tool: ToolSpec = {
     id: `tool_${crypto.randomUUID().slice(0, 8)}`,
     name: toolName,
-    description: `${modeLabel} (bypasses headless browser)`,
-    kind: 'collection',
+    description: `${api.description ? `${api.description} - ` : ''}${modeLabel} (bypasses headless browser)`,
+    kind: probe.single ? 'detail' : 'collection',
     method,
     urlTemplate: api.url,
     sourceMode: 'json_api',

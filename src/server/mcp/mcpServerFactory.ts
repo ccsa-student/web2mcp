@@ -12,7 +12,7 @@ import type {
 } from '../../shared/types.js';
 import type { SiteGrower } from '../growth/siteGrower.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
-import { hideHeaders, hidingHeaders, withoutRequestHeaders } from '../store/headerPrivacy.js';
+import { hideHeaders, hidingHeaders, shareableApis } from '../store/headerPrivacy.js';
 import {
   executeCodeModeScript,
   generateCodeModeSdkTypes,
@@ -560,7 +560,7 @@ export function createSiteMcpServer(
       const spec = {
         ...latest,
         tools: liveTools(latest),
-        capturedApis: withoutRequestHeaders(latest.capturedApis),
+        capturedApis: shareableApis(latest.capturedApis),
         headers: undefined,
         tree: undefined,
         published: undefined,

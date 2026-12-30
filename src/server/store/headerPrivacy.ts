@@ -109,12 +109,12 @@ export function hideHeaders<T>(site: SiteBlueprint | undefined, payload: T, star
   return hide(payload, start) as T;
 }
 
-export function withoutRequestHeaders(apis?: CapturedApiEndpoint[]): CapturedApiEndpoint[] | undefined {
-  return apis?.map((api) => ({ ...api, requestHeaders: undefined }));
+export function shareableApis(apis?: CapturedApiEndpoint[]): CapturedApiEndpoint[] | undefined {
+  return apis?.filter(({ source }) => !source).map((api) => ({ ...api, requestHeaders: undefined }));
 }
 
 export function hideInResult(site: SiteBlueprint, result: ExecutionResult): ExecutionResult {
-  return hideHeaders(site, { ...result, capturedApis: withoutRequestHeaders(result.capturedApis) });
+  return hideHeaders(site, { ...result, capturedApis: shareableApis(result.capturedApis) });
 }
 
 export function hideInError(site: SiteBlueprint, err: unknown): string {

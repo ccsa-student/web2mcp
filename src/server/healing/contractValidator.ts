@@ -468,8 +468,12 @@ export function applyClientFilters(
   params: Record<string, unknown> = {},
 ): Record<string, unknown>[] {
   let filtered = items;
+  const localValue = (name: string) =>
+    tool.kind !== 'search' && tool.params.some((param) => param.name === name && param.in === 'query')
+      ? undefined
+      : params[name];
 
-  const rawQuery = params.query ?? params.q ?? params.search;
+  const rawQuery = localValue('query') ?? localValue('q') ?? localValue('search');
   if (typeof rawQuery === 'string' && rawQuery.trim().length > 0) {
     const q = rawQuery.trim().toLowerCase();
     const queryParam = tool.params.find((p) => p.name === 'query' || p.name === 'q');
@@ -495,8 +499,10 @@ export function applyClientFilters(
     });
   }
 
-  const offset = typeof params.offset === 'number' && params.offset > 0 ? Math.floor(params.offset) : 0;
-  const limit = typeof params.limit === 'number' && params.limit > 0 ? Math.floor(params.limit) : undefined;
+  const rawOffset = localValue('offset');
+  const rawLimit = localValue('limit');
+  const offset = typeof rawOffset === 'number' && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+  const limit = typeof rawLimit === 'number' && rawLimit > 0 ? Math.floor(rawLimit) : undefined;
 
   if (offset > 0 || limit !== undefined) {
     filtered = filtered.slice(offset, limit !== undefined ? offset + limit : undefined);

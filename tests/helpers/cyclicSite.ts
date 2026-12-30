@@ -11,6 +11,7 @@ export interface CyclicSite {
   baseUrl: string;
   requests: Map<string, number>;
   overrides: Map<string, Reply>;
+  answers: Map<string, (query: URLSearchParams) => Reply>;
   total(): number;
   close(): Promise<void>;
 }
@@ -108,11 +109,15 @@ function render(path: string, visits: number, port: number): Reply {
 export async function startCyclicSite(): Promise<CyclicSite> {
   const requests = new Map<string, number>();
   const overrides = new Map<string, Reply>();
+  const answers: CyclicSite['answers'] = new Map();
   const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url!, 'http://localhost');
+    const { pathname, searchParams } = new URL(req.url!, 'http://localhost');
     const visits = (requests.get(pathname) ?? 0) + 1;
     requests.set(pathname, visits);
-    const reply = overrides.get(pathname) ?? render(pathname, visits, req.socket.localPort!);
+    const reply =
+      overrides.get(pathname) ??
+      answers.get(pathname)?.(searchParams) ??
+      render(pathname, visits, req.socket.localPort!);
     const { status = 200, location, html = '', type = 'text/html' } = reply;
     res.writeHead(status, { 'content-type': type, ...(location ? { location } : {}) });
     res.end(html);
@@ -123,6 +128,7 @@ export async function startCyclicSite(): Promise<CyclicSite> {
     baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
     requests,
     overrides,
+    answers,
     total: () => [...requests.values()].reduce((sum, count) => sum + count, 0),
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };

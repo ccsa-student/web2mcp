@@ -202,6 +202,9 @@ export const capturedApiEndpointSchema = z.object({
   isGraphql: z.boolean().optional(),
   graphqlOperationName: z.string().optional(),
   graphqlVariables: z.record(z.string(), z.unknown()).optional(),
+  source: z.enum(['published', 'recorded', 'script']).optional(),
+  params: z.array(toolParamSchema).optional(),
+  description: z.string().optional(),
 });
 
 export const publishedSourcesSchema = z.object({
@@ -209,6 +212,8 @@ export const publishedSourcesSchema = z.object({
   rules: z.array(z.object({ allow: z.boolean(), path: z.string() })),
   readAt: z.string().optional(),
   sitemapPages: z.number().int().nonnegative().optional(),
+  specUrl: z.string().optional(),
+  unusedApis: z.number().int().nonnegative().optional(),
 });
 
 export const headlessEnvironmentStatusSchema = z.object({

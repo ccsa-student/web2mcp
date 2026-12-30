@@ -1,8 +1,10 @@
 import { constants, gunzipSync } from 'node:zlib';
+import { findApiTool } from '../../shared/capturedApis.js';
 import { isDisallowed } from '../../shared/robots.js';
-import type { RobotsRule, SiteBlueprint } from '../../shared/types.js';
+import type { CapturedApiEndpoint, RobotsRule, SiteBlueprint } from '../../shared/types.js';
 import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
+import { parseApiSpec } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
 
 const MB = 1024 * 1024;
@@ -16,7 +18,19 @@ const LIMITS = {
   unzippedBytes: 50 * MB,
   pagesPerSitemap: 1_000,
   addressLength: 2_000,
+  specBytes: 5 * MB,
+  apisPerSource: 40,
 };
+const SPEC_PATHS = [
+  '/openapi.json',
+  '/swagger.json',
+  '/api/openapi.json',
+  '/api/swagger.json',
+  '/v3/api-docs',
+  '/v2/api-docs',
+  '/swagger/v1/swagger.json',
+  '/openapi/v1.json',
+];
 
 export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'>;
 
@@ -28,6 +42,7 @@ export interface Robots {
 export interface PublishedFindings {
   rules: RobotsRule[];
   pages: string[];
+  spec?: { url: string; apis: CapturedApiEndpoint[]; unused: number };
 }
 
 type Download = (url: string, maxBytes: number) => Promise<Buffer | undefined>;
@@ -127,6 +142,24 @@ async function readSitemaps(origin: string, { rules, sitemaps }: Robots, downloa
   return [...pages];
 }
 
+async function readSpec(
+  origin: string,
+  { rules }: Robots,
+  download: Download,
+): Promise<PublishedFindings['spec']> {
+  for (const url of SPEC_PATHS.map((path) => origin + path)) {
+    if (isDisallowed(rules, url)) continue;
+    const bytes = await download(url, LIMITS.specBytes);
+    try {
+      const found = bytes && parseApiSpec(JSON.parse(new TextDecoder().decode(bytes)), url, origin);
+      if (found) return { url, ...found };
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
 export async function readRobots(origin: string, options: ReadOptions): Promise<Robots | undefined> {
   try {
     const { statusCode, bytes } = await fetchBytes(`${origin}/robots.txt`, {
@@ -159,18 +192,34 @@ export async function readPublished(
       return undefined;
     }
   };
-  return { rules: robots.rules, pages: await readSitemaps(origin, robots, download) };
+  const pages = await readSitemaps(origin, robots, download);
+  const spec = await readSpec(origin, robots, download);
+  return { rules: robots.rules, pages, ...(spec ? { spec } : {}) };
 }
 
-export function addPublished(site: SiteBlueprint, findings: PublishedFindings, readAt: string): SiteBlueprint {
+function mergeApis(site: SiteBlueprint, published: CapturedApiEndpoint[]): CapturedApiEndpoint[] {
+  const kept = (site.capturedApis ?? []).filter((api) => api.source !== 'published' || findApiTool(site, api));
+  const known = new Set(kept.map(({ method, url }) => `${method} ${url}`));
+  const room = LIMITS.apisPerSource - kept.filter(({ source }) => source === 'published').length;
+  return [...kept, ...published.filter(({ method, url }) => !known.has(`${method} ${url}`)).slice(0, room)];
+}
+
+export function addPublished(
+  site: SiteBlueprint,
+  { rules, pages, spec }: PublishedFindings,
+  readAt: string,
+): SiteBlueprint {
   return {
     ...site,
-    tree: site.tree && addSitemapPages(site.tree, findings.pages),
+    tree: site.tree && addSitemapPages(site.tree, pages),
+    ...(spec ? { capturedApis: mergeApis(site, spec.apis) } : {}),
     published: {
+      ...site.published,
       robotsReadAt: readAt,
       readAt,
-      rules: findings.rules,
-      sitemapPages: findings.pages.length,
+      rules,
+      sitemapPages: pages.length,
+      ...(spec ? { specUrl: spec.url, unusedApis: spec.unused } : {}),
     },
   };
 }

@@ -168,6 +168,8 @@ export interface StructuredDataSummary {
   feeds: StructuredFeedLink[];
 }
 
+export type ApiSource = 'published' | 'recorded' | 'script';
+
 export interface CapturedApiEndpoint {
   url: string;
   method: string;
@@ -186,6 +188,9 @@ export interface CapturedApiEndpoint {
   isGraphql?: boolean;
   graphqlOperationName?: string;
   graphqlVariables?: Record<string, unknown>;
+  source?: ApiSource;
+  params?: ToolParam[];
+  description?: string;
 }
 
 export interface RobotsRule {
@@ -198,6 +203,8 @@ export interface PublishedSources {
   rules: RobotsRule[];
   readAt?: string;
   sitemapPages?: number;
+  specUrl?: string;
+  unusedApis?: number;
 }
 
 export interface HeadlessEnvironmentStatus {

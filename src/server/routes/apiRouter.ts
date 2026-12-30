@@ -33,7 +33,7 @@ import {
 import { buildPortableExportBundle } from '../export/portableExporter.js';
 import { GrowthError, withFreeNames, type SiteGrower } from '../growth/siteGrower.js';
 import { toolResponseCache } from '../healing/responseCache.js';
-import { hasCustomUrlOverride } from '../healing/toolUrlBuilder.js';
+import { hasCustomUrlOverride, isPatternTool } from '../healing/toolUrlBuilder.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
 import {
   executeCodeModeScript,
@@ -146,6 +146,8 @@ const setLabStateBodySchema = z.object({
 const promoteApiBodySchema = z.object({
   apiUrl: z.string().url(),
   toolName: z.string().min(1).max(120).optional(),
+  method: z.string().optional(),
+  params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });
 
 function resolveBaseUrl(req: Request, fallback?: string): string {
@@ -326,7 +328,7 @@ async function handleToolInvocation(
       allowLocalhost: effectiveAllowLocalhost,
     });
 
-    const unsaved = dryRun || (tool.branchId && hasCustomUrlOverride(tool, params));
+    const unsaved = dryRun || (isPatternTool(tool) && hasCustomUrlOverride(tool, params));
     if (!unsaved && result.healed) {
       await deps.notificationHub?.notifySiteUpdated(site.slug);
       deps.eventBus?.emit({
@@ -614,14 +616,23 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
 
     const settings = await deps.store.getSettings();
-    const { apiUrl, toolName } = parsed.data;
-    const existingApi = (site.capturedApis ?? []).find((entry) => entry.url === apiUrl);
-    const targetApi: CapturedApiEndpoint = existingApi ?? {
-      url: apiUrl,
-      method: 'GET',
-      statusCode: 200,
-      contentType: 'application/json',
-    };
+    const { apiUrl, toolName, method, params: values = {} } = parsed.data;
+    const isTarget = (entry: CapturedApiEndpoint) =>
+      entry.url === apiUrl && (!method || entry.method.toUpperCase() === method.toUpperCase());
+    const existingApi = (site.capturedApis ?? []).find(isTarget);
+    const targetApi: CapturedApiEndpoint = existingApi
+      ? {
+          ...existingApi,
+          params: existingApi.params?.map((param) =>
+            Object.hasOwn(values, param.name) ? { ...param, defaultValue: values[param.name] } : param,
+          ),
+        }
+      : {
+          url: apiUrl,
+          method: 'GET',
+          statusCode: 200,
+          contentType: 'application/json',
+        };
 
     const allowLocalhost =
       site.allowLocalhost ??
@@ -644,7 +655,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         site.id,
         (latest) => {
           const capturedApis = [...(latest.capturedApis ?? [])];
-          const index = capturedApis.findIndex((entry) => entry.url === apiUrl);
+          const index = capturedApis.findIndex(isTarget);
           capturedApis[index >= 0 ? index : capturedApis.length] = updatedApi;
           [added] = withFreeNames([tool], latest.tools);
           options.reason = `Promoted captured JSON API "${apiUrl}" to tool "${added.name}"`;
