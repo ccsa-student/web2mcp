@@ -212,6 +212,7 @@ async function main(): Promise<void> {
       const slug = getFlagValue(cmdArgs, '--slug');
       const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
       const useHeadless = hasFlag(cmdArgs, '--headless');
+      const aiAssist = hasFlag(cmdArgs, '--ai');
       const settings = await store.getSettings();
 
       const bp = await discoverSite({
@@ -221,6 +222,8 @@ async function main(): Promise<void> {
         useHeadless,
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
+        llmConfig: settings.llm,
+        ...(aiAssist ? { aiAssist: true } : {}),
       });
       if (slug) {
         bp.slug = slug;
@@ -320,6 +323,7 @@ async function main(): Promise<void> {
       const nameFlag = getFlagValue(cmdArgs, '--name');
       const useHeadless = hasFlag(cmdArgs, '--headless');
       const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
+      const aiAssist = hasFlag(cmdArgs, '--ai');
       const refresh = hasFlag(cmdArgs, '--refresh');
       const printConfig = hasFlag(cmdArgs, '--print-config');
       const codeModeFlag = hasFlag(cmdArgs, '--code-mode');
@@ -375,6 +379,8 @@ async function main(): Promise<void> {
           storageState,
           timeoutMs: settings.defaultTimeoutMs,
           maxRetries: settings.maxRetries,
+          llmConfig: settings.llm,
+          ...(aiAssist ? { aiAssist: true } : {}),
         });
         if (slugFlag) {
           discovered.slug = slugFlag;

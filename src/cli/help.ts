@@ -37,6 +37,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--slug <slug>         Override or select the saved site slug',
       '--name <name>         Custom display name when discovering a URL',
       '--headless            Force headless browser rendering during discovery',
+      '--ai                  Use configured LLM for AI-assisted discovery',
       '--allow-localhost     Allow discovering localhost URLs',
       '--refresh             Re-discover even if a saved blueprint exists',
       '--print-config        Print MCP client JSON config instead of starting stdio',
@@ -74,6 +75,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--slug <slug>         Custom slug for the saved blueprint',
       '--allow-localhost     Allow discovering localhost URLs',
       '--headless            Force headless browser rendering',
+      '--ai                  Use configured LLM for AI-assisted discovery',
       '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],
     examples: [
