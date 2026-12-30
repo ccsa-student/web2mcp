@@ -21,6 +21,7 @@ import {
   fetchPage,
   getHeadlessEnvironmentStatus,
   getSameOriginHeaders,
+  headersForSameHost,
   type FetchOptions,
 } from './fetcher.js';
 import {
@@ -217,6 +218,8 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
 
   const links = collectPageLinks($, fetched.url);
   const parsedUrl = new URL(fetched.url);
+  options.onPage?.({ url: fetched.url, links });
+  const headers = headersForSameHost(options.url, fetched.url, options.headers);
   const now = new Date().toISOString();
 
   const fragmentHtmlByUrl = new Map<
@@ -301,7 +304,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         const detailFetch = await fetchPage(tool.urlTemplate, {
           timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
           maxRetries: 0,
-          headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers),
+          headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, headers),
           allowLocalhost: options.allowLocalhost,
           useHeadless: detailSameOrigin ? Boolean(fetched.renderedWithHeadless) : false,
           ...(detailSameOrigin && options.storageState ? { storageState: options.storageState } : {}),
@@ -375,7 +378,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
 
       try {
         const probe = await probeCapturedApiDirectHttp(api, {
-          headers: getSameOriginHeaders(api.url, parsedUrl.origin, options.headers),
+          headers: getSameOriginHeaders(api.url, parsedUrl.origin, headers),
           siteOrigin: parsedUrl.origin,
           allowLocalhost: options.allowLocalhost,
           timeoutMs: probeTimeout,
@@ -417,7 +420,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
       const targetApi = capturedApis[bestVerifiedIndex];
       try {
         const promoted = await promoteCapturedApiToTool(targetApi, {
-          headers: getSameOriginHeaders(targetApi.url, parsedUrl.origin, options.headers),
+          headers: getSameOriginHeaders(targetApi.url, parsedUrl.origin, headers),
           siteOrigin: parsedUrl.origin,
           allowLocalhost: options.allowLocalhost,
           timeoutMs: probeTimeout,
@@ -473,7 +476,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         }
       : {}),
     ...(capturedApis && capturedApis.length > 0 ? { capturedApis } : {}),
-    ...(options.headers ? { headers: { ...options.headers } } : {}),
+    ...(headers ? { headers: { ...headers } } : {}),
     tools,
     tree: createTree(fetched.url, links),
     structuredData: structured.summary,
@@ -482,6 +485,5 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     lastCheckedAt: now,
   };
 
-  options.onPage?.({ url: fetched.url, links });
   return blueprint;
 }

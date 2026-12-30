@@ -5,6 +5,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
+import { headersForSameHost } from '../server/discovery/fetcher.js';
 import { detectHeadlessEnvironment } from '../server/discovery/headlessBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
@@ -375,7 +376,7 @@ async function main(): Promise<void> {
           name: nameFlag ?? blueprint?.name,
           allowLocalhost: allowLocalhost || blueprint?.allowLocalhost || settings.allowLocalhost,
           useHeadless: useHeadless || blueprint?.useHeadless,
-          headers: blueprint?.headers,
+          headers: blueprint && headersForSameHost(blueprint.url, normalizedUrl, blueprint.headers),
           storageState,
           timeoutMs: settings.defaultTimeoutMs,
           maxRetries: settings.maxRetries,

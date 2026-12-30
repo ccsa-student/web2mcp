@@ -358,6 +358,8 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       llmConfig: by === 'user' ? settings.llm : undefined,
       skipLinkedDetail: true,
       onPage: (page) => {
+        const { origin } = new URL(page.url);
+        if (origin !== site.origin) throw new GrowthError(409, `The page leads to another site: ${origin}`);
         links = page.links;
       },
     });
@@ -366,9 +368,6 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
 
   async function mapHome(site: SiteBlueprint): Promise<SiteBlueprint> {
     const { found, links } = await discover(site, site.url);
-    if (found.origin !== site.origin) {
-      throw new GrowthError(409, `The home page now leads to ${found.origin}`);
-    }
     if (isActionLink(found.url) && !isActionLink(site.url)) {
       throw new GrowthError(409, 'The page needs sign-in');
     }
@@ -437,8 +436,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     } catch (err) {
       return failed(messageOf(err));
     }
-    const { url, origin } = page.found;
-    if (origin !== site.origin) return failed(`The page leads to another site: ${origin}`);
+    const { url } = page.found;
     if (isActionLink(url)) return failed('The page needs sign-in');
     const landed = canonicalUrl(url) === canonicalUrl(sample) ? branch : resolveBranch(site.tree!, url);
     return landed && landed.id !== branch.id ? { state: 'duplicate', duplicateOf: landed.id } : page;

@@ -238,6 +238,18 @@ export function getSameOriginHeaders(
   }
 }
 
+export function headersForSameHost(
+  givenUrl: string,
+  targetUrl: string,
+  headers?: Record<string, string>,
+): Record<string, string> | undefined {
+  const given = new URL(givenUrl);
+  const target = new URL(targetUrl);
+  const sameHost = given.host.replace(/^www\./, '') === target.host.replace(/^www\./, '');
+  const downgraded = given.protocol === 'https:' && target.protocol !== 'https:';
+  return sameHost && !downgraded ? headers : undefined;
+}
+
 export function stripHeadersForCrossOrigin(
   headers: Record<string, string>,
   customHeaderKeys: Set<string>,

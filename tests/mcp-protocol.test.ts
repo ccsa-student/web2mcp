@@ -1,9 +1,11 @@
+import { execFile } from 'node:child_process';
 import dns from 'node:dns';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -1002,6 +1004,78 @@ describe('Agent growth over MCP', () => {
         lookup.mockRestore();
       }
     });
+
+    it.each([
+      ['another host', 'https://shop.example', 'https://other.example', false],
+      ['a subdomain', 'https://shop.example', 'https://login.shop.example', false],
+      ['another port', 'https://shop.example', 'https://shop.example:8443', false],
+      ['http', 'https://shop.example', 'http://shop.example', false],
+      ['https', 'http://shop.example', 'https://shop.example', true],
+      ['www', 'https://shop.example', 'https://www.shop.example', true],
+      ['the name without www', 'https://www.shop.example', 'https://shop.example', true],
+    ])('after a redirect to %s', async (_name, from, to, kept) => {
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a' };
+      const cards = [1, 2, 3].map((id) => `<li class="card"><h2><a href="/item/${id}">Lamp ${id}</a></h2><p>$${id}.00</p></li>`);
+      const html = `<ul>${cards.join('')}</ul>`;
+      const api = { url: `${to}/api`, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 2 };
+      for (const useHeadless of [false, true]) {
+        const sent = new Map<string, boolean>();
+        const note = (url: string, headers?: HeadersInit) => sent.set(url, sent.get(url) || new Headers(headers).has('cookie'));
+        const site = await discoverSite({
+          url: `${from}/`,
+          headers: saved,
+          useHeadless,
+          lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+          fetchImpl: async (input, init) => {
+            const url = String(input);
+            note(url, init?.headers);
+            if (url === `${from}/`) return new Response(null, { status: 302, headers: { location: `${to}/` } });
+            if (url === api.url) return Response.json([{ id: 1, title: 'Lamp' }, { id: 2, title: 'Desk' }]);
+            return new Response(html, { headers: { 'content-type': 'text/html' } });
+          },
+          headlessAdapter: {
+            fetchHtml: async (url, options) => {
+              note(url, options.headers);
+              return { html, finalUrl: url.replace(from, to), statusCode: 200, capturedApis: [{ ...api }] };
+            },
+          },
+        });
+        expect(sent.get(`${from}/`)).toBe(true);
+        expect(sent.get(`${to}/item/1`)).toBe(kept);
+        expect(sent.get(api.url)).toBe(useHeadless ? kept : undefined);
+        expect(site.origin).toBe(to);
+        expect(site.headers).toEqual(kept ? saved : undefined);
+      }
+    });
+
+    it('go to the same host only when the command line refreshes a site', async () => {
+      const cookies: (string | undefined)[] = [];
+      const other = http.createServer((req, res) => {
+        cookies.push(req.headers.cookie);
+        res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Other shop</h1>');
+      });
+      await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+      closers.push(() => new Promise((resolve) => other.close(resolve)));
+      const address = `http://127.0.0.1:${(other.address() as { port: number }).port}/`;
+      const cli = path.resolve('dist', 'cli', 'index.js');
+      const refresh = async (...target: string[]) => {
+        const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+        await promisify(execFile)(process.execPath, [cli, 'mcp', ...target, ...flags]);
+        return (await store.listSites()).find((site) => site.url === address)!.headers;
+      };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a' };
+
+      await edit(() => ({ headers: saved }));
+      expect(await refresh(address, '--slug', SLUG)).toBeUndefined();
+      expect(cookies.length).toBeGreaterThan(0);
+      expect(cookies.every((cookie) => cookie === undefined)).toBe(true);
+
+      cookies.length = 0;
+      const [{ id }] = (await store.listSites()).filter((site) => site.url === address);
+      await store.mutateSite(id, (site) => ({ ...site, slug: 'own', useHeadless: false, headers: saved }), {});
+      expect(await refresh('own')).toEqual(saved);
+      expect(cookies[0]).toBe(saved.Cookie);
+    }, 45000);
 
     it('stay in Studio', async () => {
       await edit(() => ({ headers }));

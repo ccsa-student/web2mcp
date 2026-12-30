@@ -532,6 +532,28 @@ describe('site growth', () => {
     }
   });
 
+  it('calls no API of a page that leads to another site', async () => {
+    const elsewhere = web.baseUrl.replace('127.0.0.1', 'localhost');
+    const message = `The page leads to another site: ${elsewhere}`;
+    const api = { url: `${elsewhere}/api`, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 2 };
+    const grower = createGrower({
+      discoverSiteFn: (options) =>
+        discoverSite({
+          ...options,
+          useHeadless: true,
+          headlessAdapter: {
+            fetchHtml: async () => ({ html: '<h1>Away</h1>', finalUrl: `${elsewhere}/`, statusCode: 200, capturedApis: [api] }),
+          },
+        }),
+    });
+    const { branch } = await grower.grow(SLUG, '/away', 'user');
+    expect(branch).toMatchObject({ state: 'failed', error: message });
+    expect(web.requests.has('/api')).toBe(false);
+    await edit(() => ({ tree: undefined }));
+    await expect(grower.start(SLUG)).rejects.toMatchObject({ statusCode: 409, message });
+    expect(web.requests.has('/api')).toBe(false);
+  });
+
   it('never opens an action address, even as a stored example', async () => {
     await edit(({ tree }) => ({
       tree: [...tree!, { ...tree![1], id: 'odd', pattern: '/odd', samples: [`${web.baseUrl}/logout`] }],
