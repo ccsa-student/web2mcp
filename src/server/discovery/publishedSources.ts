@@ -1,0 +1,176 @@
+import { constants, gunzipSync } from 'node:zlib';
+import { isDisallowed } from '../../shared/robots.js';
+import type { RobotsRule, SiteBlueprint } from '../../shared/types.js';
+import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
+import { addSitemapPages } from '../growth/treeBuilder.js';
+import { fetchBytes, type FetchOptions } from './fetcher.js';
+
+const MB = 1024 * 1024;
+const LIMITS = {
+  requestMs: 5_000,
+  totalMs: 20_000,
+  robotsBytes: 500 * 1024,
+  rules: 1_000,
+  sitemaps: 6,
+  sitemapBytes: 5 * MB,
+  unzippedBytes: 50 * MB,
+  pagesPerSitemap: 1_000,
+  addressLength: 2_000,
+};
+
+export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'>;
+
+export interface Robots {
+  rules: RobotsRule[];
+  sitemaps: string[];
+}
+
+export interface PublishedFindings {
+  rules: RobotsRule[];
+  pages: string[];
+}
+
+type Download = (url: string, maxBytes: number) => Promise<Buffer | undefined>;
+
+export function parseRobots(text: string): Robots {
+  const sitemaps: string[] = [];
+  const groups = new Map<string, RobotsRule[]>();
+  let agents: string[] = [];
+  let namingAgents = false;
+  if (text.trimStart().startsWith('<')) return { rules: [], sitemaps };
+
+  for (const line of text.split(/\r\n?|\n/)) {
+    const [, field, value] = /^\s*([\w-]+)\s*:\s*([^#]*)/.exec(line) ?? [];
+    const key = field?.toLowerCase();
+    if (key === 'sitemap') sitemaps.push(value.trim());
+    if (key === 'user-agent') {
+      const agent = value.split('/')[0].trim().toLowerCase();
+      agents = namingAgents ? [...agents, agent] : [agent];
+      namingAgents = true;
+      groups.set(agent, groups.get(agent) ?? []);
+    }
+    if (key === 'allow' || key === 'disallow') {
+      namingAgents = false;
+      for (const agent of agents) groups.get(agent)!.push({ allow: key === 'allow', path: value.trim() });
+    }
+  }
+  const rules = groups.get('web2mcp') ?? groups.get('*') ?? [];
+  return { rules: rules.slice(0, LIMITS.rules), sitemaps };
+}
+
+export function parseSitemap(bytes: Buffer): { isIndex: boolean; urls: string[] } {
+  const zipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const text = (
+    zipped
+      ? gunzipSync(bytes, { finishFlush: constants.Z_SYNC_FLUSH, maxOutputLength: LIMITS.unzippedBytes })
+      : bytes
+  ).toString('utf8');
+  const locations = text.matchAll(/<loc>(?:\s*<!\[CDATA\[)?([^<]*?)(?:\]\]>\s*)?<\/loc>/gi);
+  return {
+    isIndex: /<sitemapindex[\s>]/i.test(text),
+    urls: Array.from(locations, ([, url]) => url.trim().replaceAll('&amp;', '&')),
+  };
+}
+
+function onSite(raw: string, origin: string): string | undefined {
+  if (!URL.canParse(raw, origin)) return undefined;
+  const site = new URL(origin);
+  const url = new URL(raw, origin);
+  if (url.host !== site.host || !/^https?:$/.test(url.protocol)) return undefined;
+  url.protocol = site.protocol;
+  return url.href;
+}
+
+function pickEvenly(urls: string[], count: number): string[] {
+  if (urls.length <= count) return urls;
+  return Array.from({ length: count }, (_, index) => urls[Math.floor((index * urls.length) / count)]);
+}
+
+function oneOfEachKindFirst(urls: string[]): string[] {
+  const kinds = new Map<string, string>();
+  for (const url of urls) {
+    const kind = url.replace(/\d+/g, '');
+    if (!kinds.has(kind)) kinds.set(kind, url);
+  }
+  return [...kinds.values(), ...urls];
+}
+
+async function readSitemaps(origin: string, { rules, sitemaps }: Robots, download: Download): Promise<string[]> {
+  const ownAddresses = (urls: string[]) =>
+    urls.map((url) => onSite(url, origin)).filter((url): url is string => url !== undefined);
+  const isAllowed = (url: string) => !isDisallowed(rules, url);
+  const named = ownAddresses(sitemaps);
+  const sources = new Set(named.length > 0 ? named : [`${origin}/sitemap.xml`].filter(isAllowed));
+  const files = new Set(sources);
+  const pages = new Set<string>();
+  let requests = 0;
+
+  for (const file of files) {
+    if (requests === LIMITS.sitemaps) break;
+    requests += 1;
+    const bytes = await download(file, LIMITS.sitemapBytes);
+    if (!bytes) continue;
+    try {
+      const { isIndex, urls } = parseSitemap(bytes);
+      if (!isIndex) {
+        ownAddresses(pickEvenly(urls, LIMITS.pagesPerSitemap))
+          .filter((url) => url.length <= LIMITS.addressLength && pageAddress(url, origin, origin))
+          .filter((url) => !isActionLink(url) && isAllowed(url))
+          .forEach((url) => pages.add(url));
+      } else if (sources.has(file)) {
+        oneOfEachKindFirst(ownAddresses(urls).filter(isAllowed)).forEach((url) => files.add(url));
+      }
+    } catch {
+      continue;
+    }
+  }
+  return [...pages];
+}
+
+export async function readRobots(origin: string, options: ReadOptions): Promise<Robots | undefined> {
+  try {
+    const { statusCode, bytes } = await fetchBytes(`${origin}/robots.txt`, {
+      ...options,
+      timeoutMs: Math.min(options.timeoutMs ?? LIMITS.requestMs, LIMITS.requestMs),
+      maxBytes: LIMITS.robotsBytes,
+    });
+    if (statusCode >= 500) return undefined;
+    return parseRobots(statusCode < 300 ? bytes.toString('utf8') : '');
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readPublished(
+  origin: string,
+  options: ReadOptions,
+): Promise<PublishedFindings | undefined> {
+  const deadline = Date.now() + LIMITS.totalMs;
+  const robots = await readRobots(origin, options);
+  if (!robots) return undefined;
+
+  const download: Download = async (url, maxBytes) => {
+    const timeoutMs = Math.min(options.timeoutMs ?? LIMITS.requestMs, LIMITS.requestMs, deadline - Date.now());
+    if (timeoutMs <= 0) return undefined;
+    try {
+      const file = await fetchBytes(url, { ...options, timeoutMs, maxBytes });
+      return file.statusCode < 300 && onSite(file.url, origin) ? file.bytes : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  return { rules: robots.rules, pages: await readSitemaps(origin, robots, download) };
+}
+
+export function addPublished(site: SiteBlueprint, findings: PublishedFindings, readAt: string): SiteBlueprint {
+  return {
+    ...site,
+    tree: site.tree && addSitemapPages(site.tree, findings.pages),
+    published: {
+      robotsReadAt: readAt,
+      readAt,
+      rules: findings.rules,
+      sitemapPages: findings.pages.length,
+    },
+  };
+}

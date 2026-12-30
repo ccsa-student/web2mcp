@@ -225,7 +225,8 @@ describe('Agent growth over MCP', () => {
   beforeAll(async () => {
     web = await startCyclicSite();
     const discovered = await discoverSite({ url: `${web.baseUrl}/`, allowLocalhost: true, useHeadless: false });
-    home = { ...discovered, slug: SLUG, useHeadless: false };
+    const published = { robotsReadAt: new Date().toISOString(), rules: [] };
+    home = { ...discovered, slug: SLUG, useHeadless: false, published };
   });
 
   afterAll(() => web.close());
@@ -332,7 +333,7 @@ describe('Agent growth over MCP', () => {
     const first = await explore(client);
     expect(first.answer.branches.length).toBeGreaterThan(5);
     expect(await explore(client)).toEqual(first);
-    expect(Object.fromEntries(web.requests)).toEqual({ '/': 1 });
+    expect(web.requests.get('/')).toBe(1);
   });
 
   it('explore_page proposes by default', async () => {
@@ -1151,6 +1152,7 @@ describe('Agent growth over MCP', () => {
     const spec = await readJson(client, 'spec');
     expect(spec.tools).toEqual(home.tools);
     expect(spec).not.toHaveProperty('tree');
+    expect(spec).not.toHaveProperty('published');
     expect((await readJson(client, 'health')).toolCount).toBe(home.tools.length);
   });
 

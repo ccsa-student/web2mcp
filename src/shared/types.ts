@@ -188,6 +188,18 @@ export interface CapturedApiEndpoint {
   graphqlVariables?: Record<string, unknown>;
 }
 
+export interface RobotsRule {
+  allow: boolean;
+  path: string;
+}
+
+export interface PublishedSources {
+  robotsReadAt: string;
+  rules: RobotsRule[];
+  readAt?: string;
+  sitemapPages?: number;
+}
+
 export interface HeadlessEnvironmentStatus {
   playwrightAvailable: boolean;
   playwrightVersion?: string;
@@ -217,6 +229,7 @@ export interface SiteBlueprint {
   tools: ToolSpec[];
   tree?: SiteBranch[];
   agentGrowth?: AgentGrowthPolicy;
+  published?: PublishedSources;
   structuredData?: StructuredDataSummary;
   createdAt: string;
   updatedAt: string;

@@ -161,22 +161,31 @@ export function groupLinks(urls: string[]): Map<string, string[]> {
   return groups;
 }
 
+export function pageAddress(href: string, base: string | URL, origin: string): string | undefined {
+  try {
+    const url = new URL(href, base);
+    decodeURIComponent(url.href);
+    const isPage = url.origin === origin && /^https?:$/.test(url.protocol) && !ASSET.test(url.pathname);
+    return isPage ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function collectPageLinks($: CheerioAPI, pageUrl: string): PageLink[] {
   const { origin } = new URL(pageUrl);
+  const baseHref = $('base').attr('href') ?? '';
+  if (!URL.canParse(baseHref, pageUrl)) return [];
+  const base = new URL(baseHref, pageUrl);
   const links = new Map<string, PageLink>();
   $('a[href]').each((_, element) => {
     const anchor = $(element);
-    try {
-      const url = new URL(anchor.attr('href')!, new URL($('base').attr('href') ?? '', pageUrl));
-      decodeURIComponent(url.href);
-      if (url.origin !== origin || !/^https?:$/.test(url.protocol) || ASSET.test(url.pathname)) return;
-      const key = canonicalUrl(url.href);
-      if (links.has(key)) return;
-      const rel = anchor.attr('rel')?.split(/\s+/).find((value) => value === 'next' || value === 'prev');
-      links.set(key, { url: url.href, text: rel ?? anchor.text().trim() });
-    } catch {
-      return;
-    }
+    const url = pageAddress(anchor.attr('href')!, base, origin);
+    if (!url) return;
+    const key = canonicalUrl(url);
+    if (links.has(key)) return;
+    const rel = anchor.attr('rel')?.split(/\s+/).find((value) => value === 'next' || value === 'prev');
+    links.set(key, { url, text: rel ?? anchor.text().trim() });
   });
   return [...links.values()];
 }

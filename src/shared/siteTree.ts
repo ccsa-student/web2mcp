@@ -1,6 +1,13 @@
 import type { SiteBlueprint, SiteBranch, ToolSpec } from './types.js';
 
-export const TREE_LIMITS = { depth: 3, branches: 60, explored: 25, agentPerHour: 10 };
+export const TREE_LIMITS = {
+  depth: 3,
+  branches: 60,
+  explored: 25,
+  agentPerHour: 10,
+  sitemapBranches: 20,
+  sitemapFill: 45,
+};
 
 export function findBranch(tree: SiteBranch[], idPatternOrUrl: string): SiteBranch | undefined {
   return tree.find((branch) => branch.id === idPatternOrUrl || branch.pattern === idPatternOrUrl);
@@ -33,6 +40,10 @@ export function subtreeIds(tree: SiteBranch[], branchId: string): Set<string> {
     if (parentId && ids.has(parentId)) ids.add(id);
   }
   return ids;
+}
+
+export function isGrowable({ state }: SiteBranch): boolean {
+  return state === 'unexplored' || state === 'failed';
 }
 
 export function branchName({ parentId, pattern }: SiteBranch): string {

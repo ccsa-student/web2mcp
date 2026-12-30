@@ -64,6 +64,39 @@ export function createTree(homeUrl: string, links: PageLink[]): SiteBranch[] {
   return addLinks([root], root.id, links);
 }
 
+export function addSitemapPages(tree: SiteBranch[], urls: string[]): SiteBranch[] {
+  const root = tree.find(({ parentId }) => !parentId)!;
+  const sectionOf = (pattern: string) => pattern.split(/[/?]/)[1];
+  const isOtherLanguage = (pattern: string) =>
+    /^[a-z]{2}([-_][a-z]{2})?$/i.test(sectionOf(pattern)) && sectionOf(pattern) !== sectionOf(root.pattern);
+  const ranked = [...groupLinks(urls)].sort(
+    ([a, first], [b, second]) =>
+      Number(isOtherLanguage(a)) - Number(isOtherLanguage(b)) ||
+      second.length - first.length ||
+      a.split('/').length - b.split('/').length,
+  );
+  const grown = [...tree];
+  const limit = Math.min(tree.length + TREE_LIMITS.sitemapBranches, TREE_LIMITS.sitemapFill);
+  for (const [pattern, grouped] of ranked) {
+    if (grown.length >= limit) break;
+    const samples = grouped.slice(0, SAMPLES);
+    const known =
+      tree.some((branch) => branch.pattern === pattern) || samples.every((url) => resolveBranch(tree, url));
+    if (known) continue;
+    grown.push(
+      newBranch({
+        parentId: root.id,
+        pattern,
+        depth: root.depth + 1,
+        samples,
+        linkCount: grouped.length,
+        state: 'unexplored',
+      }),
+    );
+  }
+  return grown;
+}
+
 export function splitBranch(tree: SiteBranch[], branch: SiteBranch): SiteBranch[] {
   const pages = new Map<string, string>();
   for (const url of branch.samples) {

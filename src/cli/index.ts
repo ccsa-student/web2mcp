@@ -224,6 +224,7 @@ async function main(): Promise<void> {
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
         llmConfig: settings.llm,
+        readPublished: true,
         ...(aiAssist ? { aiAssist: true } : {}),
       });
       if (slug) {
@@ -381,6 +382,7 @@ async function main(): Promise<void> {
           timeoutMs: settings.defaultTimeoutMs,
           maxRetries: settings.maxRetries,
           llmConfig: settings.llm,
+          readPublished: true,
           ...(aiAssist ? { aiAssist: true } : {}),
         });
         if (slugFlag) {

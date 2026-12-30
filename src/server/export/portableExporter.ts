@@ -1923,6 +1923,7 @@ export function buildPortableExportBundle(
       ...blueprint,
       tools: liveTools(blueprint),
       tree: undefined,
+      published: undefined,
       capturedApis: withoutRequestHeaders(blueprint.capturedApis),
     }),
     headers,

@@ -490,6 +490,14 @@ export const api = {
     return site;
   },
 
+  async readPublished(slug: string): Promise<SiteBlueprint> {
+    const { site } = await requestJson<{ site: SiteBlueprint }>(
+      `/api/sites/${encodeURIComponent(slug)}/published`,
+      { method: 'POST' },
+    );
+    return site;
+  },
+
   async growBranch(slug: string, branchId: string): Promise<BranchResponse> {
     return requestJson<BranchResponse>(`${treePath(slug, branchId)}/grow`, { method: 'POST' });
   },

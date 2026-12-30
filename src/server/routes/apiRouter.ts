@@ -466,6 +466,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         aiAssist: parsed.data.aiAssist,
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
+        readPublished: true,
       });
 
       if (parsed.data.slug) {
@@ -698,6 +699,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     res.json({ ok: true, deleted: toolName, site: saved });
+  }));
+
+  router.post('/sites/:slug/published', growthHandler(deps, async (req, res) => {
+    res.json({ site: await deps.grower.readPublished(req.params.slug) });
   }));
 
   router.post('/sites/:slug/tree/start', growthHandler(deps, async (req, res) => {

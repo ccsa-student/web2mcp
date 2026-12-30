@@ -563,6 +563,7 @@ export function createSiteMcpServer(
         capturedApis: withoutRequestHeaders(latest.capturedApis),
         headers: undefined,
         tree: undefined,
+        published: undefined,
       };
       return {
         contents: [

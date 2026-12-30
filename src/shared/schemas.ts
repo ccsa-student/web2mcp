@@ -204,6 +204,13 @@ export const capturedApiEndpointSchema = z.object({
   graphqlVariables: z.record(z.string(), z.unknown()).optional(),
 });
 
+export const publishedSourcesSchema = z.object({
+  robotsReadAt: z.string(),
+  rules: z.array(z.object({ allow: z.boolean(), path: z.string() })),
+  readAt: z.string().optional(),
+  sitemapPages: z.number().int().nonnegative().optional(),
+});
+
 export const headlessEnvironmentStatusSchema = z.object({
   playwrightAvailable: z.boolean(),
   playwrightVersion: z.string().optional(),
@@ -233,6 +240,7 @@ export const siteBlueprintSchema = z.object({
   tools: z.array(toolSpecSchema),
   tree: z.array(siteBranchSchema).optional(),
   agentGrowth: agentGrowthPolicySchema.optional(),
+  published: publishedSourcesSchema.optional(),
   structuredData: structuredDataSummarySchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

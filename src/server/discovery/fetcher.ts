@@ -15,6 +15,7 @@ export { closeHeadlessBrowser, DEFAULT_EDGE_EXECUTABLE_PATH, type CapturedHtmlFr
 
 const MAX_REDIRECT_HOPS = 5;
 const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+const USER_AGENT = 'web2mcp/0.1 (+https://github.com/ccsa-student/web2mcp)';
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 const SENSITIVE_HEADER_NAMES = new Set([
   'authorization',
@@ -437,6 +438,20 @@ async function readResponseBodyWithLimit(
   return text;
 }
 
+async function readUpTo(response: Response, maxBytes: number): Promise<{ bytes: Buffer; truncated: boolean }> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body?.getReader();
+  while (reader && size <= maxBytes) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+  }
+  await reader?.cancel();
+  return { bytes: Buffer.concat(chunks).subarray(0, maxBytes), truncated: size > maxBytes };
+}
+
 async function fetchFollowingSafeRedirects(
   initialUrl: string,
   method: 'GET' | 'POST',
@@ -504,6 +519,24 @@ async function fetchFollowingSafeRedirects(
   throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
 }
 
+export async function fetchBytes(
+  url: string,
+  options: Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'> & { maxBytes: number },
+): Promise<{ url: string; statusCode: number; bytes: Buffer; truncated: boolean }> {
+  const { response, finalUrl } = await fetchFollowingSafeRedirects(
+    url,
+    'GET',
+    undefined,
+    { 'user-agent': USER_AGENT, accept: '*/*' },
+    new Set(),
+    AbortSignal.timeout(options.timeoutMs ?? 12000),
+    options.allowLocalhost,
+    options.lookupImpl,
+    options.fetchImpl ?? globalThis.fetch,
+  );
+  return { url: finalUrl, statusCode: response.status, ...(await readUpTo(response, options.maxBytes)) };
+}
+
 export async function fetchPage(
   rawUrl: string,
   options: FetchOptions = {},
@@ -562,7 +595,7 @@ export async function fetchPage(
     Object.keys(options.headers ?? {}).map((k) => k.toLowerCase()),
   );
   const requestHeaders: Record<string, string> = {
-    'user-agent': 'web2mcp/0.1 (+https://github.com/ccsa-student/web2mcp)',
+    'user-agent': USER_AGENT,
     accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     ...(options.headers ?? {}),
   };

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
+import { isDisallowed } from '../../shared/robots.js';
 import type {
   CapturedApiEndpoint,
   LlmProviderConfig,
@@ -30,6 +31,7 @@ import {
   proposeDiscoveryWithLlm,
   shouldUpgradeWithLlmProposal,
 } from './llmDiscovery.js';
+import { addPublished, readPublished } from './publishedSources.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
@@ -41,6 +43,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   aiAssist?: boolean | 'auto';
   llmFetchImpl?: typeof fetch;
   skipLinkedDetail?: boolean;
+  readPublished?: boolean;
   onPage?: (page: { url: string; links: PageLink[] }) => void;
 }
 
@@ -221,6 +224,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
   options.onPage?.({ url: fetched.url, links });
   const headers = headersForSameHost(options.url, fetched.url, options.headers);
   const now = new Date().toISOString();
+  const reading = options.readPublished ? readPublished(parsedUrl.origin, options) : undefined;
 
   const fragmentHtmlByUrl = new Map<
     string,
@@ -289,6 +293,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     }
   }
 
+  const findings = await reading;
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i];
 
@@ -301,6 +306,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         } catch {
           detailSameOrigin = false;
         }
+        if (detailSameOrigin && isDisallowed(findings?.rules, tool.urlTemplate)) continue;
         const detailFetch = await fetchPage(tool.urlTemplate, {
           timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
           maxRetries: 0,
@@ -485,5 +491,5 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     lastCheckedAt: now,
   };
 
-  return blueprint;
+  return findings ? addPublished(blueprint, findings, now) : blueprint;
 }

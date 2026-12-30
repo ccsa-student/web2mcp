@@ -1,4 +1,5 @@
-import { branchTools, findBranch } from '../../shared/siteTree.js';
+import { isBranchDisallowed } from '../../shared/robots.js';
+import { branchTools, findBranch, isGrowable } from '../../shared/siteTree.js';
 import type { BranchState, SiteBlueprint, SiteBranch, ToolParam } from '../../shared/types.js';
 
 export const EXPLORE_PAGE = {
@@ -26,9 +27,11 @@ const NOTES: Partial<Record<BranchState, string>> = {
 
 const CODE_MODE_NOTE = 'These tools can be called now as site.<tool>(params) in execute_code.';
 
-function isUsable(tree: SiteBranch[], { state, enabled, parentId }: SiteBranch): boolean {
+function isUsable(site: SiteBlueprint, branch: SiteBranch): boolean {
+  const { state, enabled, parentId } = branch;
   if (!enabled || state === 'skipped') return false;
-  const parent = tree.find(({ id }) => id === parentId);
+  if (isGrowable(branch) && isBranchDisallowed(site, branch)) return false;
+  const parent = site.tree!.find(({ id }) => id === parentId);
   return state !== 'unexplored' || parent?.state === 'live' || parent?.state === 'split';
 }
 
@@ -38,7 +41,7 @@ function toolNames(site: SiteBlueprint, branch: SiteBranch): string[] {
 
 export function listBranches(site: SiteBlueprint, branches: SiteBranch[] = site.tree!) {
   return branches
-    .filter((branch) => isUsable(site.tree!, branch))
+    .filter((branch) => isUsable(site, branch))
     .map((branch) => ({
       branch: branch.pattern,
       state: branch.state,

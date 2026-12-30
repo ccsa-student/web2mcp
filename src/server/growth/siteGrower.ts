@@ -1,11 +1,14 @@
-import { findBranch, hasLoginHeader, TREE_LIMITS } from '../../shared/siteTree.js';
+import { isBranchDisallowed, isDisallowed } from '../../shared/robots.js';
+import { findBranch, hasLoginHeader, isGrowable, TREE_LIMITS } from '../../shared/siteTree.js';
 import type {
   ExecutionResult,
+  RobotsRule,
   SiteBlueprint,
   SiteBranch,
   StudioEventType,
   ToolSpec,
 } from '../../shared/types.js';
+import { addPublished, readPublished, readRobots, type ReadOptions } from '../discovery/publishedSources.js';
 import { compactHealSamples } from '../healing/healOrchestrator.js';
 import {
   attachCookieHeader,
@@ -40,6 +43,7 @@ import {
 } from './treeBuilder.js';
 
 const HOUR_MS = 3_600_000;
+const RULES_LAST_MS = 24 * HOUR_MS;
 const SAMPLE_ITEMS = 3;
 const PARAM_EXAMPLES = 3;
 const NAME_LENGTH = 40;
@@ -64,6 +68,7 @@ export interface GrowResult {
 
 export interface SiteGrower {
   start(slug: string, by?: GrownBy): Promise<SiteBlueprint>;
+  readPublished(slug: string): Promise<SiteBlueprint>;
   grow(slug: string, branch: string, by: GrownBy): Promise<GrowResult>;
   approve(slug: string, branchId: string): Promise<GrowResult>;
   setEnabled(slug: string, branchId: string, enabled: boolean): Promise<GrowResult>;
@@ -126,10 +131,6 @@ function findRoot(site: SiteBlueprint): SiteBranch {
   return site.tree!.find(({ parentId }) => !parentId)!;
 }
 
-function isGrowable({ state }: SiteBranch): boolean {
-  return state === 'unexplored' || state === 'failed';
-}
-
 function patchBranch(site: SiteBlueprint, branchId: string, patch: Partial<SiteBranch>): SiteBlueprint {
   return {
     ...site,
@@ -141,9 +142,14 @@ function isPatterned({ pattern }: SiteBranch): boolean {
   return pattern.includes('{slug') || pattern.includes('?');
 }
 
-function examplesOf({ samples }: SiteBranch): Set<string> {
-  const plain = samples.filter((url) => !isPaged(url));
-  const usable = plain.length > 0 ? plain : samples;
+function prefer(urls: string[], isPreferred: (url: string) => boolean): string[] {
+  const preferred = urls.filter(isPreferred);
+  return preferred.length > 0 ? preferred : urls;
+}
+
+function examplesOf({ samples }: SiteBranch, rules?: RobotsRule[]): Set<string> {
+  const allowed = prefer(samples, (url) => !isDisallowed(rules, url));
+  const usable = prefer(allowed, (url) => !isPaged(url));
   return new Set([usable[0], usable.at(-1)!]);
 }
 
@@ -295,6 +301,9 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
   const keyOf = (site: SiteBlueprint, branch: SiteBranch) => `${site.id}/${branch.id}`;
   const pause = () => new Promise((resolve) => setTimeout(resolve, pauseMs));
   const isWithinHour = (time: number) => now() - time < HOUR_MS;
+  const timestamp = () => new Date(now()).toISOString();
+  const hasFreshRules = ({ published }: SiteBlueprint) =>
+    published !== undefined && now() - Date.parse(published.robotsReadAt) < RULES_LAST_MS;
   const isRecent = ({ exploredAt }: SiteBranch) =>
     exploredAt !== undefined && isWithinHour(Date.parse(exploredAt));
 
@@ -338,6 +347,14 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     return saved;
   }
 
+  async function readOptionsFor(site: SiteBlueprint): Promise<ReadOptions> {
+    const settings = await store.getSettings();
+    return {
+      allowLocalhost: site.allowLocalhost ?? options.allowLocalhost ?? settings.allowLocalhost,
+      timeoutMs: settings.defaultTimeoutMs,
+    };
+  }
+
   async function discover(site: SiteBlueprint, url: string, by?: GrownBy): Promise<Omit<Page, 'sample'>> {
     const settings = await store.getSettings();
     const { sessionKey, storageState } = await resolveSessionContext(sessionVault, site);
@@ -348,8 +365,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       headers: attachCookieHeader({ ...site.headers }, cookie),
       storageState,
       useHeadless: site.useHeadless,
-      allowLocalhost: site.allowLocalhost ?? options.allowLocalhost ?? settings.allowLocalhost,
-      timeoutMs: settings.defaultTimeoutMs,
+      ...(await readOptionsFor(site)),
       maxRetries: settings.maxRetries,
       llmConfig: by === 'user' ? settings.llm : undefined,
       skipLinkedDetail: true,
@@ -368,7 +384,12 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       throw new GrowthError(409, 'The page needs sign-in');
     }
     const tree = createTree(found.url, links);
-    return change(site.id, `Mapped ${site.name}`, (latest) => (latest.tree ? null : { ...latest, tree }));
+    const findings = await readPublished(site.origin, await readOptionsFor(site));
+    return change(site.id, `Mapped ${site.name}`, (latest) => {
+      if (latest.tree) return null;
+      const mapped = { ...latest, tree };
+      return findings ? addPublished(mapped, findings, timestamp()) : mapped;
+    });
   }
 
   async function mapOnce(siteId: string, by: GrownBy): Promise<SiteBlueprint> {
@@ -395,6 +416,29 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     return site.tree ? site : enqueue(site.id, () => mapOnce(site.id, by));
   }
 
+  async function readAgain(slug: string): Promise<SiteBlueprint> {
+    const { id, tree } = await loadSite(slug);
+    if (!tree) return start(id);
+    return enqueue(id, async () => {
+      const site = await loadSite(id);
+      const findings = await readPublished(site.origin, await readOptionsFor(site));
+      if (!findings) throw new GrowthError(409, 'robots.txt could not be read, so nothing else was tried');
+      return change(id, `Read the published files of ${site.name}`, (latest) =>
+        addPublished(latest, findings, timestamp()),
+      );
+    });
+  }
+
+  async function refreshRules(site: SiteBlueprint): Promise<SiteBlueprint | undefined> {
+    const robots = await readRobots(site.origin, await readOptionsFor(site));
+    if (!robots) return undefined;
+    const { rules } = robots;
+    return change(site.id, `Read robots.txt of ${site.name}`, (latest) => ({
+      ...latest,
+      published: { ...latest.published, robotsReadAt: timestamp(), rules },
+    }));
+  }
+
   function needsExploring(site: SiteBlueprint, branch: SiteBranch, by: GrownBy): boolean {
     const tree = site.tree!;
     if (branch.state === 'skipped') {
@@ -403,6 +447,9 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     if (!isGrowable(branch) || (by === 'agent' && !branch.enabled)) return false;
     if (by === 'agent' && branch.state === 'failed' && isRecent(branch)) return false;
     refuseWhenOff(site, by);
+    if (by === 'agent' && hasFreshRules(site) && isBranchDisallowed(site, branch)) {
+      throw new GrowthError(409, `The site's robots.txt asks robots not to open "${branch.pattern}"`);
+    }
     const parent = tree.find(({ id }) => id === branch.parentId);
     if (parent?.state !== 'live' && parent?.state !== 'split') {
       throw new GrowthError(409, `Approve "${parent?.pattern}" before exploring "${branch.pattern}"`);
@@ -451,7 +498,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
 
   async function explore(site: SiteBlueprint, branch: SiteBranch, by: GrownBy): Promise<Outcome> {
     const visits: (Page | Closed)[] = [];
-    for (const sample of examplesOf(branch)) {
+    for (const sample of examplesOf(branch, site.published?.rules)) {
       if (visits.length > 0) await pause();
       visits.push(await visit(site, branch, sample, by));
     }
@@ -529,7 +576,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
           error: undefined,
           landedUrl: undefined,
           grownBy: by,
-          exploredAt: new Date(now()).toISOString(),
+          exploredAt: timestamp(),
         });
         if ('state' in outcome) return patchBranch(stamped, branch.id, outcome);
         const stored = storeExplored(stamped, current, outcome);
@@ -551,6 +598,11 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     const site = await loadSite(siteId);
     const branch = requireBranch(site, branchId);
     if (!needsExploring(site, branch, by)) return { site, branch };
+    if (by === 'agent' && !hasFreshRules(site)) {
+      return (await refreshRules(site))
+        ? exploreAndSave(siteId, branchId, by)
+        : saveOutcome(site, branch, by, { state: 'failed', error: 'robots.txt could not be read' });
+    }
     try {
       return await saveOutcome(site, branch, by, await explore(site, branch, by));
     } catch (err) {
@@ -593,6 +645,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
   return {
     start,
     grow,
+    readPublished: readAgain,
 
     approve: (slug, branchId) =>
       changeBranch(slug, branchId, 'Approved', (latest, branch) => {

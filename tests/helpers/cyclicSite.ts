@@ -3,7 +3,7 @@ import http from 'node:http';
 interface Reply {
   status?: number;
   location?: string;
-  html?: string;
+  html?: string | Buffer;
   type?: string;
 }
 
