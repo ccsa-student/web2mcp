@@ -325,7 +325,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   });
 
   for (const el of descendants) {
-    if (fields.length >= 8) break;
+    if (fields.length >= 7) break;
     if (!isLeafOrTextElement($, el)) continue;
 
     const tag = getElementTag(el);

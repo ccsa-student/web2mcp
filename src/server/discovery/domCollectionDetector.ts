@@ -398,15 +398,25 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     }
   }
 
+  const hasNonCardSiblings =
+    elements.length >= 4 &&
+    !best.includes(':has(') &&
+    $(best).length > elements.length &&
+    $(`${best}:has(a[href])`).length === elements.length;
+  const finalPrimary = hasNonCardSiblings ? `${best}:has(a[href])` : best;
+
   for (const cand of candidates) {
     if (cand !== best && !isBareGeneric(cand) && !fallbacks.includes(cand)) {
       fallbacks.push(cand);
     }
   }
+  if (hasNonCardSiblings && !fallbacks.includes(best)) {
+    fallbacks.unshift(best);
+  }
 
   return {
-    primary: best,
-    fallbacks: fallbacks.filter((f) => f !== best).slice(0, 4),
+    primary: finalPrimary,
+    fallbacks: fallbacks.filter((f) => f !== finalPrimary).slice(0, 4),
   };
 }
 

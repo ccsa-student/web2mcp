@@ -172,6 +172,23 @@ export function extractElementTokens($: CheerioAPI, el: Element): string[] {
     }
   }
 
+  const hasOwnSemanticClass = getElementClasses(el).some(
+    (c) => !isUtilityClass(c) && !isHashedClass(c),
+  );
+  if (!hasOwnSemanticClass && el.parent?.type === 'tag') {
+    const parentEl = el.parent as Element;
+    const parentTag = getElementTag(parentEl);
+    if (['div', 'span', 'p', 'dd', 'li'].includes(parentTag) && $(parentEl).children().length === 1) {
+      for (const cls of getElementClasses(parentEl)) {
+        if (isUtilityClass(cls)) continue;
+        const stripped = stripHashedSuffix(cls);
+        if (stripped) {
+          addTokens(stripped);
+        }
+      }
+    }
+  }
+
   const attrs = el.attribs ?? {};
   addTokens(attrs.id);
   addTokens(attrs.itemprop);

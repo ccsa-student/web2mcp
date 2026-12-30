@@ -780,4 +780,57 @@ describe('discovery quality regressions', () => {
     expect(rec.email).toBe('bob@example.edu');
     expect(String(rec.description || '').length).toBeGreaterThanOrEqual(40);
   });
+
+  it('refines group selector with :has(a[href]) to exclude linkless section heading siblings', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <div data-framer-name="Core">
+              <div data-framer-name="Title"><h2>Core</h2></div>
+              <div><img src="/a.jpg" /><a href="/people/alice"><h3>Alice One</h3></a></div>
+              <div><img src="/b.jpg" /><a href="/people/bob"><h3>Bob Roberts</h3></a></div>
+              <div><img src="/c.jpg" /><a href="/people/carol"><h3>Carol Lee</h3></a></div>
+              <div><img src="/d.jpg" /><a href="/people/dan"><h3>Dan Miller</h3></a></div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/team/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.containerSelector).toContain(':has(a[href])');
+    expect(listTool?.baselineSampleCount).toBe(4);
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(extraction.items.every((i) => typeof i.title === 'string' && String(i.title).length > 0)).toBe(true);
+  });
+
+  it('inherits single-child wrapper semantic class tokens so CMS staff names claim title before profile role', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            ${Array.from({ length: 4 }, (_, i) => `
+              <div class="views-row">
+                <div class="views-field views-field-title"><a href="/about/staff/person-${i + 1}">Person Name ${i + 1}</a></div>
+                <div class="views-field views-field-field-profile-title">Senior Systems Administrator</div>
+                <div class="views-field views-field-body"><p>Detailed biography paragraph describing engineering leadership and advocacy work.</p></div>
+              </div>
+            `).join('')}
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.org/about/staff';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(extraction.items[0].title).toBe('Person Name 1');
+    expect(listTool?.fields.some((f) => /^field_\d+$/.test(f.name))).toBe(false);
+  });
 });
