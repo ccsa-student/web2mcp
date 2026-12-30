@@ -1,8 +1,8 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { liveTools } from '../../shared/siteTree.js';
-import type { ExportedFile, PortableExportBundle, SiteBlueprint } from '../../shared/types.js';
-import { hideHeaders, withoutRequestHeaders } from '../store/headerPrivacy.js';
+import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
+import { HIDDEN, hideHeaders, withoutRequestHeaders } from '../store/headerPrivacy.js';
 
 export interface PortableExportOptions {
   includeDocker?: boolean;
@@ -94,6 +94,11 @@ function buildDockerfile(): string {
   ].join('\n');
 }
 
+function isIncomplete({ urlTemplate, requestBodyTemplate, params }: ToolSpec): boolean {
+  const defaults = params.map((param) => param.defaultValue);
+  return JSON.stringify([urlTemplate, requestBodyTemplate, defaults]).includes(HIDDEN);
+}
+
 function buildExportReadme(
   blueprint: SiteBlueprint,
   envVars: string[],
@@ -124,6 +129,19 @@ function buildExportReadme(
           ),
           '',
           'A header whose variable is not set is left out of the requests.',
+          '',
+        ].join('\n')
+      : '';
+
+  const incompleteTools = blueprint.tools.filter(isIncomplete);
+  const incompleteSection =
+    incompleteTools.length > 0
+      ? [
+          '## Tools to Complete',
+          '',
+          `The address, request body or a default value of these tools contained a saved header value, which was left out. They refuse to run until you replace \`${HIDDEN}\` in their entries in \`blueprint.json\`:`,
+          '',
+          ...incompleteTools.map(({ name }) => `- \`${name}\``),
           '',
         ].join('\n')
       : '';
@@ -190,6 +208,7 @@ function buildExportReadme(
     toolRows,
     '',
     redactedSection,
+    incompleteSection,
     '## Quickstart',
     '',
     '```bash',
@@ -502,7 +521,10 @@ function resolveScopedBlueprintHeaders(targetUrl) {
 
 function errorMessage(err) {
   return Object.values(resolveScopedBlueprintHeaders(blueprint.origin))
+    .flatMap((value) => [value, value.replace(/^\\S+\\s+/, ''), ...value.split(';').map((part) => part.slice(part.indexOf('=') + 1))])
+    .map((value) => value.trim().replace(/^"([^]*)"$/, '$1'))
     .filter((value) => value.length >= 5)
+    .sort((a, b) => b.length - a.length)
     .reduce((text, value) => text.replaceAll(value, '[hidden header]'), err instanceof Error ? err.message : String(err))
     .replace(/"[^]*" is an invalid header value/, '[hidden header] is an invalid header value');
 }
@@ -1557,9 +1579,27 @@ function computeDiffs(before, after) {
   return diffs;
 }
 
+function isIncomplete({ urlTemplate, requestBodyTemplate, params = [] }) {
+  const defaults = params.map((param) => param.defaultValue);
+  return JSON.stringify([urlTemplate, requestBodyTemplate, defaults]).includes('${HIDDEN}');
+}
+
+function parseJsonBody(body) {
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error('Upstream JSON API response could not be parsed as JSON');
+  }
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
+  if (isIncomplete(tool)) {
+    throw new Error(
+      'The address, request body or a default value of this tool contained a saved header value, which was left out of the export. Put it back in blueprint.json in place of ${HIDDEN}.',
+    );
+  }
   const targetUrl = buildToolRequestUrl(tool, params);
 
   if (tool.sourceMode === 'json_api') {
@@ -1582,7 +1622,7 @@ async function executeTool(toolIndex, params = {}) {
         durationMs: Date.now() - startedAt,
       };
     }
-    const payload = JSON.parse(fetched.body);
+    const payload = parseJsonBody(fetched.body);
     let extraction = extractJsonToolData(payload, tool, fetched.url, params);
     let validation = validateItems(tool, extraction.items, true);
     let healed = false;

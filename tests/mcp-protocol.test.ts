@@ -27,7 +27,7 @@ import {
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createSessionVault } from '../src/server/store/sessionVault.js';
 import { findBranch, TREE_LIMITS } from '../src/shared/siteTree.js';
-import type { ExecutionResult, PortableExportBundle, SiteBlueprint } from '../src/shared/types.js';
+import type { ExecutionResult, PortableExportBundle, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 function parseMcpTextResult(result: { content: Array<{ type: string; text?: string }>; isError?: boolean }) {
@@ -553,6 +553,17 @@ describe('Agent growth over MCP', () => {
       ['an object key', { 'X-Api-Key': 'FAKE-KEY-1' }, { 'FAKE-KEY-1': { quota: 1 } }, 'FAKE-KEY-1'],
       ['a number', { 'X-Api-Key': '918273645546' }, { key: 918273645546 }, '918273645546'],
       ['quotes in JSON text', { Cookie: 'p={"u":"FAKE-12"}; q=1' }, JSON.stringify({ c: '{"u":"FAKE-12"}' }), 'FAKE-12'],
+      ['a quoted cookie', { Cookie: 'csrf="FAKE-2222"' }, 'token FAKE-2222', 'FAKE-2222'],
+      [
+        'a shortened token that starts like another cookie',
+        { Cookie: `uid=10023456; token=10023456-${LONG}` },
+        `/a?t=10023456-${LONG.slice(0, 100)}...`,
+        'FAKE',
+      ],
+      ['a shortened token after its own start', { 'X-Api-Key': 'FAKE-1234-MORE-AND-LONGER' }, 'FAKE-123 FAKE-1234-MORE...', 'MORE'],
+      ['lower-case percent codes', { 'X-Api-Key': 'FAKE+abc/1234' }, 'k=FAKE%2babc%2f1234', '1234'],
+      ['a plus for a space', { 'X-Api-Key': 'FAKE a/1234' }, 'k=FAKE+a%2F1234', '1234'],
+      ['escaped slashes', { 'X-Api-Key': 'FAKE/abc/1234' }, 'FAKE\\/abc\\/1234', '1234'],
       ['a collapsed line break', { Cookie: 'sid=FAKE-1\nFAKE-2' }, 'sid=FAKE-1 FAKE-2', 'FAKE'],
     ];
 
@@ -593,6 +604,7 @@ describe('Agent growth over MCP', () => {
         {
           from: 'Ships from the United Kingdom',
           published: '2022-11-28',
+          opened: '2026-12-30T10:00:00Z',
           error: 'Not sold in the United Kingdom',
           url: 'https://s.test/home-garden/item/1?currency=EUR&since=2026-01-02&shop=garden_tools',
         },
@@ -602,7 +614,7 @@ describe('Agent growth over MCP', () => {
           'X-Country': 'United Kingdom',
           'X-Api-Version': '2022-11-28',
           'X-Store': 'home-garden',
-          Cookie: 'currency=EUR; since=2026-01-02; shop=garden_tools; from=https%3A%2F%2Fs.test%2Fhome-garden',
+          Cookie: 'currency=EUR; since=2026-01-02; seen=2026-12-30T10:00:00Z; shop=garden_tools; from=https%3A%2F%2Fs.test%2Fhome-garden',
         },
         description: 'Ships from the United Kingdom',
       }));
@@ -781,11 +793,52 @@ describe('Agent growth over MCP', () => {
       }
     });
 
-    async function exportServer(headers: Record<string, string>) {
+    it('appear in no OpenAPI document, which keeps its names and addresses', async () => {
+      const { baseUrl } = await connectOverHttp();
+      const read = async () => {
+        const document = await (await fetch(`${baseUrl}/api/sites/${SLUG}/openapi.json`)).json();
+        return { ...document, info: { ...document.info, version: '1' } };
+      };
+      const param = { name: 'words', queryParamName: 'search_words', type: 'string' as const, required: false };
+      const write = (text: string, saved: Record<string, string>) =>
+        edit(({ tools: [first, ...rest] }) => ({
+          headers: saved,
+          name: `Shop ${text}`,
+          description: text,
+          tools: [
+            {
+              ...first,
+              description: text,
+              params: [{ ...param, description: text, defaultValue: text }],
+              fields: first.fields.map((field) => ({ ...field, description: text })),
+              requestBodyTemplate: { [text]: text },
+            },
+            ...rest,
+          ],
+        }));
+      await write('[hidden header]', {});
+      const expected = await read();
+      await write('FAKE-CUSTOM-7f3a', {
+        ...headers,
+        'X-Tool-Key': home.tools[0].name,
+        'X-Param-Key': 'search_words',
+        'X-Host-Key': '127.0.0.1',
+      });
+      expect(await read()).toEqual(expected);
+      expect(JSON.stringify(expected)).toContain('[hidden header]');
+    });
+
+    async function exportServer(
+      headers: Record<string, string>,
+      addTools: (first: ToolSpec, origin: string) => ToolSpec[] = () => [],
+    ) {
       const received: http.IncomingHttpHeaders[] = [];
       const shop = http.createServer((req, res) => {
         received.push(req.headers);
-        res.end(req.headers['x-shop']);
+        const [, folder, name] = req.url!.split('/');
+        const value = String(req.headers[name] ?? req.headers['x-shop']);
+        if (folder === 'moved') res.writeHead(302, { location: `${value.split(/[ =]/).at(-1)}:x` });
+        res.end(value);
       });
       await new Promise<void>((resolve) => shop.listen(0, '127.0.0.1', resolve));
       closers.push(() => new Promise((resolve) => shop.close(resolve)));
@@ -793,7 +846,7 @@ describe('Agent growth over MCP', () => {
       const site = JSON.parse(JSON.stringify(home).replaceAll(web.baseUrl, origin)) as SiteBlueprint;
       const outDir = await fsp.mkdtemp(path.resolve('dist', 'export-test-'));
       closers.push(() => fsp.rm(outDir, { recursive: true, force: true }));
-      const tools = [...site.tools, { ...site.tools[0], name: 'read_json', sourceMode: 'json_api' as const }];
+      const tools = [...site.tools, ...addTools(site.tools[0], origin)];
       await writePortableExportToDir({ ...site, tools, headers }, outDir);
 
       const stderr: string[] = [];
@@ -828,10 +881,67 @@ describe('Agent growth over MCP', () => {
       expect(broken.answer.error).toContain('[hidden header] is an invalid header value');
       expect(broken.text).not.toContain('7f3a');
       expect(received).toHaveLength(1);
-
-      const quoted = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM }, 'read_json');
-      expect(quoted.answer.error).toContain('"[hidden header]" is not valid JSON');
     });
+
+    it('are not quoted by an exported server that gets them back from the site', async () => {
+      const saved = {
+        Authorization: 'Bearer fake-tok-123456',
+        Cookie: 'theme=dark; sid=fake-sid-4411',
+        'X-Api-Key': 'fake-1234',
+        'X-Token': 'fake-1234-moresecret',
+      };
+      const names = Object.keys(saved).map((name) => name.toLowerCase());
+      const { run } = await exportServer(saved, (first, origin) =>
+        names.flatMap((name) => [
+          { ...first, name: `json_${name}`, sourceMode: 'json_api', urlTemplate: `${origin}/echo/${name}` },
+          { ...first, name: `moved_${name}`, urlTemplate: `${origin}/moved/${name}` },
+        ]),
+      );
+      const env = Object.fromEntries(
+        Object.entries(saved).map(([name, value]) => [
+          `WEB2MCP_HEADER_${name.toUpperCase().replaceAll('-', '_')}`,
+          value,
+        ]),
+      );
+      for (const name of names) {
+        const { answer } = await run(env, `json_${name}`);
+        expect(answer).toMatchObject({ ok: false, error: 'Upstream JSON API response could not be parsed as JSON' });
+        expect((await run(env, `moved_${name}`)).answer.error).toBe('Unsupported protocol "[hidden header]:"');
+      }
+    }, 30_000);
+
+    it('make an exported server refuse tools whose request contained one', async () => {
+      const store = 'NewYork-5th';
+      const { outDir, received, run } = await exportServer({ Cookie: `store=${store}` }, (first, origin) => {
+        const post = { ...first, method: 'POST' as const, sourceMode: 'json_api' as const, urlTemplate: `${origin}/api` };
+        const param = { name: 'shop', type: 'string' as const, description: 'Shop', required: false, in: 'query' as const };
+        return [
+          { ...first, name: 'by_address', urlTemplate: `${origin}/stores/${store}` },
+          { ...post, name: 'by_json_address', urlTemplate: `${origin}/api/${store}` },
+          { ...post, name: 'by_body', requestBodyTemplate: { filter: { store } } },
+          { ...post, name: 'by_body_key', requestBodyTemplate: { [store]: true } },
+          { ...first, name: 'by_default', params: [{ ...param, defaultValue: store }] },
+        ];
+      });
+      const refused = ['by_address', 'by_json_address', 'by_body', 'by_body_key', 'by_default'];
+      const readme = await fsp.readFile(path.join(outDir, 'README.md'), 'utf8');
+      const section = readme.split('## Tools to Complete')[1].split('## ')[0];
+      expect([...section.matchAll(/^- `(.+)`$/gm)].map(([, name]) => name)).toEqual(refused);
+      for (const name of refused) {
+        const { isError, answer } = await run({}, name);
+        expect(isError).toBe(true);
+        expect(answer.error).toContain('saved header value');
+        expect(answer.error).toContain('blueprint.json');
+      }
+      expect(received).toHaveLength(0);
+
+      const blueprintFile = path.join(outDir, 'blueprint.json');
+      const exported = await fsp.readFile(blueprintFile, 'utf8');
+      expect(exported).not.toContain(store);
+      await fsp.writeFile(blueprintFile, exported.replaceAll('[hidden header]', store));
+      await run({}, 'by_address');
+      expect(received).toHaveLength(1);
+    }, 30_000);
 
     it('are read from the .env file beside an exported server', async () => {
       const saved = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Token': 'FAKE-TOKEN-7f3a' };

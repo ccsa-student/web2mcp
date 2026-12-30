@@ -47,7 +47,7 @@ import {
 import type { SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
-import { hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
+import { hideHeaders, hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
 import { sendDriftWebhook } from '../watchdog/webhookNotifier.js';
@@ -953,7 +953,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const baseUrl = resolveBaseUrl(req, deps.baseUrl);
-    res.json(generateOpenApiSpec(site, baseUrl));
+    res.json(generateOpenApiSpec(hideHeaders(site, site), baseUrl));
   }));
 
   router.get('/sites/:slug/mcp-config', asyncHandler(async (req: Request, res: Response) => {
