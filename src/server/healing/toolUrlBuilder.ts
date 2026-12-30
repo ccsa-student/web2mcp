@@ -145,6 +145,7 @@ export function buildToolRequestUrl(
   for (const param of tool.params) {
     if (param.in === 'path') {
       const val = params[param.name] ?? param.defaultValue;
+      if (val === '') throw new UnsafeUrlError(`"${param.name}" must not be empty`);
       if (val !== undefined && val !== null) {
         template = template.replace(
           new RegExp(`\\{${param.name}\\}`, 'g'),

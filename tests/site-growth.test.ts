@@ -961,7 +961,7 @@ describe('site growth', () => {
       const { version } = (await edit(() => ({ healPolicy })))!;
       expect((await call({ slug: 'nope' })).ok).toBe(false);
       expect((await call({ slug: 'd' })).ok).toBe(false);
-      expect((await call({ slug: '' })).ok).toBe(false);
+      await expect(call({ slug: '' })).rejects.toThrow('"slug" must not be empty');
       await call({ query: 'matches nothing' });
       const redesigned = await call({ slug: 'c' });
       expect(redesigned.ok).toBe(healPolicy === undefined);

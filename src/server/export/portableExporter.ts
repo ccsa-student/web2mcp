@@ -703,6 +703,7 @@ function buildToolRequestUrl(tool, params = {}) {
   for (const param of tool.params || []) {
     if (param.in === 'path') {
       const val = params[param.name] ?? param.defaultValue;
+      if (val === '') throw new Error(\`"\${param.name}" must not be empty\`);
       if (val !== undefined && val !== null) {
         template = template.replace(
           new RegExp(\`\\\\{\${param.name}\\\\}\`, 'g'),
@@ -772,11 +773,11 @@ function buildToolRequestBody(tool, params = {}) {
 
 function applyClientFilters(items, tool, params = {}) {
   let filtered = items;
-  const localValue = (name) =>
-    tool.kind !== 'search' && (tool.params || []).some((param) => param.name === name && param.in === 'query')
-      ? undefined
-      : params[name];
-  const rawQuery = localValue('query') ?? localValue('q') ?? localValue('search');
+  const isSent = (name) =>
+    (tool.params || []).some((param) => param.name === name && (param.in === 'query' || param.in === 'path'));
+  const [rawQuery] = ['query', 'q', 'search']
+    .filter((name) => tool.kind === 'search' || !isSent(name))
+    .flatMap((name) => params[name] ?? []);
   if (typeof rawQuery === 'string' && rawQuery.trim().length > 0) {
     const q = rawQuery.trim().toLowerCase();
     const queryParam = (tool.params || []).find((p) => p.name === 'query' || p.name === 'q');
@@ -799,8 +800,8 @@ function applyClientFilters(items, tool, params = {}) {
       return fieldVal !== undefined && fieldVal !== null && String(fieldVal).toLowerCase().includes(needle);
     });
   }
-  const rawOffset = localValue('offset');
-  const rawLimit = localValue('limit');
+  const rawOffset = isSent('offset') ? undefined : params.offset;
+  const rawLimit = params.limit;
   const offset = typeof rawOffset === 'number' && rawOffset > 0 ? Math.floor(rawOffset) : 0;
   const limit = typeof rawLimit === 'number' && rawLimit > 0 ? Math.floor(rawLimit) : undefined;
   if (offset > 0 || limit !== undefined) {
@@ -1601,6 +1602,14 @@ function parseJsonBody(body) {
   }
 }
 
+function keepRepair(toolIndex, repaired, params) {
+  const isOtherPage = (repaired.params || []).some(
+    ({ name, in: place, defaultValue }) =>
+      (place === 'path' || place === 'url') && String(params[name] ?? defaultValue) !== String(defaultValue),
+  );
+  if (!isOtherPage) blueprint.tools[toolIndex] = repaired;
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
@@ -1641,7 +1650,7 @@ async function executeTool(toolIndex, params = {}) {
       const recovered = tryTier2JsonHeal(payload, tool, fetched.url);
       if (recovered.healed && recovered.updatedTool) {
         diffs = computeDiffs(tool, recovered.updatedTool);
-        blueprint.tools[toolIndex] = recovered.updatedTool;
+        keepRepair(toolIndex, recovered.updatedTool, params);
         extraction = extractJsonToolData(payload, recovered.updatedTool, fetched.url, params);
         validation = validateItems(recovered.updatedTool, extraction.items, true);
         healed = true;
@@ -1686,7 +1695,7 @@ async function executeTool(toolIndex, params = {}) {
     const tier1 = tryTier1HtmlHeal($, tool, fetched.url);
     if (tier1.healed && tier1.updatedTool) {
       diffs = computeDiffs(tool, tier1.updatedTool);
-      blueprint.tools[toolIndex] = tier1.updatedTool;
+      keepRepair(toolIndex, tier1.updatedTool, params);
       extraction = extractHtmlToolData($, tier1.updatedTool, fetched.url, params);
       validation = validateItems(tier1.updatedTool, extraction.items, false);
       healed = true;
@@ -1695,7 +1704,7 @@ async function executeTool(toolIndex, params = {}) {
       const tier2 = tryTier2HtmlHeal($, fetched.body, tool, fetched.url);
       if (tier2.healed && tier2.updatedTool) {
         diffs = computeDiffs(tool, tier2.updatedTool);
-        blueprint.tools[toolIndex] = tier2.updatedTool;
+        keepRepair(toolIndex, tier2.updatedTool, params);
         extraction = extractHtmlToolData($, tier2.updatedTool, fetched.url, params);
         validation = validateItems(tier2.updatedTool, extraction.items, false);
         healed = true;

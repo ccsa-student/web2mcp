@@ -6,10 +6,12 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
 import { promoteCapturedApiToTool } from '../src/server/discovery/apiPromoter.js';
+import { isWriteLike } from '../src/server/discovery/apiPatterns.js';
 import { parseApiSpec } from '../src/server/discovery/apiSpec.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { addPublished, readPublished } from '../src/server/discovery/publishedSources.js';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
+import { applyClientFilters } from '../src/server/healing/contractValidator.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { mergeCapturedApis } from '../src/server/healing/paginationRunner.js';
 import { buildToolRequestUrl } from '../src/server/healing/toolUrlBuilder.js';
@@ -124,6 +126,45 @@ describe('reading an API spec', () => {
       '/photo': { get: { responses: { 200: { content: { 'image/png': {} } } } } },
     });
     expect(parse(doc)).toMatchObject({ apis: [{ url: `${ORIGIN}/pets` }], unused: 6 });
+  });
+
+  it('tells reading from changing', () => {
+    const changing = [
+      '/api/cart/add',
+      '/api/deleteItem/3',
+      '/api/item?action=delete',
+      '/api/deletePet',
+      '/api/removeUser',
+      '/api/resetPassword',
+      '/api/purge',
+      '/api/refund',
+      '/api/DELETE_all',
+      '/api/items/{id}/archive',
+      '/api/run?cmd=clear-cache',
+    ];
+    const reading = ['/api/addresses', '/api/settings', '/api/posts', '/api/{update_id}', '/api/list?start=0&action=list'];
+    expect(changing.filter((path) => !isWriteLike(ORIGIN + path))).toEqual([]);
+    expect(reading.filter((path) => isWriteLike(ORIGIN + path))).toEqual([]);
+  });
+
+  it('suggests only operations that read', () => {
+    const using = (...parameters: object[]) => ({ get: { ...json(), parameters } });
+    const action = (name: string, schema: object, rest: object = {}) => ({ name, in: 'query', schema, ...rest });
+    const { apis, unused } = parse(
+      spec({
+        '/deletePet': { get: json() },
+        '/a': { get: { ...json(), operationId: 'deleteEverything' } },
+        '/b': { get: { ...json(), operationId: 'UsersController_remove' } },
+        '/c': { get: { ...json(), operationId: 'users.reset' } },
+        '/d': using(action('action', { type: 'string', enum: ['list', 'delete'] })),
+        '/e': using(action('op', { type: 'array', items: { enum: ['purge'] } })),
+        '/f': using(action('action', { type: 'string' }, { required: true, example: 'delete' })),
+        '/g/{task}': using({ name: 'task', in: 'path', required: true, schema: { type: 'string' }, example: 'wipe' }),
+        '/fine': { get: { ...using(action('action', { enum: ['list', 'stats'] })).get, operationId: 'pets_list' } },
+      }),
+    );
+    expect(apis.map(({ url }) => url)).toEqual([`${ORIGIN}/fine`]);
+    expect(unused).toBe(8);
   });
 
   it('accepts answers of any type and of no stated type', () => {
@@ -540,6 +581,26 @@ describe('published APIs of a site', () => {
     });
   });
 
+  it('refuses a suggestion that may change data', async () => {
+    const entry = (name: string, source?: 'published') => ({
+      url: `${web.baseUrl}/api/${name}`,
+      method: 'GET',
+      statusCode: 0,
+      contentType: 'application/json',
+      params: [{ name: 'action', type: 'string' as const, description: '', required: true, in: 'query' as const }],
+      ...(source ? { source } : {}),
+    });
+    const capturedApis = [entry('deletePet', 'published'), entry('pets', 'published'), entry('removePet')];
+    await store.mutateSite('pets', (site) => ({ ...site, capturedApis }), {});
+    web.overrides.set('/api/removePet', reply(PETS));
+    web.requests.clear();
+    const refused = { status: 422, body: { error: 'This address looks like it changes data, so it was not called' } };
+    expect(await add(`${web.baseUrl}/api/deletePet`, { action: 'list' })).toMatchObject(refused);
+    expect(await add(listUrl(), { action: 'delete' })).toMatchObject(refused);
+    expect(web.total()).toBe(0);
+    expect((await add(`${web.baseUrl}/api/removePet`, { action: 'list' })).status).toBe(201);
+  });
+
   it('does not damage a tool called with an unknown ID', async () => {
     await publish(1);
     await add(itemUrl());
@@ -573,29 +634,59 @@ describe('published APIs of a site', () => {
     expect((await run('fetch_pets_api', { offset: 1, limit: 1 })).body.data).toMatchObject([PETS[1]]);
   });
 
+  it('filters by hand only what the address does not carry', () => {
+    const using = (name: string, place: string, kind = 'collection') =>
+      ({ kind, params: [{ name, in: place }] }) as ToolSpec;
+    const filters = [applyClientFilters, exported('applyClientFilters')] as Array<typeof applyClientFilters>;
+    for (const filter of filters) {
+      for (const place of ['query', 'path']) {
+        expect(filter(PETS, using('offset', place), { offset: 1 })).toEqual(PETS);
+        expect(filter(PETS, using('offset', place, 'search'), { offset: 1 })).toEqual(PETS);
+        expect(filter(PETS, using('search', place), { search: 'nothing' })).toEqual(PETS);
+        expect(filter(PETS, using('limit', place), { limit: 1 })).toEqual(PETS.slice(0, 1));
+        expect(filter(PETS, using('limit', place), { limit: 1, offset: 1 })).toEqual(PETS.slice(1, 2));
+      }
+    }
+  });
+
   it('keeps a call inside its pattern', async () => {
     await publish(1);
     await add(itemUrl());
     web.requests.clear();
-    for (const pet_id of ['.', '..']) {
+    for (const pet_id of ['.', '..', '']) {
       expect(await run('get_pets_api', { pet_id })).toMatchObject({ status: 403, body: { ok: false } });
     }
     expect(web.total()).toBe(0);
     const pair = { urlTemplate: `${ORIGIN}/a/{x}{y}`, params: ['x', 'y'].map((name) => ({ name, in: 'path' })) };
     expect(() => buildToolRequestUrl(pair as ToolSpec, { x: '.', y: '.' })).toThrow('inside');
+    expect(() => buildToolRequestUrl(pair as ToolSpec, { x: '', y: 'b' })).toThrow('"x" must not be empty');
     expect(buildToolRequestUrl(pair as ToolSpec, { x: '../', y: 'b' })).toBe(`${ORIGIN}/a/..%2Fb`);
   });
 
-  it('follows the same rules in the exported server', () => {
+  const exported = (name: string, scope: Record<string, unknown> = {}) => {
     const { content } = buildPortableExportBundle(home).files.find((file) => file.path === 'server.mjs')!;
-    const take = (name: string) => {
-      const start = content.indexOf(`function ${name}(`);
-      return new Function(`${content.slice(start, content.indexOf('\n}\n', start) + 2)} return ${name};`)();
-    };
+    const start = content.indexOf(`function ${name}(`);
+    const source = content.slice(start, content.indexOf('\n}\n', start) + 2);
+    return new Function(...Object.keys(scope), `${source} return ${name};`)(...Object.values(scope));
+  };
+
+  it('keeps exported repairs only from the page the tool was made for', () => {
+    const tool = { params: [{ name: 'slug', in: 'path', defaultValue: 'a' }, { name: 'limit', in: 'filter' }] };
+    const blueprint = { tools: ['old'] as unknown[] };
+    const keepRepair = exported('keepRepair', { blueprint });
+    keepRepair(0, tool, { slug: 'b' });
+    expect(blueprint.tools).toEqual(['old']);
+    keepRepair(0, tool, { slug: 'a', limit: 2 });
+    expect(blueprint.tools).toEqual([tool]);
+  });
+
+  it('follows the same rules in the exported server', () => {
+    const take = exported;
     const params = [{ name: 'pet_id', in: 'path' }, { name: 'offset', in: 'query' }];
     const tool = { kind: 'collection', urlTemplate: `${ORIGIN}/pets/{pet_id}`, params };
     expect(take('buildToolRequestUrl')(tool, { pet_id: 2, offset: 1 })).toBe(`${ORIGIN}/pets/2?offset=1`);
     expect(() => take('buildToolRequestUrl')(tool, { pet_id: '..' })).toThrow('inside');
+    expect(() => take('buildToolRequestUrl')(tool, { pet_id: '' })).toThrow('must not be empty');
     expect(take('applyClientFilters')(PETS, tool, { offset: 1 })).toEqual(PETS);
     expect(take('applyClientFilters')(PETS, { ...tool, params: [] }, { offset: 1 })).toEqual(PETS.slice(1));
   });

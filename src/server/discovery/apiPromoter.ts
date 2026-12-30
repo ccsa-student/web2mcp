@@ -10,6 +10,7 @@ import type {
 } from '../../shared/types.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
 import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
+import { isWriteLike } from './apiPatterns.js';
 import {
   assertSafeResolvedUrl,
   fetchPage,
@@ -1114,6 +1115,9 @@ export async function promoteCapturedApiToTool(
     throw new ApiPromotionError(`Give an example value for: ${names}`, 0, api);
   }
   const url = api.params ? buildToolRequestUrl({ urlTemplate: api.url, params: api.params }) : api.url;
+  if (api.source && isWriteLike(url)) {
+    throw new ApiPromotionError('This address looks like it changes data, so it was not called', 0, api);
+  }
   const probe = await probeCapturedApiDirectHttp({ ...api, url }, opts);
 
   const observedQueryParams = new Set<string>(api.queryParams ?? []);

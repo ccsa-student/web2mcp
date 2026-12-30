@@ -37,6 +37,7 @@ interface PlaywrightLocator {
   isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
+  evaluate<T>(read: (element: Element) => T): Promise<T>;
 }
 
 interface PlaywrightFrameLocator {
@@ -1266,6 +1267,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       const reply = (body: unknown) => ({ type: 'application/json', html: JSON.stringify(body) });
       const answer = { responses: { 200: { content: { 'application/json': { schema: { type: 'array' } } } } } };
       const petId = { name: 'petId', in: 'path', required: true, schema: { type: 'integer' } };
+      const sort = { name: 'sort', in: 'query', description: 'How to order the toys', schema: { type: 'string' } };
       const pages = [1, 2, 3, 4, 5, 6].map((at) => `<loc>${web.baseUrl}/product/x${at}</loc>`);
       web.overrides.set('/robots.txt', { html: 'User-agent: *\nDisallow: /cat/\nDisallow: /api/toys', type: 'text/plain' });
       web.overrides.set('/sitemap.xml', { html: pages.join(''), type: 'text/xml' });
@@ -1276,7 +1278,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         reply({
           openapi: '3.0.0',
           paths: {
-            [longPath]: { get: { summary: 'All toys', ...answer }, post: answer },
+            [longPath]: { get: { summary: 'All toys', parameters: [sort], ...answer }, post: answer },
             '/api/pets/{petId}': { get: { summary: 'One pet', parameters: [petId], responses: { 200: {} } } },
           },
         }),
@@ -1296,7 +1298,11 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await checkFiles();
       await visible(row('/product/{slug}'));
       await visible(page.getByText('Suggested APIs (2)'));
-      await visible(page.getByText(/^1 more is not used/));
+      await visible(page.getByText('1 more is not used: it changes data or needs something we cannot send'));
+      const toys = suggestion('/api/toys');
+      expect(await toys.getByText('How to order the toys').isVisible()).toBe(false);
+      await toys.getByText('Parameters (1)').click();
+      await visible(toys.getByText('How to order the toys'));
       await visible(suggestion('/api/toys').getByText('The site asks robots not to use this address'));
 
       const pet = suggestion('/api/pets/{pet_id}');
@@ -1305,6 +1311,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await pet.locator('input').fill('2');
       await pet.getByRole('button', { name: 'Add as tool' }).click();
       await visible(pet.getByText('get_pets_api', { exact: true }));
+      expect(await pet.evaluate((element) => element === document.activeElement)).toBe(true);
       await pet.getByRole('button', { name: 'Open' }).click();
       await visible(page.getByRole('heading', { name: 'get_pets_api', exact: true }));
       await visible(page.getByText('Tom the cat', { exact: true }).first());
@@ -1313,6 +1320,21 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.locator('header nav').getByRole('button', { name: /^Blueprint/ }).click();
       await visible(page.getByText('get_pets_api', { exact: true }).first());
       expect(await page.getByText('Captured XHR / JSON APIs').count()).toBe(0);
+    }, 60000);
+
+    it('moves the focus to the first of the other suggestions', async () => {
+      publishFiles();
+      const answer = { responses: { 200: {} } };
+      const paths = Array.from({ length: 12 }, (_, at) => [`/api/list${at}`, { get: answer }]);
+      web.overrides.set('/openapi.json', {
+        type: 'application/json',
+        html: JSON.stringify({ openapi: '3.0.0', paths: Object.fromEntries(paths) }),
+      });
+      await addSite('map-many-apis');
+      await openMap('map-many-apis');
+      await checkFiles();
+      await page.getByRole('button', { name: 'Show all' }).click();
+      expect(await suggestion('/api/list10').evaluate((element) => element === document.activeElement)).toBe(true);
     }, 60000);
 
     it('explains a failed test', async () => {

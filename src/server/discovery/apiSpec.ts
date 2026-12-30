@@ -1,6 +1,7 @@
 import { unescape } from 'node:querystring';
 import type { CapturedApiEndpoint, ToolParam } from '../../shared/types.js';
-import { isActionLink } from '../growth/linkPatterns.js';
+import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
+import { isWriteChoice, isWriteLike, isWriteWord } from './apiPatterns.js';
 import { PREFERRED_COLLECTION_KEYS, toSnakeCaseIdentifier } from './apiPromoter.js';
 import { assertSafeUrl } from './fetcher.js';
 
@@ -129,6 +130,8 @@ function readParams(
       typeOf(schema) !== 'object' &&
       !param.content &&
       name.length <= LIMITS.paramName;
+    const choices = [schema.enum, resolve(schema.items)?.enum].flat();
+    if (choices.some((choice) => isPlain(choice) && isWriteChoice(name, choice))) return undefined;
     if (!isUsable && required) return undefined;
     if (!isUsable) continue;
 
@@ -242,9 +245,13 @@ function readOperation(
   if (!read) return undefined;
 
   const filled = base + path.replace(PLACEHOLDER, '1');
-  if (/[{}#]/.test(filled) || !URL.canParse(filled) || isActionLink(filled)) return undefined;
+  if (/[{}#]/.test(filled) || !URL.canParse(filled)) return undefined;
 
   const { params, pattern } = read;
+  const names = plainText(operation.operationId, LIMITS.text).split(/Controller_|[./]/);
+  if (names.some(isWriteWord) || isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }))) {
+    return undefined;
+  }
   const queryParams = params.flatMap(({ queryParamName }) => queryParamName ?? []);
   const itemsJsonPath = itemsPathOf(answer.schema, path, resolve);
   const description = textOf(operation.summary) || textOf(operation.description);

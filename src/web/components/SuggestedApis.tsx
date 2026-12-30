@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { findApiTool, suggestedApis } from '../../shared/capturedApis';
 import { isDisallowed } from '../../shared/robots';
 import type { ApiSource, CapturedApiEndpoint, SiteBlueprint, ToolParam } from '../../shared/types';
@@ -61,7 +61,10 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   onToast,
   onOpenTool,
 }) => {
-  const required = (api.params ?? []).filter((param) => param.required);
+  const { params = [] } = api;
+  const required = params.filter((param) => param.required);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const addedHere = useRef(false);
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(required.map(({ name, defaultValue = '' }) => [name, String(defaultValue)])),
   );
@@ -70,6 +73,10 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   const { origin, host } = new URL(api.url);
   const isOwnHost = origin === site.origin;
   const tool = findApiTool(site, api);
+
+  useEffect(() => {
+    if (tool && addedHere.current) rowRef.current?.focus();
+  }, [tool]);
 
   const add = async () => {
     if (busy) return;
@@ -81,6 +88,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
         method: api.method,
         params: Object.fromEntries(required.map(({ name, type }) => [name, typedValue(type, values[name])])),
       });
+      addedHere.current = true;
       onSiteUpdated(updated);
       onToast('success', `Added ${findApiTool(updated, api)?.name ?? 'the tool'}`, api.url);
     } catch (err) {
@@ -91,7 +99,12 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   };
 
   return (
-    <li data-api={`${api.method} ${api.url}`} className="min-w-0 space-y-2 py-3">
+    <li
+      ref={rowRef}
+      tabIndex={-1}
+      data-api={`${api.method} ${api.url}`}
+      className="min-w-0 space-y-2 rounded py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60"
+    >
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-[#707781] [overflow-wrap:anywhere]">
           <p className="font-mono text-[12.5px] text-[#1C1D1F]">
@@ -108,6 +121,21 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
             <p className="text-[#92400E]">The site asks robots not to use this address</p>
           )}
           {tool && <p className="font-mono text-[#15803D]">{tool.name}</p>}
+          {params.length > 0 && (
+            <details>
+              <summary className="cursor-pointer rounded text-[#505967] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60">
+                Parameters ({params.length})
+              </summary>
+              <dl className="mt-1 space-y-1">
+                {params.map((param) => (
+                  <div key={param.name}>
+                    <dt className="inline font-mono text-[#1C1D1F]">{param.name}</dt>{' '}
+                    <dd className="inline">{param.description}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
         </div>
         <form
           onSubmit={(event) => {
@@ -143,6 +171,12 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
   const [showAll, setShowAll] = useState(false);
   const apis = suggestedApis(site);
   const unused = site.published?.unusedApis ?? 0;
+  const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    if (showAll) (listRef.current?.children[FIRST] as HTMLElement | undefined)?.focus();
+  }, [showAll]);
+
   if (apis.length === 0) return null;
 
   return (
@@ -151,11 +185,13 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
         <h2 className="text-sm font-medium text-[#1C1D1F]">Suggested APIs ({apis.length})</h2>
         {unused > 0 && (
           <p className="text-[11px] leading-relaxed text-[#707781]">
-            {unused} more {unused === 1 ? 'is' : 'are'} not used: they change data or need something we cannot send
+            {unused === 1
+              ? '1 more is not used: it changes data or needs something we cannot send'
+              : `${unused} more are not used: they change data or need something we cannot send`}
           </p>
         )}
       </div>
-      <ul className="divide-y divide-[#E4E7EC]">
+      <ul ref={listRef} className="divide-y divide-[#E4E7EC]">
         {(showAll ? apis : apis.slice(0, FIRST)).map((api) => (
           <ApiRow
             key={`${site.id} ${api.method} ${api.url} ${api.graphqlOperationName ?? ''}`}

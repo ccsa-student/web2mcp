@@ -468,12 +468,12 @@ export function applyClientFilters(
   params: Record<string, unknown> = {},
 ): Record<string, unknown>[] {
   let filtered = items;
-  const localValue = (name: string) =>
-    tool.kind !== 'search' && tool.params.some((param) => param.name === name && param.in === 'query')
-      ? undefined
-      : params[name];
+  const isSent = (name: string) =>
+    tool.params.some((param) => param.name === name && (param.in === 'query' || param.in === 'path'));
 
-  const rawQuery = localValue('query') ?? localValue('q') ?? localValue('search');
+  const [rawQuery] = ['query', 'q', 'search']
+    .filter((name) => tool.kind === 'search' || !isSent(name))
+    .flatMap((name) => params[name] ?? []);
   if (typeof rawQuery === 'string' && rawQuery.trim().length > 0) {
     const q = rawQuery.trim().toLowerCase();
     const queryParam = tool.params.find((p) => p.name === 'query' || p.name === 'q');
@@ -499,8 +499,8 @@ export function applyClientFilters(
     });
   }
 
-  const rawOffset = localValue('offset');
-  const rawLimit = localValue('limit');
+  const rawOffset = isSent('offset') ? undefined : params.offset;
+  const rawLimit = params.limit;
   const offset = typeof rawOffset === 'number' && rawOffset > 0 ? Math.floor(rawOffset) : 0;
   const limit = typeof rawLimit === 'number' && rawLimit > 0 ? Math.floor(rawLimit) : undefined;
 
