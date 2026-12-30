@@ -1,11 +1,11 @@
 import { constants, gunzipSync } from 'node:zlib';
-import { findApiTool } from '../../shared/capturedApis.js';
+import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
 import { isDisallowed } from '../../shared/robots.js';
 import type { CapturedApiEndpoint, RobotsRule, SiteBlueprint } from '../../shared/types.js';
 import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
 import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
-import { parseApiSpec } from './apiSpec.js';
+import { parseApiSpec, type ApiFindings } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
 
 const MB = 1024 * 1024;
@@ -26,7 +26,6 @@ const LIMITS = {
   pagesPerSitemap: 1_000,
   addressLength: 2_000,
   specBytes: 5 * MB,
-  apisPerSource: 40,
 };
 const SPEC_PATHS = [
   '/openapi.json',
@@ -53,7 +52,7 @@ export interface PublishedFindings {
   rules?: RobotsRule[];
   rulesCut?: boolean;
   pages: string[];
-  spec?: { url: string; apis: CapturedApiEndpoint[]; unused: number };
+  spec?: ApiFindings & { url: string };
 }
 
 type Download = (url: string, maxBytes: number) => Promise<Buffer | undefined>;
@@ -252,7 +251,7 @@ export async function readPublished(
 function mergeApis(site: SiteBlueprint, published: CapturedApiEndpoint[]): CapturedApiEndpoint[] {
   const kept = (site.capturedApis ?? []).filter((api) => api.source !== 'published' || findApiTool(site, api));
   const known = new Set(kept.map(({ method, url }) => `${method} ${url}`));
-  const room = LIMITS.apisPerSource - kept.filter(({ source }) => source === 'published').length;
+  const room = APIS_PER_SOURCE - kept.filter(({ source }) => source === 'published').length;
   return [...kept, ...published.filter(({ method, url }) => !known.has(`${method} ${url}`)).slice(0, room)];
 }
 
@@ -272,7 +271,7 @@ export function addPublished(
       rules: rules ?? site.published?.rules ?? [],
       rulesCut: rules ? rulesCut : site.published?.rulesCut,
       sitemapPages: pages.length,
-      ...(spec ? { specUrl: spec.url, unusedApis: spec.unused } : {}),
+      ...(spec ? { specUrl: spec.url, unusedApis: spec.unused, apisCut: spec.apisCut } : {}),
     },
   };
 }

@@ -1326,7 +1326,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     it('moves the focus to the first of the other suggestions', async () => {
       publishFiles();
       const answer = { responses: { 200: {} } };
-      const paths = Array.from({ length: 12 }, (_, at) => [`/api/list${at}`, { get: answer }]);
+      const paths = Array.from({ length: 42 }, (_, at) => [`/api/list${at}`, { get: answer }]);
       web.overrides.set('/openapi.json', {
         type: 'application/json',
         html: JSON.stringify({ openapi: '3.0.0', paths: Object.fromEntries(paths) }),
@@ -1334,6 +1334,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await addSite('map-many-apis');
       await openMap('map-many-apis');
       await checkFiles();
+      await visible(
+        page.getByText('2 more are not shown: we keep 40, and skip those that change data or need something we cannot send'),
+      );
       await page.getByRole('button', { name: 'Show all' }).click();
       expect(await suggestion('/api/list10').evaluate((element) => element === document.activeElement)).toBe(true);
     }, 60000);

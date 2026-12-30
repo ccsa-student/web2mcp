@@ -1,7 +1,8 @@
 import { unescape } from 'node:querystring';
+import { APIS_PER_SOURCE } from '../../shared/capturedApis.js';
 import type { CapturedApiEndpoint, ToolParam } from '../../shared/types.js';
 import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
-import { hasWriteWord, isActionKey, isWriteLike, isWriteParam, startsWithWriteVerb } from './apiPatterns.js';
+import { hasWriteWord, isActionKey, isPlainRead, isWriteLike, isWriteParam, startsWithWriteVerb } from './apiPatterns.js';
 import { PREFERRED_COLLECTION_KEYS, toSnakeCaseIdentifier } from './apiPromoter.js';
 import { assertSafeUrl } from './fetcher.js';
 
@@ -10,7 +11,6 @@ type Resolve = (value: unknown) => Node | undefined;
 
 const LIMITS = {
   readMs: 1_000,
-  apis: 40,
   address: 500,
   servers: 5,
   params: 20,
@@ -267,11 +267,12 @@ function readOperation(
   if (/[{}#]/.test(filled) || !URL.canParse(filled)) return undefined;
 
   const { params, pattern } = read;
+  const operationId = plainText(operation.operationId, LIMITS.text);
   const texts = [textOf(operation.summary), textOf(operation.description)];
   if (
-    hasWriteWord(plainText(operation.operationId, LIMITS.text)) ||
+    hasWriteWord(operationId) ||
     texts.some(startsWithWriteVerb) ||
-    isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }))
+    isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }), isPlainRead(operationId))
   ) {
     return undefined;
   }
@@ -294,11 +295,17 @@ function readOperation(
   };
 }
 
+export interface ApiFindings {
+  apis: CapturedApiEndpoint[];
+  unused: number;
+  apisCut?: boolean;
+}
+
 export function parseApiSpec(
   doc: unknown,
   specUrl: string,
   origin: string,
-): { apis: CapturedApiEndpoint[]; unused: number } | undefined {
+): ApiFindings | undefined {
   if (!isNode(doc) || !isNode(doc.paths)) return undefined;
   if (doc.swagger !== '2.0' && !String(doc.openapi).startsWith('3.')) return undefined;
 
@@ -323,10 +330,10 @@ export function parseApiSpec(
   }
   const apis = readings
     .sort((a, b) => a.requiredCount - b.requiredCount)
-    .slice(0, LIMITS.apis)
+    .slice(0, APIS_PER_SOURCE)
     .map(({ api, schema, isItem }) => {
       const itemsJsonPath = itemsPathOf(schema, isItem, resolve, isLate);
       return itemsJsonPath ? { ...api, itemsJsonPath } : api;
     });
-  return { apis, unused: operations - apis.length };
+  return { apis, unused: operations - apis.length, ...(readings.length > apis.length ? { apisCut: true } : {}) };
 }

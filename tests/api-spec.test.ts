@@ -147,12 +147,13 @@ describe('reading an API spec', () => {
         '/api/items/{id}/archive /deactivate/4 /activate/4 /drop/4 /kill /shutdown /reboot /rotateKeys ' +
         '/regenerate-token /transfer /confirm/order /ban/4 /emptyTrash /logoutAll /api/item?action=delete ' +
         '/api/run?cmd=clear-cache /a?purge=true /a?reset=1 /a?action=item.delete /a?actions=purge /a?_action=purge ' +
-        '/a?mode=delete /a?query=mutation%20{%20deleteAll%20} /a?q=mutation{deleteAll}',
+        '/a?mode=delete /a?query=mutation%20{%20deleteAll%20} /a?q=mutation{deleteAll} /data-set /jobRun ' +
+        '/workflows/{id}/run /getAndDelete /getAndSet /mark-as-read /setView /get/run /list-runs/delete',
     );
     const reading = list(
       '/orders /updates /posts/{id} /products /settings /addresses /transfers /cancellations /created /undeleted ' +
         '/{update_id} /users?sort=updated /items?set=2 /list?start=0&action=list /a?q=delete /a?search=how%20to%20remove ' +
-        '/a?query=mutation',
+        '/a?query=mutation /getRun/4 /list-import /view_archive /findTransfer',
     );
     const query = (name: string, rest: object = {}) => ({ name, in: 'query', required: true, schema: { type: 'string' }, ...rest });
     const using = (...parameters: object[]) => ({ parameters });
@@ -170,7 +171,8 @@ describe('reading an API spec', () => {
         'deleteEverything UsersController_remove users.reset user_delete users-delete UserService_DeleteUser ' +
           'adminDeleteUsers users:purge',
       ).map((operationId) => [{ operationId }, true] as const),
-      [{ operationId: 'pets_list' }, false],
+      ...list('getAndDelete getAndRun markAsRead setView jobRun').map((operationId) => [{ operationId }, true] as const),
+      ...list('pets_list getWorkflowRun list-data-set runs.get').map((operationId) => [{ operationId }, false] as const),
       [{ summary: 'Deletes all data' }, true],
       [{ summary: 'Maintenance', description: 'Purge the cache' }, true],
       [{ summary: 'Lists all deletes' }, false],
@@ -194,6 +196,20 @@ describe('reading an API spec', () => {
       expect(parse(spec({ '/a': { get: { ...json(), ...operation } } }))).toMatchObject(
         expected ? { apis: [], unused: 1 } : { apis: [{ url: `${ORIGIN}/a` }], unused: 0 },
       );
+    });
+
+    it.each([
+      ['/workflows/{id}/run', 'getWorkflowRun', false],
+      ['/workflows/{id}/run/', 'getWorkflowRun', false],
+      ['/workflows/{id}/run', 'workflowRun', true],
+      ['/workflows/{id}/run', undefined, true],
+      ['/workflows/{id}/delete', 'getWorkflowRun', true],
+      ['/workflows/{id}/run-delete', 'getWorkflowRun', true],
+      ['/run/{id}/log', 'getRunLog', true],
+    ])('in the path %s of the operation %s', async (path, operationId, expected) => {
+      const parameters = path.includes('{') ? [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' }, example: 4 }] : [];
+      const { apis } = parse(spec({ [path]: { get: { ...json(), operationId, parameters } } }));
+      expect(apis).toHaveLength(expected ? 0 : 1);
     });
 
     it('in a free path value', () => {
@@ -283,8 +299,10 @@ describe('reading an API spec', () => {
         ? [`/plain${at}`, { get: json() }]
         : [`/one${at}`, { get: { ...json(), parameters: [{ name: 'q', in: 'query', required: true, schema: {} }] } }],
     );
-    const { apis, unused } = parse(spec(Object.fromEntries(paths)));
+    const { apis, unused, apisCut } = parse(spec(Object.fromEntries(paths)));
     expect(unused).toBe(20);
+    expect(apisCut).toBe(true);
+    expect(parse(spec(Object.fromEntries(paths.slice(0, 40)))).apisCut).toBeUndefined();
     expect(apis).toHaveLength(40);
     expect(apis.slice(0, 30).every(({ url }) => url.includes('/plain'))).toBe(true);
   });
@@ -703,6 +721,16 @@ describe('published APIs of a site', () => {
     expect(await add(listUrl(), { action: 'delete' })).toMatchObject(refused);
     expect(web.total()).toBe(0);
     expect((await add(`${web.baseUrl}/api/removePet`, { action: 'list' })).status).toBe(201);
+  });
+
+  it('adds a plain read whose path ends in a doubtful word', async () => {
+    const list = { parameters: [], responses: { 200: {} }, operationId: 'getJobRun' };
+    web.overrides.set('/openapi.json', reply(spec({ '/api/job/run': { get: list } })));
+    web.overrides.set('/api/job/run', reply(PETS));
+    const { spec: found } = (await readPublished(web.baseUrl, { allowLocalhost: true }))!;
+    expect(found!.apis).toHaveLength(1);
+    await store.mutateSite('pets', (site) => ({ ...site, capturedApis: found!.apis }), {});
+    expect((await add(`${web.baseUrl}/api/job/run`)).status).toBe(201);
   });
 
   it('does not damage a tool called with an unknown ID', async () => {

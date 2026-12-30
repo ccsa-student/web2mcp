@@ -206,6 +206,7 @@ export interface PublishedSources {
   sitemapPages?: number;
   specUrl?: string;
   unusedApis?: number;
+  apisCut?: boolean;
 }
 
 export interface HeadlessEnvironmentStatus {

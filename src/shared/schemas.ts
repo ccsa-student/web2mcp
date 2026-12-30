@@ -215,6 +215,7 @@ export const publishedSourcesSchema = z.object({
   sitemapPages: z.number().int().nonnegative().optional(),
   specUrl: z.string().optional(),
   unusedApis: z.number().int().nonnegative().optional(),
+  apisCut: z.boolean().optional(),
 });
 
 export const headlessEnvironmentStatusSchema = z.object({

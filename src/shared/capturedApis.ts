@@ -1,5 +1,7 @@
 import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from './types.js';
 
+export const APIS_PER_SOURCE = 40;
+
 export function suggestedApis({ capturedApis = [] }: SiteBlueprint): CapturedApiEndpoint[] {
   return capturedApis.filter(({ source }) => source);
 }

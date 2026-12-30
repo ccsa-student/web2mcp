@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { findApiTool, suggestedApis } from '../../shared/capturedApis';
+import { APIS_PER_SOURCE, findApiTool, suggestedApis } from '../../shared/capturedApis';
 import { isDisallowed } from '../../shared/robots';
 import type { ApiSource, CapturedApiEndpoint, SiteBlueprint, ToolParam } from '../../shared/types';
 import { api as client } from '../api/client';
@@ -166,6 +166,16 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   );
 };
 
+function unusedText(unused: number, isCut = false): string {
+  if (isCut) {
+    const are = unused === 1 ? 'is' : 'are';
+    return `${unused} more ${are} not shown: we keep ${APIS_PER_SOURCE}, and skip those that change data or need something we cannot send`;
+  }
+  return unused === 1
+    ? '1 more is not used: it changes data or needs something we cannot send'
+    : `${unused} more are not used: they change data or need something we cannot send`;
+}
+
 export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
   const { site } = props;
   const [showAll, setShowAll] = useState(false);
@@ -185,9 +195,7 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
         <h2 className="text-sm font-medium text-[#1C1D1F]">Suggested APIs ({apis.length})</h2>
         {unused > 0 && (
           <p className="text-[11px] leading-relaxed text-[#707781]">
-            {unused === 1
-              ? '1 more is not used: it changes data or needs something we cannot send'
-              : `${unused} more are not used: they change data or need something we cannot send`}
+            {unusedText(unused, site.published?.apisCut)}
           </p>
         )}
       </div>
