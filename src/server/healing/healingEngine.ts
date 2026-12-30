@@ -433,9 +433,14 @@ async function executeToolInternal(
   } catch {
     isSameOriginTarget = false;
   }
+  const isHydrationOnlyTool =
+    tool.fields.length > 0 &&
+    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
   const useHeadless =
     options.fetchOptions?.useHeadless ??
-    (tool.kind === 'detail' && !isSameOriginTarget ? false : blueprint.useHeadless);
+    (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)
+      ? false
+      : blueprint.useHeadless);
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
   const sessionCookie = await buildSameOriginSessionCookie(
     options.sessionVault,

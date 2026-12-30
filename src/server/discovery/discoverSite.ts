@@ -292,20 +292,55 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         } catch {
           detailSameOrigin = false;
         }
-        const detailFetch = await fetchPage(tool.urlTemplate, {
-          timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
+        const detailTimeout = Math.min(options.timeoutMs ?? 8000, 8000);
+        const detailHeaders = getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers);
+        let detailFetch = await fetchPage(tool.urlTemplate, {
+          timeoutMs: detailTimeout,
           maxRetries: 0,
-          headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers),
+          headers: detailHeaders,
           allowLocalhost: options.allowLocalhost,
-          useHeadless: detailSameOrigin ? Boolean(fetched.renderedWithHeadless) : false,
+          useHeadless: false,
           ...(detailSameOrigin && options.storageState ? { storageState: options.storageState } : {}),
           headlessAdapter: options.headlessAdapter,
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
         });
-        if (detailFetch.ok && detailFetch.html.length > 0) {
-          const $detail = cheerio.load(detailFetch.html);
-          const refined = buildDetailTool($detail, detailFetch.url, tool.name, tool.params);
+        let $detail = detailFetch.ok && detailFetch.html.length > 0 ? cheerio.load(detailFetch.html) : null;
+        let refined = $detail ? buildDetailTool($detail, detailFetch.url, tool.name, tool.params) : undefined;
+        const hasHydrationRecipe = Boolean(
+          refined && refined.fields.length >= 3 && refined.fields.every((f) => f.strategy === 'hydration'),
+        );
+        if (detailSameOrigin && Boolean(fetched.renderedWithHeadless) && !hasHydrationRecipe) {
+          const headlessDetailFetch = await fetchPage(tool.urlTemplate, {
+            timeoutMs: detailTimeout,
+            maxRetries: 0,
+            headers: detailHeaders,
+            allowLocalhost: options.allowLocalhost,
+            useHeadless: true,
+            ...(options.storageState ? { storageState: options.storageState } : {}),
+            headlessAdapter: options.headlessAdapter,
+            fetchImpl: options.fetchImpl,
+            lookupImpl: options.lookupImpl,
+          });
+          if (headlessDetailFetch.ok && headlessDetailFetch.html.length > 0) {
+            const $headlessDetail = cheerio.load(headlessDetailFetch.html);
+            const headlessRefined = buildDetailTool(
+              $headlessDetail,
+              headlessDetailFetch.url,
+              tool.name,
+              tool.params,
+            );
+            if (
+              headlessRefined &&
+              (!refined || headlessRefined.fields.length > refined.fields.length)
+            ) {
+              detailFetch = headlessDetailFetch;
+              $detail = $headlessDetail;
+              refined = headlessRefined;
+            }
+          }
+        }
+        if (detailFetch.ok && detailFetch.html.length > 0 && $detail) {
           if (refined && refined.fields.length > 0) {
             tool.fields = refined.fields;
           }

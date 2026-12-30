@@ -785,7 +785,10 @@ export function buildDetailTool(
       });
     }
   } else {
-    const $h2 = $root.find('h2').first();
+    const $h2 = $root
+      .find('h2')
+      .filter((_, el) => !isInsideSkippedLandmark($, el))
+      .first();
     const h2Text = $h2.text().replace(/\s+/g, ' ').trim();
     if ($h2.length > 0 && h2Text.length >= 2) {
       usedNames.add('title');
