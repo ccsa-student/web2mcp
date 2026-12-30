@@ -40,6 +40,7 @@ export const fieldTransformSchema = z.enum([
   'date',
   'lowercase',
   'uppercase',
+  'join_text',
 ]);
 
 export const semanticFingerprintSchema = z.object({

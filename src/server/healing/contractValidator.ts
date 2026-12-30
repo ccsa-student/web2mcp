@@ -374,6 +374,55 @@ function extractCssValue(
   return results;
 }
 
+function formatJsonLdValue(val: unknown): unknown {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/\s+/g, ' ').trim();
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return val;
+  }
+  if (Array.isArray(val)) {
+    const parts = val
+      .map((entry) => {
+        const formatted = formatJsonLdValue(entry);
+        return formatted !== undefined ? String(formatted).trim() : '';
+      })
+      .filter((s) => s.length > 0);
+    return parts.length > 0 ? parts.join(', ') : undefined;
+  }
+  if (isPlainJsonObject(val)) {
+    for (const key of ['name', 'headline', 'title', 'url', 'contentUrl', 'value']) {
+      const candidate = val[key];
+      if (typeof candidate === 'string' && candidate.trim().length > 0) {
+        return candidate.replace(/\s+/g, ' ').trim();
+      }
+    }
+  }
+  return undefined;
+}
+
+const JOIN_TEXT_NOISE_RE =
+  /^(?:cookie|cookies|we use cookies|subscribe|sign up|all rights reserved|privacy policy|terms of service|share this|follow us)\b/i;
+
+function joinExtractedTextParts(parts: string[], maxChars = 5000): string | undefined {
+  const cleaned: string[] = [];
+  let prevLower = '';
+  for (const raw of parts) {
+    const text = raw.replace(/\s+/g, ' ').trim();
+    if (text.length < 25) continue;
+    if (JOIN_TEXT_NOISE_RE.test(text)) continue;
+    const lower = text.toLowerCase();
+    if (lower === prevLower) continue;
+    prevLower = lower;
+    cleaned.push(text);
+  }
+  if (cleaned.length === 0) return undefined;
+  const joined = cleaned.join('\n\n');
+  return joined.length > maxChars ? joined.slice(0, maxChars).trimEnd() : joined;
+}
+
 export function extractFieldFromScope(
   $: CheerioAPI,
   $scope: Cheerio<AnyNode>,
@@ -385,12 +434,20 @@ export function extractFieldFromScope(
     const pathExpr = field.jsonPath || field.selector;
     for (const block of structured.jsonLdBlocks) {
       const val = resolveJsonPath(block, pathExpr);
-      if (val !== undefined && val !== null && String(val).trim() !== '') {
-        if (Array.isArray(val)) {
-          return field.multiple ? val : val[0];
-        }
-        return typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
+      if (val === undefined || val === null) continue;
+      if (Array.isArray(val) && field.multiple && field.transform !== 'join_text') {
+        const mapped = val
+          .map((entry) => formatJsonLdValue(entry))
+          .filter((v) => v !== undefined);
+        if (mapped.length > 0) return mapped;
+        continue;
       }
+      const formatted = formatJsonLdValue(val);
+      if (formatted === undefined) continue;
+      if (typeof formatted === 'string') {
+        return field.transform === 'join_text' ? formatted : applyTransform(formatted, field, baseUrl);
+      }
+      return formatted;
     }
     return undefined;
   }
@@ -449,6 +506,12 @@ export function extractFieldFromScope(
     } catch {
       return undefined;
     }
+  }
+
+  if (field.transform === 'join_text') {
+    const rawValues = extractCssValue($, $scope, field.selector, field.attribute, true);
+    if (rawValues.length === 0) return undefined;
+    return joinExtractedTextParts(rawValues, 5000);
   }
 
   const rawValues = extractCssValue($, $scope, field.selector, field.attribute, field.multiple);
@@ -762,9 +825,11 @@ export function validateExtraction(
     let fieldMismatchCount = 0;
     let fieldPresentCount = 0;
     const maxSaneLength =
-      field.fingerprint.lengthMax > 0
-        ? Math.max(400, field.fingerprint.lengthMax * 8)
-        : 2000;
+      field.transform === 'join_text'
+        ? 6000
+        : field.fingerprint.lengthMax > 0
+          ? Math.max(400, field.fingerprint.lengthMax * 8)
+          : 2000;
 
     for (const item of items) {
       const val = item[field.name];

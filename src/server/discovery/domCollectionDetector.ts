@@ -621,6 +621,19 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         );
       const isGiantLayoutWrapper =
         (firstTag === 'div' || firstTag === 'section') && elems.length <= 8 && avgTextLen > 1500;
+      const inRichProseBlock =
+        (firstTag === 'li' || firstTag === 'p') &&
+        $(first).closest('.rich-text, .prose, .entry-content, .article-body, .post-body').length > 0 &&
+        !hasImage &&
+        !hasHeading &&
+        elems.every((el) => $(el).find('a[href]').length === 0);
+      const hasCardLinks =
+        elems.filter((el) => {
+          const href = getElementTag(el) === 'a' ? el.attribs?.href : $(el).find('a[href]').first().attr('href');
+          return Boolean(href && !href.startsWith('#') && !href.startsWith('javascript:'));
+        }).length /
+          elems.length >=
+        0.7;
 
       const { primary, fallbacks } = buildGroupSelector($, elems);
       const score =
@@ -632,10 +645,12 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         (hasRichClass ? 18 : 0) +
         (hasPrice ? 16 : 0) +
         (hasImage ? 10 : 0) +
-        (hasDescription ? 8 : 0) -
+        (hasDescription ? 8 : 0) +
+        (hasCardLinks ? 12 : 0) -
         (isNavHeavy ? 45 : 0) -
         (wrapsNestedCardGrid ? 80 : 0) -
-        (isGiantLayoutWrapper ? 60 : 0);
+        (isGiantLayoutWrapper ? 60 : 0) -
+        (inRichProseBlock ? 40 : 0);
 
       groups.push({
         containerSelector: primary,

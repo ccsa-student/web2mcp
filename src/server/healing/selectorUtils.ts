@@ -11,6 +11,8 @@ const UTILITY_CLASS_PATTERNS = [
   /^row-(?:cols|gap|reverse|span|start|end|\d+)(?:-|$)/,
   /^(text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow|cursor|select|flex|grid|outline|ring)-/,
   /^(sm|md|lg|xl|2xl|hover|focus|active|dark):/,
+  /^!/,
+  /\[.*\]/,
 ];
 
 const HASHED_CLASS_PATTERNS = [
@@ -24,6 +26,7 @@ const HASHED_CLASS_PATTERNS = [
 
 const CSS_MODULE_INFIX_HASH_RE =
   /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})__([a-zA-Z][a-zA-Z0-9_-]{1,40})$/;
+const VITE_CSS_MODULE_RE = /^(_[a-zA-Z][a-zA-Z0-9]{2,40})_([a-z0-9]{5,10})(?:_(\d+))?$/;
 const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
 const HASHED_SUFFIX_RE = /^([a-zA-Z][a-zA-Z0-9-]{1,40})_([a-zA-Z0-9]{4,14})$/;
 
@@ -60,6 +63,10 @@ export function isHashedClass(cls: string): boolean {
   if (extractCssModuleParts(trimmed)) {
     return true;
   }
+  const viteMatch = VITE_CSS_MODULE_RE.exec(trimmed);
+  if (viteMatch && (looksLikeRandomHash(viteMatch[2]) || Boolean(viteMatch[3]))) {
+    return true;
+  }
   const dblMatch = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
   if (dblMatch && looksLikeRandomHash(dblMatch[2])) {
     return true;
@@ -88,6 +95,10 @@ export function stripHashedSuffix(cls: string): string | null {
   const moduleParts = extractCssModuleParts(trimmed);
   if (moduleParts) {
     return `${moduleParts.prefix.replace(/__$/, '')}__${moduleParts.suffix.replace(/^__/, '')}`;
+  }
+  const viteMatch = VITE_CSS_MODULE_RE.exec(trimmed);
+  if (viteMatch && (looksLikeRandomHash(viteMatch[2]) || Boolean(viteMatch[3]))) {
+    return `${viteMatch[1]}_`;
   }
   const dblMatch = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
   if (dblMatch && looksLikeRandomHash(dblMatch[2])) {

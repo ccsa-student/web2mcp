@@ -104,9 +104,18 @@ function detectSearchForm($: CheerioAPI, baseUrl: string): {
   actionUrl: string;
   queryParamName: string;
 } | undefined {
+  let baseParsed: URL | undefined;
+  try {
+    baseParsed = new URL(baseUrl);
+  } catch {
+    baseParsed = undefined;
+  }
   const $forms = $('form');
   for (let i = 0; i < $forms.length; i++) {
     const $form = $forms.eq(i);
+    if ($form.closest('header, nav, footer, aside, [role="banner"], [role="navigation"]').length > 0) {
+      continue;
+    }
     const $input = $form
       .find(
         'input[type="search"], input[name="q"], input[name="query"], input[name="search"], input[name*="search" i], input[placeholder*="search" i]',
@@ -118,9 +127,17 @@ function detectSearchForm($: CheerioAPI, baseUrl: string): {
     let actionUrl = baseUrl;
     if (action) {
       try {
-        actionUrl = new URL(action, baseUrl).toString();
+        const parsedAction = new URL(action, baseUrl);
+        if (
+          baseParsed &&
+          (parsedAction.origin !== baseParsed.origin ||
+            parsedAction.pathname.replace(/\/+$/, '') !== baseParsed.pathname.replace(/\/+$/, ''))
+        ) {
+          continue;
+        }
+        actionUrl = parsedAction.toString();
       } catch {
-        actionUrl = baseUrl;
+        continue;
       }
     }
     return { actionUrl, queryParamName: paramName };
