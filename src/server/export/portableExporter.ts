@@ -1,37 +1,17 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { liveTools } from '../../shared/siteTree.js';
-import type {
-  CapturedApiEndpoint,
-  ExportedFile,
-  PortableExportBundle,
-  SiteBlueprint,
-} from '../../shared/types.js';
+import type { ExportedFile, PortableExportBundle, SiteBlueprint } from '../../shared/types.js';
+import { hideHeaders, withoutRequestHeaders } from '../store/headerPrivacy.js';
 
 export interface PortableExportOptions {
   includeDocker?: boolean;
 }
 
-const SENSITIVE_HEADER_EXACT = new Set([
-  'authorization',
-  'proxy-authorization',
-  'cookie',
-  'set-cookie',
-  'x-api-key',
-  'api-key',
-  'apikey',
-]);
-
-const SENSITIVE_HEADER_RE =
-  /(?:token|secret|api[-_]?key|auth|cookie|session|password|passwd|credential)/i;
-
 const ENV_PLACEHOLDER_RE = /^\$\{(WEB2MCP_HEADER_[A-Z0-9_]+)\}$/;
 
-function isSensitiveHeaderName(headerName: string): boolean {
-  const normalized = headerName.trim().toLowerCase();
-  if (!normalized) return false;
-  if (SENSITIVE_HEADER_EXACT.has(normalized)) return true;
-  return SENSITIVE_HEADER_RE.test(normalized);
+function envVarOf(value: string): string | undefined {
+  return ENV_PLACEHOLDER_RE.exec(value.trim())?.[1];
 }
 
 function toHeaderEnvVarName(headerName: string): string {
@@ -51,67 +31,18 @@ function sanitizePackageSlug(slug: string): string {
   return cleaned || 'site';
 }
 
-function sanitizeCapturedApis(
-  capturedApis: CapturedApiEndpoint[] | undefined,
-): CapturedApiEndpoint[] | undefined {
-  if (!capturedApis) return undefined;
-  return capturedApis.map((api) => {
-    const cloned: CapturedApiEndpoint = JSON.parse(JSON.stringify(api)) as CapturedApiEndpoint;
-    if (cloned.requestHeaders) {
-      const cleanedHeaders: Record<string, string> = {};
-      for (const [key, value] of Object.entries(cloned.requestHeaders)) {
-        if (isSensitiveHeaderName(key)) {
-          continue;
-        }
-        cleanedHeaders[key] = value;
-      }
-      if (Object.keys(cleanedHeaders).length > 0) {
-        cloned.requestHeaders = cleanedHeaders;
-      } else {
-        delete cloned.requestHeaders;
-      }
-    }
-    return cloned;
-  });
-}
-
-function sanitizeBlueprintForExport(blueprint: SiteBlueprint): {
-  sanitizedBlueprint: SiteBlueprint;
-  redactedHeaders: string[];
-  envVars: string[];
-} {
-  const cloned: SiteBlueprint = JSON.parse(JSON.stringify(blueprint)) as SiteBlueprint;
-  const redactedHeaders: string[] = [];
-  const envVarsSet = new Set<string>();
-
-  if (cloned.headers && Object.keys(cloned.headers).length > 0) {
-    const nextHeaders: Record<string, string> = {};
-    for (const [key, rawValue] of Object.entries(cloned.headers)) {
-      const existingPlaceholder = ENV_PLACEHOLDER_RE.exec(rawValue.trim());
-      if (isSensitiveHeaderName(key)) {
-        const envVar = existingPlaceholder ? existingPlaceholder[1] : toHeaderEnvVarName(key);
-        nextHeaders[key] = `\${${envVar}}`;
-        redactedHeaders.push(key);
-        envVarsSet.add(envVar);
-      } else if (existingPlaceholder) {
-        nextHeaders[key] = rawValue.trim();
-        envVarsSet.add(existingPlaceholder[1]);
-      } else {
-        nextHeaders[key] = rawValue;
-      }
-    }
-    cloned.headers = nextHeaders;
-  }
-
-  if (cloned.capturedApis) {
-    cloned.capturedApis = sanitizeCapturedApis(cloned.capturedApis);
-  }
-
-  return {
-    sanitizedBlueprint: cloned,
-    redactedHeaders,
-    envVars: Array.from(envVarsSet),
-  };
+function toEnvPlaceholders(headers: Record<string, string>): Record<string, string> {
+  const used = new Set(Object.values(headers).map(envVarOf));
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => {
+      if (envVarOf(value)) return [name, value.trim()];
+      const base = toHeaderEnvVarName(name);
+      let envVar = base;
+      for (let n = 2; used.has(envVar); n++) envVar = `${base}_${n}`;
+      used.add(envVar);
+      return [name, `\${${envVar}}`];
+    }),
+  );
 }
 
 function buildExportPackageJson(blueprint: SiteBlueprint): string {
@@ -165,7 +96,6 @@ function buildDockerfile(): string {
 
 function buildExportReadme(
   blueprint: SiteBlueprint,
-  redactedHeaders: string[],
   envVars: string[],
   includeDocker: boolean,
 ): string {
@@ -181,17 +111,19 @@ function buildExportReadme(
       : '| _(none)_ | - | - | - |';
 
   const redactedSection =
-    redactedHeaders.length > 0
+    envVars.length > 0
       ? [
           '## Required Environment Variables',
           '',
-          'Sensitive headers were redacted during export and replaced with environment variable placeholders scoped strictly to `' +
+          'Saved headers were redacted during export and replaced with environment variable placeholders scoped strictly to `' +
             blueprint.origin +
             '`:',
           '',
-          ...redactedHeaders.map(
-            (hdr, idx) => `- \`${hdr}\` -> \`${envVars[idx] ?? toHeaderEnvVarName(hdr)}\``,
+          ...Object.entries(blueprint.headers!).map(
+            ([name, value]) => `- \`${name}\` -> \`${envVarOf(value)}\``,
           ),
+          '',
+          'A header whose variable is not set is left out of the requests.',
           '',
         ].join('\n')
       : '';
@@ -566,6 +498,13 @@ function resolveScopedBlueprintHeaders(targetUrl) {
     }
   }
   return result;
+}
+
+function errorMessage(err) {
+  return Object.values(resolveScopedBlueprintHeaders(blueprint.origin))
+    .filter((value) => value.length >= 5)
+    .reduce((text, value) => text.replaceAll(value, '[hidden header]'), err instanceof Error ? err.message : String(err))
+    .replace(/"[^]*" is an invalid header value/, '[hidden header] is an invalid header value');
 }
 
 function stripCrossOriginHeaders(headers, customKeys) {
@@ -1771,7 +1710,7 @@ function createMcpInstance() {
               {
                 type: 'text',
                 text: JSON.stringify(
-                  { ok: false, toolName: tool.name, error: err instanceof Error ? err.message : String(err) },
+                  { ok: false, toolName: tool.name, error: errorMessage(err) },
                   null,
                   2,
                 ),
@@ -1904,7 +1843,7 @@ async function main() {
       if (!res.headersSent) {
         res.status(500).json({
           jsonrpc: '2.0',
-          error: { code: -32603, message: err instanceof Error ? err.message : 'Internal server error' },
+          error: { code: -32603, message: errorMessage(err) },
           id: null,
         });
       }
@@ -1928,11 +1867,18 @@ export function buildPortableExportBundle(
   options: PortableExportOptions = {},
 ): PortableExportBundle {
   const includeDocker = options.includeDocker !== false;
-  const { sanitizedBlueprint, redactedHeaders, envVars } = sanitizeBlueprintForExport({
-    ...blueprint,
-    tools: liveTools(blueprint),
-    tree: undefined,
-  });
+  const headers = toEnvPlaceholders(blueprint.headers ?? {});
+  const redactedHeaders = Object.keys(headers);
+  const envVars = [...new Set(Object.values(headers).map((value) => envVarOf(value)!))];
+  const sanitizedBlueprint: SiteBlueprint = {
+    ...hideHeaders(blueprint, {
+      ...blueprint,
+      tools: liveTools(blueprint),
+      tree: undefined,
+      capturedApis: withoutRequestHeaders(blueprint.capturedApis),
+    }),
+    headers,
+  };
   const exportedAt = new Date().toISOString();
 
   const files: ExportedFile[] = [
@@ -1964,7 +1910,7 @@ export function buildPortableExportBundle(
     },
     {
       path: 'README.md',
-      content: buildExportReadme(sanitizedBlueprint, redactedHeaders, envVars, includeDocker),
+      content: buildExportReadme(sanitizedBlueprint, envVars, includeDocker),
     },
   );
 

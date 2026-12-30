@@ -47,6 +47,7 @@ import {
 import type { SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
+import { hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
 import { sendDriftWebhook } from '../watchdog/webhookNotifier.js';
@@ -390,17 +391,18 @@ async function handleToolInvocation(
             ? 401
             : 502;
 
-    res.status(statusCode).json(result);
+    res.status(statusCode).json(hideInResult(site, result));
   } catch (err) {
+    const error = hideInError(site, err);
     if (err instanceof UnsafeUrlError) {
-      res.status(403).json({ ok: false, error: err.message, errorKind: 'invalid_input' });
+      res.status(403).json({ ok: false, error, errorKind: 'invalid_input' });
       return;
     }
     res.status(502).json({
       ok: false,
       siteId: site.id,
       toolName: tool.name,
-      error: err instanceof Error ? err.message : String(err),
+      error,
     });
   }
 }
@@ -1014,7 +1016,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     const result = await executeCodeModeScript({
       blueprint: site,
       code: parsed.data.code,
-      executeToolFn: deps.executeToolFn,
+      executeToolFn: hidingHeaders(deps.executeToolFn),
       timeoutMs: parsed.data.timeoutMs,
       allowLocalhost: effectiveAllowLocalhost,
     });

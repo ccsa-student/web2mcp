@@ -269,10 +269,9 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     };
     expect(exportedBp.headers.Authorization).toBe('${WEB2MCP_HEADER_AUTHORIZATION}');
     expect(exportedBp.headers.Cookie).toBe('${WEB2MCP_HEADER_COOKIE}');
-    expect(exportedBp.headers['Accept-Language']).toBe('en-US');
-    expect(exportedBp.capturedApis?.[0]?.requestHeaders?.Authorization).toBeUndefined();
-    expect(exportedBp.capturedApis?.[0]?.requestHeaders?.Cookie).toBeUndefined();
-    expect(exportedBp.capturedApis?.[0]?.requestHeaders?.Accept).toBe('application/json');
+    expect(exportedBp.headers['Accept-Language']).toBe('${WEB2MCP_HEADER_ACCEPT_LANGUAGE}');
+    expect(exportedBp.capturedApis).toHaveLength(1);
+    expect(exportedBp.capturedApis![0].requestHeaders).toBeUndefined();
 
     const exportedServerMjs = apiBundle.files.find((f) => f.path === 'server.mjs')!;
     expect(exportedServerMjs.content.startsWith('#!/usr/bin/env node\n')).toBe(true);

@@ -211,10 +211,10 @@ export const ExportPackageModal: React.FC<ExportPackageModalProps> = ({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="text-xs font-semibold text-amber-900">
-                  Sensitive Headers Redacted for Safety
+                  Saved Headers Redacted for Safety
                 </div>
                 <p className="text-[11px] leading-relaxed text-amber-900/85">
-                  Raw secret values were replaced with environment variable placeholders before
+                  Their values were replaced with environment variable placeholders before
                   export. Configure these variables in your runtime environment or{' '}
                   <code className="font-mono">.env</code> file before launching the server.
                 </p>

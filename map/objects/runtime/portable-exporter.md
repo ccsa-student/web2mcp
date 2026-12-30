@@ -15,7 +15,7 @@ The **Export Standalone MCP** generator (code: `buildPortableExportBundle`, `wri
 
 ## Why this shape
 
-Teams often want to deploy a single discovered site's MCP server into CI, Docker, or a teammate's Claude Desktop without running the full `web2mcp` Studio server. Redacting sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`, token/secret/auth/session patterns) into origin-scoped `${WEB2MCP_HEADER_*}` placeholders and stripping sensitive `capturedApis.requestHeaders` guarantees exported bundles never leak credentials, while embedding SSRF/DNS/redirect guards and Tier 1/2 HTML & JSON self-healing inside `server.mjs` preserves resilience standalone.
+Teams often want to deploy a single discovered site's MCP server into CI, Docker, or a teammate's Claude Desktop without running the full `web2mcp` Studio server. Turning every saved header into an origin-scoped `${WEB2MCP_HEADER_*}` placeholder, removing `capturedApis.requestHeaders` and masking saved credentials in the remaining text (`src/server/store/headerPrivacy.ts`) keeps saved header values out of exported bundles, while embedding SSRF/DNS/redirect guards and Tier 1/2 HTML & JSON self-healing inside `server.mjs` preserves resilience standalone.
 
 ## Shape
 

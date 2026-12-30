@@ -1,5 +1,5 @@
 import { unescape } from 'node:querystring';
-import type { CapturedApiEndpoint, SiteBlueprint } from '../../shared/types.js';
+import type { CapturedApiEndpoint, ExecutionResult, SiteBlueprint } from '../../shared/types.js';
 import type { McpToolExecutor } from '../mcp/mcpServerFactory.js';
 import { isSensitiveHeaderName } from './secretCrypto.js';
 
@@ -90,13 +90,20 @@ export function withoutRequestHeaders(apis?: CapturedApiEndpoint[]): CapturedApi
   return apis?.map((api) => ({ ...api, requestHeaders: undefined }));
 }
 
+export function hideInResult(site: SiteBlueprint, result: ExecutionResult): ExecutionResult {
+  return hideHeaders(site, { ...result, capturedApis: withoutRequestHeaders(result.capturedApis) });
+}
+
+export function hideInError(site: SiteBlueprint, err: unknown): string {
+  return hideHeaders(site, err instanceof Error ? err.message : String(err), 'error');
+}
+
 export function hidingHeaders(executeToolFn: McpToolExecutor): McpToolExecutor {
   return async (site, ...rest) => {
     try {
-      const result = await executeToolFn(site, ...rest);
-      return hideHeaders(site, { ...result, capturedApis: withoutRequestHeaders(result.capturedApis) });
+      return hideInResult(site, await executeToolFn(site, ...rest));
     } catch (err) {
-      throw new Error(hideHeaders(site, err instanceof Error ? err.message : String(err), 'error'));
+      throw new Error(hideInError(site, err));
     }
   };
 }

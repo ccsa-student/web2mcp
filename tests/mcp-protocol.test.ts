@@ -4,13 +4,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, createDefaultToolExecutor, type Web2McpApp } from '../src/server/app.js';
+import {
+  createApp,
+  createDefaultToolExecutor,
+  type CreateAppOptions,
+  type Web2McpApp,
+} from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { UnsafeUrlError } from '../src/server/discovery/fetcher.js';
+import { writePortableExportToDir } from '../src/server/export/portableExporter.js';
 import { createSiteGrower, type SiteGrower } from '../src/server/growth/siteGrower.js';
 import {
   createSiteMcpServer,
@@ -20,7 +27,7 @@ import {
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createSessionVault } from '../src/server/store/sessionVault.js';
 import { findBranch, TREE_LIMITS } from '../src/shared/siteTree.js';
-import type { ExecutionResult, SiteBlueprint } from '../src/shared/types.js';
+import type { ExecutionResult, PortableExportBundle, SiteBlueprint } from '../src/shared/types.js';
 import { startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 function parseMcpTextResult(result: { content: Array<{ type: string; text?: string }>; isError?: boolean }) {
@@ -681,6 +688,139 @@ describe('Agent growth over MCP', () => {
       expect(await read()).toEqual(before);
     });
 
+    it('appear in no REST tool answer', async () => {
+      await edit(() => ({ headers }));
+      const [{ name }] = home.tools;
+      const capturedApis = [{ url: '/api', requestHeaders: { 'x-page': 'FAKE-PAGE-7f3a' } }];
+      const answered = { ok: false, errorKind: 'auth_expired', data: [{ title: 'Plain', note: leak }], capturedApis, error: leak };
+      const received: unknown[] = [];
+      const outcomes: [number, () => ExecutionResult][] = [
+        [401, () => answered as unknown as ExecutionResult],
+        [502, () => { throw new Error(leak); }],
+        [403, () => { throw new UnsafeUrlError(leak); }],
+      ];
+      for (const [status, outcome] of outcomes) {
+        const { webApp, baseUrl } = await connectOverHttp({
+          executeToolFn: async (site) => {
+            received.push(site.headers);
+            return outcome();
+          },
+        });
+        const emit = vi.spyOn(webApp.eventBus, 'emit');
+        const post = async (route: string, body: unknown = {}) => {
+          const response = await fetch(`${baseUrl}${route}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return { status: response.status, text: await response.text() };
+        };
+        const answers = [
+          await post(`/api/v1/${SLUG}/${name}`),
+          await post(`/api/sites/${SLUG}/tools/${name}/invoke`),
+          await post(`/api/sites/${SLUG}/code-mode/execute`, {
+            code: `const result = await site.${name}({}); console.log(result); return result;`,
+          }),
+        ];
+        expect(answers.map((answer) => answer.status)).toEqual([status, status, 200]);
+        for (const { text } of answers) {
+          expect(text).not.toContain('7f3a');
+          expect(text).toContain('[hidden header]');
+          expect(text.includes('Plain')).toBe(status === 401);
+        }
+        if (status === 401) expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'auth_expired' }));
+      }
+      expect(received).toEqual(Array.from({ length: 9 }, () => headers));
+    });
+
+    it('appear in no exported file', async () => {
+      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7f3a', 'X-Plain': 'FAKE-PLAIN-7f3a', 'X-Set': '${WEB2MCP_HEADER_X_PLAIN}' };
+      await edit(({ tools: [first, ...rest] }) => ({
+        headers: saved,
+        description: leak,
+        lastError: `${leak} and FAKE-PLAIN-7f3a`,
+        capturedApis: [
+          {
+            url: `${web.baseUrl}/api`,
+            method: 'GET',
+            statusCode: 200,
+            contentType: 'application/json',
+            requestHeaders: { accept: 'FAKE-PAGE-7f3a' },
+            sampleItems: [{ note: leak }],
+          },
+        ],
+        tools: [{ ...first, description: leak }, ...rest],
+      }));
+      const { baseUrl } = await connectOverHttp();
+      const response = await fetch(`${baseUrl}/api/sites/${SLUG}/export-bundle`);
+      const bundle = (await response.json()) as PortableExportBundle;
+      expect(JSON.stringify(bundle)).not.toContain('7f3a');
+      const file = (name: string) => bundle.files.find(({ path }) => path === name)!.content;
+      const variables = {
+        Cookie: 'WEB2MCP_HEADER_COOKIE',
+        'X-Shop-Key': 'WEB2MCP_HEADER_X_SHOP_KEY',
+        'X-Token': 'WEB2MCP_HEADER_X_TOKEN',
+        'X-Shop.Key': 'WEB2MCP_HEADER_X_SHOP_KEY_2',
+        'X-Plain': 'WEB2MCP_HEADER_X_PLAIN_2',
+        'X-Set': 'WEB2MCP_HEADER_X_PLAIN',
+      };
+      const exported = JSON.parse(file('blueprint.json'));
+      expect(exported.headers).toEqual(
+        Object.fromEntries(Object.entries(variables).map(([name, variable]) => [name, `\${${variable}}`])),
+      );
+      expect(exported.capturedApis[0]).not.toHaveProperty('requestHeaders');
+      expect(exported.capturedApis[0].sampleItems[0].note).toContain('[hidden header]');
+      expect(bundle.redactedHeaders).toEqual(Object.keys(variables));
+      expect([...bundle.envVars].sort()).toEqual(Object.values(variables).sort());
+      for (const [name, variable] of Object.entries(variables)) {
+        expect(file('README.md')).toContain(`- \`${name}\` -> \`${variable}\`\n`);
+        expect(file('.env.example')).toContain(`\n${variable}=\n`);
+      }
+    });
+
+    it('are left out or hidden by an exported server', async () => {
+      const received: http.IncomingHttpHeaders[] = [];
+      const shop = http.createServer((req, res) => {
+        received.push(req.headers);
+        res.end(req.headers['x-shop']);
+      });
+      await new Promise<void>((resolve) => shop.listen(0, '127.0.0.1', resolve));
+      closers.push(() => new Promise((resolve) => shop.close(resolve)));
+      const origin = `http://127.0.0.1:${(shop.address() as { port: number }).port}`;
+      const site = JSON.parse(JSON.stringify(home).replaceAll(web.baseUrl, origin)) as SiteBlueprint;
+      const outDir = await fsp.mkdtemp(path.resolve('dist', 'export-test-'));
+      closers.push(() => fsp.rm(outDir, { recursive: true, force: true }));
+      const tools = [...site.tools, { ...site.tools[0], name: 'read_json', sourceMode: 'json_api' as const }];
+      await writePortableExportToDir({ ...site, tools, headers: { Cookie: COOKIE, 'X-Shop': CUSTOM } }, outDir);
+
+      const run = async (env: Record<string, string>, tool = home.tools[0].name) => {
+        const client = new Client({ name: 'test', version: '1.0.0' });
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: [path.join(outDir, 'server.mjs')],
+            env: { ...getDefaultEnvironment(), ...env },
+            stderr: 'ignore',
+          }),
+        );
+        closers.unshift(() => client.close());
+        return call(client, tool);
+      };
+      await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
+      expect(received).toHaveLength(1);
+      expect(received[0]['x-shop']).toBe(CUSTOM);
+      expect(received[0]).not.toHaveProperty('cookie');
+
+      const broken = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM, WEB2MCP_HEADER_COOKIE: 'sid=FAKE-1-7f3a\nFAKE-2-7f3a' });
+      expect(broken.isError).toBe(true);
+      expect(broken.answer.error).toContain('[hidden header] is an invalid header value');
+      expect(broken.text).not.toContain('7f3a');
+      expect(received).toHaveLength(1);
+
+      const quoted = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM }, 'read_json');
+      expect(quoted.answer.error).toContain('"[hidden header]" is not valid JSON');
+    });
+
     it('stay in Studio', async () => {
       await edit(() => ({ headers }));
       const { webApp, baseUrl } = await connectOverHttp();
@@ -769,8 +909,8 @@ describe('Agent growth over MCP', () => {
     expect((await call(client, name)).answer).toMatchObject({ pendingHealEventId: 'heal_1', healEvent });
   });
 
-  async function connectOverHttp() {
-    const webApp = createApp({ store, allowLocalhost: true, startWatchdog: false, apiToken: '' });
+  async function connectOverHttp(overrides: CreateAppOptions = {}) {
+    const webApp = createApp({ store, allowLocalhost: true, startWatchdog: false, apiToken: '', ...overrides });
     const server = http.createServer(webApp.app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
