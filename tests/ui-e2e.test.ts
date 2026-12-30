@@ -292,8 +292,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.locator('[data-tool-name="fetch_catalog_api"]').click();
       await page.getByText('Direct JSON API').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
-      await page.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
       await saveShot(page, 'ui-v2-desktop-playground-json-api.png');
 
       await page.locator('header nav').getByRole('button', { name: /Blueprint/i }).click();
@@ -632,6 +632,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     try {
       await mobilePage.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
       await mobilePage.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+      await mobilePage.getByRole('button', { name: 'Refresh', exact: true }).click();
       await mobilePage.getByText('Success').waitFor({ state: 'visible', timeout: 15000 });
       await mobilePage.waitForTimeout(200);
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Playground');
@@ -775,9 +776,6 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await bypassCheckbox.waitFor({ state: 'visible', timeout: 10000 });
       expect(await bypassCheckbox.isChecked()).toBe(false);
 
-      await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
-      expect(await page.getByText(/Cached \(\d+ms old\)/).count()).toBe(0);
-
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
       await page.waitForTimeout(150);
@@ -852,6 +850,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.locator('header nav').getByRole('button', { name: /Playground/i }).click();
       await page.locator('[data-tool-name="list_products"]').waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByText('Success').first().waitFor({ state: 'visible', timeout: 15000 });
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 10000 });
     } finally {

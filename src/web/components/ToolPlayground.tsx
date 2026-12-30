@@ -164,7 +164,16 @@ function extractRows(data: unknown): Array<Record<string, unknown>> {
   return [];
 }
 
-function renderCellValue(val: unknown): React.ReactNode {
+function renderCellValue(
+  val: unknown,
+  options?: {
+    cellKey?: string;
+    expanded?: boolean;
+    onToggleExpand?: (key: string) => void;
+    isDescription?: boolean;
+    isDetailView?: boolean;
+  },
+): React.ReactNode {
   if (val === null || val === undefined) {
     return <span className="font-mono text-[11px] text-[#949BA5]">null</span>;
   }
@@ -223,10 +232,35 @@ function renderCellValue(val: unknown): React.ReactNode {
   if (str.length <= 28) {
     return <span className="whitespace-nowrap text-[13px] text-[#1C1D1F]">{str}</span>;
   }
+  const canExpand =
+    str.length > 120 && Boolean(options?.cellKey && options?.onToggleExpand);
+  const isExpanded = Boolean(canExpand && options?.expanded);
+  const widthClass = isExpanded
+    ? options?.isDetailView
+      ? 'max-w-none'
+      : 'max-w-[560px]'
+    : 'max-w-[300px]';
   return (
-    <span className="block min-w-[180px] max-w-[300px] break-words text-[12.5px] leading-relaxed text-[#505967]">
-      {str.length > 120 ? `${str.slice(0, 120)}…` : str}
-    </span>
+    <div
+      className={cn(
+        'min-w-[180px] text-[12.5px] leading-relaxed text-[#505967]',
+        widthClass,
+      )}
+    >
+      <span className={cn(isExpanded ? 'whitespace-pre-wrap break-words' : 'break-words')}>
+        {canExpand && !isExpanded ? `${str.slice(0, 120)}…` : str}
+      </span>
+      {canExpand && options?.cellKey && options?.onToggleExpand && (
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          onClick={() => options.onToggleExpand?.(options.cellKey!)}
+          className="ml-1.5 inline font-mono text-[10.5px] text-[#2458B3] hover:underline"
+        >
+          {isExpanded ? 'Collapse' : 'Expand'}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -252,7 +286,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
   const [skipCache, setSkipCache] = useState(false);
-  const [autoRunOnOpen, setAutoRunOnOpen] = useState(true);
+  const [autoRunOnOpen, setAutoRunOnOpen] = useState(false);
+  const [expandedCells, setExpandedCells] = useState<Set<string>>(() => new Set());
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -462,6 +497,22 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [site?.slug, site?.version, site?.id]);
 
   useEffect(() => {
+    setExpandedCells(new Set());
+  }, [site?.slug, activeTool?.name, result]);
+
+  const handleToggleExpandCell = (key: string) => {
+    setExpandedCells((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
     if (stageView !== 'code' || !site || sdkText !== null || loadingSdk) return;
     setLoadingSdk(true);
     void api
@@ -512,6 +563,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setParamValues(restoredValues);
     setSkipCache(false);
     setError(null);
+    setExpandedCells(new Set());
     const cachedResult = playgroundLastResultByKey.get(key) ?? null;
     setResult(cachedResult);
 
@@ -1631,11 +1683,20 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           <td className="py-3.5 pr-3 align-top font-mono text-[11px] text-[#949BA5]">
                             {String(idx + 1).padStart(2, '0')}
                           </td>
-                          {columns.map((col) => (
-                            <td key={col} className="py-3.5 pr-4 align-top">
-                              {renderCellValue(row[col])}
-                            </td>
-                          ))}
+                          {columns.map((col) => {
+                            const cellKey = `${idx}:${col}`;
+                            return (
+                              <td key={col} className="py-3.5 pr-4 align-top">
+                                {renderCellValue(row[col], {
+                                  cellKey,
+                                  expanded: expandedCells.has(cellKey),
+                                  onToggleExpand: handleToggleExpandCell,
+                                  isDescription: col.toLowerCase().includes('desc'),
+                                  isDetailView: activeTool?.kind === 'detail',
+                                })}
+                              </td>
+                            );
+                          })}
                           {siteDetailTool &&
                             (activeTool?.kind === 'collection' || activeTool?.kind === 'search') && (
                               <td className="sticky right-0 bg-[#FFFFFF] py-3.5 pl-3 pr-1 text-right align-top">
