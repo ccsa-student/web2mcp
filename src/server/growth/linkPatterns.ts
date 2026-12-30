@@ -82,12 +82,16 @@ export function decodeSegment(segment: string): string {
   }
 }
 
+export function isIdSegment(segment: string): boolean {
+  return ID.test(segment);
+}
+
 function placeholderFor(segment: string): string {
   return `{slug}${extensionOf(segment)}`;
 }
 
 function maskIds(segments: string[]): string[] {
-  return segments.map((segment) => (ID.test(stemOf(segment)) ? placeholderFor(segment) : segment));
+  return segments.map((segment) => (isIdSegment(stemOf(segment)) ? placeholderFor(segment) : segment));
 }
 
 function formatPattern(masked: string[], keys: string[]): string {

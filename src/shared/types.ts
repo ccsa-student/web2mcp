@@ -191,6 +191,22 @@ export interface CapturedApiEndpoint {
   source?: ApiSource;
   params?: ToolParam[];
   description?: string;
+  leftOut?: string[];
+}
+
+export interface RecordingStatus {
+  state: 'recording' | 'finished';
+  startedAt: string;
+  endsAt: string;
+  endedBy?: 'studio' | 'window' | 'time' | 'crash' | 'shutdown';
+  calls: number;
+  apis: number;
+  added: number;
+  alreadyKnown: number;
+  notKept: number;
+  unused: { method: string; path: string; reason: string }[];
+  otherHosts: { host: string; calls: number }[];
+  askAboutLogin: boolean;
 }
 
 export interface RobotsRule {

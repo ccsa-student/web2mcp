@@ -1,13 +1,42 @@
 import { unescape } from 'node:querystring';
-import type { ToolSpec } from '../../shared/types.js';
+import { APIS_PER_SOURCE } from '../../shared/capturedApis.js';
+import type { CapturedApiEndpoint, SiteBlueprint, ToolParam, ToolSpec } from '../../shared/types.js';
 import { isActionLink } from '../growth/linkPatterns.js';
+import { toSnakeCaseIdentifier } from './apiPromoter.js';
+import {
+  isHarmless,
+  isHarmlessId,
+  isIgnoredName,
+  isPagingName,
+  isPlainName,
+  isSecretName,
+  isValueSegment,
+  wordsOf,
+} from './privateNames.js';
+
+export interface ApiCall {
+  method: string;
+  url: string;
+  operation?: string;
+  shape?: string;
+}
+
+export interface ApiPattern<T extends ApiCall = ApiCall> {
+  method: string;
+  url: string;
+  operation?: string;
+  calls: T[];
+}
+
+export const PATTERN_LIMITS = { names: 100, params: 20, leftOut: 10 };
+const ALIKE_TO_MERGE = 3;
 
 const PLAIN_PARAM_WORDS = 'set start stop run like mark'.split(' ');
 const NOUNS = [
   ...PLAIN_PARAM_WORDS,
   ...(
     'import archive transfer upload purchase refund trigger invite block lock release charge patch merge deposit ' +
-    'reserve close move'
+    'reserve close move claim complete trash'
   ).split(' '),
 ];
 const READ_WORDS = 'get list find search read fetch show count view describe'.split(' ');
@@ -19,7 +48,8 @@ const WRITE_WORDS = new Set([
     'withdraw subscribe unsubscribe follow unfollow unlike enable disable activate deactivate reset revoke ' +
     'approve reject accept decline confirm restart execute toggle increment assign ' +
     'unassign ban unban unblock unlock suspend disconnect kill shut shutdown reboot rotate generate regenerate deploy ' +
-    'uninstall logout pause resume reopen install grant deny migrate expire invalidate dismiss void write overwrite'
+    'uninstall logout pause resume reopen install grant deny migrate expire invalidate dismiss void write overwrite ' +
+    'apply put'
   ).split(' '),
 ]);
 const JOINED_VERB = /^(delete|remove|reset|create|update|clear|empty|send)(.+)$|(delete|remove|reset|create|update|clear|empty|send)$/;
@@ -28,11 +58,6 @@ const WORD_ENDING =
 const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
 const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
 const SEARCH_KEY = /^(q|query|search)$/i;
-
-function wordsOf(text: string): string[] {
-  const words = text.split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).join(' ');
-  return words.toLowerCase().match(/[a-z]+/g) ?? [];
-}
 
 function isWriteWord(word: string): boolean {
   if (WRITE_WORDS.has(word)) return true;
@@ -90,4 +115,213 @@ export function isWriteLike(url: string, readTemplate?: string): boolean {
     segments.some(hasWriteWord) ||
     query.some(([key, value]) => isWriteParam(key, value))
   );
+}
+
+const STRING_OR_COMMENT = /"""(?:\\"""|[^])*?"""|"(?:\\.|[^"\\\n\r])*"|#[^\n\r]*/g;
+
+export function hasWrittenValue(document: string): boolean {
+  return /"|\d{7}/.test(document.replace(STRING_OR_COMMENT, (part) => (part.startsWith('#') ? ' ' : part)));
+}
+
+export function isReadOnlyQuery(document: string): boolean {
+  const text = document.replace(STRING_OR_COMMENT, ' ');
+  let depth = 0;
+  let outside = '';
+  for (const char of text) {
+    if (char === '}') depth -= 1;
+    if (depth < 0) return false;
+    if (depth === 0) outside += char;
+    if (char === '{') depth += 1;
+  }
+  return (
+    depth === 0 &&
+    !text.includes('"') &&
+    /^(query\b|fragment\b|\{)/.test(outside.trim()) &&
+    !/\b(mutation|subscription)\b/.test(outside)
+  );
+}
+
+interface Address {
+  origin: string;
+  segments: string[];
+  action: string;
+  query: [string, string][];
+}
+
+export function isActionWord(value: string): boolean {
+  return /^[a-z][\w.-]{0,39}$/i.test(value) && !isValueSegment(value);
+}
+
+function addressOf(url: string): Address {
+  const { origin, pathname, searchParams } = new URL(url);
+  const pairs = [...searchParams];
+  const isAction = ([key, value]: [string, string]) => isActionKey(key) && isActionWord(value);
+  return {
+    origin,
+    segments: pathname.split('/').slice(1),
+    action: pairs.filter(isAction).map((pair) => pair.join('=')).join('&'),
+    query: pairs.filter((pair) => !isAction(pair)),
+  };
+}
+
+function splitEnding(segment: string): [string, string] {
+  const [ending = ''] = /\.json$/i.exec(segment) ?? [];
+  return [segment.slice(0, segment.length - ending.length), ending];
+}
+
+function maskSegments(segments: string[]): string[] {
+  return segments.map((segment, at) => {
+    const [stem, ending] = splitEnding(segment);
+    return isValueSegment(stem, segments[at - 1]) ? `{}${ending}` : segment;
+  });
+}
+
+export function apiShape(url: string): string {
+  const { origin, segments } = addressOf(url);
+  return [origin, ...maskSegments(segments)].join('/');
+}
+
+function mergeAlike(calls: { call: ApiCall; origin: string; masked: string[] }[]): void {
+  const deepest = Math.max(0, ...calls.map(({ masked }) => masked.length));
+  for (let at = 1; at < deepest; at++) {
+    const families = new Map<string, string[][]>();
+    for (const { call, origin, masked } of calls) {
+      if (!call.shape || at >= masked.length) continue;
+      const key = JSON.stringify([call.method, origin, masked.length, masked.slice(0, at), call.shape]);
+      const members = families.get(key) ?? [];
+      members.push(masked);
+      families.set(key, members);
+    }
+    for (const members of families.values()) {
+      if (new Set(members.map((masked) => masked[at])).size < ALIKE_TO_MERGE) continue;
+      for (const masked of members) masked[at] = `{}${splitEnding(masked[at])[1]}`;
+    }
+  }
+}
+
+function nameSegments(masked: string[]): string[] {
+  let count = 0;
+  return masked.map((segment) => segment.replace('{}', () => `{id${++count > 1 ? count : ''}}`));
+}
+
+export function groupApiCalls<T extends ApiCall>(calls: T[]): ApiPattern<T>[] {
+  const read = calls.map((call) => {
+    const address = addressOf(call.url);
+    return { ...address, call, masked: maskSegments(address.segments) };
+  });
+  mergeAlike(read);
+  const patterns = new Map<string, ApiPattern<T>>();
+  for (const { call, origin, masked, action } of read) {
+    const { method, operation } = call;
+    const url = [origin, ...nameSegments(masked)].join('/') + (action && `?${action}`);
+    const key = JSON.stringify([method, url, operation]);
+    const pattern = patterns.get(key) ?? { method, url, ...(operation ? { operation } : {}), calls: [] };
+    pattern.calls.push(call);
+    patterns.set(key, pattern);
+  }
+  return [...patterns.values()];
+}
+
+export function uniqueName(raw: string, taken: { name: string }[]): string {
+  const base = toSnakeCaseIdentifier(raw);
+  let name = base;
+  for (let count = 2; taken.some((param) => param.name === name); count++) name = `${base}_${count}`;
+  return name;
+}
+
+function pathParams(pattern: ApiPattern, example: Address): ToolParam[] {
+  const segments = pattern.url.split('?')[0].slice(example.origin.length + 1).split('/');
+  return segments.flatMap((segment, at) => {
+    const name = /^\{(id\d*)\}/.exec(segment)?.[1];
+    if (!name) return [];
+    const [value] = splitEnding(example.segments[at]);
+    return {
+      name,
+      type: 'string' as const,
+      description: `Value of {${name}} in the address`,
+      required: true,
+      ...(isHarmlessId(value, example.segments[at - 1]) ? { defaultValue: value } : {}),
+      in: 'path' as const,
+    };
+  });
+}
+
+export function describePattern(
+  pattern: ApiPattern,
+): Pick<CapturedApiEndpoint, 'url' | 'method' | 'params' | 'queryParams' | 'leftOut'> {
+  const addresses = pattern.calls.map(({ url }) => addressOf(url));
+  const example = addresses.find(({ segments }) => !segments.some((segment) => segment.startsWith('%7B'))) ?? addresses[0];
+  const names = [...new Set(addresses.flatMap(({ query }) => query.map(([name]) => name)))]
+    .filter((name) => isPlainName(name) && !isIgnoredName(name))
+    .slice(0, PATTERN_LIMITS.names);
+  const leftOut = names.filter(isSecretName).slice(0, PATTERN_LIMITS.leftOut);
+  const params = pathParams(pattern, example);
+  const kept: string[] = [];
+  for (const name of names) {
+    if (isSecretName(name)) continue;
+    const value = example.query.find(([key]) => key === name)?.[1];
+    const isKept = value !== undefined && isHarmless(name, value);
+    if (isKept) kept.push(`${encodeURIComponent(name)}=${encodeURIComponent(value)}`);
+    if (isActionKey(name)) continue;
+    const isAlways = addresses.every(({ query }) => query.some(([key]) => key === name));
+    params.push({
+      name: uniqueName(name, params),
+      type: 'string',
+      description: `API query parameter "${name}"`,
+      required: isAlways && !isKept && !isPagingName(name),
+      in: 'query',
+      queryParamName: name,
+    });
+  }
+  params.sort((a, b) => Number(b.required) - Number(a.required));
+  const shown = params.filter(({ required }, at) => required || at < PATTERN_LIMITS.params);
+  const queryParams = shown.flatMap(({ queryParamName }) => queryParamName ?? []);
+  return {
+    url: kept.length > 0 ? `${pattern.url}${pattern.url.includes('?') ? '&' : '?'}${kept.join('&')}` : pattern.url,
+    method: pattern.method,
+    ...(shown.length > 0 ? { params: shown } : {}),
+    ...(queryParams.length > 0 ? { queryParams } : {}),
+    ...(leftOut.length > 0 ? { leftOut } : {}),
+  };
+}
+
+export function coversApi(known: ApiCall, api: ApiCall): boolean {
+  if (known.method !== api.method || known.operation !== api.operation) return false;
+  const [first, second] = [known, api].map(({ url }) => addressOf(url));
+  return (
+    first.origin === second.origin &&
+    first.action === second.action &&
+    first.segments.length === second.segments.length &&
+    first.segments.every((segment, at) => {
+      const [stem, ending] = splitEnding(segment);
+      const isOpen = /^%7B.*%7D$/i.test(stem) && ending === splitEnding(second.segments[at])[1];
+      return isOpen || segment === second.segments[at];
+    })
+  );
+}
+
+export function addSuggestions(
+  site: SiteBlueprint,
+  found: CapturedApiEndpoint[],
+): { site: SiteBlueprint; added: number; alreadyKnown: number; notKept: number } {
+  const callOf = ({ method, url, graphqlOperationName }: CapturedApiEndpoint) => ({
+    method,
+    url,
+    operation: graphqlOperationName,
+  });
+  const existing = site.capturedApis ?? [];
+  const known = existing.filter(({ url }) => URL.canParse(url)).map(callOf);
+  const fresh = new Map<string, CapturedApiEndpoint>();
+  for (const api of found) {
+    const call = callOf(api);
+    if (!known.some((other) => coversApi(other, call))) fresh.set(JSON.stringify(Object.values(call)), api);
+  }
+  const room = Math.max(0, APIS_PER_SOURCE - existing.filter(({ source }) => source === found[0]?.source).length);
+  const added = [...fresh.values()].slice(0, room);
+  return {
+    site: added.length > 0 ? { ...site, capturedApis: [...existing, ...added] } : site,
+    added: added.length,
+    alreadyKnown: found.length - fresh.size,
+    notKept: fresh.size - added.length,
+  };
 }

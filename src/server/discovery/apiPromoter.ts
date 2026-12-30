@@ -769,7 +769,7 @@ function derivePromotedToolName(
   return `${baseName}_${idx}`;
 }
 
-const CURSOR_PARAM_NAMES = new Set([
+export const CURSOR_PARAM_NAMES = new Set([
   'cursor',
   'after',
   'next_cursor',

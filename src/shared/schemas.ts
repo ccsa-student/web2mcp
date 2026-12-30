@@ -205,6 +205,7 @@ export const capturedApiEndpointSchema = z.object({
   source: z.enum(['published', 'recorded', 'script']).optional(),
   params: z.array(toolParamSchema).optional(),
   description: z.string().optional(),
+  leftOut: z.array(z.string()).max(10).optional(),
 });
 
 export const publishedSourcesSchema = z.object({

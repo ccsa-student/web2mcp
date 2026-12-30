@@ -439,7 +439,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isJsonContentType(contentType: string): boolean {
+export function isJsonContentType(contentType: string): boolean {
   const lower = contentType.toLowerCase();
   return lower.includes('application/json') || lower.includes('+json');
 }
@@ -449,7 +449,7 @@ function isHtmlContentType(contentType: string): boolean {
   return lower.includes('text/html') || lower.includes('application/xhtml+xml');
 }
 
-function shouldIgnoreCapturedUrl(url: string): boolean {
+export function shouldIgnoreCapturedUrl(url: string): boolean {
   return ANALYTICS_OR_STATIC_PATTERNS.some((re) => re.test(url));
 }
 
@@ -680,7 +680,7 @@ function detectJsonItemsArray(
     : null;
 }
 
-function analyzeJsonPayload(parsed: unknown): {
+export function analyzeJsonPayload(parsed: unknown): {
   itemCountHint?: number;
   sampleKeys?: string[];
   itemsJsonPath?: string;
