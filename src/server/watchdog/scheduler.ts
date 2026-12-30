@@ -1,14 +1,38 @@
 import crypto from 'node:crypto';
+import { liveTools } from '../../shared/siteTree.js';
 import type {
+  ExecutionResult,
   HealthCheckResult,
   SiteBlueprint,
   SiteStatus,
   ToolHealthSummary,
+  ToolSpec,
 } from '../../shared/types.js';
+import { isActionLink, paramsForSample } from '../growth/linkPatterns.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
 import type { StudioEventBus } from '../routes/eventBus.js';
 import { sendDriftWebhook } from './webhookNotifier.js';
+
+const GROWN_CHECKS_PER_ROUND = 10;
+
+export interface CheckOptions {
+  full?: boolean;
+}
+
+interface LastCheck {
+  toolName: string;
+  failure?: 'transient' | 'auth_expired' | 'other';
+  error?: string;
+  cutShort?: boolean;
+  verifiedAt?: string;
+}
+
+interface ExampleSearch {
+  tries: number;
+  cutShort?: boolean;
+  result?: ExecutionResult;
+}
 
 export interface WatchdogStatus {
   enabled: boolean;
@@ -34,8 +58,8 @@ export interface WatchdogScheduler {
   start(): Promise<void>;
   stop(): void;
   refreshSchedule(): Promise<void>;
-  runCheckNow(slugOrId?: string): Promise<HealthCheckResult[]>;
-  checkSite(site: SiteBlueprint): Promise<HealthCheckResult>;
+  runCheckNow(slugOrId?: string, options?: CheckOptions): Promise<HealthCheckResult[]>;
+  checkSite(site: SiteBlueprint, options?: CheckOptions): Promise<HealthCheckResult>;
   getWatchdogStatus(): Promise<WatchdogStatus>;
 }
 
@@ -88,6 +112,35 @@ function hashExtractedData(data: unknown): string {
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 16);
 }
 
+function keyOf({ id, name }: ToolSpec): string {
+  return `${id}/${name}`;
+}
+
+function defaultParamsOf({ params }: ToolSpec): Record<string, unknown> | undefined {
+  if (params.some((param) => param.required && param.defaultValue === undefined)) return undefined;
+  return Object.fromEntries(
+    params
+      .filter((param) => param.defaultValue !== undefined)
+      .map((param) => [param.name, param.defaultValue]),
+  );
+}
+
+function checkableTools(site: SiteBlueprint): ToolSpec[] {
+  return liveTools(site).filter((tool) => defaultParamsOf(tool));
+}
+
+function otherExamples(site: SiteBlueprint, tool: ToolSpec): Record<string, string>[] {
+  const branch = site.tree?.find(({ id }) => id === tool.branchId);
+  if (!branch || tool.kind === 'search') return [];
+  const examples = branch.samples
+    .filter((url) => !isActionLink(url))
+    .map((url) => paramsForSample(branch.pattern, url));
+  const current = defaultParamsOf(tool)!;
+  return [...new Map(examples.map((example) => [JSON.stringify(example), example])).values()].filter(
+    (example) => Object.entries(example).some(([name, value]) => value !== String(current[name])),
+  );
+}
+
 export function createWatchdogScheduler(options: WatchdogSchedulerOptions): WatchdogScheduler {
   let timer: NodeJS.Timeout | undefined;
   let running = false;
@@ -99,6 +152,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
   let stopped = true;
   const transientFailureCounts = new Map<string, number>();
   const lastContentHashByTool = new Map<string, string>();
+  const lastChecksBySite = new Map<string, Map<string, LastCheck>>();
 
   function clearTimer(): void {
     if (timer) {
@@ -127,40 +181,111 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     timer.unref?.();
   }
 
-  async function checkSite(site: SiteBlueprint): Promise<HealthCheckResult> {
+  async function saveDefaults(
+    site: SiteBlueprint,
+    tool: ToolSpec,
+    example: Record<string, string>,
+  ): Promise<void> {
+    const isSame = (other: ToolSpec) => keyOf(other) === keyOf(tool);
+    await options.store.mutateSite(
+      site.id,
+      (latest) =>
+        latest.tools.some(isSame)
+          ? {
+              ...latest,
+              tools: latest.tools.map((other) =>
+                isSame(other)
+                  ? {
+                      ...other,
+                      params: other.params.map((param) =>
+                        Object.hasOwn(example, param.name)
+                          ? { ...param, defaultValue: example[param.name] }
+                          : param,
+                      ),
+                    }
+                  : other,
+              ),
+            }
+          : null,
+      { reason: `Moved "${tool.name}" to another example page`, source: 'growth' },
+    );
+  }
+
+  async function findWorkingExample(
+    site: SiteBlueprint,
+    tool: ToolSpec,
+    maxTries: number,
+  ): Promise<ExampleSearch> {
+    let tries = 0;
+    for (const example of otherExamples(site, tool)) {
+      if (tries >= maxTries) return { tries, cutShort: true };
+      tries += 1;
+      const params = { ...defaultParamsOf(tool), ...example };
+      const result = await options.executeToolFn(site, tool.name, params, {
+        autoHeal: false,
+        dryRun: true,
+        skipCache: true,
+        allowLocalhost: options.allowLocalhost ?? site.allowLocalhost,
+      });
+      if (result.ok) {
+        await saveDefaults(site, tool, example);
+        return { tries, result };
+      }
+    }
+    return { tries };
+  }
+
+  async function checkSite(
+    site: SiteBlueprint,
+    { full = false }: CheckOptions = {},
+  ): Promise<HealthCheckResult> {
     const startedAt = Date.now();
     const checkedAt = new Date().toISOString();
     const previousStatus: SiteStatus = site.status === 'discovering' ? 'healthy' : site.status;
     const toolResults: ToolHealthSummary[] = [];
     let healedAny = false;
     let pendingHealAny = false;
-    let anyTransientFailure = false;
-    let anyNonTransientFailure = false;
-    let anyAuthExpired = false;
+    let movedAny = false;
     let currentSite = site;
 
-    for (const tool of site.tools) {
-      const defaultParams: Record<string, unknown> = {};
-      let missingRequired = false;
-      for (const param of tool.params) {
-        if (param.defaultValue !== undefined) {
-          defaultParams[param.name] = param.defaultValue;
-        } else if (param.required) {
-          missingRequired = true;
-        }
-      }
-      if (missingRequired) {
-        continue;
-      }
+    const lastChecks = lastChecksBySite.get(site.id) ?? new Map<string, LastCheck>();
+    lastChecksBySite.set(site.id, lastChecks);
+    const checkedOrder = [...lastChecks.keys()];
+    const turnOf = (tool: ToolSpec) =>
+      lastChecks.get(keyOf(tool))?.cutShort ? -1 : checkedOrder.indexOf(keyOf(tool));
+    const tools = checkableTools(site);
+    const queue = [
+      ...tools.filter((tool) => !tool.branchId),
+      ...tools
+        .filter((tool) => tool.branchId)
+        .sort((a, b) => turnOf(a) - turnOf(b)),
+    ];
+    let grownChecksLeft = full ? Infinity : GROWN_CHECKS_PER_ROUND;
+
+    for (const queued of queue) {
+      const tool = checkableTools(currentSite).find((other) => keyOf(other) === keyOf(queued));
+      if (!tool) continue;
+      if (tool.branchId && grownChecksLeft-- <= 0) break;
+      const check: LastCheck = { toolName: tool.name };
 
       try {
-        const result = await options.executeToolFn(currentSite, tool.name, defaultParams, {
+        let result = await options.executeToolFn(currentSite, tool.name, defaultParamsOf(tool)!, {
           autoHeal: true,
           skipCache: true,
           allowLocalhost: options.allowLocalhost ?? currentSite.allowLocalhost,
         });
+        const toolKey = `${currentSite.id}::${tool.name}`;
+        if (!result.ok && (result.statusCode === 404 || result.statusCode === 410)) {
+          const search = await findWorkingExample(currentSite, tool, grownChecksLeft);
+          grownChecksLeft -= search.tries;
+          check.cutShort = search.cutShort;
+          if (search.result) {
+            result = search.result;
+            movedAny = true;
+            lastContentHashByTool.delete(toolKey);
+          }
+        }
         if (result.ok) {
-          const toolKey = `${currentSite.id}::${tool.name}`;
           const nextHash = hashExtractedData(result.data);
           const prevHash = lastContentHashByTool.get(toolKey);
           lastContentHashByTool.set(toolKey, nextHash);
@@ -222,8 +347,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         }
         if (!result.ok) {
           if (result.errorKind === 'auth_expired') {
-            anyAuthExpired = true;
-            anyNonTransientFailure = true;
+            check.failure = 'auth_expired';
             options.eventBus?.emit({
               id: crypto.randomUUID(),
               type: 'auth_expired',
@@ -234,11 +358,10 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
               summary: result.error ?? `Session expired for ${currentSite.name}`,
               data: { errorKind: 'auth_expired' },
             });
-          } else if (isTransientFailure(result)) {
-            anyTransientFailure = true;
           } else {
-            anyNonTransientFailure = true;
+            check.failure = isTransientFailure(result) ? 'transient' : 'other';
           }
+          check.error = result.error;
         }
         toolResults.push({
           toolName: tool.name,
@@ -248,17 +371,10 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           ...(result.error ? { error: result.error } : {}),
           ...(result.healEvent ? { healEventId: result.healEvent.id } : {}),
         });
-        const refreshed = await options.store.getSite(currentSite.id);
-        if (refreshed) {
-          currentSite = refreshed;
-        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (isTransientErrorMessage(message)) {
-          anyTransientFailure = true;
-        } else {
-          anyNonTransientFailure = true;
-        }
+        check.failure = isTransientErrorMessage(message) ? 'transient' : 'other';
+        check.error = message;
         toolResults.push({
           toolName: tool.name,
           ok: false,
@@ -267,18 +383,30 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           error: message,
         });
       }
+      lastChecks.delete(keyOf(tool));
+      lastChecks.set(keyOf(tool), check);
+      currentSite = (await options.store.getSite(currentSite.id)) ?? currentSite;
+      check.verifiedAt = currentSite.tools.find((other) => keyOf(other) === keyOf(tool))?.lastVerifiedAt;
     }
 
-    const total = toolResults.length;
-    const passed = toolResults.filter((t) => t.ok).length;
+    const current = new Map(checkableTools(currentSite).map((tool) => [keyOf(tool), tool]));
+    for (const [key, check] of lastChecks) {
+      const tool = current.get(key);
+      if (!tool || tool.lastVerifiedAt !== check.verifiedAt) lastChecks.delete(key);
+    }
+    const failures = [...lastChecks.values()].filter((check) => check.failure);
+    const anyAuthExpired = failures.some((check) => check.failure === 'auth_expired');
+    const total = lastChecks.size;
+    const passed = total - failures.length;
     let status: SiteStatus;
     if (total === 0) {
       status = previousStatus;
     } else if (passed === total) {
       transientFailureCounts.set(site.id, 0);
       status = healedAny ? 'healed' : 'healthy';
-    } else if (anyTransientFailure && !anyNonTransientFailure) {
-      const nextCount = (transientFailureCounts.get(site.id) ?? 0) + 1;
+    } else if (failures.every((check) => check.failure === 'transient')) {
+      const failedNow = toolResults.some((t) => !t.ok);
+      const nextCount = (transientFailureCounts.get(site.id) ?? 0) + (failedNow ? 1 : 0);
       transientFailureCounts.set(site.id, nextCount);
       status = nextCount >= 2 ? 'degraded' : previousStatus;
     } else {
@@ -286,10 +414,10 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       status = passed > 0 ? 'degraded' : 'broken';
     }
 
-    const firstError = toolResults.find((t) => !t.ok && t.error)?.error;
-    const errors = toolResults
-      .filter((t) => !t.ok && t.error)
-      .map((t) => `${t.toolName}: ${t.error}`);
+    const firstError = failures.find((check) => check.error)?.error;
+    const errors = failures
+      .filter((check) => check.error)
+      .map((check) => `${check.toolName}: ${check.error}`);
     const updated = await options.store.updateSiteStatus(currentSite.id, {
       status,
       lastCheckedAt: checkedAt,
@@ -297,7 +425,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       ...(firstError ? { lastError: firstError } : { lastError: undefined }),
     });
 
-    if (healedAny || status !== previousStatus) {
+    if (healedAny || movedAny || status !== previousStatus) {
       await options.notificationHub?.notifySiteUpdated(currentSite.slug);
     }
 
@@ -384,7 +512,10 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     };
   }
 
-  async function runCheckNow(slugOrId?: string): Promise<HealthCheckResult[]> {
+  async function runCheckNow(
+    slugOrId?: string,
+    checkOptions: CheckOptions = { full: Boolean(slugOrId) },
+  ): Promise<HealthCheckResult[]> {
     if (running && !slugOrId) {
       return lastResults;
     }
@@ -404,7 +535,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
 
       const results: HealthCheckResult[] = [];
       for (const site of targets) {
-        const res = await checkSite(site);
+        const res = await checkSite(site, checkOptions);
         results.push(res);
       }
 

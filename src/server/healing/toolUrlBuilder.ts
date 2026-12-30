@@ -59,10 +59,18 @@ export function clampMaxPages(raw: unknown): number {
   return Math.max(1, Math.min(5, Math.floor(num)));
 }
 
+function hasOtherValues(tool: ToolSpec, params: Record<string, unknown>): boolean {
+  return Object.entries(params).some(([name, value]) => {
+    const { defaultValue } = tool.params.find((param) => param.name === name) ?? {};
+    return value !== undefined && value !== null && String(value) !== String(defaultValue ?? '');
+  });
+}
+
 export function hasCustomUrlOverride(
   tool: ToolSpec,
   params: Record<string, unknown>,
 ): boolean {
+  if (tool.branchId && hasOtherValues(tool, params)) return true;
   return tool.params.some((param) => {
     if (param.in !== 'url') return false;
     const raw = params[param.name];

@@ -31,6 +31,7 @@ import {
 } from '../discovery/visualPicker.js';
 import { buildPortableExportBundle } from '../export/portableExporter.js';
 import { toolResponseCache } from '../healing/responseCache.js';
+import { hasCustomUrlOverride } from '../healing/toolUrlBuilder.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
 import {
   executeCodeModeScript,
@@ -283,7 +284,8 @@ async function handleToolInvocation(
       allowLocalhost: effectiveAllowLocalhost,
     });
 
-    if (!dryRun && result.healed) {
+    const unsaved = dryRun || (tool.branchId && hasCustomUrlOverride(tool, params));
+    if (!unsaved && result.healed) {
       await deps.notificationHub?.notifySiteUpdated(site.slug);
       deps.eventBus?.emit({
         id: crypto.randomUUID(),
@@ -307,7 +309,7 @@ async function handleToolInvocation(
       });
     }
 
-    if (!dryRun && result.pendingHealEvent) {
+    if (!unsaved && result.pendingHealEvent) {
       deps.eventBus?.emit({
         id: crypto.randomUUID(),
         type: 'pending_heal',
@@ -687,7 +689,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
       return;
     }
-    const result = await deps.watchdog.checkSite(site);
+    const result = await deps.watchdog.checkSite(site, { full: true });
     res.json(result);
   }));
 
@@ -1240,7 +1242,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
   router.post('/watchdog/run', asyncHandler(async (req: Request, res: Response) => {
     const slug = req.body && typeof req.body.slug === 'string' ? req.body.slug : undefined;
-    const results = await deps.watchdog.runCheckNow(slug);
+    const results = await deps.watchdog.runCheckNow(slug, { full: true });
     res.json({ results });
   }));
 

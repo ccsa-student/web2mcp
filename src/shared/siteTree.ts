@@ -6,6 +6,11 @@ export function findBranch(tree: SiteBranch[], idPatternOrUrl: string): SiteBran
   return tree.find((branch) => branch.id === idPatternOrUrl || branch.pattern === idPatternOrUrl);
 }
 
+export function pageUrlOf(site: SiteBlueprint, tool: ToolSpec): string {
+  const branch = site.tree?.find(({ id }) => id === tool.branchId);
+  return branch ? (branch.landedUrl ?? branch.samples[0]) : site.url;
+}
+
 export function liveTools(site: SiteBlueprint): ToolSpec[] {
   const branches = new Map(site.tree?.map((branch) => [branch.id, branch]));
   const root = site.tree?.find((branch) => !branch.parentId);

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
+import { pageUrlOf } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
   HealAttempt,
@@ -455,7 +456,7 @@ export async function healToolOnJson(
 
   if (isEndpointGone) {
     const tier25 = await runTier25EndpointRediscovery({
-      siteUrl: blueprint.url,
+      siteUrl: pageUrlOf(blueprint, tool),
       tool,
       headers: options.headers,
       allowLocalhost: options.allowLocalhost,

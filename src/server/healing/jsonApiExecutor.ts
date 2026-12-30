@@ -1,3 +1,4 @@
+import { pageUrlOf } from '../../shared/siteTree.js';
 import type {
   ExecutionResult,
   HealPolicy,
@@ -208,10 +209,11 @@ export async function executeJsonApiTool(
 
     if ((fetched.statusCode === 404 || fetched.statusCode === 410) && autoHeal) {
       const triggerReason = `JSON API endpoint returned HTTP ${fetched.statusCode}`;
-      const siteCookie = await buildSameOriginSessionCookie(
+      const pageUrl = pageUrlOf(blueprint, tool);
+      const pageCookie = await buildSameOriginSessionCookie(
         sessionVault,
         sessionCtx.sessionKey,
-        blueprint.url,
+        pageUrl,
         blueprint.origin,
       );
       const healOutcome = await args.healJson({
@@ -224,10 +226,10 @@ export async function executeJsonApiTool(
         allowLocalhost,
         headers: attachCookieHeader(
           {
-            ...(getSameOriginHeaders(blueprint.url, blueprint.origin, blueprint.headers) ?? {}),
+            ...(getSameOriginHeaders(pageUrl, blueprint.origin, blueprint.headers) ?? {}),
             ...(args.fetchOptions?.headers ?? {}),
           },
-          siteCookie,
+          pageCookie,
         ),
         timeoutMs: args.fetchOptions?.timeoutMs ?? Math.max(args.defaultTimeoutMs, 15000),
         storageState: sessionCtx.storageState,

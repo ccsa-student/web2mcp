@@ -1,8 +1,16 @@
 import http from 'node:http';
 
+interface Reply {
+  status?: number;
+  location?: string;
+  html?: string;
+  type?: string;
+}
+
 export interface CyclicSite {
   baseUrl: string;
   requests: Map<string, number>;
+  overrides: Map<string, Reply>;
   total(): number;
   close(): Promise<void>;
 }
@@ -52,11 +60,16 @@ function article(title: string, links: string[]): string {
   );
 }
 
-function render(
-  path: string,
-  visits: number,
-  port: number,
-): { status?: number; location?: string; html?: string } {
+export function redesignedList(title: string, items: number[]): string {
+  const rows = items.map(
+    (item) =>
+      `<li class="row"><h3 class="name"><a class="go" href="/item/${item}">Item number ${item}</a></h3>` +
+      `<div class="about">Everything worth knowing about item ${item}</div></li>`,
+  );
+  return page(title, ['/'], `<h1>${title}</h1><ul class="rows">${rows.join('')}</ul>`);
+}
+
+function render(path: string, visits: number, port: number): Reply {
   const [, section, value, month] = path.split('/');
   const position = LETTERS.indexOf(value);
   if (path === '/' || path === '/index.html') return { html: list('Shop', range(1, 10), HOME_LINKS) };
@@ -94,12 +107,14 @@ function render(
 
 export async function startCyclicSite(): Promise<CyclicSite> {
   const requests = new Map<string, number>();
+  const overrides = new Map<string, Reply>();
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url!, 'http://localhost');
     const visits = (requests.get(pathname) ?? 0) + 1;
     requests.set(pathname, visits);
-    const { status = 200, location, html = '' } = render(pathname, visits, req.socket.localPort!);
-    res.writeHead(status, { 'content-type': 'text/html', ...(location ? { location } : {}) });
+    const reply = overrides.get(pathname) ?? render(pathname, visits, req.socket.localPort!);
+    const { status = 200, location, html = '', type = 'text/html' } = reply;
+    res.writeHead(status, { 'content-type': type, ...(location ? { location } : {}) });
     res.end(html);
   });
   server.listen(0, '127.0.0.1');
@@ -107,6 +122,7 @@ export async function startCyclicSite(): Promise<CyclicSite> {
   return {
     baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
     requests,
+    overrides,
     total: () => [...requests.values()].reduce((sum, count) => sum + count, 0),
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };

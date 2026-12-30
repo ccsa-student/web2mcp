@@ -282,6 +282,7 @@ async function executeToolInternal(
             ...options,
             toolName: sourceTool.name,
             params: {},
+            dryRun: options.dryRun || isCustomUrl,
           },
           false,
         );

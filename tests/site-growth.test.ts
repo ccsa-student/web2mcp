@@ -2,15 +2,17 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDefaultToolExecutor } from '../src/server/app.js';
+import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { createSiteGrower, type SiteGrowerOptions } from '../src/server/growth/siteGrower.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createSessionVault } from '../src/server/store/sessionVault.js';
+import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
+import { createWatchdogScheduler } from '../src/server/watchdog/scheduler.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
 import type { SiteBlueprint, SiteBranch, StudioEvent, ToolSpec } from '../src/shared/types.js';
-import { startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
+import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 const SLUG = 'cyclic';
 const names = (tools: ToolSpec[] = []) => tools.map((tool) => tool.name);
@@ -43,6 +45,7 @@ describe('site growth', () => {
     events = [];
     clock = Date.parse('2026-12-30T12:00:00.000Z');
     web.requests.clear();
+    web.overrides.clear();
   });
 
   afterEach(() => fsp.rm(dataDir, { recursive: true, force: true }));
@@ -722,5 +725,523 @@ describe('site growth', () => {
       });
     }
     expect(rendered).toEqual([home.tools[0].name]);
+  });
+
+  const growCategories = async () => {
+    const grower = createGrower();
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    await grower.approve(SLUG, branch.id);
+    web.requests.clear();
+    return { grower, branch };
+  };
+  const redesignCategory = (letter: string, first: number) =>
+    web.overrides.set(`/cat/${letter}`, {
+      html: redesignedList(`Category ${letter}`, [0, 1, 2, 3, 4, 5].map((offset) => first + offset)),
+    });
+  const call = async (params: Record<string, unknown>, toolName = 'list_cat') =>
+    createDefaultToolExecutor(store)(await load(), toolName, params);
+
+  const withServer = async (
+    options: Parameters<typeof createApp>[0],
+    use: (post: (address: string, body?: unknown) => Promise<unknown>, app: ReturnType<typeof createApp>) => Promise<void>,
+  ) => {
+    const app = createApp({ store, allowLocalhost: true, ...options });
+    const server = app.app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const { port } = server.address() as { port: number };
+    const post = async (address: string, body: unknown = {}) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/${address}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return response.json();
+    };
+    try {
+      await use(post, app);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await app.close();
+    }
+  };
+
+  it('a mistyped value does not affect the site', async () => {
+    await growCategories();
+    redesignCategory('c', 23);
+    web.overrides.set('/cat/d', { html: '<html><body><p>Nothing here</p></body></html>' });
+    const before = await load();
+    for (const healPolicy of [undefined, 'propose'] as const) {
+      const { version } = (await edit(() => ({ healPolicy })))!;
+      expect((await call({ slug: 'nope' })).ok).toBe(false);
+      expect((await call({ slug: 'd' })).ok).toBe(false);
+      expect((await call({ slug: '' })).ok).toBe(false);
+      await call({ query: 'matches nothing' });
+      const redesigned = await call({ slug: 'c' });
+      expect(redesigned.ok).toBe(healPolicy === undefined);
+      const after = await load();
+      expect(after).toMatchObject({ status: before.status, version });
+      expect(after.lastError).toBe(before.lastError);
+      expect(after.tools).toEqual(before.tools);
+      expect(await store.listHealEvents()).toEqual([]);
+    }
+  });
+
+  it('a value that works does not hide a failure', async () => {
+    await growCategories();
+    await store.updateSiteStatus(home.id, { status: 'degraded', lastError: 'boom' });
+    expect((await call({ slug: 'b' })).ok).toBe(true);
+    expect(await load()).toMatchObject({ status: 'degraded', lastError: 'boom' });
+  });
+
+  it('looking up an item by name on a grown page leaves the site alone', async () => {
+    const grower = createGrower();
+    const { branch } = await grower.grow(SLUG, '/item/{slug}', 'user');
+    const { site } = await grower.approve(SLUG, branch.id);
+    web.overrides.set('/', { status: 404, html: 'Not found' });
+    const [{ name }] = site.tools.filter((tool) => tool.branchId === branch.id);
+    expect((await call({ query: 'Item number 3' }, name)).ok).toBe(false);
+    expect(await load()).toEqual(site);
+  });
+
+  it('default values still save repairs', async () => {
+    const { branch } = await growCategories();
+    redesignCategory('a', 11);
+    for (const params of [{}, { slug: 'a' }]) {
+      const before = await load();
+      const result = await call(params);
+      expect(result).toMatchObject({ ok: true, healed: true });
+      const after = await load();
+      expect(after).toMatchObject({ status: 'healed', version: before.version + 1 });
+      const healed = after.tools.find((tool) => tool.name === 'list_cat')!;
+      expect(healed.branchId).toBe(branch.id);
+      expect(healed.containerSelector).not.toBe(before.tools.find((tool) => tool.name === 'list_cat')!.containerSelector);
+      await edit(() => ({ tools: before.tools }));
+    }
+    expect(await store.listHealEvents()).toHaveLength(2);
+  });
+
+  it('announces a repair only when it was saved', async () => {
+    await growCategories();
+    redesignCategory('a', 11);
+    redesignCategory('c', 23);
+    await withServer({}, async (post, { eventBus }) => {
+      const heard: string[] = [];
+      eventBus.emit = ({ type }) => heard.push(type);
+      const invoke = (slug: string) => post(`sites/${SLUG}/tools/list_cat/invoke`, { params: { slug } });
+      expect(await invoke('c')).toMatchObject({ ok: true, healed: true });
+      await edit(() => ({ healPolicy: 'propose' }));
+      expect(await invoke('c')).toMatchObject({ ok: false, errorKind: 'dom_drift' });
+      expect(heard).toEqual([]);
+      await invoke('a');
+      await edit(() => ({ healPolicy: 'auto' }));
+      expect(await invoke('a')).toMatchObject({ ok: true, healed: true });
+      expect(heard).toEqual(['pending_heal', 'heal_event']);
+    });
+  });
+
+  describe('with a JSON tool', () => {
+    const items = (first: number) =>
+      [0, 1, 2].map((offset) => ({ title: `Entry ${first + offset}`, url: `${web.baseUrl}/item/${first + offset}` }));
+    const serve = (address: string, first: number) =>
+      web.overrides.set(address, { type: 'application/json', html: JSON.stringify({ items: items(first) }) });
+    const field = (name: string, valueType: 'text' | 'url'): ToolSpec['fields'][number] => ({
+      ...home.tools[0].fields[0],
+      name,
+      description: name,
+      valueType,
+      required: true,
+      selector: name,
+      strategy: 'json_api',
+      jsonPath: name,
+    });
+
+    const addApiTool = async (extra: Partial<SiteBranch>, tool: Partial<ToolSpec> = {}) => {
+      const branch = { ...home.tree![1], id: 'api', pattern: '/news', samples: [`${web.baseUrl}/news`], state: 'live' as const, ...extra };
+      await edit(({ tree, tools }) => ({
+        tree: [...tree!, branch],
+        tools: [
+          ...tools,
+          {
+            id: 'api_tool',
+            name: 'list_news_api',
+            description: 'News',
+            kind: 'collection',
+            method: 'GET',
+            sourceMode: 'json_api',
+            urlTemplate: `${web.baseUrl}/api/news`,
+            itemsJsonPath: 'items',
+            params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+            fields: [field('title', 'text'), field('url', 'url')],
+            branchId: 'api',
+            ...tool,
+          },
+        ],
+      }));
+    };
+    const opened: { url: string; cookie?: string }[] = [];
+    const run = async (params: Record<string, unknown> = {}) =>
+      executeTool({
+        blueprint: await load(),
+        toolName: 'list_news_api',
+        params,
+        store,
+        sessionVault: createSessionVault(dataDir),
+        allowLocalhost: true,
+        fetchOptions: {
+          headlessAdapter: {
+            fetchHtml: async (url, options) => {
+              opened.push({ url, cookie: options?.headers?.cookie });
+              const api = new URL(url).pathname === '/' ? '/api/home' : '/api/moved';
+              return {
+                html: '',
+                finalUrl: url,
+                statusCode: 200,
+                capturedApis: [
+                  { url: web.baseUrl + api, method: 'GET', statusCode: 200, contentType: 'application/json' },
+                ],
+              };
+            },
+          },
+        },
+      });
+
+    beforeEach(() => {
+      opened.length = 0;
+      serve('/api/home', 1);
+      serve('/api/moved', 50);
+    });
+
+    it('finds a lost endpoint on the page the tool came from', async () => {
+      await createSessionVault(dataDir).saveSession(home.id, {
+        cookies: ['/', '/news', '/landed'].map((address) => ({
+          name: `at${address.slice(1)}`,
+          value: '1',
+          domain: '127.0.0.1',
+          path: address,
+          expires: -1,
+        })),
+        origins: [],
+      });
+      const cases = [
+        { extra: {}, tool: {}, page: '/news', api: '/api/moved' },
+        { extra: { landedUrl: `${web.baseUrl}/landed` }, tool: {}, page: '/landed', api: '/api/moved' },
+        { extra: {}, tool: { branchId: undefined }, page: '/', api: '/api/home' },
+      ];
+      for (const { extra, tool, page, api } of cases) {
+        opened.length = 0;
+        await store.saveSite(home);
+        await addApiTool(extra, tool);
+        expect(await run()).toMatchObject({ ok: true, healed: true });
+        expect(opened).toHaveLength(1);
+        expect(opened[0].url).toBe(web.baseUrl + page);
+        expect(opened[0].cookie?.split('; ').sort()).toEqual(page === '/' ? ['at=1'] : ['at=1', `at${page.slice(1)}=1`]);
+        const healed = (await load()).tools.find(({ name }) => name === 'list_news_api')!;
+        expect(healed.urlTemplate).toBe(web.baseUrl + api);
+        expect(healed.branchId).toBe('branchId' in tool ? undefined : 'api');
+      }
+    });
+
+    it('leaves the site alone for other values', async () => {
+      await addApiTool({});
+      const before = await load();
+      expect((await run({ query: 'Entry' })).ok).toBe(true);
+      web.overrides.set('/api/news', { status: 503, html: 'Busy' });
+      expect((await run({ query: 'Entry' })).ok).toBe(false);
+      web.overrides.set('/api/news', { type: 'application/json', html: JSON.stringify({ gone: true }) });
+      await run({ query: 'Entry' });
+      expect(await load()).toEqual(before);
+      const proposing = await edit(() => ({ healPolicy: 'propose' }));
+      web.overrides.delete('/api/news');
+      await run({ query: 'Entry' });
+      expect(await load()).toEqual(proposing);
+      expect(await store.listHealEvents()).toEqual([]);
+    });
+  });
+
+  describe('health checks', () => {
+    const outcomes = new Map<string, Record<string, unknown>>();
+    const calls: string[] = [];
+    const execute: McpToolExecutor = async (site, toolName) => {
+      calls.push(toolName);
+      const ok = !outcomes.has(toolName);
+      return {
+        ok,
+        siteId: site.id,
+        toolName,
+        url: site.url,
+        blueprintVersion: site.version,
+        data: [],
+        itemCount: 1,
+        healed: false,
+        validation: {},
+        ...outcomes.get(toolName),
+      } as never;
+    };
+    const createWatchdog = (executeToolFn: McpToolExecutor = execute) =>
+      createWatchdogScheduler({ store, allowLocalhost: true, executeToolFn });
+    const round = async (watchdog: ReturnType<typeof createWatchdog>, options?: { full?: boolean }) => {
+      calls.length = 0;
+      const result = await watchdog.checkSite(await load(), options);
+      expect((await load()).status).toBe(result.status);
+      return { status: result.status, calls: [...calls] };
+    };
+    const drift = { errorKind: 'dom_drift', error: 'drifted' };
+    const outage = { errorKind: 'transient_http', error: 'HTTP 503' };
+    const grownNames = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => `grown_${from + index}`);
+    const useGrownTools = (count: number) =>
+      edit(({ tree }) => ({
+        tree: [
+          tree![0],
+          ...grownNames(1, count).map((name) => ({ ...tree![1], id: `branch_${name}`, pattern: `/${name}`, state: 'live' as const })),
+        ],
+        tools: [
+          { ...home.tools[0], name: 'home' },
+          ...grownNames(1, count).map((name) => ({ ...home.tools[0], id: name, name, branchId: `branch_${name}` })),
+        ],
+      }));
+    const setEnabled = (name: string, enabled: boolean) =>
+      createGrower().setEnabled(SLUG, `branch_${name}`, enabled);
+
+    beforeEach(() => outcomes.clear());
+
+    it('checks grown tools in rotation', async () => {
+      await useGrownTools(12);
+      const watchdog = createWatchdog();
+      expect((await round(watchdog)).calls).toEqual(['home', ...grownNames(1, 10)]);
+      calls.length = 0;
+      await watchdog.runCheckNow();
+      expect(calls).toEqual(['home', ...grownNames(11, 12), ...grownNames(1, 8)]);
+      calls.length = 0;
+      await watchdog.runCheckNow(SLUG);
+      expect(calls.sort()).toEqual(['home', ...grownNames(1, 12)].sort());
+    });
+
+    it('keeps its place when tools come and go', async () => {
+      await useGrownTools(12);
+      const watchdog = createWatchdog();
+      await round(watchdog);
+      await createGrower().remove(SLUG, 'branch_grown_10');
+      expect((await round(watchdog)).calls).toEqual(['home', ...grownNames(11, 12), ...grownNames(1, 8)]);
+    });
+
+    it('covers every live tool when someone asks for a check', async () => {
+      await useGrownTools(12);
+      await withServer({ executeToolFn: execute }, async (post) => {
+        for (const address of [`sites/${SLUG}/check`, 'watchdog/run']) {
+          calls.length = 0;
+          await post(address);
+          expect(calls).toEqual(['home', ...grownNames(1, 12)]);
+        }
+      });
+    });
+
+    it('keeps the last failure of an unchecked tool', async () => {
+      await useGrownTools(12);
+      const watchdog = createWatchdog();
+      outcomes.set('grown_9', drift);
+      expect((await round(watchdog)).status).toBe('degraded');
+      const skipped = await round(watchdog);
+      expect(skipped.calls).not.toContain('grown_9');
+      expect(skipped.status).toBe('degraded');
+      expect((await load()).lastError).toBe('drifted');
+      outcomes.clear();
+      const checked = await round(watchdog);
+      expect(checked.calls).toContain('grown_9');
+      expect(checked.status).toBe('healthy');
+    });
+
+    it('forgets a failure once the tool was repaired', async () => {
+      await useGrownTools(12);
+      const watchdog = createWatchdog();
+      outcomes.set('grown_9', drift);
+      expect((await round(watchdog)).status).toBe('degraded');
+      const repairedAt = new Date().toISOString();
+      await store.updateSiteToolAtomic(home.id, 'grown_9', (_, tool) => ({
+        tool: { ...tool!, lastVerifiedAt: repairedAt },
+        status: 'healed',
+        reason: 'Approved',
+        source: 'heal_tier2',
+      }));
+      outcomes.clear();
+      const skipped = await round(watchdog);
+      expect(skipped.calls).not.toContain('grown_9');
+      expect(skipped.status).toBe('healthy');
+      expect((await round(watchdog)).calls[1]).toBe('grown_9');
+    });
+
+    it('does not count one outage twice', async () => {
+      await useGrownTools(20);
+      const watchdog = createWatchdog();
+      outcomes.set('grown_9', outage);
+      expect((await round(watchdog)).status).toBe('healthy');
+      expect((await round(watchdog)).status).toBe('healthy');
+      expect((await round(watchdog)).status).toBe('degraded');
+      await store.updateSiteStatus(home.id, { status: 'healthy' });
+      const skipped = await round(watchdog);
+      expect(skipped.calls).not.toContain('grown_9');
+      expect(skipped.status).toBe('degraded');
+    });
+
+    it('treats tools as unknown after a restart', async () => {
+      await useGrownTools(12);
+      outcomes.set('grown_12', drift);
+      expect((await round(createWatchdog(), { full: true })).status).toBe('degraded');
+      expect((await round(createWatchdog())).status).toBe('healthy');
+    });
+
+    it('skips switched-off branches', async () => {
+      await useGrownTools(3);
+      const watchdog = createWatchdog();
+      outcomes.set('grown_2', drift);
+      expect((await round(watchdog)).status).toBe('degraded');
+      await setEnabled('grown_2', false);
+      expect(await round(watchdog, { full: true })).toEqual({ status: 'healthy', calls: ['home', 'grown_1', 'grown_3'] });
+      await setEnabled('grown_2', true);
+      expect((await round(watchdog)).status).toBe('degraded');
+      await createGrower().remove(SLUG, 'branch_grown_2');
+      expect((await round(watchdog)).status).toBe('healthy');
+    });
+
+    it('drops a branch switched off or removed during the round', async () => {
+      await useGrownTools(3);
+      outcomes.set('grown_1', drift);
+      const watchdog = createWatchdog(async (site, toolName, ...rest) => {
+        const result = await execute(site, toolName, ...rest);
+        if (toolName === 'grown_1') {
+          await setEnabled('grown_1', false);
+          await createGrower().remove(SLUG, 'branch_grown_2');
+        }
+        return result;
+      });
+      expect(await round(watchdog)).toEqual({ status: 'healthy', calls: ['home', 'grown_1', 'grown_3'] });
+    });
+
+    it('keeps a branch grown during a check', async () => {
+      const { grower } = await growCategories();
+      redesignCategory('a', 11);
+      const run = createDefaultToolExecutor(store);
+      const watchdog = createWatchdog(async (...args) => {
+        if (args[1] === 'list_cat') {
+          const { branch } = await grower.grow(SLUG, '/item/{slug}', 'user');
+          await grower.approve(SLUG, branch.id);
+        }
+        return run(...args);
+      });
+      expect((await round(watchdog)).status).toBe('healed');
+      const site = await load();
+      expect(findBranch(site.tree!, '/item/{slug}')!.state).toBe('live');
+      expect(names(site.tools)).toEqual(expect.arrayContaining(['list_cat', 'get_item']));
+    });
+
+    describe('when an example page is gone', () => {
+      const gone = { status: 404, html: 'Not found' };
+      const defaultOf = async (name = 'slug') =>
+        (await load()).tools.find((tool) => tool.name === 'list_cat')!.params.find((param) => param.name === name)!
+          .defaultValue;
+      const live = () => createWatchdog(createDefaultToolExecutor(store));
+
+      it('moves on when an example page is gone', async () => {
+        const { branch } = await growCategories();
+        web.overrides.set('/cat/a', gone);
+        web.overrides.set('/cat/b', { status: 410, html: 'Gone' });
+        const before = await load();
+        expect((await round(live())).status).toBe('healthy');
+        const after = await load();
+        expect(await defaultOf()).toBe('c');
+        expect(after.version).toBe(before.version + 1);
+        expect(after.lastError).toBeUndefined();
+        expect(after.tree).toEqual(before.tree);
+        expect(after.tools.find((tool) => tool.branchId === branch.id)).toMatchObject({
+          name: 'list_cat',
+          containerSelector: before.tools.find((tool) => tool.branchId === branch.id)!.containerSelector,
+        });
+        expect(web.requests.has('/cat/d')).toBe(false);
+      });
+
+      it('records the original failure when no example works', async () => {
+        await growCategories();
+        for (const letter of ['a', 'b', 'c', 'd']) web.overrides.set(`/cat/${letter}`, gone);
+        web.overrides.set('/cat/e', { status: 503, html: 'Busy' });
+        const { version } = await load();
+        const watchdog = live();
+        await round(watchdog);
+        expect((await round(watchdog)).status).toBe('degraded');
+        expect(await defaultOf()).toBe('a');
+        expect(await load()).toMatchObject({ version, lastError: expect.stringContaining('404') });
+        expect(await store.listHealEvents()).toEqual([]);
+      });
+
+      it('does not move on for other failures', async () => {
+        await growCategories();
+        web.overrides.set('/cat/a', { status: 503, html: 'Busy' });
+        await round(live());
+        expect(await defaultOf()).toBe('a');
+        expect(web.requests.has('/cat/b')).toBe(false);
+      });
+
+      const attempts: Record<string, unknown>[] = [];
+      const useGoneTools = (count: number, samples: string[], params: string[]) =>
+        useGrownTools(count).then(() =>
+          edit(({ tree, tools }) => ({
+            tree: tree!.map((branch) =>
+              branch.parentId
+                ? { ...branch, pattern: `/${params.map((name) => `{${name}}`).join('/')}`, samples: samples.map((sample) => `${web.baseUrl}/${sample}`) }
+                : branch,
+            ),
+            tools: tools.map((tool) =>
+              tool.branchId
+                ? {
+                    ...tool,
+                    params: params.map((name, index) => ({
+                      name,
+                      type: 'string' as const,
+                      description: '',
+                      required: true,
+                      in: 'path' as const,
+                      defaultValue: samples[0].split('/')[index],
+                    })),
+                  }
+                : tool,
+            ),
+          })),
+        );
+      const failing = (works: (params: Record<string, unknown>, toolName: string) => boolean) => {
+        attempts.length = 0;
+        return createWatchdog(async (site, toolName, params, options) => {
+          const result = await execute(site, toolName, params, options);
+          if (toolName === 'home') return result;
+          attempts.push({ toolName, ...params });
+          return works(params, toolName) ? result : { ...result, ...outage, ok: false, statusCode: 404 } as never;
+        });
+      };
+
+      it('changes several values together', async () => {
+        await useGoneTools(1, ['2026/1', '2026/2', '2025/3'], ['slug', 'slug2']);
+        await round(failing(({ slug }) => slug === '2025'));
+        expect(attempts.map(({ slug, slug2 }) => `${slug}/${slug2}`)).toEqual(['2026/1', '2026/2', '2025/3']);
+        const { params } = (await load()).tools[1];
+        expect(params.map((param) => param.defaultValue)).toEqual(['2025', '3']);
+      });
+
+      it('shares one budget between tools and examples', async () => {
+        const letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+        await useGoneTools(10, letters, ['slug']);
+        const lastGone = failing(({ slug }, toolName) => toolName !== 'grown_10' || slug === 'j');
+        const defaults = async () => (await load()).tools.slice(1).map((tool) => tool.params[0].defaultValue);
+        await round(lastGone);
+        expect(attempts).toHaveLength(10);
+        expect(await defaults()).toEqual(Array(10).fill('a'));
+        attempts.length = 0;
+        await round(lastGone);
+        expect(attempts.map(({ toolName }) => toolName)).toEqual(Array(10).fill('grown_10'));
+        expect(await defaults()).toEqual([...Array(9).fill('a'), 'j']);
+
+        await useGoneTools(10, letters, ['slug']);
+        const all = failing(({ slug }) => slug === 'j');
+        await round(all, { full: true });
+        expect(attempts).toHaveLength(100);
+      });
+    });
   });
 });

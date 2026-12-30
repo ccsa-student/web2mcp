@@ -706,7 +706,7 @@ async function main(): Promise<void> {
         store,
         executeToolFn: createDefaultToolExecutor(store),
       });
-      const result = await watchdog.checkSite(site);
+      const result = await watchdog.checkSite(site, { full: true });
       console.log(JSON.stringify(result, null, 2));
       if (result.status === 'broken') {
         process.exit(2);
