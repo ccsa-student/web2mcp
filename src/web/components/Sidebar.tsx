@@ -1,15 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  FlaskConical,
+  ChevronDown,
   Globe,
-  Layers,
-  Play,
+  Menu,
   Plus,
   RefreshCw,
   Search,
-  Settings,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { SiteBlueprint } from '../../shared/types';
@@ -23,6 +19,7 @@ interface SidebarProps {
   activeTab: StudioTab;
   loading: boolean;
   mobileOpen: boolean;
+  onOpenMobile: () => void;
   onCloseMobile: () => void;
   onSelectSite: (slug: string) => void;
   onSelectTab: (tab: StudioTab) => void;
@@ -31,12 +28,12 @@ interface SidebarProps {
   onRefresh: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: StudioTab; label: string; icon: React.ReactNode }> = [
-  { id: 'playground', label: 'Playground', icon: <Play className="h-4 w-4" /> },
-  { id: 'blueprint', label: 'Blueprint', icon: <Layers className="h-4 w-4" /> },
-  { id: 'heal-log', label: 'Self-Heal Log', icon: <Activity className="h-4 w-4" /> },
-  { id: 'drift-lab', label: 'Drift Lab', icon: <FlaskConical className="h-4 w-4" /> },
-  { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
+const NAV_ITEMS: Array<{ id: StudioTab; label: string }> = [
+  { id: 'playground', label: 'Playground' },
+  { id: 'blueprint', label: 'Blueprint' },
+  { id: 'heal-log', label: 'Self-Heal Log' },
+  { id: 'drift-lab', label: 'Drift Lab' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -45,6 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   loading,
   mobileOpen,
+  onOpenMobile,
   onCloseMobile,
   onSelectSite,
   onSelectTab,
@@ -52,183 +50,344 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenCommandPalette,
   onRefresh,
 }) => {
-  const sidebarContent = (
-    <aside className="glass-sidebar flex h-full w-64 max-w-[85vw] shrink-0 flex-col border-r lg:rounded-2xl lg:border">
-      <div className="flex items-center justify-between border-b border-zinc-200/80 px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-600">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5 font-mono text-sm font-semibold tracking-tight text-zinc-900">
-              web2mcp
-            </div>
-            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-              Self-Healing Studio
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          aria-label="Close sidebar"
-          className="rounded p-1 text-zinc-600 hover:bg-white/85 hover:text-zinc-900 lg:hidden"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  const [siteMenuOpen, setSiteMenuOpen] = useState(false);
+  const siteMenuRef = useRef<HTMLDivElement | null>(null);
+  const activeSite = sites.find((s) => s.slug === activeSlug) ?? null;
 
-      <div className="space-y-2 px-3 pt-3">
-        <button
-          type="button"
-          onClick={() => {
-            onOpenDiscover();
-            onCloseMobile();
-          }}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-600/25 transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Discover Site
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onOpenCommandPalette();
-            onCloseMobile();
-          }}
-          className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/75 bg-white/65 px-2.5 py-1.5 text-[11px] text-zinc-600 transition hover:border-zinc-300 hover:bg-white/80 hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-        >
-          <span className="inline-flex items-center gap-2">
-            <Search className="h-3.5 w-3.5" />
-            Search…
-          </span>
-          <kbd className="rounded border border-zinc-300/75 bg-white/55 px-1.5 py-0.5 font-mono text-[9px] text-zinc-600">
-            Ctrl+K
-          </kbd>
-        </button>
-      </div>
+  useEffect(() => {
+    if (!siteMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (siteMenuRef.current && !siteMenuRef.current.contains(e.target as Node)) {
+        setSiteMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSiteMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [siteMenuOpen]);
 
-      <nav aria-label="Studio sections" className="mt-4 px-2.5">
-        <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          Workspace
-        </div>
-        <ul className="space-y-0.5">
-          {NAV_ITEMS.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectTab(item.id);
-                    onCloseMobile();
-                  }}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
-                    active
-                      ? 'glass-pill text-zinc-900'
-                      : 'border border-transparent text-zinc-600 hover:bg-white/45 hover:text-zinc-900',
-                  )}
-                >
-                  <span className={active ? 'text-emerald-600' : 'text-zinc-500'}>{item.icon}</span>
-                  <span>{item.label}</span>
-                  {item.id === 'drift-lab' && (
-                    <span className="ml-auto rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-800">
-                      Lab
-                    </span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-
-      <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-zinc-200/80 px-2.5 pt-3">
-        <div className="mb-2 flex items-center justify-between px-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Sites ({sites.length})
-          </span>
-          <button
-            type="button"
-            onClick={onRefresh}
-            title="Refresh sites"
-            className="rounded p-1 text-zinc-500 transition hover:bg-white/85 hover:text-zinc-900"
-          >
-            <RefreshCw className={cn('h-3 w-3', loading && 'animate-spin')} />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pb-3 pr-0.5">
-          {sites.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-200/80 bg-white/40 px-3 py-4 text-center">
-              <Globe className="mx-auto mb-1.5 h-4 w-4 text-zinc-400" />
-              <div className="text-[11px] font-medium text-zinc-600">No sites yet</div>
-              <div className="mt-0.5 text-[10px] text-zinc-500">
-                Discover a URL or launch Drift Lab.
-              </div>
-            </div>
-          ) : (
-            sites.map((site) => {
-              const selected = site.slug === activeSlug;
-              return (
-                <button
-                  key={site.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectSite(site.slug);
-                    onCloseMobile();
-                  }}
-                  className={cn(
-                    'group w-full rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-emerald-500/40',
-                    selected
-                      ? 'glass-pill border-emerald-500/35 bg-emerald-500/10 text-zinc-900'
-                      : 'border-transparent bg-transparent text-zinc-700 hover:border-white/75 hover:bg-white/45 hover:text-zinc-900',
-                  )}
-                >
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-xs font-medium">{site.name}</span>
-                    <span className="shrink-0 rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
-                      v{site.version}
-                    </span>
-                  </div>
-                  <div className="mt-1 truncate font-mono text-[10px] text-zinc-500">
-                    /{site.slug}
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between gap-1.5">
-                    <StatusBadge status={site.status} compact />
-                    <span className="text-[10px] text-zinc-500">
-                      {site.tools.length} {site.tools.length === 1 ? 'tool' : 'tools'}
-                    </span>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      <div className="border-t border-zinc-200/80 px-4 py-2.5 text-[10px] text-zinc-500">
-        <div className="flex items-center justify-between font-mono">
-          <span>MCP + REST</span>
-          <span className="text-emerald-400/90">Tier 1–3 Heal</span>
-        </div>
-      </div>
-    </aside>
-  );
+  const siteStatusDot = (status: SiteBlueprint['status']) =>
+    status === 'healthy'
+      ? 'bg-[#16A34A]'
+      : status === 'healed'
+        ? 'bg-[#386BE5]'
+        : status === 'degraded'
+          ? 'bg-[#D97706]'
+          : status === 'broken'
+            ? 'bg-[#DC2626]'
+            : 'bg-[#949BA5]';
 
   return (
     <>
-      <div className="hidden h-full lg:flex">{sidebarContent}</div>
+      <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 sm:px-4 lg:h-10 lg:px-0">
+        <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:gap-4">
+          <button
+            type="button"
+            onClick={onOpenMobile}
+            aria-label="Open navigation"
+            className="shrink-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] p-1.5 text-[#1C1D1F] transition-colors duration-75 hover:border-[#505967] lg:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('playground')}
+            aria-label="web2mcp home"
+            className="flex shrink-0 items-center gap-2 text-left focus:outline-none"
+          >
+            <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#1C1D1F]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#386BE5]" />
+            </span>
+            <span className="hidden text-[14px] font-medium tracking-[-0.03em] text-[#1C1D1F] sm:inline">
+              web2mcp
+            </span>
+          </button>
+
+          <div ref={siteMenuRef} className="relative min-w-0 flex-1 sm:flex-initial">
+            <button
+              type="button"
+              aria-label="Select site"
+              aria-expanded={siteMenuOpen}
+              onClick={() => setSiteMenuOpen((v) => !v)}
+              className="flex h-[30px] w-full max-w-[172px] items-center justify-between gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 text-[12.5px] font-medium text-[#1C1D1F] transition-colors duration-75 hover:border-[#505967] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30 sm:w-auto sm:max-w-[260px] sm:gap-2 sm:px-2.5"
+            >
+              {activeSite ? (
+                <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                  <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', siteStatusDot(activeSite.status))} />
+                  <span className="truncate">{activeSite.name}</span>
+                  <span className="hidden shrink-0 font-mono text-[10px] uppercase tracking-[0.06em] text-[#707781] sm:inline">
+                    /{activeSite.slug} · v{activeSite.version}
+                  </span>
+                </span>
+              ) : (
+                <span className="truncate text-[#707781]">No sites ({sites.length})</span>
+              )}
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#707781]" />
+            </button>
+
+            {siteMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Registered sites"
+                className="absolute left-0 top-[calc(100%+6px)] z-50 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border border-[#CAD0D9] bg-[#FFFFFF] shadow-lg shadow-slate-900/10"
+              >
+                <div className="flex items-center justify-between border-b border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2">
+                  <span className="eyebrow-mono">Sites ({sites.length})</span>
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    title="Refresh sites"
+                    className="rounded p-1 text-[#707781] transition hover:bg-[#EEEFF1] hover:text-[#1C1D1F]"
+                  >
+                    <RefreshCw className={cn('h-3 w-3', loading && 'animate-spin')} />
+                  </button>
+                </div>
+                <div className="max-h-72 overflow-y-auto p-1">
+                  {sites.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-xs text-[#707781]">
+                      No sites discovered yet.
+                    </div>
+                  ) : (
+                    sites.map((site) => {
+                      const selected = site.slug === activeSlug;
+                      return (
+                        <button
+                          key={site.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onSelectSite(site.slug);
+                            setSiteMenuOpen(false);
+                          }}
+                          className={cn(
+                            'flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-left transition',
+                            selected
+                              ? 'bg-[#EDF2FF] text-[#1C1D1F]'
+                              : 'text-[#505967] hover:bg-[#FAFAFB] hover:text-[#1C1D1F]',
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'h-1.5 w-1.5 shrink-0 rounded-full',
+                                  siteStatusDot(site.status),
+                                )}
+                              />
+                              <span className="truncate text-xs font-medium text-[#1C1D1F]">
+                                {site.name}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[10.5px] text-[#707781]">
+                              /{site.slug} · {site.tools.length} tool{site.tools.length === 1 ? '' : 's'}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono text-[10px] text-[#707781]">
+                            v{site.version}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className="border-t border-[#E4E7EC] bg-[#FAFAFB] p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSiteMenuOpen(false);
+                      onOpenDiscover();
+                    }}
+                    className="flex w-full items-center justify-center gap-1.5 rounded bg-[#1F2125] px-2.5 py-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Discover New Site
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <nav aria-label="Studio sections" className="hidden items-center gap-1 lg:flex">
+          {NAV_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={cn(
+                  'inline-flex h-[30px] items-center gap-1.5 rounded px-3 text-[12.5px] transition-colors duration-75 focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30',
+                  active
+                    ? 'border border-[#CAD0D9] bg-[#FFFFFF] font-medium text-[#1C1D1F]'
+                    : 'border border-transparent font-normal text-[#707781] hover:text-[#1C1D1F]',
+                )}
+              >
+                <span>{item.label}</span>
+                {item.id === 'blueprint' && activeSite && (
+                  <span className="font-mono text-[10px] text-[#707781]">
+                    {String(activeSite.tools.length).padStart(2, '0')}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="hidden h-[30px] items-center gap-1.5 rounded border border-[#CAD0D9] bg-transparent px-2.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.04em] text-[#1C1D1F] transition hover:border-[#505967] hover:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30 sm:inline-flex"
+          >
+            <Search className="h-3 w-3 text-[#707781]" />
+            <span>Ctrl+K</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenDiscover}
+            className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded border border-[#1F2125] bg-[#1F2125] px-2.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition-colors duration-75 hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 sm:px-3"
+          >
+            <Plus className="h-3 w-3 shrink-0" />
+            <span className="whitespace-nowrap">Discover Site</span>
+          </button>
+        </div>
+      </header>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-zinc-900/20 backdrop-blur-sm"
+            className="fixed inset-0 bg-[#1C1D1F]/30"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative z-10 flex h-full">{sidebarContent}</div>
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-[#E4E7EC] bg-[#FFFFFF]">
+            <div className="flex items-center justify-between border-b border-[#E4E7EC] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#1C1D1F]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#386BE5]" />
+                </span>
+                <span className="text-sm font-medium tracking-[-0.02em] text-[#1C1D1F]">
+                  web2mcp
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                aria-label="Close sidebar"
+                className="rounded p-1 text-[#707781] hover:bg-[#F3F4F5] hover:text-[#1C1D1F]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="border-b border-[#E4E7EC] p-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenDiscover();
+                  onCloseMobile();
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded bg-[#1F2125] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] hover:bg-[#111315]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Discover Site
+              </button>
+            </div>
+
+            <nav aria-label="Studio sections" className="border-b border-[#E4E7EC] p-2">
+              <div className="eyebrow-mono px-2 pb-1.5 pt-1">Workspace</div>
+              <div className="space-y-0.5">
+                {NAV_ITEMS.map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectTab(item.id);
+                        onCloseMobile();
+                      }}
+                      className={cn(
+                        'flex w-full items-center justify-between rounded px-2.5 py-2 text-left text-xs font-medium transition',
+                        active
+                          ? 'bg-[#EDF2FF] text-[#1C1D1F]'
+                          : 'text-[#505967] hover:bg-[#FAFAFB] hover:text-[#1C1D1F]',
+                      )}
+                    >
+                      <span>{item.label}</span>
+                      {active && <span className="h-1.5 w-1.5 rounded-full bg-[#386BE5]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+
+            <div className="flex min-h-0 flex-1 flex-col p-2">
+              <div className="flex items-center justify-between px-2 pb-2 pt-1">
+                <span className="eyebrow-mono">Sites ({sites.length})</span>
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  title="Refresh sites"
+                  className="rounded p-1 text-[#707781] hover:bg-[#F3F4F5] hover:text-[#1C1D1F]"
+                >
+                  <RefreshCw className={cn('h-3 w-3', loading && 'animate-spin')} />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+                {sites.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded border border-dashed border-[#CAD0D9] px-3 py-6 text-center">
+                    <Globe className="mb-2 h-4 w-4 text-[#949BA5]" />
+                    <div className="text-xs text-[#707781]">No sites yet</div>
+                  </div>
+                ) : (
+                  sites.map((site) => {
+                    const selected = site.slug === activeSlug;
+                    return (
+                      <button
+                        key={site.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectSite(site.slug);
+                          onCloseMobile();
+                        }}
+                        className={cn(
+                          'w-full rounded border px-2.5 py-2 text-left transition',
+                          selected
+                            ? 'border-[#386BE5]/30 bg-[#EDF2FF]/70 text-[#1C1D1F]'
+                            : 'border-transparent text-[#505967] hover:bg-[#FAFAFB]',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-medium text-[#1C1D1F]">
+                            {site.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#707781]">
+                            v{site.version}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="truncate font-mono text-[10px] text-[#707781]">
+                            /{site.slug}
+                          </span>
+                          <StatusBadge status={site.status} compact />
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </aside>
         </div>
       )}
     </>

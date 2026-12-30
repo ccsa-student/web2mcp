@@ -102,7 +102,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Settings',
         subtitle: 'Configure LLM providers, webhooks, and watchdog',
         keywords: 'settings config llm webhook watchdog token',
-        icon: <Settings className="h-4 w-4 text-zinc-700" />,
+        icon: <Settings className="h-4 w-4 text-[#505967]" />,
         onSelect: () => {
           onSelectTab('settings');
           onClose();
@@ -130,14 +130,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Toggle MCP Code Mode',
         subtitle: `Switch /${activeSite.slug} ${codeModeOn ? 'from Code Mode to Standard' : 'to Code Mode (execute_code)'}`,
         keywords: `code mode mcp execute_code sdk toggle ${activeSite.slug} ${activeSite.name}`,
-        icon: <Code2 className={cn('h-4 w-4', codeModeOn ? 'text-violet-600' : 'text-zinc-600')} />,
+        icon: <Code2 className={cn('h-4 w-4', codeModeOn ? 'text-[#386BE5]' : 'text-[#707781]')} />,
         badge: (
           <span
             className={cn(
               'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
               codeModeOn
-                ? 'border-violet-500/35 bg-violet-500/15 text-violet-700'
-                : 'border-zinc-300/75 bg-white/75 text-zinc-600',
+                ? 'border-[#386BE5]/35 bg-[#EDF2FF] text-[#2458B3]'
+                : 'border-[#CAD0D9] bg-[#FFFFFF] text-[#707781]',
             )}
           >
             {codeModeOn ? 'ON' : 'OFF'}
@@ -158,7 +158,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           keywords: `${tool.name} ${tool.kind} ${tool.sourceMode ?? 'html'} ${tool.description} ${activeSite.slug}`,
           icon: <Play className="h-4 w-4 text-emerald-600" />,
           badge: (
-            <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+            <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#707781]">
               {tool.kind}
             </span>
           ),
@@ -177,7 +177,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: site.name,
         subtitle: `Open Playground for /${site.slug} (${site.tools.length} tools)`,
         keywords: `${site.name} ${site.slug} ${site.url} playground`,
-        icon: <Globe className="h-4 w-4 text-zinc-700" />,
+        icon: <Globe className="h-4 w-4 text-[#505967]" />,
         badge: <StatusBadge status={site.status} compact />,
         onSelect: () => {
           onSelectSite(site.slug, 'playground');
@@ -190,9 +190,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: `${site.name} — Blueprint`,
         subtitle: `Inspect recipes & settings for /${site.slug}`,
         keywords: `${site.name} ${site.slug} blueprint recipes selectors inspector`,
-        icon: <Layers className="h-4 w-4 text-zinc-600" />,
+        icon: <Layers className="h-4 w-4 text-[#707781]" />,
         badge: (
-          <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+          <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#707781]">
             v{site.version}
           </span>
         ),
@@ -290,13 +290,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       className="fixed inset-0 z-[65] flex items-start justify-center p-3 pt-[10vh] sm:p-4 sm:pt-[12vh]"
     >
       <div
-        className="absolute inset-0 bg-zinc-900/20 backdrop-blur-md"
+        className="absolute inset-0 bg-[#1C1D1F]/35"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="glass-modal relative z-10 flex max-h-[75vh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-2xl border">
-        <div className="flex items-center gap-2.5 border-b border-white/75 px-3.5 py-3">
-          <Search className="h-4 w-4 shrink-0 text-zinc-600" />
+      <div className="relative z-10 border-[#CAD0D9] bg-[#FFFFFF] shadow-xl shadow-slate-900/12 flex max-h-[75vh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-lg border">
+        <div className="flex items-center gap-2.5 border-b border-[#E4E7EC] px-3.5 py-3">
+          <Search className="h-4 w-4 shrink-0 text-[#707781]" />
           <input
             ref={inputRef}
             type="text"
@@ -307,13 +307,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }}
             placeholder="Search sites, tools, or actions…"
             aria-label="Search commands"
-            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[#1C1D1F] placeholder:text-[#949BA5] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="shrink-0 rounded p-1 text-zinc-500 transition hover:bg-white/85 hover:text-zinc-900"
+            className="shrink-0 rounded p-1 text-[#707781] transition hover:bg-[#FAFAFB] hover:text-[#1C1D1F]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -321,7 +321,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-zinc-500">
+            <div className="px-4 py-8 text-center text-xs text-[#707781]">
               No matching sites, tools, or actions.
             </div>
           ) : (
@@ -330,7 +330,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               if (groupItems.length === 0) return null;
               return (
                 <div key={groupName} className="mb-2 last:mb-0">
-                  <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                     {groupName}
                   </div>
                   <div className="space-y-0.5">
@@ -348,20 +348,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           className={cn(
                             'flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition',
                             selected
-                              ? 'bg-white/75 text-zinc-900'
-                              : 'text-zinc-700 hover:bg-zinc-900/[0.05]',
+                              ? 'bg-[#FFFFFF] text-[#1C1D1F]'
+                              : 'text-[#505967] hover:bg-zinc-900/[0.05]',
                           )}
                         >
                           <span className="shrink-0">{item.icon}</span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-xs font-medium">{item.label}</span>
-                            <span className="block truncate text-[11px] text-zinc-500">
+                            <span className="block truncate text-[11px] text-[#707781]">
                               {item.subtitle}
                             </span>
                           </span>
                           {item.badge && <span className="shrink-0">{item.badge}</span>}
                           {selected && (
-                            <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                            <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-[#707781]" />
                           )}
                         </button>
                       );
@@ -373,28 +373,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/75 bg-white/55 px-3.5 py-2 text-[10px] text-zinc-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] bg-[#FAFAFB] px-3.5 py-2 text-[10px] text-[#707781]">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-zinc-300/75 bg-white/65 px-1 py-0.5 font-mono text-[9px] text-zinc-700">
+              <kbd className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-1 py-0.5 font-mono text-[9px] text-[#505967]">
                 ↑↓
               </kbd>
               Navigate
             </span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-zinc-300/75 bg-white/65 px-1 py-0.5 font-mono text-[9px] text-zinc-700">
+              <kbd className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-1 py-0.5 font-mono text-[9px] text-[#505967]">
                 ↵
               </kbd>
               Select
             </span>
             <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-zinc-300/75 bg-white/65 px-1 py-0.5 font-mono text-[9px] text-zinc-700">
+              <kbd className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-1 py-0.5 font-mono text-[9px] text-[#505967]">
                 Esc
               </kbd>
               Close
             </span>
           </div>
-          <span className="font-mono text-zinc-400">{filtered.length} items</span>
+          <span className="font-mono text-[#949BA5]">{filtered.length} items</span>
         </div>
       </div>
     </div>

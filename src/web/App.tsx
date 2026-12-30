@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Loader2, Lock, Menu, Sparkles } from 'lucide-react';
+import { KeyRound, Loader2, Lock } from 'lucide-react';
 import type { SiteBlueprint } from '../shared/types';
 import {
   api,
@@ -20,7 +20,6 @@ import { Sidebar, type StudioTab } from './components/Sidebar';
 import { ToolPlayground } from './components/ToolPlayground';
 import {
   ErrorBanner,
-  StatusBadge,
   ToastContainer,
   type ToastMessage,
 } from './components/ui';
@@ -337,15 +336,14 @@ export function App() {
   }, []);
 
   return (
-    <div className="studio-canvas flex h-full overflow-hidden text-zinc-900">
-      <div aria-hidden="true" className="studio-ambient-orbs" />
-      <div className="relative z-10 flex h-full w-full min-w-0 overflow-hidden lg:gap-3 lg:p-3">
+    <div className="instrument-chassis flex h-full flex-col overflow-hidden text-[#1C1D1F] lg:gap-2.5 lg:px-4 lg:pb-4 lg:pt-3">
       <Sidebar
         sites={sites}
         activeSlug={activeSlug}
         activeTab={activeTab}
         loading={loadingSites}
         mobileOpen={mobileMenuOpen}
+        onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onSelectSite={(slug) => {
           setActiveSlug(slug);
@@ -357,114 +355,75 @@ export function App() {
         onRefresh={() => void loadSites()}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden lg:gap-2">
-        <header className="glass-header flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4 lg:rounded-2xl lg:border lg:px-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation"
-              className="rounded-md p-1.5 text-zinc-600 hover:bg-white/85 hover:text-zinc-900 lg:hidden"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-zinc-700 lg:hidden">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> web2mcp
-              </span>
-              {activeSite ? (
-                <div className="hidden min-w-0 items-center gap-2 sm:flex">
-                  <span className="truncate font-mono text-xs text-zinc-800">
-                    /{activeSite.slug}
-                  </span>
-                  <StatusBadge status={activeSite.status} compact />
-                  <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
-                    v{activeSite.version}
-                  </span>
-                </div>
-              ) : (
-                <span className="hidden text-xs text-zinc-500 sm:inline">
-                  Self-Healing Web-to-MCP Studio
-                </span>
+      <main className="instrument-sheet flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t lg:rounded-[10px] lg:border">
+        {globalError && (
+          <div className="shrink-0 border-b border-[#E4E7EC] px-4 py-3 lg:px-6">
+            <ErrorBanner
+              title="Connection issue"
+              message={globalError}
+              onDismiss={() => setGlobalError(null)}
+            />
+          </div>
+        )}
+
+        {activeTab === 'playground' ? (
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden lg:flex lg:flex-col lg:overflow-hidden">
+            <ToolPlayground
+              site={activeSite}
+              requestedTool={
+                activeSite && requestedTool?.slug === activeSite.slug
+                  ? { toolName: requestedTool.toolName, nonce: requestedTool.nonce }
+                  : null
+              }
+              onSiteUpdated={upsertSite}
+              onOpenDiscover={() => setDiscoverOpen(true)}
+              onJumpToHealLog={() => setActiveTab('heal-log')}
+            />
+          </div>
+        ) : (
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+            <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6">
+              {activeTab === 'blueprint' && (
+                <BlueprintInspector
+                  site={activeSite}
+                  onSiteUpdated={upsertSite}
+                  onSiteDeleted={handleSiteDeleted}
+                  onToast={pushToast}
+                  onOpenDiscover={() => setDiscoverOpen(true)}
+                />
+              )}
+
+              {activeTab === 'heal-log' && (
+                <HealTimeline
+                  sites={sites}
+                  activeSite={activeSite}
+                  refreshKey={studioRefreshNonce}
+                  onSiteUpdated={upsertSite}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'drift-lab' && (
+                <DriftLabPanel
+                  sites={sites}
+                  onSiteDiscovered={handleSiteDiscovered}
+                  onSiteUpdated={upsertSite}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsPanel
+                  onToast={pushToast}
+                  onSitesChanged={() => void loadSites()}
+                  authTokenPresent={hasToken}
+                  onTokenCleared={handleTokenCleared}
+                />
               )}
             </div>
           </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('drift-lab')}
-              className="whitespace-nowrap rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition hover:bg-amber-500/20"
-            >
-              Drift Lab
-            </button>
-          </div>
-        </header>
-
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6 lg:rounded-2xl lg:px-6">
-          <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
-            {globalError && (
-              <ErrorBanner
-                title="Connection issue"
-                message={globalError}
-                onDismiss={() => setGlobalError(null)}
-              />
-            )}
-
-            {activeTab === 'playground' && (
-              <ToolPlayground
-                site={activeSite}
-                requestedTool={
-                  activeSite && requestedTool?.slug === activeSite.slug
-                    ? { toolName: requestedTool.toolName, nonce: requestedTool.nonce }
-                    : null
-                }
-                onSiteUpdated={upsertSite}
-                onOpenDiscover={() => setDiscoverOpen(true)}
-                onJumpToHealLog={() => setActiveTab('heal-log')}
-              />
-            )}
-
-            {activeTab === 'blueprint' && (
-              <BlueprintInspector
-                site={activeSite}
-                onSiteUpdated={upsertSite}
-                onSiteDeleted={handleSiteDeleted}
-                onToast={pushToast}
-                onOpenDiscover={() => setDiscoverOpen(true)}
-              />
-            )}
-
-            {activeTab === 'heal-log' && (
-              <HealTimeline
-                sites={sites}
-                activeSite={activeSite}
-                refreshKey={studioRefreshNonce}
-                onSiteUpdated={upsertSite}
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'drift-lab' && (
-              <DriftLabPanel
-                sites={sites}
-                onSiteDiscovered={handleSiteDiscovered}
-                onSiteUpdated={upsertSite}
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'settings' && (
-              <SettingsPanel
-                onToast={pushToast}
-                onSitesChanged={() => void loadSites()}
-                authTokenPresent={hasToken}
-                onTokenCleared={handleTokenCleared}
-              />
-            )}
-          </div>
-        </main>
-      </div>
+        )}
+      </main>
 
       <DiscoverModal
         open={discoverOpen}
@@ -497,23 +456,23 @@ export function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="unlock-studio-title"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-zinc-900/20 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#1C1D1F]/35 p-4"
         >
-          <div className="glass-modal w-full max-w-md min-w-0 rounded-2xl border p-5 sm:p-6">
+          <div className="w-full max-w-md min-w-0 rounded-lg border border-[#CAD0D9] bg-[#FFFFFF] p-5 shadow-xl shadow-slate-900/12 sm:p-6">
             <div className="mb-4 flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-[#E4E7EC] bg-[#FAFAFB] text-[#1C1D1F]">
                 <Lock className="h-5 w-5" />
               </div>
               <div className="min-w-0">
                 <h2
                   id="unlock-studio-title"
-                  className="text-base font-semibold text-zinc-900"
+                  className="text-base font-medium tracking-[-0.02em] text-[#1C1D1F]"
                 >
                   Unlock Studio
                 </h2>
-                <p className="mt-0.5 text-xs leading-relaxed text-zinc-600 [overflow-wrap:anywhere]">
+                <p className="mt-0.5 text-xs leading-relaxed text-[#707781] [overflow-wrap:anywhere]">
                   This server requires a Bearer token. Enter{' '}
-                  <span className="font-mono text-zinc-800">WEB2MCP_API_TOKEN</span> to access
+                  <span className="font-mono text-[#1C1D1F]">WEB2MCP_API_TOKEN</span> to access
                   the Studio UI.
                 </p>
               </div>
@@ -523,9 +482,9 @@ export function App() {
               <div>
                 <label
                   htmlFor="unlock-token-input"
-                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-700"
+                  className="mb-1.5 flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-[#505967]"
                 >
-                  <KeyRound className="h-3.5 w-3.5 text-zinc-600" />
+                  <KeyRound className="h-3.5 w-3.5 text-[#707781]" />
                   API Token
                 </label>
                 <input
@@ -539,14 +498,14 @@ export function App() {
                     if (unlockError) setUnlockError(null);
                   }}
                   placeholder="Paste WEB2MCP_API_TOKEN…"
-                  className="w-full rounded-lg border border-zinc-300/75 bg-white/55 px-3 py-2.5 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  className="w-full rounded border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
                 />
               </div>
 
               {unlockError && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800 [overflow-wrap:anywhere]"
+                  className="rounded border border-[#F43F5E]/35 bg-[#FFF1F2] px-3 py-2 text-xs text-[#9F1239] [overflow-wrap:anywhere]"
                 >
                   {unlockError}
                 </div>
@@ -555,7 +514,7 @@ export function App() {
               <button
                 type="submit"
                 disabled={unlocking}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded bg-[#1F2125] px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30 disabled:opacity-60"
               >
                 {unlocking ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -564,8 +523,8 @@ export function App() {
                 )}
                 {unlocking ? 'Verifying Token…' : 'Unlock Studio'}
               </button>
-              <p className="text-center text-[11px] text-zinc-500">
-                Stored only in <span className="font-mono text-zinc-600">sessionStorage</span> for
+              <p className="text-center text-[11px] text-[#707781]">
+                Stored only in <span className="font-mono text-[#505967]">sessionStorage</span> for
                 this tab.
               </p>
             </form>
@@ -574,7 +533,6 @@ export function App() {
       )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </div>
     </div>
   );
 }

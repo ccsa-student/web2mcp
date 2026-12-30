@@ -56,7 +56,7 @@ const STATUS_META: Record<
   },
   rejected: {
     label: 'Rejected',
-    badgeClass: 'bg-white/75 text-zinc-700 border-zinc-300/90',
+    badgeClass: 'bg-[#FFFFFF] text-[#505967] border-zinc-300/90',
   },
   rolled_back: {
     label: 'Rolled Back',
@@ -81,22 +81,22 @@ const SampleComparisonPanels: React.FC<{
   if (!hasBefore && !hasAfter) return null;
   return (
     <div className="min-w-0">
-      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
         Before vs. After Sample Data
       </div>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        <div className="min-w-0 overflow-hidden rounded-lg border border-rose-500/25 bg-white/75">
+        <div className="min-w-0 overflow-hidden rounded-lg border border-rose-500/25 bg-[#FFFFFF]">
           <div className="flex items-center justify-between border-b border-rose-500/20 bg-rose-500/10 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-rose-700">
             <span>Before</span>
             <span className="font-mono font-normal">
               {hasBefore ? `${beforeSamples!.length} ${beforeSamples!.length === 1 ? 'row' : 'rows'}` : 'empty'}
             </span>
           </div>
-          <pre className="max-h-52 overflow-auto p-2.5 font-mono text-[10px] leading-relaxed text-zinc-700">
+          <pre className="max-h-52 overflow-auto p-2.5 font-mono text-[10px] leading-relaxed text-[#505967]">
             {hasBefore ? JSON.stringify(beforeSamples, null, 2) : '(no valid sample rows)'}
           </pre>
         </div>
-        <div className="min-w-0 overflow-hidden rounded-lg border border-emerald-500/25 bg-white/75">
+        <div className="min-w-0 overflow-hidden rounded-lg border border-emerald-500/25 bg-[#FFFFFF]">
           <div className="flex items-center justify-between border-b border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
             <span>After</span>
             <span className="font-mono font-normal">
@@ -299,7 +299,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               void loadRevisions();
             }}
             disabled={loadingEvents}
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300/75 bg-white/75 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-white/95 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1D1F] hover:bg-[#F3F4F5] disabled:opacity-50"
           >
             <RefreshCw className={cn('h-3.5 w-3.5', loadingEvents && 'animate-spin')} />
             Refresh
@@ -312,7 +312,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
       {pendingEvents.length > 0 && (
         <section
           aria-label="Pending Heal Proposals"
-          className="space-y-3 rounded-xl border border-amber-500/35 bg-amber-500/5 p-4"
+          className="space-y-3 rounded-md border border-amber-500/35 bg-amber-500/5 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -337,16 +337,16 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               return (
                 <div
                   key={ev.id}
-                  className="min-w-0 space-y-3 rounded-xl border border-amber-500/30 bg-white/70 p-3.5 sm:p-4"
+                  className="min-w-0 space-y-3 rounded-md border border-amber-500/30 bg-white/70 p-3.5 sm:p-4"
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-zinc-900">
+                        <span className="font-mono text-xs font-semibold text-[#1C1D1F]">
                           {ev.toolName}
                         </span>
                         {site && (
-                          <span className="rounded bg-white/75 px-1.5 py-0.5 text-[10px] text-zinc-700">
+                          <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] text-[#505967]">
                             {site.name}
                           </span>
                         )}
@@ -356,13 +356,13 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           Pending Approval
                         </span>
                       </div>
-                      <p className="mt-1 break-words text-xs text-zinc-700">{ev.triggerReason}</p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-500">
+                      <p className="mt-1 break-words text-xs text-[#505967]">{ev.triggerReason}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#707781]">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" /> {formatRelativeTime(ev.timestamp)}
                         </span>
                         <span>v{ev.fromVersion}</span>
-                        <span className="text-zinc-700">{confidencePct}% conf</span>
+                        <span className="text-[#505967]">{confidencePct}% conf</span>
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -370,7 +370,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleApproveProposal(ev)}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#111315] disabled:opacity-50"
                       >
                         {busy ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -383,7 +383,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleRejectProposal(ev)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/35 bg-white/65 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/35 bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" />
                         Reject
@@ -393,15 +393,15 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                   {ev.diffs.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                         Proposed Selector Diffs ({ev.diffs.length})
                       </div>
                       {ev.diffs.map((d, idx) => (
                         <div
                           key={idx}
-                          className="glass-well rounded-lg p-2.5"
+                          className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-2.5"
                         >
-                          <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-600">
+                          <div className="mb-1 flex items-center justify-between text-[10px] text-[#707781]">
                             <span className="font-mono font-medium uppercase">
                               {d.target === 'container'
                                 ? 'Container'
@@ -410,7 +410,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                   : `Field: ${d.fieldName}`}
                             </span>
                             {d.beforeStrategy && d.afterStrategy && (
-                              <span className="font-mono text-zinc-500">
+                              <span className="font-mono text-[#707781]">
                                 {d.beforeStrategy} → {d.afterStrategy}
                               </span>
                             )}
@@ -441,12 +441,12 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="min-w-0 space-y-4 xl:col-span-8">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 glass-panel rounded-xl border p-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-3">
             <select
               aria-label="Filter by site"
               value={filterSite}
               onChange={(e) => setFilterSite(e.target.value)}
-              className="min-w-0 max-w-full rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 text-xs text-zinc-800 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 max-w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-2.5 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
             >
               <option value="">All Sites</option>
               {sites.map((s) => (
@@ -462,7 +462,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               onChange={(e) =>
                 setFilterTier(e.target.value ? (Number(e.target.value) as HealTier) : '')
               }
-              className="min-w-0 max-w-full rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 text-xs text-zinc-800 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 max-w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-2.5 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
             >
               <option value="">All Tiers</option>
               <option value="1">Tier 1 Fallback</option>
@@ -474,7 +474,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               aria-label="Filter by outcome"
               value={filterOutcome}
               onChange={(e) => setFilterOutcome(e.target.value as HealEvent['status'] | '')}
-              className="min-w-0 max-w-full rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 text-xs text-zinc-800 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 max-w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-2.5 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
             >
               <option value="">All Outcomes</option>
               <option value="pending">Pending Approval</option>
@@ -485,13 +485,13 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
               <option value="transient_error">Transient Error</option>
             </select>
 
-            <span className="ml-auto font-mono text-[11px] text-zinc-500">
+            <span className="ml-auto font-mono text-[11px] text-[#707781]">
               {events.length} {events.length === 1 ? 'event' : 'events'}
             </span>
           </div>
 
           {loadingEvents && events.length === 0 ? (
-            <div className="flex items-center justify-center rounded-xl border border-white/75 bg-white/48 py-14 text-xs text-zinc-600">
+            <div className="flex items-center justify-center rounded-md border border-[#E4E7EC] bg-[#FAFAFB] py-14 text-xs text-[#707781]">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading self-heal events…
             </div>
           ) : events.length === 0 ? (
@@ -511,7 +511,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                   ) : ev.status === 'pending' ? (
                     <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
                   ) : ev.status === 'rejected' ? (
-                    <X className="h-4 w-4 shrink-0 text-zinc-600" />
+                    <X className="h-4 w-4 shrink-0 text-[#707781]" />
                   ) : ev.status === 'rolled_back' ? (
                     <RotateCcw className="h-4 w-4 shrink-0 text-sky-600" />
                   ) : ev.status === 'transient_error' ? (
@@ -525,21 +525,21 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                 return (
                   <div
                     key={ev.id}
-                    className="glass-panel overflow-hidden rounded-xl border"
+                    className="overflow-hidden rounded-md border border-[#E4E7EC] bg-[#FFFFFF]"
                   >
                     <button
                       type="button"
                       onClick={() => toggleEvent(ev.id)}
-                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-white/80"
+                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#FFFFFF]"
                     >
                       <div className="mt-0.5">{statusIcon}</div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-zinc-900">
+                          <span className="font-mono text-xs font-semibold text-[#1C1D1F]">
                             {ev.toolName}
                           </span>
                           {site && (
-                            <span className="rounded bg-white/75 px-1.5 py-0.5 text-[10px] text-zinc-600">
+                            <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] text-[#707781]">
                               {site.name}
                             </span>
                           )}
@@ -556,8 +556,8 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             {statusMeta.label}
                           </span>
                         </div>
-                        <p className="mt-1 break-words text-xs text-zinc-600">{ev.triggerReason}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+                        <p className="mt-1 break-words text-xs text-[#707781]">{ev.triggerReason}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[#707781]">
                           <span className="inline-flex items-center gap-1 font-mono">
                             <Clock className="h-3 w-3" /> {formatRelativeTime(ev.timestamp)}
                           </span>
@@ -567,13 +567,13 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             {ev.toVersion ? ` → v${ev.toVersion}` : ''}
                           </span>
                           {ev.resolvedAt && (
-                            <span className="font-mono text-zinc-600">
+                            <span className="font-mono text-[#707781]">
                               resolved {formatRelativeTime(ev.resolvedAt)}
                             </span>
                           )}
                           <span className="inline-flex items-center gap-1.5">
                             <span>conf</span>
-                            <span className="h-1.5 w-16 overflow-hidden rounded-full bg-white/75">
+                            <span className="h-1.5 w-16 overflow-hidden rounded-full bg-[#FFFFFF]">
                               <span
                                 className={cn(
                                   'block h-full rounded-full',
@@ -586,19 +586,19 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                 style={{ width: `${confidencePct}%` }}
                               />
                             </span>
-                            <span className="font-mono text-zinc-700">{confidencePct}%</span>
+                            <span className="font-mono text-[#505967]">{confidencePct}%</span>
                           </span>
                         </div>
                       </div>
                       {expanded ? (
-                        <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-zinc-500" />
+                        <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-[#707781]" />
                       ) : (
-                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-500" />
+                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-[#707781]" />
                       )}
                     </button>
 
                     {expanded && (
-                      <div className="space-y-4 border-t border-zinc-200/80 bg-white/55 p-4">
+                      <div className="space-y-4 border-t border-[#E4E7EC] bg-[#FAFAFB] p-4">
                         {ev.status === 'pending' && (
                           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
                             <span className="mr-auto text-xs font-medium text-amber-900">
@@ -608,7 +608,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               type="button"
                               disabled={resolvingId === ev.id}
                               onClick={() => void handleApproveProposal(ev)}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#111315] disabled:opacity-50"
                             >
                               {resolvingId === ev.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -621,7 +621,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               type="button"
                               disabled={resolvingId === ev.id}
                               onClick={() => void handleRejectProposal(ev)}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/35 bg-white/65 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/35 bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-50"
                             >
                               <X className="h-3.5 w-3.5" />
                               Reject
@@ -631,9 +631,9 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                         {(ev.canaryPassed !== undefined ||
                           (ev.canaryNotes && ev.canaryNotes.length > 0)) && (
-                          <div className="glass-well rounded-lg p-3">
+                          <div className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                                 Canary Verification
                               </div>
                               {ev.canaryPassed !== undefined && (
@@ -641,7 +641,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               )}
                             </div>
                             {ev.canaryNotes && ev.canaryNotes.length > 0 && (
-                              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-zinc-700">
+                              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-[#505967]">
                                 {ev.canaryNotes.map((note, idx) => (
                                   <li key={idx} className="[overflow-wrap:anywhere]">
                                     {note}
@@ -654,16 +654,16 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                         {ev.diffs.length > 0 && (
                           <div>
-                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                               Selector Diffs ({ev.diffs.length})
                             </div>
                             <div className="space-y-2">
                               {ev.diffs.map((d, idx) => (
                                 <div
                                   key={idx}
-                                  className="glass-well rounded-lg p-2.5"
+                                  className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-2.5"
                                 >
-                                  <div className="mb-1.5 flex items-center justify-between text-[10px] text-zinc-600">
+                                  <div className="mb-1.5 flex items-center justify-between text-[10px] text-[#707781]">
                                     <span className="font-mono font-medium uppercase">
                                       {d.target === 'container'
                                         ? 'Container'
@@ -672,7 +672,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                           : `Field: ${d.fieldName}`}
                                     </span>
                                     {d.beforeStrategy && d.afterStrategy && (
-                                      <span className="font-mono text-zinc-500">
+                                      <span className="font-mono text-[#707781]">
                                         {d.beforeStrategy} → {d.afterStrategy}
                                       </span>
                                     )}
@@ -697,11 +697,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                         />
 
                         {ev.validationSummary && (
-                          <div className="glass-well rounded-lg p-3">
-                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+                          <div className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                               Validation Summary
                             </div>
-                            <div className="flex flex-wrap gap-4 font-mono text-xs text-zinc-700">
+                            <div className="flex flex-wrap gap-4 font-mono text-xs text-[#505967]">
                               <span>items: {ev.validationSummary.itemCount}</span>
                               <span>
                                 required: {Math.round(ev.validationSummary.requiredCoverage * 100)}%
@@ -723,18 +723,18 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                         {ev.attempts.length > 0 && (
                           <div>
-                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                               Tier Attempts
                             </div>
                             <div className="space-y-1.5">
                               {ev.attempts.map((a, idx) => (
                                 <div
                                   key={idx}
-                                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-200/80 bg-white/48 px-3 py-2 text-xs"
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2 text-xs"
                                 >
                                   <div className="flex items-center gap-2">
                                     <TierBadge tier={a.tier} short />
-                                    <span className="font-mono text-[11px] text-zinc-800">
+                                    <span className="font-mono text-[11px] text-[#1C1D1F]">
                                       {a.strategyName}
                                     </span>
                                     <span
@@ -746,10 +746,10 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                       {a.succeeded ? 'succeeded' : 'rejected'}
                                     </span>
                                   </div>
-                                  <div className="font-mono text-[10px] text-zinc-500">
+                                  <div className="font-mono text-[10px] text-[#707781]">
                                     {Math.round(a.confidence * 100)}% · {formatDuration(a.durationMs)}
                                   </div>
-                                  <div className="w-full break-words text-[11px] text-zinc-600">{a.reason}</div>
+                                  <div className="w-full break-words text-[11px] text-[#707781]">{a.reason}</div>
                                 </div>
                               ))}
                             </div>
@@ -765,29 +765,29 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
         </div>
 
         <div className="min-w-0 xl:col-span-4">
-          <div className="glass-panel rounded-xl border p-4">
+          <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-4">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <History className="h-4 w-4 text-emerald-600" />
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-800">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#1C1D1F]">
                   Revision History
                 </h2>
               </div>
               {activeSite && (
-                <span className="font-mono text-[10px] text-zinc-600">/{activeSite.slug}</span>
+                <span className="font-mono text-[10px] text-[#707781]">/{activeSite.slug}</span>
               )}
             </div>
 
             {!activeSite ? (
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-[#707781]">
                 Select a site in the sidebar to inspect and roll back its blueprint revisions.
               </p>
             ) : loadingRevisions && revisions.length === 0 ? (
-              <div className="flex items-center py-6 text-xs text-zinc-600">
+              <div className="flex items-center py-6 text-xs text-[#707781]">
                 <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Loading revisions…
               </div>
             ) : revisions.length === 0 ? (
-              <p className="text-xs text-zinc-500">No revisions recorded yet.</p>
+              <p className="text-xs text-[#707781]">No revisions recorded yet.</p>
             ) : (
               <div className="relative space-y-2.5 before:absolute before:bottom-3 before:left-[11px] before:top-3 before:w-px before:bg-zinc-800">
                 {revisions.map((rev) => {
@@ -805,15 +805,15 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           'rounded-lg border p-3',
                           isCurrent
                             ? 'border-emerald-500/30 bg-emerald-500/5'
-                            : 'border-white/75 bg-white/55',
+                            : 'border-[#E4E7EC] bg-[#FAFAFB]',
                         )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs font-semibold text-zinc-900">
+                            <span className="font-mono text-xs font-semibold text-[#1C1D1F]">
                               v{rev.version}
                             </span>
-                            <span className="rounded bg-white/75 px-1.5 py-0.5 text-[10px] text-zinc-700">
+                            <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] text-[#505967]">
                               {SOURCE_LABELS[rev.source] ?? rev.source}
                             </span>
                           </div>
@@ -823,14 +823,14 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             <button
                               type="button"
                               onClick={() => setRollbackTarget(rev)}
-                              className="inline-flex items-center gap-1 rounded border border-zinc-300/75 bg-white/75 px-2 py-0.5 text-[10px] font-medium text-zinc-800 transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-900"
+                              className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-medium text-[#1C1D1F] transition hover:border-amber-500/40 hover:bg-amber-500/15 hover:text-amber-900"
                             >
                               <RotateCcw className="h-2.5 w-2.5" /> Rollback
                             </button>
                           )}
                         </div>
-                        <p className="mt-1 break-words text-[11px] leading-snug text-zinc-600">{rev.reason}</p>
-                        <div className="mt-1.5 font-mono text-[10px] text-zinc-500">
+                        <p className="mt-1 break-words text-[11px] leading-snug text-[#707781]">{rev.reason}</p>
+                        <div className="mt-1.5 font-mono text-[10px] text-[#707781]">
                           {formatRelativeTime(rev.createdAt)} · {rev.blueprint.tools.length} tools
                         </div>
                       </div>

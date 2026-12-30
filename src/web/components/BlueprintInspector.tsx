@@ -170,7 +170,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           <button
             type="button"
             onClick={onOpenDiscover}
-            className="rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+            className="rounded-md bg-[#1F2125] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#111315]"
           >
             Discover Site
           </button>
@@ -514,7 +514,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               type="button"
               onClick={() => void handleRunHealthCheck()}
               disabled={checking}
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300/75 bg-white/75 px-3 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-white/95 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1D1F] transition hover:bg-[#F3F4F5] disabled:opacity-50"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', checking && 'animate-spin')} />
               Run Health Check
@@ -525,7 +525,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 setPickerInitialToolName(undefined);
                 setShowPicker(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300/75 bg-white/75 px-3 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-white/95"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1D1F] transition hover:bg-[#F3F4F5]"
             >
               <Crosshair className="h-3.5 w-3.5 text-emerald-600" />
               Visual Field Picker
@@ -533,7 +533,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             <button
               type="button"
               onClick={() => setShowExport(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300/75 bg-white/75 px-3 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-white/95"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1D1F] transition hover:bg-[#F3F4F5]"
             >
               <Package className="h-3.5 w-3.5 text-sky-600" />
               Export Standalone MCP
@@ -541,7 +541,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             <button
               type="button"
               onClick={() => setShowAddTool(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#111315]"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Custom Tool
@@ -552,13 +552,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-      <div className="glass-panel rounded-xl border p-4">
+      <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-zinc-900">{site.name}</h2>
+              <h2 className="text-sm font-semibold text-[#1C1D1F]">{site.name}</h2>
               <StatusBadge status={site.status} />
-              <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
+              <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#505967]">
                 v{site.version}
               </span>
               {site.allowLocalhost && (
@@ -567,7 +567,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 </span>
               )}
               {(site.useHeadless || site.renderedWithHeadless) && (
-                <span className="inline-flex items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-700">
+                <span className="inline-flex items-center gap-1 rounded border border-[#386BE5]/30 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] text-[#2458B3]">
                   <Cpu className="h-3 w-3" /> Headless JS
                 </span>
               )}
@@ -577,7 +577,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 </span>
               )}
               {site.mcpCodeMode && (
-                <span className="inline-flex items-center gap-1 rounded border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-violet-700">
+                <span className="inline-flex items-center gap-1 rounded border border-[#386BE5]/35 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#2458B3]">
                   <Code2 className="h-3 w-3" /> Code Mode
                 </span>
               )}
@@ -587,13 +587,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 </span>
               )}
               {site.healPolicy === 'off' && (
-                <span className="inline-flex items-center gap-1 rounded border border-zinc-300/90 bg-white/75 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-700">
+                <span className="inline-flex items-center gap-1 rounded border border-zinc-300/90 bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#505967]">
                   Heal Off
                 </span>
               )}
             </div>
-            <div className="mt-1 break-all font-mono text-xs text-zinc-600">{site.url}</div>
-            {site.description && <p className="mt-1.5 break-words text-xs text-zinc-600">{site.description}</p>}
+            <div className="mt-1 break-all font-mono text-xs text-[#707781]">{site.url}</div>
+            {site.description && <p className="mt-1.5 break-words text-xs text-[#707781]">{site.description}</p>}
             {site.lastError && (
               <div className="mt-2 break-words rounded border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-700">
                 Last error: {site.lastError}
@@ -604,7 +604,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             <button
               type="button"
               onClick={() => setEditingMeta((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-300/75 bg-white/75 px-2.5 py-1.5 text-xs text-zinc-800 hover:bg-white/95"
+              className="inline-flex items-center gap-1 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1C1D1F] hover:bg-[#F3F4F5]"
             >
               <Edit3 className="h-3.5 w-3.5" /> Edit
             </button>
@@ -621,51 +621,51 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         {editingMeta && (
           <form
             onSubmit={handleSaveMeta}
-            className="mt-4 space-y-3 border-t border-white/75 pt-4"
+            className="mt-4 space-y-3 border-t border-[#E4E7EC] pt-4"
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-600">Display Name</label>
+                <label className="mb-1 block text-xs font-medium text-[#707781]">Display Name</label>
                 <input
                   type="text"
                   value={metaName}
                   onChange={(e) => setMetaName(e.target.value)}
-                  className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-1.5 text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                 />
               </div>
               <div className="flex items-end">
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-white/75 bg-white/55 px-3 py-2 text-xs text-zinc-700">
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2 text-xs text-[#505967]">
                   <input
                     type="checkbox"
                     checked={metaAllowLocal}
                     onChange={(e) => setMetaAllowLocal(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/65 text-emerald-500"
+                    className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-[#FFFFFF] text-emerald-500"
                   />
                   Allow localhost / loopback targets
                 </label>
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">Description</label>
+              <label className="mb-1 block text-xs font-medium text-[#707781]">Description</label>
               <textarea
                 rows={2}
                 value={metaDesc}
                 onChange={(e) => setMetaDesc(e.target.value)}
-                className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-1.5 text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
               />
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingMeta(false)}
-                className="rounded-md border border-zinc-300/75 px-3 py-1.5 text-xs text-zinc-700 hover:bg-white/85"
+                className="rounded-md border border-[#CAD0D9] px-3 py-1.5 text-xs text-[#505967] hover:bg-[#FAFAFB]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingMeta}
-                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#111315] disabled:opacity-50"
               >
                 {savingMeta ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 Save Changes
@@ -677,24 +677,24 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         <div className="mt-4 flex flex-col gap-3 border-t border-zinc-200/75 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-800">
-                <Code2 className="h-3.5 w-3.5 text-violet-600" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1D1F]">
+                <Code2 className="h-3.5 w-3.5 text-[#386BE5]" />
                 MCP Code Mode
               </span>
               <span
                 className={cn(
                   'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
                   site.mcpCodeMode
-                    ? 'border-violet-500/35 bg-violet-500/15 text-violet-700'
-                    : 'border-zinc-300/75 bg-white/75 text-zinc-600',
+                    ? 'border-[#386BE5]/35 bg-[#EDF2FF] text-[#2458B3]'
+                    : 'border-[#CAD0D9] bg-[#FFFFFF] text-[#707781]',
                 )}
               >
                 {site.mcpCodeMode ? 'Enabled' : 'Standard'}
               </span>
             </div>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
-              Expose compact <code className="font-mono text-zinc-700">describe_tools</code> +{' '}
-              <code className="font-mono text-zinc-700">execute_code</code> sandbox instead of
+            <p className="mt-0.5 text-[11px] text-[#707781]">
+              Expose compact <code className="font-mono text-[#505967]">describe_tools</code> +{' '}
+              <code className="font-mono text-[#505967]">execute_code</code> sandbox instead of
               individual tool schemas.
             </p>
           </div>
@@ -706,10 +706,10 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             disabled={togglingCodeMode}
             onClick={() => void handleToggleCodeMode()}
             className={cn(
-              'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:cursor-not-allowed disabled:opacity-50',
+              'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30 disabled:cursor-not-allowed disabled:opacity-50',
               site.mcpCodeMode
-                ? 'border-violet-500/60 bg-violet-600'
-                : 'border-zinc-300/75 bg-white/75',
+                ? 'border-[#1F2125] bg-[#1F2125]'
+                : 'border-[#CAD0D9] bg-[#FFFFFF]',
             )}
           >
             <span
@@ -724,7 +724,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         <div className="mt-3.5 flex flex-col gap-3 border-t border-zinc-200/75 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1D1F]">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                 Heal Policy
               </span>
@@ -735,7 +735,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700'
                     : site.healPolicy === 'propose'
                       ? 'border-amber-500/35 bg-amber-500/15 text-amber-800'
-                      : 'border-zinc-300/90 bg-white/75 text-zinc-700',
+                      : 'border-zinc-300/90 bg-[#FFFFFF] text-[#505967]',
                 )}
               >
                 {(site.healPolicy ?? 'auto') === 'auto'
@@ -745,14 +745,14 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     : 'Off'}
               </span>
             </div>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
+            <p className="mt-0.5 text-[11px] text-[#707781]">
               Control whether canary-verified repairs apply immediately, wait for approval, or stay disabled.
             </p>
           </div>
           <div
             role="group"
             aria-label="Heal Policy"
-            className="inline-flex w-full shrink-0 glass-well rounded-lg p-1 sm:w-auto"
+            className="inline-flex w-full shrink-0 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-1 sm:w-auto"
           >
             {(
               [
@@ -773,11 +773,11 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     'flex-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-60 sm:flex-initial',
                     active
                       ? policy === 'auto'
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-[#1F2125] text-white'
                         : policy === 'propose'
                           ? 'bg-amber-600 text-white'
-                          : 'bg-zinc-200/80 text-zinc-900'
-                      : 'text-zinc-600 hover:text-zinc-900',
+                          : 'bg-zinc-200/80 text-[#1C1D1F]'
+                      : 'text-[#707781] hover:text-[#1C1D1F]',
                   )}
                 >
                   {label}
@@ -788,8 +788,8 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         </div>
 
         {site.structuredData && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-200/75 pt-3 text-[11px] text-zinc-600">
-            <span className="inline-flex items-center gap-1 font-medium text-zinc-700">
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-200/75 pt-3 text-[11px] text-[#707781]">
+            <span className="inline-flex items-center gap-1 font-medium text-[#505967]">
               <Database className="h-3 w-3 text-emerald-600" /> Structured Signals:
             </span>
             <span className="rounded bg-white/72 px-2 py-0.5 font-mono">
@@ -817,12 +817,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
       <div
         className={cn(
-          'min-w-0 rounded-xl border p-4',
+          'min-w-0 rounded-md border p-4',
           session?.hasSession
             ? 'border-emerald-500/30 bg-emerald-500/5'
             : site.requiresAuth
               ? 'border-amber-500/30 bg-amber-500/5'
-              : 'border-white/75 bg-white/60',
+              : 'border-[#E4E7EC] bg-[#FAFAFB]',
         )}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -835,14 +835,14 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     ? 'text-emerald-600'
                     : site.requiresAuth
                       ? 'text-amber-700'
-                      : 'text-zinc-600',
+                      : 'text-[#707781]',
                 )}
               />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-800">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#1C1D1F]">
                 Session Vault
               </h2>
               {loadingSession ? (
-                <span className="inline-flex items-center gap-1 rounded bg-white/75 px-2 py-0.5 text-[10px] text-zinc-600">
+                <span className="inline-flex items-center gap-1 rounded bg-[#FFFFFF] px-2 py-0.5 text-[10px] text-[#707781]">
                   <Loader2 className="h-3 w-3 animate-spin" /> Checking…
                 </span>
               ) : session?.hasSession ? (
@@ -852,7 +852,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   {(session.cookieCount ?? 0) === 1 ? 'cookie' : 'cookies'})
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-300/75 bg-white/75 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-medium text-[#505967]">
                   No Saved Session
                 </span>
               )}
@@ -868,7 +868,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               <div className="mt-2 space-y-1.5">
                 {session.origins && session.origins.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-zinc-500">Origins:</span>
+                    <span className="text-[11px] text-[#707781]">Origins:</span>
                     {session.origins.map((origin) => (
                       <span
                         key={origin}
@@ -879,7 +879,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     ))}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-600">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#707781]">
                   {session.updatedAt && (
                     <span className="font-mono">Updated {formatRelativeTime(session.updatedAt)}</span>
                   )}
@@ -891,12 +891,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-600">
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#707781]">
                 <span className="inline-flex items-center gap-1">
-                  <Terminal className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                  <Terminal className="h-3.5 w-3.5 shrink-0 text-[#707781]" />
                   Authenticate via CLI:
                 </span>
-                <code className="rounded border border-white/75 bg-white/55 px-2 py-0.5 font-mono text-[11px] text-emerald-700 [overflow-wrap:anywhere]">
+                <code className="rounded border border-[#E4E7EC] bg-[#FAFAFB] px-2 py-0.5 font-mono text-[11px] text-emerald-700 [overflow-wrap:anywhere]">
                   web2mcp login {site.slug}
                 </code>
                 <CopyButton text={`web2mcp login ${site.slug}`} label="Copy CLI" size="xs" />
@@ -910,7 +910,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               onClick={() => void loadSession(site.slug)}
               disabled={loadingSession}
               aria-label="Refresh session status"
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-300/75 bg-white/75 px-2.5 py-1.5 text-xs text-zinc-800 hover:bg-white/95 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1C1D1F] hover:bg-[#F3F4F5] disabled:opacity-50"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', loadingSession && 'animate-spin')} />
               Refresh
@@ -931,15 +931,15 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       </div>
 
       {site.capturedApis && site.capturedApis.length > 0 && (
-        <div className="min-w-0 glass-panel rounded-xl border p-4">
+        <div className="min-w-0 rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Radio className="h-4 w-4 text-sky-600" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-800">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#1C1D1F]">
                 Captured XHR / JSON APIs
               </h2>
             </div>
-            <span className="rounded bg-white/75 px-2 py-0.5 font-mono text-[10px] text-zinc-700">
+            <span className="rounded bg-[#FFFFFF] px-2 py-0.5 font-mono text-[10px] text-[#505967]">
               {site.capturedApis.length} {site.capturedApis.length === 1 ? 'endpoint' : 'endpoints'}
             </span>
           </div>
@@ -967,7 +967,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               return (
                 <div
                   key={`${endpoint.method}-${endpoint.url}-${endpoint.graphqlOperationName ?? idx}`}
-                  className="min-w-0 rounded-lg border border-white/75 bg-white/70 p-3"
+                  className="min-w-0 rounded-lg border border-[#E4E7EC] bg-white/70 p-3"
                 >
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
@@ -1012,34 +1012,34 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                             Needs Browser Session
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded border border-zinc-300/75 bg-white/72 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+                          <span className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-white/72 px-1.5 py-0.5 text-[10px] font-medium text-[#707781]">
                             Unverified
                           </span>
                         )}
                         {endpoint.itemCountHint !== undefined && (
-                          <span className="rounded border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-700">
+                          <span className="rounded border border-[#386BE5]/25 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] text-[#2458B3]">
                             {endpoint.itemCountHint} {endpoint.itemCountHint === 1 ? 'item' : 'items'}
                           </span>
                         )}
-                        <span className="font-mono text-[10px] text-zinc-500">
+                        <span className="font-mono text-[10px] text-[#707781]">
                           {endpoint.contentType.split(';')[0]}
                         </span>
                       </div>
-                      <div className="mt-1.5 font-mono text-xs text-zinc-800 [overflow-wrap:anywhere]">
+                      <div className="mt-1.5 font-mono text-xs text-[#1C1D1F] [overflow-wrap:anywhere]">
                         {endpoint.url}
                       </div>
                       {endpoint.directHttpReason && !isVerified && (
-                        <div className="mt-1 text-[11px] text-zinc-500 [overflow-wrap:anywhere]">
+                        <div className="mt-1 text-[11px] text-[#707781] [overflow-wrap:anywhere]">
                           {endpoint.directHttpReason}
                         </div>
                       )}
                       {endpoint.sampleKeys && endpoint.sampleKeys.length > 0 && (
                         <div className="mt-2 flex flex-wrap items-center gap-1">
-                          <span className="mr-1 text-[10px] text-zinc-500">keys:</span>
+                          <span className="mr-1 text-[10px] text-[#707781]">keys:</span>
                           {endpoint.sampleKeys.slice(0, 12).map((key) => (
                             <span
                               key={key}
-                              className="rounded border border-white/75 bg-white/65 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90"
+                              className="rounded border border-[#E4E7EC] bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90"
                             >
                               {key}
                             </span>
@@ -1087,7 +1087,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           return (
             <div
               key={tool.id}
-              className="overflow-hidden rounded-xl border border-white/75 bg-white/55"
+              className="overflow-hidden rounded-md border border-[#E4E7EC] bg-[#FAFAFB]"
             >
               <div className="flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
                 <button
@@ -1096,12 +1096,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-2.5"
                 >
                   {open ? (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-zinc-500" />
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[#707781]" />
                   ) : (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#707781]" />
                   )}
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="max-w-full truncate font-mono text-sm font-semibold text-zinc-900">
+                    <span className="max-w-full truncate font-mono text-sm font-semibold text-[#1C1D1F]">
                       {tool.name}
                     </span>
                     <ToolModeBadges tool={tool} />
@@ -1111,14 +1111,14 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                         Cache {tool.cacheTtlSeconds}s
                       </span>
                     )}
-                    <span className="rounded border border-zinc-300/75 bg-white/75 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-700">
+                    <span className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#505967]">
                       {tool.kind}
                     </span>
-                    <span className="text-xs text-zinc-500">
+                    <span className="text-xs text-[#707781]">
                       {tool.fields.length} {tool.fields.length === 1 ? 'field' : 'fields'}
                     </span>
                     {tool.params.length > 0 && (
-                      <span className="text-xs text-zinc-500">
+                      <span className="text-xs text-[#707781]">
                         · {tool.params.length} {tool.params.length === 1 ? 'param' : 'params'}
                       </span>
                     )}
@@ -1132,7 +1132,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       setShowPicker(true);
                     }}
                     aria-label={`Pick fields for ${tool.name}`}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-300/75 bg-white/72 px-2 py-1 text-[11px] font-medium text-zinc-800 transition hover:border-emerald-500/40 hover:bg-white/85 hover:text-emerald-700"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#CAD0D9] bg-white/72 px-2 py-1 text-[11px] font-medium text-[#1C1D1F] transition hover:border-emerald-500/40 hover:bg-[#FAFAFB] hover:text-emerald-700"
                   >
                     <Crosshair className="h-3 w-3" />
                     <span className="hidden sm:inline">Pick Fields</span>
@@ -1142,25 +1142,25 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   type="button"
                   onClick={() => setToolToDelete(tool.name)}
                   aria-label={`Delete tool ${tool.name}`}
-                  className="rounded p-1.5 text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-300"
+                  className="rounded p-1.5 text-[#707781] transition hover:bg-rose-500/15 hover:text-rose-300"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
 
               {open && (
-                <div className="space-y-4 border-t border-zinc-200/80 bg-white/45 p-4">
+                <div className="space-y-4 border-t border-[#E4E7EC] bg-white/45 p-4">
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <div className="rounded-lg border border-white/75 bg-white/70 p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <div className="rounded-lg border border-[#E4E7EC] bg-white/70 p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                         URL Template
                       </div>
-                      <div className="mt-1 break-all font-mono text-xs text-zinc-800">
+                      <div className="mt-1 break-all font-mono text-xs text-[#1C1D1F]">
                         {tool.urlTemplate}
                       </div>
                     </div>
-                    <div className="rounded-lg border border-white/75 bg-white/70 p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <div className="rounded-lg border border-[#E4E7EC] bg-white/70 p-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                         {tool.sourceMode === 'json_api' ? 'Items JSON Path' : 'Container Selector'}
                       </div>
                       <div className="mt-1 font-mono text-xs text-emerald-700 [overflow-wrap:anywhere]">
@@ -1169,9 +1169,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                           : tool.containerSelector || '(document root)'}
                       </div>
                       {tool.containerFallbackSelectors && tool.containerFallbackSelectors.length > 0 && (
-                        <div className="mt-1.5 text-[10px] text-zinc-500 [overflow-wrap:anywhere]">
+                        <div className="mt-1.5 text-[10px] text-[#707781] [overflow-wrap:anywhere]">
                           Fallbacks:{' '}
-                          <span className="font-mono text-zinc-600">
+                          <span className="font-mono text-[#707781]">
                             {tool.containerFallbackSelectors.join(', ')}
                           </span>
                         </div>
@@ -1180,13 +1180,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   </div>
 
                   {tool.kind !== 'action' && (
-                    <div className="flex flex-col gap-2 rounded-lg border border-white/75 bg-white/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-2 rounded-lg border border-[#E4E7EC] bg-white/70 p-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+                        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
                           <Clock className="h-3 w-3 text-sky-600" />
                           Response Cache TTL
                         </div>
-                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                        <p className="mt-0.5 text-[11px] text-[#707781]">
                           Cache successful responses for 0–3600 seconds (0 disables caching).
                         </p>
                       </div>
@@ -1204,9 +1204,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                           onChange={(e) =>
                             setToolCacheDrafts((prev) => ({ ...prev, [tool.id]: e.target.value }))
                           }
-                          className="w-24 rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-sky-500 focus:outline-none"
+                          className="w-24 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-sky-500 focus:outline-none"
                         />
-                        <span className="font-mono text-[11px] text-zinc-500">sec</span>
+                        <span className="font-mono text-[11px] text-[#707781]">sec</span>
                         <button
                           type="button"
                           disabled={savingToolCacheId === tool.id}
@@ -1225,7 +1225,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   )}
 
                   <div>
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#707781]">
                       <Code2 className="h-3.5 w-3.5" />
                       Field Recipes & Semantic Fingerprints
                     </div>
@@ -1233,11 +1233,11 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       {tool.fields.map((field) => (
                         <div
                           key={field.name}
-                          className="rounded-lg border border-white/75 bg-white/75 p-3"
+                          className="rounded-lg border border-[#E4E7EC] bg-[#FFFFFF] p-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <span className="font-mono text-xs font-semibold text-zinc-900">
+                              <span className="font-mono text-xs font-semibold text-[#1C1D1F]">
                                 {field.name}
                               </span>
                               {field.required && (
@@ -1247,7 +1247,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                               )}
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
+                              <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#505967]">
                                 {field.strategy}
                               </span>
                               <ValueTypeBadge type={field.valueType} />
@@ -1262,33 +1262,33 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                               )}
                             </div>
                             {field.jsonPath && (
-                              <div className="break-all text-violet-700">jsonPath: {field.jsonPath}</div>
+                              <div className="break-all text-[#2458B3]">jsonPath: {field.jsonPath}</div>
                             )}
                             {field.fallbackSelectors.length > 0 && (
-                              <div className="break-all text-[10px] text-zinc-500">
+                              <div className="break-all text-[10px] text-[#707781]">
                                 fallbacks: {field.fallbackSelectors.join(' | ')}
                               </div>
                             )}
                           </div>
 
-                          <div className="mt-2.5 border-t border-zinc-200/80 pt-2">
-                            <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-zinc-500">
+                          <div className="mt-2.5 border-t border-[#E4E7EC] pt-2">
+                            <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-[#707781]">
                               <ShieldCheck className="h-3 w-3 text-emerald-500/80" />
                               Fingerprint
                             </div>
                             <div className="flex flex-wrap gap-1">
-                              <span className="rounded bg-white/65 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                              <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#707781]">
                                 len {field.fingerprint.lengthMin}–{field.fingerprint.lengthMax}
                               </span>
                               {field.fingerprint.regexHint && (
-                                <span className="rounded bg-white/65 px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90">
+                                <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90">
                                   /{field.fingerprint.regexHint}/
                                 </span>
                               )}
                               {field.fingerprint.preferredTags.slice(0, 3).map((tag) => (
                                 <span
                                   key={tag}
-                                  className="rounded bg-white/65 px-1.5 py-0.5 font-mono text-[10px] text-sky-300/90"
+                                  className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-sky-300/90"
                                 >
                                   &lt;{tag}&gt;
                                 </span>
@@ -1296,16 +1296,16 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                               {field.fingerprint.semanticTokens.slice(0, 5).map((tok) => (
                                 <span
                                   key={tok}
-                                  className="rounded border border-white/75 bg-white/65 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600"
+                                  className="rounded border border-[#E4E7EC] bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#707781]"
                                 >
                                   #{tok}
                                 </span>
                               ))}
                             </div>
                             {field.fingerprint.sampleValues.length > 0 && (
-                              <div className="mt-1.5 truncate text-[10px] text-zinc-500">
+                              <div className="mt-1.5 truncate text-[10px] text-[#707781]">
                                 samples:{' '}
-                                <span className="font-mono text-zinc-600">
+                                <span className="font-mono text-[#707781]">
                                   {field.fingerprint.sampleValues.slice(0, 2).join(' · ')}
                                 </span>
                               </div>
@@ -1332,7 +1332,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         <form onSubmit={handleCreateCustomTool} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">
+              <label className="mb-1 block text-xs font-medium text-[#505967]">
                 Tool Name <span className="text-rose-600">*</span>
               </label>
               <input
@@ -1341,15 +1341,15 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 value={toolName}
                 onChange={(e) => setToolName(e.target.value)}
                 placeholder="list_featured_items"
-                className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Tool Kind</label>
+              <label className="mb-1 block text-xs font-medium text-[#505967]">Tool Kind</label>
               <select
                 value={toolKind}
                 onChange={(e) => setToolKind(e.target.value as ToolKind)}
-                className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
               >
                 <option value="collection">collection (list/table)</option>
                 <option value="detail">detail (single page)</option>
@@ -1361,30 +1361,30 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-700">Description</label>
+            <label className="mb-1 block text-xs font-medium text-[#505967]">Description</label>
             <input
               type="text"
               value={toolDesc}
               onChange={(e) => setToolDesc(e.target.value)}
               placeholder="Extracts featured products from the landing page"
-              className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">URL Template</label>
+              <label className="mb-1 block text-xs font-medium text-[#505967]">URL Template</label>
               <input
                 type="text"
                 required
                 value={toolUrlTemplate}
                 onChange={(e) => setToolUrlTemplate(e.target.value)}
                 placeholder={site.url}
-                className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">
+              <label className="mb-1 block text-xs font-medium text-[#505967]">
                 Container Selector
               </label>
               <input
@@ -1392,7 +1392,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 value={toolContainer}
                 onChange={(e) => setToolContainer(e.target.value)}
                 placeholder=".product-card"
-                className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
               />
             </div>
           </div>
@@ -1401,7 +1401,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             <div>
               <label
                 htmlFor="custom-tool-cache-ttl"
-                className="mb-1 block text-xs font-medium text-zinc-700"
+                className="mb-1 block text-xs font-medium text-[#505967]"
               >
                 Cache TTL (seconds)
               </label>
@@ -1414,9 +1414,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 value={toolCacheTtl}
                 onChange={(e) => setToolCacheTtl(e.target.value)}
                 placeholder="0"
-                className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-sky-500 focus:outline-none"
+                className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] focus:border-sky-500 focus:outline-none"
               />
-              <p className="mt-1 text-[10px] text-zinc-500">
+              <p className="mt-1 text-[10px] text-[#707781]">
                 0 disables caching; max 3600 seconds (1 hour).
               </p>
             </div>
@@ -1424,13 +1424,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-600">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#707781]">
                 Field Recipes
               </span>
               <button
                 type="button"
                 onClick={() => setToolFields((prev) => [...prev, emptyDraftField()])}
-                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10"
+                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-emerald-600 hover:bg-[#111315]/10"
               >
                 <Plus className="h-3 w-3" /> Add Field
               </button>
@@ -1439,7 +1439,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             {toolFields.map((f, idx) => (
               <div
                 key={idx}
-                className="space-y-2 glass-well rounded-lg p-3"
+                className="space-y-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3"
               >
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input
@@ -1452,7 +1452,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       )
                     }
                     placeholder="field_name (e.g. title)"
-                    className="rounded border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900"
+                    className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F]"
                   />
                   <input
                     type="text"
@@ -1466,7 +1466,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       )
                     }
                     placeholder="CSS selector (e.g. h2)"
-                    className="rounded border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900"
+                    className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F]"
                   />
                   <input
                     type="text"
@@ -1479,7 +1479,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       )
                     }
                     placeholder="attr (optional, e.g. href)"
-                    className="rounded border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900"
+                    className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F]"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1492,7 +1492,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                         ),
                       )
                     }
-                    className="rounded border border-zinc-300/75 bg-white/65 px-2 py-1 font-mono text-[11px] text-zinc-800"
+                    className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[11px] text-[#1C1D1F]"
                   >
                     <option value="text">text</option>
                     <option value="price">price</option>
@@ -1515,7 +1515,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                         ),
                       )
                     }
-                    className="rounded border border-zinc-300/75 bg-white/65 px-2 py-1 font-mono text-[11px] text-zinc-800"
+                    className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[11px] text-[#1C1D1F]"
                   >
                     <option value="css">css</option>
                     <option value="attribute">attribute</option>
@@ -1535,9 +1535,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                       )
                     }
                     placeholder="fallback selectors (comma-separated)"
-                    className="min-w-0 w-full flex-1 rounded border border-zinc-300/75 bg-white/65 px-2 py-1 font-mono text-[11px] text-zinc-800 sm:w-auto sm:min-w-[160px]"
+                    className="min-w-0 w-full flex-1 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[11px] text-[#1C1D1F] sm:w-auto sm:min-w-[160px]"
                   />
-                  <label className="flex items-center gap-1 text-[11px] text-zinc-600">
+                  <label className="flex items-center gap-1 text-[11px] text-[#707781]">
                     <input
                       type="checkbox"
                       checked={f.required}
@@ -1555,7 +1555,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     <button
                       type="button"
                       onClick={() => setToolFields((prev) => prev.filter((_, i) => i !== idx))}
-                      className="rounded p-1 text-zinc-500 hover:bg-white/85 hover:text-rose-400"
+                      className="rounded p-1 text-[#707781] hover:bg-[#FAFAFB] hover:text-rose-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1565,18 +1565,18 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             ))}
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-white/75 pt-4">
+          <div className="flex justify-end gap-2 border-t border-[#E4E7EC] pt-4">
             <button
               type="button"
               onClick={() => setShowAddTool(false)}
-              className="rounded-md border border-zinc-300/75 bg-white/75 px-3.5 py-2 text-xs text-zinc-800 hover:bg-white/95"
+              className="rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-3.5 py-2 text-xs text-[#1C1D1F] hover:bg-[#F3F4F5]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={savingTool}
-              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-4 py-2 text-xs font-semibold text-white hover:bg-[#111315] disabled:opacity-50"
             >
               {savingTool && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save Custom Tool

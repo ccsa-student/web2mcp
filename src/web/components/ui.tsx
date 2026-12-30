@@ -49,33 +49,33 @@ export const StatusBadge: React.FC<{
 }> = ({ status, compact }) => {
   const styles: Record<string, { bg: string; dot: string; label: string }> = {
     healthy: {
-      bg: 'bg-emerald-500/12 text-emerald-700 border-emerald-500/30',
-      dot: 'bg-emerald-500',
+      bg: 'bg-[#FFFFFF] text-[#1C1D1F] border-[#E4E7EC]',
+      dot: 'bg-[#16A34A]',
       label: 'healthy',
     },
     healed: {
-      bg: 'bg-sky-500/12 text-sky-700 border-sky-500/30',
-      dot: 'bg-sky-500',
+      bg: 'bg-[#EDF2FF] text-[#2458B3] border-[#386BE5]/25',
+      dot: 'bg-[#386BE5]',
       label: 'healed',
     },
     degraded: {
-      bg: 'bg-amber-500/15 text-amber-800 border-amber-500/35',
-      dot: 'bg-amber-500',
+      bg: 'bg-[#FFFBEB] text-[#92400E] border-[#F59E0B]/35',
+      dot: 'bg-[#D97706]',
       label: 'degraded',
     },
     broken: {
-      bg: 'bg-rose-500/12 text-rose-700 border-rose-500/30',
-      dot: 'bg-rose-500',
+      bg: 'bg-[#FFF1F2] text-[#9F1239] border-[#F43F5E]/35',
+      dot: 'bg-[#DC2626]',
       label: 'broken',
     },
     discovering: {
-      bg: 'bg-violet-500/12 text-violet-700 border-violet-500/30',
-      dot: 'bg-violet-500 animate-pulse',
+      bg: 'bg-[#EDF2FF] text-[#2458B3] border-[#386BE5]/25',
+      dot: 'bg-[#386BE5] animate-pulse',
       label: 'discovering',
     },
     unknown: {
-      bg: 'bg-zinc-500/10 text-zinc-600 border-zinc-400/35',
-      dot: 'bg-zinc-400',
+      bg: 'bg-[#FAFAFB] text-[#707781] border-[#E4E7EC]',
+      dot: 'bg-[#949BA5]',
       label: 'unknown',
     },
   };
@@ -85,7 +85,7 @@ export const StatusBadge: React.FC<{
     return (
       <span
         className={cn(
-          'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide backdrop-blur-sm',
+          'inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em]',
           cfg.bg,
         )}
       >
@@ -98,7 +98,7 @@ export const StatusBadge: React.FC<{
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize backdrop-blur-sm',
+        'inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.05em]',
         cfg.bg,
       )}
     >
@@ -111,22 +111,22 @@ export const StatusBadge: React.FC<{
 export const TierBadge: React.FC<{ tier: HealTier; short?: boolean }> = ({ tier, short }) => {
   if (tier === 1) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-xs font-medium text-emerald-700">
-        <ShieldCheck className="h-3 w-3" />
+      <span className="inline-flex items-center gap-1 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-2 py-0.5 font-mono text-[11px] font-medium text-[#1C1D1F]">
+        <ShieldCheck className="h-3 w-3 text-[#16A34A]" />
         {short ? 'Tier 1' : 'Tier 1 Fallback'}
       </span>
     );
   }
   if (tier === 2) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800">
+      <span className="inline-flex items-center gap-1 rounded border border-[#F59E0B]/35 bg-[#FFFBEB] px-2 py-0.5 font-mono text-[11px] font-medium text-[#92400E]">
         <Wrench className="h-3 w-3" />
         {short ? 'Tier 2' : 'Tier 2 Deterministic'}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/12 px-2 py-0.5 text-xs font-medium text-violet-700">
+    <span className="inline-flex items-center gap-1 rounded border border-[#386BE5]/30 bg-[#EDF2FF] px-2 py-0.5 font-mono text-[11px] font-medium text-[#2458B3]">
       <Sparkles className="h-3 w-3" />
       {short ? 'Tier 3' : 'Tier 3 LLM'}
     </span>
@@ -135,12 +135,12 @@ export const TierBadge: React.FC<{ tier: HealTier; short?: boolean }> = ({ tier,
 
 export const CanaryBadge: React.FC<{ passed: boolean }> = ({ passed }) =>
   passed ? (
-    <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-700">
+    <span className="inline-flex items-center gap-1 rounded border border-[#16A34A]/30 bg-[#F0FDF4] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#166534]">
       <ShieldCheck className="h-3 w-3 shrink-0" />
       Canary Verified
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-rose-700">
+    <span className="inline-flex items-center gap-1 rounded border border-[#DC2626]/30 bg-[#FFF1F2] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#9F1239]">
       <ShieldAlert className="h-3 w-3 shrink-0" />
       Canary Rejected
     </span>
@@ -151,26 +151,26 @@ export const ToolModeBadges: React.FC<{
 }> = ({ tool }) => (
   <>
     {tool.sourceMode === 'json_api' && (
-      <span className="inline-flex items-center gap-1 rounded-md border border-cyan-600/25 bg-cyan-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-cyan-800">
+      <span className="inline-flex items-center gap-1 rounded border border-[#386BE5]/30 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#2458B3]">
         <Zap className="h-2.5 w-2.5 shrink-0" />
         Direct JSON API
       </span>
     )}
     {tool.isGraphql && (
-      <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-600/25 bg-fuchsia-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-fuchsia-800">
-        <Braces className="h-2.5 w-2.5 shrink-0" />
+      <span className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#FAFAFB] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#1C1D1F]">
+        <Braces className="h-2.5 w-2.5 shrink-0 text-[#386BE5]" />
         GraphQL
       </span>
     )}
     {tool.method === 'POST' && !tool.isGraphql && (
-      <span className="inline-flex items-center gap-1 rounded-md border border-amber-600/25 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800">
+      <span className="inline-flex items-center gap-1 rounded border border-[#F59E0B]/35 bg-[#FFFBEB] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#92400E]">
         <Send className="h-2.5 w-2.5 shrink-0" />
         POST API
       </span>
     )}
     {tool.kind === 'action' && (
-      <span className="inline-flex items-center gap-1 rounded-md border border-indigo-600/25 bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-800">
-        <MousePointerClick className="h-2.5 w-2.5 shrink-0" />
+      <span className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#F3F4F5] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#1C1D1F]">
+        <MousePointerClick className="h-2.5 w-2.5 shrink-0 text-[#386BE5]" />
         Action Macro
       </span>
     )}
@@ -179,20 +179,20 @@ export const ToolModeBadges: React.FC<{
 
 export const ValueTypeBadge: React.FC<{ type: ValueType }> = ({ type }) => {
   const colorMap: Record<ValueType, string> = {
-    text: 'bg-white/70 text-zinc-700 border-zinc-300/80',
-    price: 'bg-emerald-500/12 text-emerald-700 border-emerald-500/30',
-    currency: 'bg-emerald-500/12 text-emerald-700 border-emerald-500/30',
-    url: 'bg-sky-500/12 text-sky-700 border-sky-500/30',
-    image: 'bg-indigo-500/12 text-indigo-700 border-indigo-500/30',
-    email: 'bg-cyan-500/12 text-cyan-800 border-cyan-600/25',
-    date: 'bg-amber-500/15 text-amber-800 border-amber-500/35',
-    number: 'bg-violet-500/12 text-violet-700 border-violet-500/30',
-    boolean: 'bg-fuchsia-500/12 text-fuchsia-800 border-fuchsia-600/25',
+    text: 'bg-[#FAFAFB] text-[#505967] border-[#E4E7EC]',
+    price: 'bg-[#F0FDF4] text-[#166534] border-[#16A34A]/25',
+    currency: 'bg-[#F0FDF4] text-[#166534] border-[#16A34A]/25',
+    url: 'bg-[#EDF2FF] text-[#2458B3] border-[#386BE5]/25',
+    image: 'bg-[#F3F4F5] text-[#1C1D1F] border-[#CAD0D9]',
+    email: 'bg-[#EDF2FF] text-[#2458B3] border-[#386BE5]/25',
+    date: 'bg-[#FFFBEB] text-[#92400E] border-[#F59E0B]/30',
+    number: 'bg-[#FAFAFB] text-[#1C1D1F] border-[#CAD0D9]',
+    boolean: 'bg-[#FAFAFB] text-[#505967] border-[#CAD0D9]',
   };
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide',
+        'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em]',
         colorMap[type] ?? colorMap.text,
       )}
     >
@@ -231,19 +231,19 @@ export const CopyButton: React.FC<{
       type="button"
       onClick={() => void handleCopy()}
       className={cn(
-        'inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-white/80 bg-white/70 text-zinc-700 shadow-sm backdrop-blur-md transition hover:border-zinc-300/80 hover:bg-white/90 hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/35',
-        size === 'xs' ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs',
+        'inline-flex max-w-full min-w-0 items-center gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] font-mono text-[#1C1D1F] transition hover:border-[#505967] hover:bg-[#FAFAFB] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30',
+        size === 'xs' ? 'px-2 py-1 text-[10px] uppercase tracking-[0.04em]' : 'px-2.5 py-1.5 text-[11px] uppercase tracking-[0.04em]',
         className,
       )}
     >
       {copied ? (
         <>
-          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-          <span className="truncate text-emerald-700">Copied</span>
+          <Check className="h-3.5 w-3.5 shrink-0 text-[#16A34A]" />
+          <span className="truncate text-[#166534]">Copied</span>
         </>
       ) : (
         <>
-          <Copy className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+          <Copy className="h-3.5 w-3.5 shrink-0 text-[#707781]" />
           <span className="truncate">{label}</span>
         </>
       )}
@@ -258,19 +258,19 @@ export const ErrorBanner: React.FC<{
 }> = ({ message, title = 'Error', onDismiss }) => (
   <div
     role="alert"
-    className="flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-50/80 px-4 py-3 text-sm text-rose-800 shadow-sm backdrop-blur-md"
+    className="flex items-start gap-3 rounded border border-[#F43F5E]/35 bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]"
   >
-    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
     <div className="min-w-0 flex-1">
-      <div className="font-medium text-rose-900">{title}</div>
-      <div className="mt-0.5 break-words text-xs text-rose-800/90">{message}</div>
+      <div className="font-medium text-[#881337]">{title}</div>
+      <div className="mt-0.5 break-words text-xs text-[#9F1239]">{message}</div>
     </div>
     {onDismiss && (
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss error"
-        className="rounded-md p-0.5 text-rose-600/70 transition hover:bg-rose-500/15 hover:text-rose-900"
+        className="rounded p-0.5 text-[#9F1239]/70 transition hover:bg-[#F43F5E]/15 hover:text-[#881337]"
       >
         <X className="h-4 w-4" />
       </button>
@@ -284,12 +284,12 @@ export const EmptyState: React.FC<{
   description: string;
   action?: React.ReactNode;
 }> = ({ icon, title, description, action }) => (
-  <div className="glass-panel flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300/80 px-6 py-14 text-center">
-    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-white/90 bg-white/80 text-zinc-600 shadow-sm">
+  <div className="flex flex-col items-center justify-center rounded border border-dashed border-[#CAD0D9] bg-[#FAFAFB] px-6 py-14 text-center">
+    <div className="mb-3 flex h-11 w-11 items-center justify-center rounded border border-[#E4E7EC] bg-[#FFFFFF] text-[#505967]">
       {icon}
     </div>
-    <h3 className="text-sm font-semibold text-zinc-900">{title}</h3>
-    <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-600">{description}</p>
+    <h3 className="text-sm font-medium text-[#1C1D1F]">{title}</h3>
+    <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#707781]">{description}</p>
     {action && <div className="mt-5">{action}</div>}
   </div>
 );
@@ -297,15 +297,19 @@ export const EmptyState: React.FC<{
 export const SectionHeader: React.FC<{
   title: string;
   subtitle?: string;
+  eyebrow?: string;
   actions?: React.ReactNode;
-}> = ({ title, subtitle, actions }) => (
-  <div className="flex min-w-0 flex-col gap-3 border-b border-zinc-900/10 pb-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+}> = ({ title, subtitle, eyebrow, actions }) => (
+  <div className="flex min-w-0 flex-col gap-3 border-b border-[#E4E7EC] pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
     <div className="min-w-0 max-w-full flex-1">
-      <h1 className="text-lg font-semibold tracking-tight text-zinc-900 [overflow-wrap:anywhere]">
+      {eyebrow && <div className="eyebrow-mono mb-1">{eyebrow}</div>}
+      <h1 className="text-2xl font-normal tracking-[-0.035em] text-[#1C1D1F] [overflow-wrap:anywhere]">
         {title}
       </h1>
       {subtitle && (
-        <p className="mt-0.5 text-xs text-zinc-600 [overflow-wrap:anywhere]">{subtitle}</p>
+        <p className="mt-1 font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere]">
+          {subtitle}
+        </p>
       )}
     </div>
     {actions && (
@@ -343,26 +347,30 @@ export const Modal: React.FC<{
       aria-label={title}
     >
       <div
-        className="absolute inset-0 bg-zinc-900/20 backdrop-blur-md"
+        className="absolute inset-0 bg-[#1C1D1F]/35"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
         className={cn(
-          'glass-modal relative z-10 flex max-h-[90vh] w-full min-w-0 flex-col overflow-hidden rounded-2xl border',
+          'relative z-10 flex max-h-[90vh] w-full min-w-0 flex-col overflow-hidden rounded-lg border border-[#CAD0D9] bg-[#FFFFFF] shadow-xl shadow-slate-900/12',
           maxWidth,
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-900/10 px-4 py-3.5 sm:px-5 sm:py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E4E7EC] bg-[#FAFAFB] px-4 py-3.5 sm:px-5 sm:py-4">
           <div className="min-w-0">
-            <h2 className="break-words text-base font-semibold text-zinc-900">{title}</h2>
-            {subtitle && <p className="mt-0.5 break-words text-xs text-zinc-600">{subtitle}</p>}
+            <h2 className="break-words text-base font-medium tracking-[-0.02em] text-[#1C1D1F]">
+              {title}
+            </h2>
+            {subtitle && (
+              <p className="mt-0.5 break-words text-xs text-[#707781]">{subtitle}</p>
+            )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="shrink-0 rounded-lg p-1 text-zinc-500 transition hover:bg-zinc-900/[0.06] hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/35"
+            className="shrink-0 rounded p-1 text-[#707781] transition hover:bg-[#EEEFF1] hover:text-[#1C1D1F] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30"
           >
             <X className="h-4 w-4" />
           </button>
@@ -384,13 +392,13 @@ export const ConfirmDialog: React.FC<{
   onCancel: () => void;
 }> = ({ open, title, description, confirmLabel = 'Confirm', danger, busy, onConfirm, onCancel }) => (
   <Modal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
-    <p className="text-sm leading-relaxed text-zinc-700">{description}</p>
+    <p className="text-sm leading-relaxed text-[#505967]">{description}</p>
     <div className="mt-5 flex items-center justify-end gap-2">
       <button
         type="button"
         onClick={onCancel}
         disabled={busy}
-        className="rounded-lg border border-zinc-300/80 bg-white/75 px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-sm transition hover:bg-white disabled:opacity-50"
+        className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[#1C1D1F] transition hover:border-[#505967] hover:bg-[#FAFAFB] disabled:opacity-50"
       >
         Cancel
       </button>
@@ -399,10 +407,10 @@ export const ConfirmDialog: React.FC<{
         onClick={onConfirm}
         disabled={busy}
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-white shadow-sm transition disabled:opacity-50',
+          'inline-flex items-center gap-1.5 rounded px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[#FFFFFF] transition disabled:opacity-50',
           danger
-            ? 'bg-rose-600 hover:bg-rose-500'
-            : 'bg-emerald-600 hover:bg-emerald-500',
+            ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
+            : 'bg-[#1F2125] hover:bg-[#111315]',
         )}
       >
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -429,43 +437,43 @@ export const ToastContainer: React.FC<{
       {toasts.map((t) => {
         const icon =
           t.tone === 'success' ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
           ) : t.tone === 'error' ? (
-            <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <XCircle className="h-4 w-4 shrink-0 text-[#DC2626]" />
           ) : t.tone === 'warning' ? (
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[#D97706]" />
           ) : (
-            <Info className="h-4 w-4 shrink-0 text-sky-600" />
+            <Info className="h-4 w-4 shrink-0 text-[#386BE5]" />
           );
         const border =
           t.tone === 'success'
-            ? 'border-emerald-500/35'
+            ? 'border-[#16A34A]/35'
             : t.tone === 'error'
-              ? 'border-rose-500/35'
+              ? 'border-[#DC2626]/35'
               : t.tone === 'warning'
-                ? 'border-amber-500/40'
-                : 'border-sky-500/35';
+                ? 'border-[#D97706]/40'
+                : 'border-[#386BE5]/35';
         return (
           <div
             key={t.id}
             role="status"
             className={cn(
-              'glass-modal flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5',
+              'flex items-start gap-2.5 rounded border bg-[#FFFFFF] px-3.5 py-2.5 shadow-lg shadow-slate-900/10',
               border,
             )}
           >
             <div className="mt-0.5">{icon}</div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-medium text-zinc-900">{t.title}</div>
+              <div className="text-xs font-medium text-[#1C1D1F]">{t.title}</div>
               {t.description && (
-                <div className="mt-0.5 break-words text-[11px] text-zinc-600">{t.description}</div>
+                <div className="mt-0.5 break-words text-[11px] text-[#707781]">{t.description}</div>
               )}
             </div>
             <button
               type="button"
               onClick={() => onDismiss(t.id)}
               aria-label="Dismiss notification"
-              className="rounded-md p-0.5 text-zinc-400 hover:bg-zinc-900/[0.06] hover:text-zinc-700"
+              className="rounded p-0.5 text-[#949BA5] hover:bg-[#F3F4F5] hover:text-[#1C1D1F]"
             >
               <X className="h-3.5 w-3.5" />
             </button>

@@ -231,14 +231,14 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     try {
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
 
-      await page.locator('aside').getByRole('button', { name: 'Discover Site' }).waitFor({ state: 'visible', timeout: 15000 });
-      await page.locator('aside').getByRole('button', { name: 'Discover Site' }).click();
+      await page.locator('header').getByRole('button', { name: 'Discover Site' }).waitFor({ state: 'visible', timeout: 15000 });
+      await page.locator('header').getByRole('button', { name: 'Discover Site' }).click();
       await page.getByText('Discover Website').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/Ready/i).first().waitFor({ state: 'visible', timeout: 10000 });
 
       await page.getByRole('button', { name: /Drift Lab Shop/i }).click();
       await page.getByText('Drift Lab Shop — Playground').waitFor({ state: 'visible', timeout: 20000 });
-      await page.locator('aside').getByText('/lab-shop').waitFor({ state: 'visible', timeout: 10000 });
+      await page.locator('header').getByText(/\/lab-shop/i).waitFor({ state: 'visible', timeout: 10000 });
 
       await page.locator('#playground-tool-select').selectOption('list_products');
       await page.locator('#param-maxPages').waitFor({ state: 'visible', timeout: 10000 });
@@ -260,7 +260,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       });
       await saveShot(page, 'ui-desktop-playground.png');
 
-      await page.locator('aside nav').getByRole('button', { name: /Drift Lab/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Drift Lab/i }).click();
       await page.getByRole('button', { name: /Shop Catalog/i }).waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: /Jobs Board/i }).waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: /JS-Rendered SPA/i }).waitFor({ state: 'visible', timeout: 10000 });
@@ -276,7 +276,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByRole('button', { name: /Invoke & Watch Self-Heal/i }).click();
       await page.getByText('Auto-Healed Successfully').waitFor({ state: 'visible', timeout: 15000 });
 
-      await page.locator('aside nav').getByRole('button', { name: /Self-Heal Log/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Self-Heal Log/i }).click();
       await page.getByText('Self-Heal Log & Revisions').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Canary Verified').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/Selector Diffs \(/).first().waitFor({ state: 'visible', timeout: 10000 });
@@ -286,7 +286,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByRole('button', { name: 'Rollback Blueprint', exact: true }).click();
       await page.getByText(/Active blueprint is now v3/i).waitFor({ state: 'visible', timeout: 10000 });
 
-      await page.locator('aside').getByRole('button', { name: 'Discover Site' }).click();
+      await page.locator('header').getByRole('button', { name: 'Discover Site' }).click();
       await page.getByText('Discover Website').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: /JS-Rendered SPA/i }).click();
       await page.getByText('Drift Lab SPA — Playground').waitFor({ state: 'visible', timeout: 25000 });
@@ -297,7 +297,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
       await saveShot(page, 'ui-v2-desktop-playground-json-api.png');
 
-      await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Blueprint/i }).click();
       await page.getByText('Drift Lab SPA — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Headless JS').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Session Vault').first().waitFor({ state: 'visible', timeout: 10000 });
@@ -406,20 +406,22 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       }
 
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
-      await page.locator('aside').getByText(`/${spaSlug}`).first().waitFor({ state: 'visible', timeout: 15000 });
-      await page.locator('aside').getByText(`/${spaSlug}`).first().click();
-      await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await page.getByLabel('Select site').waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByLabel('Select site').click();
+      await page.getByRole('menu', { name: 'Registered sites' }).getByText(`/${spaSlug}`).first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByRole('menu', { name: 'Registered sites' }).getByText(`/${spaSlug}`).first().click();
+      await page.locator('header nav').getByRole('button', { name: /Blueprint/i }).click();
       await page.getByText('GraphQL').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('POST API').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Action Macro').first().waitFor({ state: 'visible', timeout: 10000 });
 
-      await page.locator('aside nav').getByRole('button', { name: /Drift Lab/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Drift Lab/i }).click();
       await page.getByRole('button', { name: /JS-Rendered SPA/i }).click();
       await page.getByText('(spa @ v1)').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByRole('button', { name: /Invoke & Watch Self-Heal/i }).click();
       await page.getByText('Healthy Extraction').waitFor({ state: 'visible', timeout: 20000 });
 
-      await page.locator('aside nav').getByRole('button', { name: /Settings/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Settings/i }).click();
       await page.getByText('Headless Browser Engine').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/Playwright \+ .+ Ready/i).waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Security & Access').waitFor({ state: 'visible', timeout: 10000 });
@@ -508,8 +510,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByText('HTTP 200').first().waitFor({ state: 'visible', timeout: 10000 });
 
       webApp.setLabVersion('shop', 'v1');
-      await page.locator('aside').getByText('/lab-shop').first().click();
-      await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await page.getByLabel('Select site').click();
+      await page.getByRole('menu', { name: 'Registered sites' }).getByText('/lab-shop').first().click();
+      await page.locator('header nav').getByRole('button', { name: /Blueprint/i }).click();
       await page.getByText('Drift Lab Shop — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
 
       await page.getByRole('button', { name: /Visual Field Picker/i }).click();
@@ -747,10 +750,12 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
     try {
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
-      await page.locator('aside').getByText('/trust-shop').first().waitFor({ state: 'visible', timeout: 15000 });
-      await page.locator('aside').getByText('/trust-shop').first().click();
+      await page.getByLabel('Select site').waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByLabel('Select site').click();
+      await page.getByRole('menu', { name: 'Registered sites' }).getByText('/trust-shop').first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByRole('menu', { name: 'Registered sites' }).getByText('/trust-shop').first().click();
 
-      await page.locator('aside nav').getByRole('button', { name: /Blueprint/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Blueprint/i }).click();
       await page.getByText('Trust Lab Shop — Blueprint').waitFor({ state: 'visible', timeout: 10000 });
 
       const policyGroup = page.getByRole('group', { name: 'Heal Policy' });
@@ -764,7 +769,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByRole('button', { name: 'Save TTL', exact: true }).first().click();
       await page.getByText('Cache 60s', { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 });
 
-      await page.locator('aside nav').getByRole('button', { name: /Playground/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Playground/i }).click();
       await page.getByText('Trust Lab Shop — Playground').waitFor({ state: 'visible', timeout: 10000 });
       await page.locator('#playground-tool-select').selectOption('list_products');
 
@@ -839,7 +844,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect(siteAfterApprove.site.version).toBe(4);
       expect(siteAfterApprove.site.status).toBe('healed');
 
-      await page.locator('aside nav').getByRole('button', { name: /Playground/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Playground/i }).click();
       await page.getByText('Trust Lab Shop — Playground').waitFor({ state: 'visible', timeout: 10000 });
       await page.locator('#playground-tool-select').selectOption('list_products');
       await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
@@ -895,7 +900,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await dialog.getByRole('button', { name: 'Unlock Studio' }).click();
       await dialog.waitFor({ state: 'hidden', timeout: 10000 });
 
-      await page.locator('aside nav').getByRole('button', { name: /Settings/i }).click();
+      await page.locator('header nav').getByRole('button', { name: /Settings/i }).click();
       await page.getByText('Security & Access').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Bearer Token Active').waitFor({ state: 'visible', timeout: 10000 });
 

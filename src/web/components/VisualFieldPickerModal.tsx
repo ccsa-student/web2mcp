@@ -646,22 +646,22 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
       aria-label="Visual Field Picker"
     >
       <div
-        className="absolute inset-0 bg-zinc-900/20 backdrop-blur-md"
+        className="absolute inset-0 bg-[#1C1D1F]/35"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="glass-modal relative z-10 flex h-[94vh] w-full max-w-[1440px] min-w-0 flex-col overflow-hidden rounded-2xl border">
-        <div className="flex min-w-0 flex-col gap-2.5 border-b border-white/75 bg-white/85 px-3 py-3 sm:px-4">
+      <div className="relative z-10 border-[#CAD0D9] bg-[#FFFFFF] shadow-xl shadow-slate-900/12 flex h-[94vh] w-full max-w-[1440px] min-w-0 flex-col overflow-hidden rounded-lg border">
+        <div className="flex min-w-0 flex-col gap-2.5 border-b border-[#E4E7EC] bg-[#FAFAFB] px-3 py-3 sm:px-4">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
                 <Crosshair className="h-4 w-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="truncate text-sm font-semibold text-zinc-900">
+                <h2 className="truncate text-sm font-semibold text-[#1C1D1F]">
                   Visual Field Picker — {site.name}
                 </h2>
-                <p className="truncate text-[11px] text-zinc-600">
+                <p className="truncate text-[11px] text-[#707781]">
                   Click elements in the sandboxed preview to build container and field selectors.
                 </p>
               </div>
@@ -670,7 +670,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="shrink-0 rounded-md p-1.5 text-zinc-600 transition hover:bg-white/85 hover:text-zinc-900"
+              className="shrink-0 rounded-md p-1.5 text-[#707781] transition hover:bg-[#FAFAFB] hover:text-[#1C1D1F]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -683,36 +683,36 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
               onChange={(e) => setTargetUrl(e.target.value)}
               placeholder={site.url}
               aria-label="Target URL"
-              className="min-w-0 flex-1 basis-48 rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 font-mono text-[11px] text-zinc-900 focus:border-emerald-500 focus:outline-none"
+              className="min-w-0 flex-1 basis-48 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-2.5 py-1.5 font-mono text-[11px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
             />
-            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-zinc-300/75 bg-white/55 px-2.5 py-1.5 text-[11px] text-zinc-700">
+            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-2.5 py-1.5 text-[11px] text-[#505967]">
               <input
                 type="checkbox"
                 checked={useHeadless}
                 onChange={(e) => setUseHeadless(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/65 text-violet-500"
+                className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
               />
-              <Cpu className="h-3 w-3 text-violet-600" />
+              <Cpu className="h-3 w-3 text-[#386BE5]" />
               Headless JS
             </label>
             <button
               type="button"
               onClick={() => void loadSnapshot()}
               disabled={loadingSnapshot}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-zinc-300/75 bg-white/75 px-2.5 py-1.5 text-[11px] font-medium text-zinc-900 transition hover:bg-white/95 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] font-medium text-[#1C1D1F] transition hover:bg-[#F3F4F5] disabled:opacity-50"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', loadingSnapshot && 'animate-spin')} />
               Reload Snapshot
             </button>
-            <div className="flex shrink-0 items-center rounded-md border border-zinc-300/75 bg-white/55 p-0.5">
+            <div className="flex shrink-0 items-center rounded-md border border-[#CAD0D9] bg-[#FAFAFB] p-0.5">
               <button
                 type="button"
                 onClick={() => setMode('container')}
                 className={cn(
                   'inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition',
                   mode === 'container'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-zinc-600 hover:text-zinc-900',
+                    ? 'bg-[#1F2125] text-white'
+                    : 'text-[#707781] hover:text-[#1C1D1F]',
                 )}
               >
                 <BoxSelect className="h-3 w-3" />
@@ -724,8 +724,8 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                 className={cn(
                   'inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition',
                   mode === 'field'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-zinc-600 hover:text-zinc-900',
+                    ? 'bg-[#1F2125] text-white'
+                    : 'text-[#707781] hover:text-[#1C1D1F]',
                 )}
               >
                 <MousePointerClick className="h-3 w-3" />
@@ -736,8 +736,8 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
         </div>
 
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12 lg:overflow-hidden">
-          <div className="flex min-h-[340px] min-w-0 flex-col border-b border-white/75 bg-white/55 lg:col-span-7 lg:min-h-0 lg:border-b-0 lg:border-r">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-white/55 px-3 py-1.5 text-[11px]">
+          <div className="flex min-h-[340px] min-w-0 flex-col border-b border-[#E4E7EC] bg-[#FAFAFB] lg:col-span-7 lg:min-h-0 lg:border-b-0 lg:border-r">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] bg-[#FAFAFB] px-3 py-1.5 text-[11px]">
               <div className="flex min-w-0 items-center gap-2">
                 <span
                   className={cn(
@@ -750,19 +750,19 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                   {mode === 'container' ? 'Container Mode' : 'Field Mode'}
                 </span>
                 {snapshot && (
-                  <span className="truncate text-zinc-600">
+                  <span className="truncate text-[#707781]">
                     {snapshot.title || snapshot.finalUrl}
                   </span>
                 )}
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                <div className="inline-flex items-center rounded border border-zinc-300/70 bg-white/65 p-0.5">
+                <div className="inline-flex items-center rounded border border-zinc-300/70 bg-[#FFFFFF] p-0.5">
                   <button
                     type="button"
                     onClick={() => handleNudge('parent')}
                     disabled={!snapshot || !canExpandParent}
                     title="Expand selection to parent element (Alt+↑)"
-                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-zinc-800 transition hover:bg-white/85 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-[#1C1D1F] transition hover:bg-[#FAFAFB] hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <ArrowUp className="h-3 w-3" />
                     Parent
@@ -772,7 +772,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     onClick={() => handleNudge('child')}
                     disabled={!snapshot || !canNarrowChild}
                     title="Narrow selection to child element (Alt+↓)"
-                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-zinc-800 transition hover:bg-white/85 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-[#1C1D1F] transition hover:bg-[#FAFAFB] hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <ArrowDown className="h-3 w-3" />
                     Child
@@ -782,14 +782,14 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     onClick={() => handleNudge('undo')}
                     disabled={!snapshot || historyDepth <= 0}
                     title="Undo last selection nudge"
-                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-zinc-800 transition hover:bg-white/85 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-[#1C1D1F] transition hover:bg-[#FAFAFB] hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Undo2 className="h-3 w-3" />
                     Undo{historyDepth > 0 ? ` (${historyDepth})` : ''}
                   </button>
                 </div>
                 {snapshot?.renderedWithHeadless && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-700">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#386BE5]/30 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] text-[#2458B3]">
                     <Cpu className="h-3 w-3" /> JS Rendered
                   </span>
                 )}
@@ -798,13 +798,13 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
 
             <div className="relative min-h-[300px] flex-1 bg-white">
               {loadingSnapshot && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/75 text-zinc-700">
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#FFFFFF] text-[#505967]">
                   <Loader2 className="mb-2 h-6 w-6 animate-spin text-emerald-600" />
                   <div className="text-xs">Capturing sanitized page snapshot…</div>
                 </div>
               )}
               {snapshotError && !loadingSnapshot && (
-                <div className="flex h-full items-center justify-center bg-white/55 p-4">
+                <div className="flex h-full items-center justify-center bg-[#FAFAFB] p-4">
                   <div className="w-full max-w-md">
                     <ErrorBanner
                       title="Snapshot Failed"
@@ -827,21 +827,21 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
             </div>
           </div>
 
-          <div className="flex min-h-0 min-w-0 flex-col bg-white/60 lg:col-span-5">
+          <div className="flex min-h-0 min-w-0 flex-col bg-[#FAFAFB] lg:col-span-5">
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
               {saveError && (
                 <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />
               )}
 
-              <div className="space-y-2.5 rounded-lg border border-white/75 bg-white/60 p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
+              <div className="space-y-2.5 rounded-lg border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#707781]">
                   Target Tool
                 </div>
                 <select
                   value={targetToolKey}
                   onChange={(e) => applySelectedTool(e.target.value)}
                   aria-label="Target tool"
-                  className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                 >
                   {htmlTools.map((tool) => (
                     <option key={tool.id} value={tool.name}>
@@ -859,13 +859,13 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                       onChange={(e) => setNewToolName(e.target.value)}
                       placeholder="list_products"
                       aria-label="New tool name"
-                      className="min-w-0 rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                      className="min-w-0 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                     />
                     <select
                       value={newToolKind}
                       onChange={(e) => setNewToolKind(e.target.value as ToolKind)}
                       aria-label="New tool kind"
-                      className="min-w-0 rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                      className="min-w-0 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                     >
                       <option value="collection">collection</option>
                       <option value="detail">detail</option>
@@ -879,7 +879,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
                     <label
                       htmlFor="picker-container-selector"
-                      className="text-[11px] font-medium text-zinc-700"
+                      className="text-[11px] font-medium text-[#505967]"
                     >
                       Container Selector
                     </label>
@@ -902,24 +902,24 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     value={containerSelector}
                     onChange={(e) => setContainerSelector(e.target.value)}
                     placeholder="e.g. .product-card (optional)"
-                    className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-emerald-700 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-emerald-700 placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
                   />
                 </div>
               </div>
 
               <form
                 onSubmit={handleAddOrUpdateField}
-                className="space-y-2.5 rounded-lg border border-white/75 bg-white/60 p-3"
+                className="space-y-2.5 rounded-lg border border-[#E4E7EC] bg-[#FAFAFB] p-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#707781]">
                     {editingFieldName ? `Edit Field: ${editingFieldName}` : 'Active Field Editor'}
                   </span>
                   {editingFieldName && (
                     <button
                       type="button"
                       onClick={resetFieldEditor}
-                      className="text-[11px] text-zinc-600 hover:text-zinc-900"
+                      className="text-[11px] text-[#707781] hover:text-[#1C1D1F]"
                     >
                       Cancel Edit
                     </button>
@@ -928,7 +928,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="picker-field-name" className="mb-1 block text-[10px] text-zinc-600">
+                    <label htmlFor="picker-field-name" className="mb-1 block text-[10px] text-[#707781]">
                       Field Name
                     </label>
                     <input
@@ -937,18 +937,18 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                       value={fieldName}
                       onChange={(e) => setFieldName(e.target.value)}
                       placeholder="title"
-                      className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="picker-field-type" className="mb-1 block text-[10px] text-zinc-600">
+                    <label htmlFor="picker-field-type" className="mb-1 block text-[10px] text-[#707781]">
                       Value Type
                     </label>
                     <select
                       id="picker-field-type"
                       value={fieldValueType}
                       onChange={(e) => setFieldValueType(e.target.value as ValueType)}
-                      className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                     >
                       {VALID_VALUE_TYPES.map((vt) => (
                         <option key={vt} value={vt}>
@@ -960,7 +960,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="picker-field-selector" className="mb-1 block text-[10px] text-zinc-600">
+                  <label htmlFor="picker-field-selector" className="mb-1 block text-[10px] text-[#707781]">
                     Field Selector
                   </label>
                   <input
@@ -969,20 +969,20 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     value={fieldSelector}
                     onChange={(e) => setFieldSelector(e.target.value)}
                     placeholder="Click an element or enter CSS selector"
-                    className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-emerald-700 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-emerald-700 placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="picker-field-attr" className="mb-1 block text-[10px] text-zinc-600">
+                    <label htmlFor="picker-field-attr" className="mb-1 block text-[10px] text-[#707781]">
                       Attribute
                     </label>
                     <select
                       id="picker-field-attr"
                       value={attrPreset}
                       onChange={(e) => setAttrPreset(e.target.value as AttributePreset)}
-                      className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                      className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                     >
                       {ATTRIBUTE_PRESETS.map((preset) => (
                         <option key={preset} value={preset}>
@@ -992,12 +992,12 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     </select>
                   </div>
                   <div className="flex items-end">
-                    <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-white/75 bg-white/65 px-2.5 py-1.5 text-xs text-zinc-700">
+                    <label className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-[#E4E7EC] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#505967]">
                       <input
                         type="checkbox"
                         checked={fieldRequired}
                         onChange={(e) => setFieldRequired(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/65 text-emerald-500"
+                        className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-[#FFFFFF] text-emerald-500"
                       />
                       Required
                     </label>
@@ -1011,21 +1011,21 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     onChange={(e) => setCustomAttr(e.target.value)}
                     placeholder="data-price"
                     aria-label="Custom attribute name"
-                    className="w-full rounded-md border border-zinc-300/75 bg-white/65 px-2.5 py-1.5 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                   />
                 )}
 
                 {(loadingPreview || preview || previewError) && (
-                  <div className="rounded-md border border-white/75 bg-white/80 p-2.5">
+                  <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-2.5">
                     <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
-                      <span className="font-semibold uppercase tracking-wider text-zinc-600">
+                      <span className="font-semibold uppercase tracking-wider text-[#707781]">
                         Live Sample Preview
                       </span>
                       {loadingPreview ? (
                         <Loader2 className="h-3 w-3 animate-spin text-emerald-600" />
                       ) : preview ? (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-emerald-700">
+                          <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-emerald-700">
                             {preview.matchCount} {preview.matchCount === 1 ? 'match' : 'matches'}
                           </span>
                           <ValueTypeBadge type={preview.inferredValueType} />
@@ -1039,11 +1039,11 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                       <div className="text-[11px] text-amber-800">No non-empty values matched.</div>
                     )}
                     {preview && preview.samples.length > 0 && (
-                      <ul className="max-h-28 space-y-1 overflow-y-auto font-mono text-[11px] text-zinc-800">
+                      <ul className="max-h-28 space-y-1 overflow-y-auto font-mono text-[11px] text-[#1C1D1F]">
                         {preview.samples.slice(0, 6).map((sample, idx) => (
                           <li
                             key={idx}
-                            className="truncate rounded bg-white/55 px-2 py-1 text-zinc-700"
+                            className="truncate rounded bg-[#FAFAFB] px-2 py-1 text-[#505967]"
                             title={sample}
                           >
                             {sample}
@@ -1056,21 +1056,21 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
 
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-600/30"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/40 bg-[#1F2125]/20 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-[#1F2125]/30"
                 >
                   {editingFieldName ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                   {editingFieldName ? 'Update Field' : 'Add Field'}
                 </button>
               </form>
 
-              <div className="space-y-2 rounded-lg border border-white/75 bg-white/60 p-3">
+              <div className="space-y-2 rounded-lg border border-[#E4E7EC] bg-[#FAFAFB] p-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#707781]">
                     Current Fields ({fields.length})
                   </span>
                 </div>
                 {fields.length === 0 ? (
-                  <p className="rounded border border-dashed border-white/75 px-3 py-3 text-center text-[11px] text-zinc-500">
+                  <p className="rounded border border-dashed border-[#E4E7EC] px-3 py-3 text-center text-[11px] text-[#707781]">
                     No fields yet. Switch to Pick Field and click elements in the preview.
                   </p>
                 ) : (
@@ -1084,7 +1084,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                             'flex items-center gap-2 rounded-md border px-2.5 py-2 transition',
                             active
                               ? 'border-emerald-500/50 bg-emerald-500/10'
-                              : 'border-white/75 bg-white/65 hover:border-zinc-300',
+                              : 'border-[#E4E7EC] bg-[#FFFFFF] hover:border-zinc-300',
                           )}
                         >
                           <button
@@ -1093,7 +1093,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                             className="min-w-0 flex-1 text-left"
                           >
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-xs font-semibold text-zinc-900">
+                              <span className="font-mono text-xs font-semibold text-[#1C1D1F]">
                                 {field.name}
                               </span>
                               <ValueTypeBadge type={field.valueType} />
@@ -1112,7 +1112,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                             type="button"
                             onClick={() => handleRemoveField(field.name)}
                             aria-label={`Remove field ${field.name}`}
-                            className="shrink-0 rounded p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300"
+                            className="shrink-0 rounded p-1 text-[#707781] hover:bg-rose-500/15 hover:text-rose-300"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1124,12 +1124,12 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/75 bg-white/65 px-3 py-3 sm:px-4">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E4E7EC] bg-[#FFFFFF] px-3 py-3 sm:px-4">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="rounded-md border border-zinc-300/75 bg-white/75 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-white/95 disabled:opacity-50"
+                className="rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1D1F] hover:bg-[#F3F4F5] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1137,7 +1137,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                 type="button"
                 onClick={() => void handleSaveTool()}
                 disabled={saving || fields.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#111315] disabled:opacity-50"
               >
                 {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 Save Tool to Blueprint

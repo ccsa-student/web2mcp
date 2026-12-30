@@ -15,7 +15,6 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
-  Table as TableIcon,
   Terminal,
   XCircle,
 } from 'lucide-react';
@@ -38,8 +37,6 @@ import {
   EmptyState,
   ErrorBanner,
   formatDuration,
-  SectionHeader,
-  StatusBadge,
   TierBadge,
   ToolModeBadges,
 } from './ui';
@@ -52,9 +49,17 @@ interface ToolPlaygroundProps {
   onJumpToHealLog?: () => void;
 }
 
-type RunnerMode = 'standard' | 'code';
-type ResultViewMode = 'table' | 'json';
+type StageView = 'table' | 'json' | 'code' | 'snippet';
 type SnippetTab = 'curl' | 'claude' | 'cursor' | 'antigravity' | 'openapi';
+
+function shortKindTag(tool: ToolSpec): string {
+  if (tool.sourceMode === 'json_api') return tool.isGraphql ? 'GQL' : 'API';
+  if (tool.kind === 'collection') return 'COL';
+  if (tool.kind === 'search') return 'SRCH';
+  if (tool.kind === 'detail') return 'DTL';
+  if (tool.kind === 'action') return 'ACT';
+  return 'META';
+}
 
 function buildCodeModeStarter(tool: ToolSpec | null): string {
   if (!tool) {
@@ -74,12 +79,16 @@ function buildCodeModeStarter(tool: ToolSpec | null): string {
 
 function extractRows(data: unknown): Array<Record<string, unknown>> {
   if (Array.isArray(data)) {
-    return data.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object' && !Array.isArray(x)));
+    return data.filter((x): x is Record<string, unknown> =>
+      Boolean(x && typeof x === 'object' && !Array.isArray(x)),
+    );
   }
   if (data && typeof data === 'object') {
     const rec = data as Record<string, unknown>;
     if (Array.isArray(rec.items)) {
-      return rec.items.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object' && !Array.isArray(x)));
+      return rec.items.filter((x): x is Record<string, unknown> =>
+        Boolean(x && typeof x === 'object' && !Array.isArray(x)),
+      );
     }
     return [rec];
   }
@@ -88,24 +97,29 @@ function extractRows(data: unknown): Array<Record<string, unknown>> {
 
 function renderCellValue(val: unknown): React.ReactNode {
   if (val === null || val === undefined) {
-    return <span className="text-zinc-400">null</span>;
+    return <span className="font-mono text-[11px] text-[#949BA5]">null</span>;
   }
   if (typeof val === 'boolean') {
     return (
-      <span className={cn('font-mono text-[11px]', val ? 'text-emerald-600' : 'text-zinc-500')}>
+      <span
+        className={cn(
+          'font-mono text-[11px]',
+          val ? 'text-[#166534]' : 'text-[#707781]',
+        )}
+      >
         {String(val)}
       </span>
     );
   }
   if (typeof val === 'string' && /^data:image\//i.test(val)) {
     return (
-      <div className="flex min-w-0 max-w-[180px] items-center gap-2" title={val.slice(0, 160)}>
+      <div className="flex min-w-0 max-w-[160px] items-center gap-2" title={val.slice(0, 160)}>
         <img
           src={val}
           alt="Inline preview"
-          className="h-7 w-10 shrink-0 rounded border border-white/75 bg-white/65 object-contain"
+          className="h-7 w-10 shrink-0 rounded border border-[#E4E7EC] bg-[#FAFAFB] object-contain"
         />
-        <span className="truncate font-mono text-[10px] text-zinc-600">inline image</span>
+        <span className="truncate font-mono text-[10px] text-[#707781]">inline image</span>
       </div>
     );
   }
@@ -116,7 +130,7 @@ function renderCellValue(val: unknown): React.ReactNode {
         target="_blank"
         rel="noreferrer"
         title={val}
-        className="inline-flex max-w-[220px] items-center gap-1 whitespace-nowrap font-mono text-[11px] text-sky-600 hover:underline"
+        className="inline-flex max-w-[220px] items-center gap-1 whitespace-nowrap font-mono text-[11px] text-[#2458B3] hover:underline"
       >
         <span className="block truncate">{val}</span>
         <ExternalLink className="h-3 w-3 shrink-0" />
@@ -124,22 +138,25 @@ function renderCellValue(val: unknown): React.ReactNode {
     );
   }
   if (typeof val === 'number') {
-    return <span className="whitespace-nowrap font-mono text-xs text-zinc-800">{String(val)}</span>;
+    return <span className="whitespace-nowrap font-mono text-xs text-[#1C1D1F]">{String(val)}</span>;
   }
   if (typeof val === 'object') {
     return (
-      <span className="block min-w-[160px] max-w-[240px] break-words font-mono text-[11px] text-zinc-600">
+      <span className="block min-w-[150px] max-w-[240px] break-words font-mono text-[11px] text-[#505967]">
         {JSON.stringify(val).slice(0, 80)}
       </span>
     );
   }
   const str = String(val);
+  if (/^[$€£¥]\s?\d/.test(str)) {
+    return <span className="whitespace-nowrap font-mono text-[12.5px] font-medium text-[#1C1D1F]">{str}</span>;
+  }
   if (str.length <= 28) {
-    return <span className="whitespace-nowrap text-xs text-zinc-800">{str}</span>;
+    return <span className="whitespace-nowrap text-[13px] text-[#1C1D1F]">{str}</span>;
   }
   return (
-    <span className="block min-w-[180px] max-w-[260px] break-words text-xs leading-relaxed text-zinc-800">
-      {str.length > 110 ? `${str.slice(0, 110)}…` : str}
+    <span className="block min-w-[180px] max-w-[300px] break-words text-[12.5px] leading-relaxed text-[#505967]">
+      {str.length > 120 ? `${str.slice(0, 120)}…` : str}
     </span>
   );
 }
@@ -151,7 +168,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   onOpenDiscover,
   onJumpToHealLog,
 }) => {
-  const [runnerMode, setRunnerMode] = useState<RunnerMode>('standard');
+  const [stageView, setStageView] = useState<StageView>('table');
   const [selectedToolName, setSelectedToolName] = useState<string>('');
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
@@ -159,7 +176,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ResultViewMode>('table');
   const [snippetTab, setSnippetTab] = useState<SnippetTab>('curl');
   const [mcpConfig, setMcpConfig] = useState<McpConfigResponse | null>(null);
   const [openApiJson, setOpenApiJson] = useState<Record<string, unknown> | null>(null);
@@ -175,10 +191,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [sdkText, setSdkText] = useState<string | null>(null);
   const [loadingSdk, setLoadingSdk] = useState(false);
 
-  const activeTool: ToolSpec | null = useMemo(() => {
-    if (!site || site.tools.length === 0) return null;
-    return site.tools.find((t) => t.name === selectedToolName) ?? site.tools[0];
+  const activeToolIndex = useMemo(() => {
+    if (!site || site.tools.length === 0) return -1;
+    const idx = site.tools.findIndex((t) => t.name === selectedToolName);
+    return idx >= 0 ? idx : 0;
   }, [site, selectedToolName]);
+
+  const activeTool: ToolSpec | null =
+    site && activeToolIndex >= 0 ? site.tools[activeToolIndex] : null;
 
   useEffect(() => {
     if (!site) {
@@ -220,12 +240,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     if (!requestedTool || !site) return;
     if (site.tools.some((t) => t.name === requestedTool.toolName)) {
       setSelectedToolName(requestedTool.toolName);
-      setRunnerMode('standard');
+      setStageView('table');
     }
   }, [requestedTool?.nonce, site]);
 
   useEffect(() => {
-    if (runnerMode !== 'code' || !site || sdkText !== null || loadingSdk) return;
+    if (stageView !== 'code' || !site || sdkText !== null || loadingSdk) return;
     setLoadingSdk(true);
     void api
       .getCodeModeSdk(site.slug)
@@ -236,7 +256,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         );
       })
       .finally(() => setLoadingSdk(false));
-  }, [runnerMode, site?.slug, sdkText, loadingSdk]);
+  }, [stageView, site?.slug, sdkText, loadingSdk]);
 
   useEffect(() => {
     if (!activeTool) {
@@ -264,7 +284,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [activeTool?.id, codeDirty]);
 
   useEffect(() => {
-    if (snippetTab === 'openapi' && site && !openApiJson && !loadingOpenApi) {
+    if (stageView === 'snippet' && snippetTab === 'openapi' && site && !openApiJson && !loadingOpenApi) {
       setLoadingOpenApi(true);
       void api
         .getOpenApi(site.slug)
@@ -272,7 +292,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         .catch(() => setOpenApiJson({ error: 'OpenAPI endpoint unavailable' }))
         .finally(() => setLoadingOpenApi(false));
     }
-  }, [snippetTab, site, openApiJson, loadingOpenApi]);
+  }, [stageView, snippetTab, site, openApiJson, loadingOpenApi]);
 
   const typedParams = useMemo(() => {
     const out: Record<string, unknown> = {};
@@ -327,6 +347,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     if (!site || !activeTool) return;
     setRunning(true);
     setError(null);
+    if (stageView === 'snippet' || stageView === 'code') {
+      setStageView('table');
+    }
     const hasCache = (activeTool.cacheTtlSeconds ?? 0) > 0;
     try {
       const res = await api.invokeTool(site.slug, activeTool.name, {
@@ -362,20 +385,34 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
   if (!site) {
     return (
-      <EmptyState
-        icon={<Play className="h-5 w-5" />}
-        title="No site selected"
-        description="Discover a website or quick-launch the built-in Drift Lab to invoke live MCP tools, inspect extraction contracts, and copy client configs."
-        action={
-          <button
-            type="button"
-            onClick={onOpenDiscover}
-            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-          >
-            Discover Site
-          </button>
-        }
-      />
+      <div className="p-6 lg:p-10">
+        <EmptyState
+          icon={<Play className="h-5 w-5" />}
+          title="No site selected"
+          description="Discover a website or quick-launch the built-in Drift Lab to invoke live MCP tools, inspect extraction contracts, and copy client configs."
+          action={
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="inline-flex items-center gap-1.5 rounded bg-[#1F2125] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315]"
+            >
+              Discover Site
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (site.tools.length === 0) {
+    return (
+      <div className="p-6 lg:p-10">
+        <EmptyState
+          icon={<Code2 className="h-5 w-5" />}
+          title="No tools discovered yet"
+          description="Add a custom tool in the Blueprint Inspector or re-discover this site."
+        />
+      </div>
     );
   }
 
@@ -391,8 +428,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     ? [effectiveMcp.instantCommand.command, ...effectiveMcp.instantCommand.args].join(' ')
     : `npx web2mcp mcp ${site.url}`;
   const openApiUrl = `${window.location.origin}/api/sites/${encodeURIComponent(site.slug)}/openapi.json`;
-
   const activeToolHasCache = Boolean(activeTool && (activeTool.cacheTtlSeconds ?? 0) > 0);
+  const healPolicyLabel =
+    site.healPolicy === 'propose'
+      ? 'PROPOSE'
+      : site.healPolicy === 'off'
+        ? 'OFF'
+        : 'AUTO TIER 1–3';
 
   const snippetContent = (() => {
     if (!activeTool) return '';
@@ -416,113 +458,493 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     }
   })();
 
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title={`${site.name} — Playground`}
-        subtitle={`${site.url} · Blueprint v${site.version}`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={site.status} />
-            <CopyButton
-              text={effectiveMcp.streamableHttpUrl}
-              label={`MCP: /mcp/${site.slug}`}
-              size="xs"
-              className="font-mono text-[11px] text-zinc-700"
-            />
-          </div>
-        }
-      />
+  const openSnippet = (tab: SnippetTab) => {
+    setSnippetTab(tab);
+    setStageView('snippet');
+  };
 
-      {site.tools.length === 0 ? (
-        <EmptyState
-          icon={<Code2 className="h-5 w-5" />}
-          title="No tools discovered yet"
-          description="Add a custom tool in the Blueprint Inspector or re-discover this site."
-        />
-      ) : (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex glass-well rounded-lg p-1">
+  return (
+    <div className="flex min-h-full w-full min-w-0 flex-col lg:grid lg:h-full lg:min-h-0 lg:grid-cols-[316px_1fr]">
+      <section className="instrument-deck flex min-w-0 flex-col border-b lg:min-h-0 lg:border-b-0 lg:border-r">
+        <div className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] px-4 py-3">
+          <span className="eyebrow-mono">
+            Tool Deck · {String(site.tools.length).padStart(2, '0')}
+          </span>
+          <select
+            id="playground-tool-select"
+            aria-label="Select tool"
+            value={activeTool?.name ?? ''}
+            onChange={(e) => {
+              setSelectedToolName(e.target.value);
+              if (stageView === 'code') setStageView('table');
+            }}
+            className="max-w-[165px] rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[10.5px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
+          >
+            {site.tools.map((t) => (
+              <option key={t.id} value={t.name}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="divide-y divide-[#EEEFF1] border-b border-[#E4E7EC] lg:max-h-[308px] lg:overflow-y-auto">
+          {site.tools.map((tool, idx) => {
+            const isSelected = activeTool?.name === tool.name;
+            return (
               <button
+                key={tool.id}
                 type="button"
-                onClick={() => setRunnerMode('standard')}
+                onClick={() => {
+                  setSelectedToolName(tool.name);
+                  if (stageView === 'code') setStageView('table');
+                }}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
-                  runnerMode === 'standard'
-                    ? 'bg-white/75 text-zinc-900'
-                    : 'text-zinc-600 hover:text-zinc-900',
+                  'relative flex w-full flex-col gap-0.5 px-4 py-2.5 text-left transition',
+                  isSelected
+                    ? 'bg-[#FFFFFF]'
+                    : 'bg-transparent hover:bg-[#FFFFFF]/65',
                 )}
               >
-                <Play className="h-3.5 w-3.5 text-emerald-600" />
-                Standard Tool
-              </button>
-              <button
-                type="button"
-                onClick={() => setRunnerMode('code')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
-                  runnerMode === 'code'
-                    ? 'bg-white/75 text-zinc-900'
-                    : 'text-zinc-600 hover:text-zinc-900',
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#386BE5]"
+                  />
                 )}
-              >
-                <Code2 className="h-3.5 w-3.5 text-violet-600" />
-                Code Mode
-                {site.mcpCodeMode && (
-                  <span className="rounded border border-violet-500/35 bg-violet-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold uppercase text-violet-700">
-                    ON
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span
+                    className={cn(
+                      'truncate font-mono text-[12.5px] tracking-[-0.015em]',
+                      isSelected ? 'font-medium text-[#1C1D1F]' : 'text-[#505967]',
+                    )}
+                  >
+                    {tool.name}
                   </span>
-                )}
+                  <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-[#707781]">
+                    {String(idx + 1).padStart(2, '0')} · {shortKindTag(tool)}
+                  </span>
+                </div>
+                <div className="truncate text-[11px] text-[#707781]">
+                  {tool.fields.length} field{tool.fields.length === 1 ? '' : 's'}
+                  {tool.sourceMode === 'json_api' ? ' · direct json' : ` · ${tool.kind}`}
+                </div>
               </button>
-            </div>
-            {runnerMode === 'code' && (
-              <span className="text-[11px] text-zinc-500">
-                Sandboxed async JS · <code className="font-mono text-zinc-700">site.&lt;tool&gt;()</code>
+            );
+          })}
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <span className="eyebrow-mono">Input Parameters</span>
+            {activeToolHasCache && (
+              <span className="font-mono text-[10px] text-[#2458B3]">
+                TTL {activeTool?.cacheTtlSeconds}s
               </span>
             )}
           </div>
 
-          {runnerMode === 'code' ? (
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-              <div className="min-w-0 space-y-4 xl:col-span-6">
-                <div className="overflow-hidden glass-panel rounded-xl border">
+          {!activeTool || activeTool.params.length === 0 ? (
+            <p className="text-xs text-[#707781]">No parameters required.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {activeTool.params.map((p) => (
+                <div
+                  key={p.name}
+                  className="grid grid-cols-[96px_1fr] items-center gap-2.5"
+                >
+                  <label
+                    htmlFor={`param-${p.name}`}
+                    title={p.description}
+                    className="truncate font-mono text-[10.5px] font-medium uppercase tracking-[0.05em] text-[#505967]"
+                  >
+                    {p.name}
+                    {p.required && <span className="ml-0.5 text-[#DC2626]">*</span>}
+                  </label>
+
+                  {p.type === 'boolean' ? (
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        id={`param-${p.name}`}
+                        type="checkbox"
+                        checked={Boolean(paramValues[p.name])}
+                        onChange={(e) =>
+                          setParamValues((prev) => ({ ...prev, [p.name]: e.target.checked }))
+                        }
+                        className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
+                      />
+                      <span className="font-mono text-[11px] text-[#505967]">
+                        {Boolean(paramValues[p.name]) ? 'true' : 'false'}
+                      </span>
+                    </label>
+                  ) : (
+                    <input
+                      id={`param-${p.name}`}
+                      type={p.type === 'number' ? 'number' : 'text'}
+                      value={String(paramValues[p.name] ?? '')}
+                      onChange={(e) =>
+                        setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleInvoke();
+                        }
+                      }}
+                      placeholder={
+                        p.defaultValue !== undefined
+                          ? String(p.defaultValue)
+                          : p.name === 'limit'
+                            ? 'All items'
+                            : p.description || p.type
+                      }
+                      className="h-[30px] w-full min-w-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[12px] text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-2 border-t border-[#E4E7EC] pt-3">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5 text-[#D97706]" />
+                Skip Self-Healing
+              </span>
+              <input
+                type="checkbox"
+                checked={skipHealing}
+                onChange={(e) => setSkipHealing(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
+              />
+            </label>
+
+            {activeToolHasCache && (
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-[#386BE5]" />
+                  Bypass Cache
+                </span>
+                <input
+                  type="checkbox"
+                  checked={skipCache}
+                  onChange={(e) => setSkipCache(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
+                />
+              </label>
+            )}
+          </div>
+        </div>
+
+        <div className="shrink-0 space-y-2.5 border-t border-[#E4E7EC] px-4 py-3.5">
+          <button
+            type="button"
+            disabled={running || !activeTool}
+            onClick={() => void handleInvoke()}
+            className="flex h-[38px] w-full items-center justify-between rounded bg-[#1F2125] px-3.5 font-mono text-[11.5px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 disabled:opacity-55"
+          >
+            <span className="inline-flex items-center gap-2">
+              {running ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {running ? 'Running…' : 'Invoke Tool'}
+            </span>
+            <span aria-hidden="true" className="text-[10px] text-[#949BA5]">⌘↵</span>
+          </button>
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.05em] text-[#707781]">
+            <span>HEAL: {healPolicyLabel}</span>
+            <span>CANARY: ON</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#FFFFFF]">
+        <div className="flex flex-col gap-4 border-b border-[#E4E7EC] px-4 py-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-7 lg:py-5">
+          <div className="min-w-0 space-y-1.5">
+            <div className="eyebrow-mono truncate">
+              Specimen {String(activeToolIndex + 1).padStart(2, '0')} · {activeTool?.kind ?? 'tool'} ·{' '}
+              {activeTool?.method ?? 'GET'} · {site.name} — Playground
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="break-all text-[24px] font-normal leading-tight tracking-[-0.035em] text-[#1C1D1F] sm:text-[28px]">
+                {activeTool?.name ?? 'Tool'}
+              </h1>
+              {activeTool && <ToolModeBadges tool={activeTool} />}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#707781]">
+              <span className="truncate">{activeTool?.urlTemplate ?? site.url}</span>
+              <span className="text-[#CAD0D9]">→</span>
+              <span className="rounded bg-[#EDF2FF] px-1.5 py-0.5 text-[#2458B3]">
+                /mcp/{site.slug}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-stretch gap-5 sm:gap-7">
+            <div className="specimen-rule flex flex-col gap-0.5">
+              <span className="eyebrow-mono">Status</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[12.5px] font-medium text-[#1C1D1F]">
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 rounded-full',
+                    result
+                      ? result.ok
+                        ? 'bg-[#16A34A]'
+                        : 'bg-[#DC2626]'
+                      : 'bg-[#386BE5]',
+                  )}
+                />
+                {result
+                  ? result.ok
+                    ? `Success · ${formatDuration(result.durationMs)}`
+                    : `Failed · ${result.statusCode ? `HTTP ${result.statusCode}` : 'err'}`
+                  : 'Ready'}
+              </span>
+              {result?.cached && (
+                <span className="font-mono text-[10px] text-[#2458B3]">
+                  Cached ({Math.max(0, Math.round(result.cacheAgeMs ?? 0))}ms old)
+                </span>
+              )}
+            </div>
+
+            <div className="specimen-rule flex flex-col gap-0.5">
+              <span className="eyebrow-mono">Coverage</span>
+              <span className="font-mono text-[12.5px] font-medium text-[#1C1D1F]">
+                {result
+                  ? `${Math.round(result.validation.requiredCoverage * 100)}% · ${result.itemCount} items`
+                  : `— · ${activeTool?.fields.length ?? 0} fields`}
+              </span>
+              {result && result.pagesFetched && result.pagesFetched > 1 && (
+                <span className="font-mono text-[10px] text-[#2458B3]">
+                  {result.pagesFetched} pages fetched
+                </span>
+              )}
+            </div>
+
+            <div className="specimen-rule flex flex-col gap-0.5">
+              <span className="eyebrow-mono">Accuracy</span>
+              <span className="font-mono text-[12.5px] font-medium text-[#1C1D1F]">
+                {result
+                  ? `${Math.round(result.validation.typeAccuracy * 100)}% · v${result.blueprintVersion}`
+                  : `v${site.version}`}
+              </span>
+              {result?.healEvent?.canaryPassed !== undefined && (
+                <div className="mt-0.5">
+                  <CanaryBadge passed={result.healEvent.canaryPassed} />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] px-4 sm:px-6 lg:px-7">
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setStageView('table')}
+              className={cn(
+                'border-b-2 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] transition-colors duration-75',
+                stageView === 'table'
+                  ? 'border-[#386BE5] text-[#1C1D1F]'
+                  : 'border-transparent text-[#707781] hover:text-[#1C1D1F]',
+              )}
+            >
+              Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setStageView('json')}
+              className={cn(
+                'border-b-2 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] transition-colors duration-75',
+                stageView === 'json'
+                  ? 'border-[#386BE5] text-[#1C1D1F]'
+                  : 'border-transparent text-[#707781] hover:text-[#1C1D1F]',
+              )}
+            >
+              JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => setStageView('code')}
+              className={cn(
+                'inline-flex items-center gap-1.5 border-b-2 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] transition-colors duration-75',
+                stageView === 'code'
+                  ? 'border-[#386BE5] text-[#1C1D1F]'
+                  : 'border-transparent text-[#707781] hover:text-[#1C1D1F]',
+              )}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              Code Mode
+            </button>
+
+            <span className="hidden h-4 w-px bg-[#E4E7EC] sm:inline-block" />
+
+            {(
+              [
+                ['curl', 'curl'],
+                ['claude', 'Claude'],
+                ['cursor', 'Cursor'],
+                ['antigravity', 'Antigravity'],
+                ['openapi', 'OpenAPI'],
+              ] as Array<[SnippetTab, string]>
+            ).map(([id, label]) => {
+              const active = stageView === 'snippet' && snippetTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => openSnippet(id)}
+                  className={cn(
+                    'border-b-2 py-2.5 font-mono text-[11px] font-medium tracking-[0.03em] transition-colors duration-75',
+                    active
+                      ? 'border-[#386BE5] text-[#2458B3]'
+                      : 'border-transparent text-[#707781] hover:text-[#1C1D1F]',
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 py-1.5">
+            {result && (stageView === 'table' || stageView === 'json') && (
+              <CopyButton
+                text={JSON.stringify(result.data, null, 2)}
+                label="Copy JSON"
+                size="xs"
+              />
+            )}
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          {error && (
+            <div className="border-b border-[#E4E7EC] px-4 py-3 sm:px-6 lg:px-7">
+              <ErrorBanner message={error} onDismiss={() => setError(null)} />
+            </div>
+          )}
+
+          {result?.errorKind === 'auth_expired' && (
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F59E0B]/35 bg-[#FFFBEB] px-4 py-3 sm:px-6 lg:px-7">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[#92400E]">
+                    Session expired — re-authenticate via{' '}
+                    <code className="font-mono">web2mcp login {site.slug}</code>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#92400E]/85">
+                    Your blueprint was preserved untouched. Refresh cookies in your encrypted local
+                    Session Vault and retry.
+                  </p>
+                </div>
+              </div>
+              <CopyButton text={`web2mcp login ${site.slug}`} label="Copy login command" size="xs" />
+            </div>
+          )}
+
+          {result?.pendingHealEvent && (
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F59E0B]/35 bg-[#FFFBEB] px-4 py-3 sm:px-6 lg:px-7">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#92400E]">
+                    <span>Heal Proposed — Review &amp; Approve</span>
+                    {result.pendingHealEvent.winningTier && (
+                      <TierBadge tier={result.pendingHealEvent.winningTier} short />
+                    )}
+                    {result.pendingHealEvent.canaryPassed !== undefined && (
+                      <CanaryBadge passed={result.pendingHealEvent.canaryPassed} />
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#92400E]/90">
+                    Propose-Only policy kept blueprint v{site.version} unchanged. Inspect{' '}
+                    {result.pendingHealEvent.diffs.length} selector diff
+                    {result.pendingHealEvent.diffs.length === 1 ? '' : 's'} and Before/After
+                    samples in Self-Heal Log.
+                  </p>
+                </div>
+              </div>
+              {onJumpToHealLog && (
+                <button
+                  type="button"
+                  onClick={onJumpToHealLog}
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-[#D97706]/40 bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.04em] text-[#92400E] hover:bg-[#FEF3C7]"
+                >
+                  Review Proposal
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {result?.healed && result.healEvent && (
+            <div className="border-b border-[#386BE5]/25 bg-[#EDF2FF]/65 px-4 py-3 sm:px-6 lg:px-7">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#1C1D1F]">
+                <Sparkles className="h-3.5 w-3.5 text-[#386BE5]" />
+                <span>Self-Healed automatically</span>
+                {result.healEvent.winningTier && (
+                  <TierBadge tier={result.healEvent.winningTier} short />
+                )}
+                <span className="font-mono text-[11px] text-[#2458B3]">
+                  v{result.healEvent.fromVersion} → v{result.healEvent.toVersion}
+                </span>
+              </div>
+              {result.healEvent.diffs.length > 0 && (
+                <div className="mt-2 space-y-1 font-mono text-[11px]">
+                  {result.healEvent.diffs.slice(0, 4).map((d, i) => (
+                    <div key={i} className="overflow-x-auto break-all text-[#505967]">
+                      <span>{d.target === 'container' ? 'container' : d.fieldName}: </span>
+                      <span className="text-[#9F1239] line-through">{d.before}</span> →{' '}
+                      <span className="text-[#166534]">{d.after}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {stageView === 'code' ? (
+            <div className="grid grid-cols-1 divide-y divide-[#E4E7EC] xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+              <div className="space-y-4 p-4 sm:p-6">
+                <div className="overflow-hidden rounded border border-[#E4E7EC] bg-[#FAFAFB]">
                   <button
                     type="button"
                     onClick={() => setSdkOpen((v) => !v)}
-                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-zinc-900/[0.04]"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-[#1C1D1F] hover:bg-[#F3F4F5]"
                   >
-                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-800">
+                    <span className="inline-flex items-center gap-2">
                       {sdkOpen ? (
-                        <ChevronDown className="h-4 w-4 text-zinc-500" />
+                        <ChevronDown className="h-3.5 w-3.5 text-[#707781]" />
                       ) : (
-                        <ChevronRight className="h-4 w-4 text-zinc-500" />
+                        <ChevronRight className="h-3.5 w-3.5 text-[#707781]" />
                       )}
-                      <FileJson className="h-3.5 w-3.5 text-violet-600" />
-                      Typed SDK (<code className="font-mono text-[11px] text-violet-700">sdk.d.ts</code>)
+                      <FileJson className="h-3.5 w-3.5 text-[#386BE5]" />
+                      Typed SDK (<code className="font-mono text-[11px] text-[#2458B3]">sdk.d.ts</code>)
                     </span>
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <span className="font-mono text-[10px] uppercase text-[#707781]">
                       {loadingSdk ? 'Loading…' : sdkOpen ? 'Hide' : 'Show'}
                     </span>
                   </button>
                   {sdkOpen && (
-                    <div className="border-t border-white/75 bg-white/75 p-3">
+                    <div className="border-t border-[#E4E7EC] bg-[#FFFFFF] p-3">
                       <div className="mb-2 flex justify-end">
                         <CopyButton text={sdkText ?? ''} label="Copy SDK" size="xs" />
                       </div>
-                      <pre className="max-h-56 max-w-full overflow-auto font-mono text-[11px] leading-relaxed text-violet-200/90">
+                      <pre className="max-h-56 overflow-auto font-mono text-[11px] leading-relaxed text-[#1C1D1F]">
                         {loadingSdk ? 'Loading sdk.d.ts…' : (sdkText ?? '')}
                       </pre>
                     </div>
                   )}
                 </div>
 
-                <div className="space-y-3 glass-panel rounded-xl border p-4">
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="codemode-script-editor"
-                      className="text-xs font-semibold uppercase tracking-wider text-zinc-600"
-                    >
+                    <label htmlFor="codemode-script-editor" className="eyebrow-mono">
                       Async JS Script
                     </label>
                     <div className="flex flex-wrap items-center gap-2">
@@ -532,13 +954,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           setCodeScript(buildCodeModeStarter(activeTool));
                           setCodeDirty(false);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-300/75 bg-white/75 px-2 py-1 text-[10px] font-medium text-zinc-700 hover:bg-white/95"
+                        className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[10px] uppercase text-[#1C1D1F] hover:border-[#505967]"
                       >
                         <RotateCcw className="h-3 w-3" />
-                        Reset Starter
+                        Reset
                       </button>
-                      <label className="inline-flex items-center gap-1.5 text-[10px] text-zinc-600">
-                        Timeout (ms)
+                      <label className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase text-[#707781]">
+                        Timeout
                         <input
                           type="number"
                           min={100}
@@ -546,7 +968,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           step={500}
                           value={codeTimeoutMs}
                           onChange={(e) => setCodeTimeoutMs(Number(e.target.value))}
-                          className="w-20 rounded border border-zinc-300/75 bg-white/55 px-2 py-1 font-mono text-[11px] text-zinc-800 focus:border-violet-500 focus:outline-none"
+                          className="w-20 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-0.5 font-mono text-[11px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
                         />
                       </label>
                     </div>
@@ -567,21 +989,21 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                         void handleRunCode();
                       }
                     }}
-                    className="w-full glass-input rounded-lg border border-zinc-300/60 p-3 font-mono text-xs leading-relaxed text-emerald-800 placeholder:text-zinc-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+                    className="w-full rounded border border-[#CAD0D9] bg-[#FAFAFB] p-3 font-mono text-xs leading-relaxed text-[#1C1D1F] focus:border-[#386BE5] focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] text-zinc-500">
-                      Press <kbd className="rounded border border-zinc-300/75 bg-white/55 px-1 py-0.5 font-mono text-zinc-600">Ctrl+Enter</kbd> to run
+                    <span className="font-mono text-[10.5px] text-[#707781]">
+                      Ctrl+Enter to execute inside VM sandbox
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleRunCode()}
                       disabled={codeRunning}
-                      className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:opacity-60"
+                      className="inline-flex items-center gap-2 rounded bg-[#1F2125] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315] disabled:opacity-55"
                     >
                       {codeRunning ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Play className="h-3.5 w-3.5" />
                       )}
@@ -591,93 +1013,70 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 </div>
               </div>
 
-              <div className="min-w-0 space-y-4 xl:col-span-6">
+              <div className="space-y-4 p-4 sm:p-6">
                 {codeError && (
                   <ErrorBanner message={codeError} onDismiss={() => setCodeError(null)} />
                 )}
 
                 {!codeResult && !codeRunning && (
-                  <div className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-white/75 bg-white/40 p-8 text-center">
-                    <div className="mb-3 flex h-12 w-12 items-center justify-center glass-panel rounded-xl border text-violet-600">
-                      <Code2 className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-sm font-semibold text-zinc-800">Code Mode Runner</h3>
-                    <p className="mt-1 max-w-sm text-xs text-zinc-500">
-                      Chain multiple <code className="font-mono text-zinc-700">site.*</code> tool
-                      calls inside a strictly sandboxed VM and return distilled JSON.
+                  <div className="flex min-h-[260px] flex-col items-center justify-center rounded border border-dashed border-[#CAD0D9] bg-[#FAFAFB] p-8 text-center">
+                    <Code2 className="mb-2 h-5 w-5 text-[#707781]" />
+                    <div className="text-sm font-medium text-[#1C1D1F]">Code Mode Runner</div>
+                    <p className="mt-1 max-w-sm text-xs text-[#707781]">
+                      Chain multiple <code className="font-mono text-[#1C1D1F]">site.*</code> tool
+                      calls inside the isolated VM and return distilled JSON.
                     </p>
                   </div>
                 )}
 
                 {codeRunning && (
-                  <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-white/75 bg-white/55 p-8">
-                    <Loader2 className="mb-3 h-7 w-7 animate-spin text-violet-600" />
-                    <div className="text-sm font-medium text-zinc-800">
-                      Executing sandboxed script…
-                    </div>
+                  <div className="flex min-h-[220px] flex-col items-center justify-center">
+                    <Loader2 className="mb-2 h-6 w-6 animate-spin text-[#386BE5]" />
+                    <div className="font-mono text-xs text-[#505967]">Executing script…</div>
                   </div>
                 )}
 
                 {codeResult && !codeRunning && (
                   <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 glass-panel rounded-xl border px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {codeResult.ok ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Success
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-700">
-                            <XCircle className="h-3.5 w-3.5" /> Failed
-                          </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] pb-3">
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1.5 font-mono text-xs font-medium',
+                          codeResult.ok ? 'text-[#166534]' : 'text-[#9F1239]',
                         )}
-                        <span className="font-mono text-xs text-zinc-700">
-                          {codeResult.toolCalls.length}{' '}
-                          {codeResult.toolCalls.length === 1 ? 'tool call' : 'tool calls'}
-                        </span>
-                        <span className="text-zinc-700">·</span>
-                        <span className="font-mono text-xs text-zinc-600">
-                          {formatDuration(codeResult.durationMs)}
+                      >
+                        {codeResult.ok ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
+                        ) : (
+                          <XCircle className="h-3.5 w-3.5 text-[#DC2626]" />
+                        )}
+                        {codeResult.ok ? 'Succeeded' : 'Failed'}
+                      </span>
+                      <div className="flex items-center gap-3 font-mono text-[11px] text-[#707781]">
+                        <span>{formatDuration(codeResult.durationMs)}</span>
+                        <span>
+                          {codeResult.toolCalls.length} tool call
+                          {codeResult.toolCalls.length === 1 ? '' : 's'}
                         </span>
                       </div>
                     </div>
 
-                    {codeResult.error && (
-                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 font-mono text-xs text-rose-800 [overflow-wrap:anywhere]">
-                        {codeResult.error}
-                      </div>
+                    {!codeResult.ok && codeResult.error && (
+                      <ErrorBanner title="Sandbox error" message={codeResult.error} />
                     )}
 
                     {codeResult.toolCalls.length > 0 && (
-                      <div className="glass-panel rounded-xl border p-3.5">
-                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
-                          Tool Calls Timeline
-                        </div>
-                        <div className="flex flex-wrap gap-2">
+                      <div className="space-y-2">
+                        <div className="eyebrow-mono">Tool Calls Timeline</div>
+                        <div className="flex flex-wrap gap-1.5">
                           {codeResult.toolCalls.map((call, idx) => (
                             <span
                               key={`${call.toolName}-${idx}`}
-                              title={call.error ?? `${call.itemCount} items in ${call.durationMs}ms`}
-                              className={cn(
-                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px]',
-                                call.ok
-                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
-                                  : 'border-rose-500/30 bg-rose-500/10 text-rose-800',
-                              )}
+                              className="inline-flex items-center gap-1.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-2 py-1 font-mono text-[11px] text-[#1C1D1F]"
                             >
-                              {call.ok ? (
-                                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />
-                              ) : (
-                                <XCircle className="h-3 w-3 shrink-0 text-rose-600" />
-                              )}
                               <span>{call.toolName}</span>
-                              <span className="text-zinc-600">({call.itemCount})</span>
-                              {call.healed && (
-                                <Sparkles className="h-3 w-3 shrink-0 text-sky-600" />
-                              )}
-                              <span className="text-[10px] text-zinc-500">
-                                {formatDuration(call.durationMs)}
-                              </span>
+                              <span className="text-[#707781]">{formatDuration(call.durationMs)}</span>
+                              {call.healed && <span className="text-[#2458B3]">healed</span>}
                             </span>
                           ))}
                         </div>
@@ -685,26 +1084,24 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     )}
 
                     {codeResult.logs.length > 0 && (
-                      <div className="overflow-hidden rounded-xl border border-white/75 bg-white/75">
-                        <div className="border-b border-white/75 px-3.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
-                          Console Logs ({codeResult.logs.length})
-                        </div>
-                        <pre className="max-h-40 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-amber-900/90">
+                      <div className="space-y-1.5">
+                        <div className="eyebrow-mono">Console Output</div>
+                        <pre className="max-h-36 overflow-auto rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3 font-mono text-[11px] text-[#1C1D1F]">
                           {codeResult.logs.join('\n')}
                         </pre>
                       </div>
                     )}
 
-                    <div className="min-w-0 overflow-hidden rounded-xl border border-white/75 bg-white/70">
-                      <div className="flex items-center justify-between border-b border-white/75 px-3.5 py-2">
-                        <span className="font-mono text-[11px] text-zinc-600">Returned JSON</span>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="eyebrow-mono">Return Value</span>
                         <CopyButton
                           text={JSON.stringify(codeResult.result ?? null, null, 2)}
-                          label="Copy JSON"
+                          label="Copy"
                           size="xs"
                         />
                       </div>
-                      <pre className="max-h-[420px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-700">
+                      <pre className="max-h-72 overflow-auto rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3 font-mono text-[11px] leading-relaxed text-[#1C1D1F]">
                         {JSON.stringify(codeResult.result ?? null, null, 2)}
                       </pre>
                     </div>
@@ -712,639 +1109,141 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 )}
               </div>
             </div>
-          ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          <div className="min-w-0 space-y-4 xl:col-span-5">
-            <div className="glass-panel rounded-xl border p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="playground-tool-select"
-                  className="text-xs font-semibold uppercase tracking-wider text-zinc-600"
-                >
-                  Select Tool ({site.tools.length})
-                </label>
-                {activeTool && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <ToolModeBadges tool={activeTool} />
-                    <span className="rounded border border-zinc-300/75 bg-white/75 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-700">
-                      {activeTool.kind} · {activeTool.method}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <select
-                id="playground-tool-select"
-                value={activeTool?.name ?? ''}
-                onChange={(e) => setSelectedToolName(e.target.value)}
-                className="w-full glass-input rounded-lg border border-zinc-300/60 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-              >
-                {site.tools.map((t) => (
-                  <option key={t.id} value={t.name}>
-                    {t.name} ({t.fields.length} fields)
-                  </option>
-                ))}
-              </select>
-
-              {activeTool && (
-                <>
-                  <p className="mt-2.5 text-xs leading-relaxed text-zinc-600">
-                    {activeTool.description}
-                  </p>
-                  <div className="mt-2 truncate rounded bg-white/70 px-2.5 py-1.5 font-mono text-[11px] text-zinc-500">
-                    {activeTool.urlTemplate}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="glass-panel rounded-xl border p-4">
-              <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                Input Parameters
-              </div>
-
-              {activeTool && activeTool.params.length === 0 ? (
-                <p className="rounded-md border border-dashed border-white/75 px-3 py-2.5 text-xs text-zinc-500">
-                  This tool requires no input parameters.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {activeTool?.params.map((p) => (
-                    <div key={p.name}>
-                      <div className="mb-1 flex items-center justify-between">
-                        <label
-                          htmlFor={`param-${p.name}`}
-                          className="font-mono text-xs font-medium text-zinc-800"
-                        >
-                          {p.name}
-                          {p.required && <span className="ml-0.5 text-rose-600">*</span>}
-                        </label>
-                        <span className="font-mono text-[10px] text-zinc-500">
-                          {p.type}
-                          {p.in ? ` · ${p.in}` : ''}
-                        </span>
-                      </div>
-                      {p.type === 'boolean' ? (
-                        <label className="flex cursor-pointer items-center gap-2 rounded-md border border-white/75 bg-white/55 px-3 py-2 text-xs text-zinc-700">
-                          <input
-                            id={`param-${p.name}`}
-                            type="checkbox"
-                            checked={Boolean(paramValues[p.name])}
-                            onChange={(e) =>
-                              setParamValues((prev) => ({ ...prev, [p.name]: e.target.checked }))
-                            }
-                            className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-white/65 text-emerald-500 focus:ring-emerald-500/40"
-                          />
-                          <span>{p.description || 'Enable option'}</span>
-                        </label>
-                      ) : (
-                        <>
-                          <input
-                            id={`param-${p.name}`}
-                            type={p.type === 'number' ? 'number' : 'text'}
-                            min={p.name === 'maxPages' ? 1 : undefined}
-                            max={p.name === 'maxPages' ? 5 : undefined}
-                            step={p.name === 'maxPages' ? 1 : undefined}
-                            value={String(paramValues[p.name] ?? '')}
-                            onChange={(e) =>
-                              setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
-                            }
-                            placeholder={p.defaultValue !== undefined ? String(p.defaultValue) : p.description}
-                            className="w-full rounded-md border border-zinc-300/75 bg-white/55 px-3 py-2 font-mono text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                          />
-                          {p.description && (
-                            <p className="mt-1 text-[10px] text-zinc-500">{p.description}</p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ))}
+          ) : stageView === 'snippet' ? (
+            <div className="space-y-4 p-4 sm:p-6 lg:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Terminal className="h-4 w-4 text-[#505967]" />
+                  <span className="text-sm font-medium text-[#1C1D1F]">
+                    Connect &amp; Snippets — {snippetTab}
+                  </span>
                 </div>
-              )}
-
-              <div className="mt-4 space-y-3 border-t border-white/75 pt-4">
-                {activeToolHasCache && (
-                  <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-sky-500/25 bg-sky-500/5 p-2.5">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-sky-800">
-                        <Clock className="h-3.5 w-3.5 text-sky-600" />
-                        Bypass Cache
-                        <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-700">
-                          {activeTool?.cacheTtlSeconds}s TTL
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[10px] text-zinc-600">
-                        Fetch live data instead of serving a cached response.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={skipCache}
-                      onChange={(e) => setSkipCache(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-white/65 text-sky-500 focus:ring-sky-500/40"
-                    />
-                  </label>
-                )}
-
-                <label className="flex cursor-pointer items-start justify-between gap-3 glass-well rounded-lg p-2.5">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
-                      <ShieldAlert className="h-3.5 w-3.5 text-amber-700" />
-                      Skip Self-Healing
-                    </div>
-                    <p className="mt-0.5 text-[10px] text-zinc-500">
-                      Compare raw selector failure vs automatic Tier 1–3 repair.
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={skipHealing}
-                    onChange={(e) => setSkipHealing(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-white/65 text-amber-500 focus:ring-amber-500/40"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => void handleInvoke()}
-                  disabled={running}
-                  className={cn(
-                    'flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold text-white transition focus:outline-none focus:ring-2 disabled:opacity-60',
-                    skipHealing
-                      ? 'bg-amber-600 hover:bg-amber-500 focus:ring-amber-500/40'
-                      : 'bg-emerald-600 hover:bg-emerald-500 focus:ring-emerald-500/40',
-                  )}
-                >
-                  {running ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5" />
-                  )}
-                  {running ? 'Executing Tool…' : skipHealing ? 'Invoke (No Healing)' : 'Invoke Tool'}
-                </button>
-              </div>
-            </div>
-
-            <div className="glass-panel rounded-xl border p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  <Terminal className="h-3.5 w-3.5" />
-                  Connect & Snippets
-                </div>
-                <a
-                  href={openApiUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline"
-                >
-                  <FileJson className="h-3 w-3" /> OpenAPI JSON
-                  <ExternalLink className="h-2.5 w-2.5" />
-                </a>
-              </div>
-
-              <div className="mb-2.5 flex flex-wrap gap-1 rounded-lg bg-white/55 p-1">
-                {(
-                  [
-                    ['curl', 'curl'],
-                    ['claude', 'Claude'],
-                    ['cursor', 'Cursor'],
-                    ['antigravity', 'Antigravity'],
-                    ['openapi', 'OpenAPI'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSnippetTab(id)}
-                    className={cn(
-                      'rounded-md px-2.5 py-1 text-[11px] font-medium transition',
-                      snippetTab === id
-                        ? 'bg-white/75 text-zinc-900'
-                        : 'text-zinc-600 hover:text-zinc-900',
-                    )}
+                <div className="flex items-center gap-2">
+                  <a
+                    href={openApiUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1 font-mono text-[10.5px] text-[#2458B3] hover:border-[#386BE5]"
                   >
-                    {label}
-                  </button>
-                ))}
+                    OpenAPI JSON
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <CopyButton text={snippetContent} label="Copy snippet" size="xs" />
+                </div>
               </div>
 
-              {(snippetTab === 'antigravity' || snippetTab === 'cursor' || snippetTab === 'claude') && (
-                <div className="mb-2 space-y-1 text-[10px] text-zinc-600">
-                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-white/55 px-2 py-1 font-mono">
-                    <span className="min-w-0 flex-1 truncate text-zinc-700">
-                      HTTP: {effectiveMcp.streamableHttpUrl}
-                    </span>
-                    <CopyButton text={effectiveMcp.streamableHttpUrl} label="Copy URL" size="xs" className="shrink-0" />
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-white/55 px-2 py-1 font-mono">
-                    <span className="min-w-0 flex-1 truncate text-zinc-700">
-                      stdio: {effectiveMcp.stdioCommand}
-                    </span>
-                    <CopyButton text={effectiveMcp.stdioCommand} label="Copy CLI" size="xs" className="shrink-0" />
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2 rounded bg-white/55 px-2 py-1 font-mono">
-                    <span className="min-w-0 flex-1 truncate text-emerald-700">
-                      Instant CLI: {instantCliCommand}
-                    </span>
-                    <CopyButton text={instantCliCommand} label="Copy CLI" size="xs" className="shrink-0" />
-                  </div>
-                </div>
-              )}
+              <pre className="max-h-[420px] overflow-auto rounded border border-[#E4E7EC] bg-[#FAFAFB] p-4 font-mono text-[11.5px] leading-relaxed text-[#1C1D1F]">
+                {snippetContent}
+              </pre>
 
-              <div className="relative min-w-0">
-                <div className="absolute right-2 top-2 z-10">
-                  <CopyButton text={snippetContent} size="xs" />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3.5 py-2.5">
+                <div className="min-w-0 font-mono text-[11px] text-[#505967]">
+                  <span className="font-medium text-[#1C1D1F]">Instant CLI: </span>
+                  <span className="break-all text-[#2458B3]">{instantCliCommand}</span>
                 </div>
-                <pre className="max-h-56 max-w-full overflow-auto glass-well rounded-lg p-3 pr-20 font-mono text-[11px] leading-relaxed text-zinc-700">
-                  {loadingOpenApi && snippetTab === 'openapi' ? 'Loading OpenAPI 3.1 schema…' : snippetContent}
-                </pre>
+                <CopyButton text={instantCliCommand} label="Copy CLI" size="xs" />
               </div>
             </div>
-          </div>
-
-          <div className="min-w-0 space-y-4 xl:col-span-7">
-            {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
-
-            {!result && !running && (
-              <div className="flex min-h-[380px] flex-col items-center justify-center rounded-xl border border-dashed border-white/75 bg-white/40 p-8 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center glass-panel rounded-xl border text-zinc-500">
-                  <Play className="h-5 w-5" />
-                </div>
-                <h3 className="text-sm font-semibold text-zinc-800">Ready to execute</h3>
-                <p className="mt-1 max-w-sm text-xs text-zinc-500">
-                  Click <span className="font-medium text-emerald-600">Invoke Tool</span> to fetch
-                  live data, validate against the blueprint contract, and trigger self-healing if
-                  DOM drift is detected.
-                </p>
+          ) : !result && !running ? (
+            <div className="flex min-h-[340px] flex-col items-center justify-center p-8 text-center">
+              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded border border-[#E4E7EC] bg-[#FAFAFB] text-[#505967]">
+                <Play className="h-4 w-4" />
               </div>
-            )}
-
-            {running && (
-              <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-white/75 bg-white/55 p-8">
-                <Loader2 className="mb-3 h-7 w-7 animate-spin text-emerald-600" />
-                <div className="text-sm font-medium text-zinc-800">
-                  Running <span className="font-mono text-emerald-700">{activeTool?.name}</span>…
-                </div>
-                <div className="mt-1 text-xs text-zinc-500">
-                  {skipHealing
-                    ? 'Direct extraction without self-healing.'
-                    : 'Fetching page, validating contract, and healing if drifted.'}
-                </div>
+              <div className="text-sm font-medium text-[#1C1D1F]">
+                Ready to run <code className="font-mono text-[#2458B3]">{activeTool?.name}</code>
               </div>
-            )}
-
-            {result && !running && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 glass-panel rounded-xl border px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {result.ok ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Success
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-700">
-                        <XCircle className="h-3.5 w-3.5" /> Failed
-                        {result.errorKind ? ` · ${result.errorKind}` : ''}
-                      </span>
-                    )}
-
-                    <span className="font-mono text-xs text-zinc-700">
-                      {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'}
-                    </span>
-                    {activeTool && (
-                      <ToolModeBadges
-                        tool={{
-                          sourceMode: result.sourceMode ?? activeTool.sourceMode,
-                          method: activeTool.method,
-                          isGraphql: activeTool.isGraphql,
-                          kind: activeTool.kind,
-                        }}
-                      />
-                    )}
-                    {result.fallbackUsed && (
-                      <span
-                        title={
-                          result.fallbackFromTool
-                            ? `Fell back from ${result.fallbackFromTool}`
-                            : 'Used hybrid fallback tool'
-                        }
-                        className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800"
-                      >
-                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                        Hybrid Fallback Used
-                      </span>
-                    )}
-                    {result.cached && (
-                      <span className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700">
-                        <Clock className="h-2.5 w-2.5 shrink-0" />
-                        Cached ({Math.max(0, Math.round(result.cacheAgeMs ?? 0))}ms old)
-                      </span>
-                    )}
-                    {result.healEvent?.canaryPassed !== undefined && (
-                      <CanaryBadge passed={result.healEvent.canaryPassed} />
-                    )}
-                    {result.pagesFetched !== undefined && result.pagesFetched > 1 && (
-                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-700">
-                        {result.pagesFetched} pages fetched
-                      </span>
-                    )}
-                    {result.capturedApis && result.capturedApis.length > 0 && (
-                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-700">
-                        {result.capturedApis.length} {result.capturedApis.length === 1 ? 'API' : 'APIs'}
-                      </span>
-                    )}
-                    <span className="text-zinc-700">·</span>
-                    <span className="font-mono text-xs text-zinc-600">
-                      {formatDuration(result.durationMs)}
-                    </span>
-                    {result.statusCode !== undefined && (
-                      <>
-                        <span className="text-zinc-700">·</span>
-                        <span className="font-mono text-xs text-zinc-600">
-                          HTTP {result.statusCode}
-                        </span>
-                      </>
-                    )}
-                    <span className="rounded bg-white/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700">
-                      v{result.blueprintVersion}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1 rounded-md bg-white/55 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('table')}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition',
-                        viewMode === 'table'
-                          ? 'bg-white/75 text-zinc-900'
-                          : 'text-zinc-600 hover:text-zinc-900',
-                      )}
-                    >
-                      <TableIcon className="h-3 w-3" /> Table
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('json')}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition',
-                        viewMode === 'json'
-                          ? 'bg-white/75 text-zinc-900'
-                          : 'text-zinc-600 hover:text-zinc-900',
-                      )}
-                    >
-                      <Code2 className="h-3 w-3" /> JSON
-                    </button>
-                  </div>
+              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#707781]">
+                Press <span className="font-mono text-[#1C1D1F]">Invoke Tool</span> (or{' '}
+                <span className="font-mono text-[#1C1D1F]">⌘↵</span>) to fetch live data, verify the
+                extraction contract, and watch Tier 1–3 self-healing in action if the site drifts.
+              </p>
+            </div>
+          ) : running ? (
+            <div className="flex min-h-[320px] flex-col items-center justify-center p-8">
+              <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#386BE5]" />
+              <div className="font-mono text-xs text-[#1C1D1F]">
+                Executing {activeTool?.name}…
+              </div>
+              <div className="mt-1 text-xs text-[#707781]">
+                Fetching page, validating contract, and verifying selectors
+              </div>
+            </div>
+          ) : result && !result.ok && rows.length === 0 ? (
+            <div className="space-y-4 p-4 sm:p-6 lg:p-7">
+              <ErrorBanner
+                title="Extraction failed"
+                message={result.error ?? result.validation.issues.join('; ') ?? 'Unknown failure'}
+              />
+              {result.validation.issues.length > 0 && (
+                <div className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-4">
+                  <div className="eyebrow-mono mb-2">Validation Issues</div>
+                  <ul className="space-y-1 font-mono text-xs text-[#505967]">
+                    {result.validation.issues.map((issue, idx) => (
+                      <li key={idx}>• {issue}</li>
+                    ))}
+                  </ul>
                 </div>
-
-                {result.pendingHealEvent && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
-                        <span className="text-xs font-semibold text-amber-900">
-                          Heal Proposed — Review &amp; Approve
-                        </span>
-                        {result.pendingHealEvent.winningTier && (
-                          <TierBadge tier={result.pendingHealEvent.winningTier} short />
-                        )}
-                        {result.pendingHealEvent.canaryPassed !== undefined && (
-                          <CanaryBadge passed={result.pendingHealEvent.canaryPassed} />
-                        )}
-                      </div>
-                      {onJumpToHealLog && (
-                        <button
-                          type="button"
-                          onClick={onJumpToHealLog}
-                          className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-amber-500"
+              )}
+            </div>
+          ) : stageView === 'json' ? (
+            <div className="p-4 sm:p-6 lg:p-7">
+              <pre className="max-h-[560px] overflow-auto rounded border border-[#E4E7EC] bg-[#FAFAFB] p-4 font-mono text-[11.5px] leading-relaxed text-[#1C1D1F]">
+                {JSON.stringify(result?.data, null, 2)}
+              </pre>
+            </div>
+          ) : (
+            <div className="w-full overflow-x-auto px-4 sm:px-6 lg:px-7">
+              {rows.length === 0 ? (
+                <div className="py-12 text-center font-mono text-xs text-[#707781]">
+                  0 rows returned.
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-[#E4E7EC]">
+                      <th className="w-10 py-3 pr-3 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#707781]">
+                        No.
+                      </th>
+                      {columns.map((col) => (
+                        <th
+                          key={col}
+                          className="whitespace-nowrap py-3 pr-4 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#707781]"
                         >
-                          Review Proposal <ArrowRight className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                    <p className="mt-2 break-words text-[11px] text-amber-100/85">
-                      {result.pendingHealEvent.triggerReason}
-                    </p>
-                  </div>
-                )}
-
-                {result.healed && result.healEvent && (
-                  <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-sky-600" />
-                        <span className="text-xs font-semibold text-sky-800">
-                          Auto-Healed Automatically
-                        </span>
-                        {result.healEvent.winningTier && (
-                          <TierBadge tier={result.healEvent.winningTier} />
-                        )}
-                        {result.healEvent.canaryPassed !== undefined && (
-                          <CanaryBadge passed={result.healEvent.canaryPassed} />
-                        )}
-                        <span className="font-mono text-[11px] text-sky-700">
-                          {Math.round(result.healEvent.confidence * 100)}% confidence
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-sky-300/90">
-                        <span className="font-mono">
-                          v{result.healEvent.fromVersion} → v{result.healEvent.toVersion ?? result.blueprintVersion}
-                        </span>
-                        {onJumpToHealLog && (
-                          <button
-                            type="button"
-                            onClick={onJumpToHealLog}
-                            className="inline-flex items-center gap-1 rounded bg-sky-500/20 px-2 py-0.5 font-medium text-sky-800 hover:bg-sky-500/30"
-                          >
-                            View Log <ArrowRight className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {result.healEvent.canaryNotes && result.healEvent.canaryNotes.length > 0 && (
-                      <div className="mt-3 rounded-md border border-sky-500/20 bg-white/60 px-3 py-2">
-                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
-                          Canary Notes
-                        </div>
-                        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-zinc-700">
-                          {result.healEvent.canaryNotes.map((note, idx) => (
-                            <li key={idx} className="[overflow-wrap:anywhere]">
-                              {note}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {result.healEvent.diffs.length > 0 && (
-                      <div className="mt-3 space-y-1.5">
-                        {result.healEvent.diffs.slice(0, 5).map((diff, i) => (
-                          <div
-                            key={i}
-                            className="rounded-md border border-sky-500/20 bg-white/60 px-3 py-2 font-mono text-[11px]"
-                          >
-                            <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-600">
-                              {diff.target === 'container'
-                                ? 'Container'
-                                : diff.target === 'endpoint'
-                                  ? 'Endpoint'
-                                  : `Field: ${diff.fieldName}`}
-                            </div>
-                            <div className="diff-line-del overflow-x-auto break-all rounded px-1.5 py-0.5">
-                              - {diff.before || '(empty)'}
-                            </div>
-                            <div className="diff-line-add mt-0.5 overflow-x-auto break-all rounded px-1.5 py-0.5">
-                              + {diff.after}
-                            </div>
-                          </div>
+                          {col}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEEFF1]">
+                    {rows.map((row, idx) => (
+                      <tr key={idx} className="transition hover:bg-[#FAFAFB]">
+                        <td className="py-3.5 pr-3 align-top font-mono text-[11px] text-[#949BA5]">
+                          {String(idx + 1).padStart(2, '0')}
+                        </td>
+                        {columns.map((col) => (
+                          <td key={col} className="py-3.5 pr-4 align-top">
+                            {renderCellValue(row[col])}
+                          </td>
                         ))}
-                        {result.healEvent.diffs.length > 5 && (
-                          <div className="text-[11px] text-sky-300/80">
-                            +{result.healEvent.diffs.length - 5} more selector diffs in Self-Heal Log.
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {!result.ok && result.errorKind === 'auth_expired' && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-                    <div className="flex items-start gap-2.5">
-                      <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="text-xs font-semibold text-amber-900 [overflow-wrap:anywhere]">
-                          Session expired — re-authenticate via <code className="font-mono">web2mcp login</code>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <code className="rounded border border-amber-500/30 bg-white/70 px-2 py-0.5 font-mono text-[11px] text-amber-900 [overflow-wrap:anywhere]">
-                            web2mcp login {site.slug}
-                          </code>
-                          <CopyButton
-                            text={`web2mcp login ${site.slug}`}
-                            label="Copy CLI"
-                            size="xs"
-                          />
-                        </div>
-                        {result.error && (
-                          <div className="text-[11px] text-amber-900/85 [overflow-wrap:anywhere]">
-                            {result.error}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {!result.ok && result.errorKind !== 'auth_expired' && (
-                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4">
-                    <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-rose-800">
-                          {result.error ?? 'Extraction failed contract validation'}
-                        </div>
-                        {result.validation?.issues?.length > 0 && (
-                          <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-rose-200/80">
-                            {result.validation.issues.map((issue, idx) => (
-                              <li key={idx}>{issue}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {result.validation && (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    <div className="min-w-0 glass-well rounded-lg px-3 py-2">
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                        Required Coverage
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-900">
-                        {Math.round(result.validation.requiredCoverage * 100)}%
-                      </div>
-                    </div>
-                    <div className="min-w-0 glass-well rounded-lg px-3 py-2">
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                        Type Accuracy
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-900">
-                        {Math.round(result.validation.typeAccuracy * 100)}%
-                      </div>
-                    </div>
-                    <div className="col-span-2 min-w-0 glass-well rounded-lg px-3 py-2 sm:col-span-1">
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                        Failure Kind
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-xs font-medium text-zinc-700">
-                        {result.validation.failureKind}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="min-w-0 overflow-hidden rounded-xl border border-white/75 bg-white/70">
-                  <div className="flex items-center justify-between border-b border-white/75 px-3.5 py-2">
-                    <span className="font-mono text-[11px] text-zinc-600">
-                      {viewMode === 'table'
-                        ? `Structured Output (${rows.length} rows)`
-                        : 'Raw JSON Payload'}
-                    </span>
-                    <CopyButton text={JSON.stringify(result.data, null, 2)} label="Copy JSON" size="xs" />
-                  </div>
-
-                  {viewMode === 'table' && rows.length > 0 && columns.length > 0 ? (
-                    <div className="max-h-[460px] overflow-auto">
-                      <table className="w-max min-w-full border-collapse text-left text-xs">
-                        <thead className="sticky top-0 bg-white/65 text-[10px] uppercase tracking-wider text-zinc-600">
-                          <tr>
-                            <th className="whitespace-nowrap border-b border-white/75 px-3 py-2 font-medium">#</th>
-                            {columns.map((col) => (
-                              <th
-                                key={col}
-                                className="whitespace-nowrap border-b border-white/75 px-3 py-2 font-mono font-medium"
-                              >
-                                {col}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-200/65">
-                          {rows.map((row, idx) => (
-                            <tr key={idx} className="hover:bg-white/75">
-                              <td className="whitespace-nowrap px-3 py-2 align-top font-mono text-[10px] text-zinc-500">
-                                {idx + 1}
-                              </td>
-                              {columns.map((col) => (
-                                <td
-                                  key={col}
-                                  className="px-3 py-2 align-top"
-                                >
-                                  {renderCellValue(row[col])}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <pre className="max-h-[460px] overflow-auto p-4 font-mono text-[11px] leading-relaxed text-zinc-700">
-                      {JSON.stringify(result.data ?? result, null, 2)}
-                    </pre>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           )}
         </div>
-      )}
+
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] bg-[#FAFAFB] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.05em] text-[#707781] sm:px-6 lg:px-7">
+          <span className="truncate">
+            SELECTOR: {activeTool?.containerSelector ?? activeTool?.itemsJsonPath ?? 'page'} ·{' '}
+            {activeTool?.fields.length ?? 0} FIELDS · DEDUPE: ON
+          </span>
+          <span className="shrink-0">
+            MCP /mcp/{site.slug} · v{site.version}
+          </span>
+        </footer>
+      </section>
     </div>
   );
 };
