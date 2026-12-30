@@ -60,6 +60,14 @@ export function stemOf(segment: string): string {
   return segment.slice(0, segment.length - extensionOf(segment).length);
 }
 
+export function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function placeholderFor(segment: string): string {
   return `{slug}${extensionOf(segment)}`;
 }
@@ -191,7 +199,7 @@ export function buildPatternTemplate(
       type: 'string',
       description: `Value of {${name}} in the page address`,
       required: true,
-      defaultValue: decodeURIComponent(stemOf(segment)),
+      defaultValue: decodeSegment(stemOf(segment)),
       in: 'path',
     });
     return part;

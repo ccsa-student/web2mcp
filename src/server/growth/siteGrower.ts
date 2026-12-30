@@ -21,6 +21,7 @@ import type { SessionVault } from '../store/sessionVault.js';
 import {
   buildPatternTemplate,
   canonicalUrl,
+  decodeSegment,
   isActionLink,
   matchesPattern,
   paramsForSample,
@@ -102,6 +103,10 @@ interface Explored {
 
 type Outcome = (Closed | Explored) & { homeKeys?: string[] };
 
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 function requireBranch(site: SiteBlueprint, branchId: string): SiteBranch {
   const branch = findBranch(site.tree ?? [], branchId);
   if (!branch) throw new GrowthError(404, `Branch "${branchId}" not found`);
@@ -117,6 +122,10 @@ function resolveRequested(site: SiteBlueprint, requested: string): SiteBranch {
 
 function findRoot(site: SiteBlueprint): SiteBranch {
   return site.tree!.find(({ parentId }) => !parentId)!;
+}
+
+function hasLoginHeader({ headers = {} }: SiteBlueprint): boolean {
+  return Object.keys(headers).some((name) => /^(cookie|authorization)$/i.test(name.trim()));
 }
 
 function isGrowable({ state }: SiteBranch): boolean {
@@ -136,7 +145,7 @@ function nounOf(pattern: string): string {
     .split('/')
     .filter((part) => part && !part.startsWith('{slug'))
     .at(-1);
-  const snake = decodeURIComponent(stemOf(literal ?? ''))
+  const snake = decodeSegment(stemOf(literal ?? ''))
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .replace(/([a-z\d])([A-Z])/g, '$1_$2')
@@ -193,7 +202,7 @@ function buildPageTool(branch: SiteBranch, { sample, found }: Page, tool: ToolSp
   return {
     ...tool,
     name: `${tool.kind === 'collection' ? 'list' : 'get'}_${nounOf(branch.pattern)}`,
-    description: tool.description.replaceAll(found.url, urlTemplate),
+    description: tool.description.replaceAll(found.url, () => urlTemplate),
     urlTemplate,
     params: [...params, ...tool.params.filter(({ name }) => !params.some((param) => param.name === name))],
   };
@@ -388,7 +397,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     try {
       page = { sample, ...(await discover(site, sample, by)) };
     } catch (err) {
-      return failed(err instanceof Error ? err.message : String(err));
+      return failed(messageOf(err));
     }
     const { url, origin } = page.found;
     if (origin !== site.origin) return failed(`The page leads to another site: ${origin}`);
@@ -460,42 +469,55 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     };
   }
 
-  async function exploreAndSave(siteId: string, branchId: string, by: GrownBy): Promise<GrowResult> {
-    const site = await loadSite(siteId);
-    const branch = requireBranch(site, branchId);
-    if (!needsExploring(site, branch, by)) return { site, branch };
-
-    const { homeKeys, ...outcome } = await explore(site, branch, by);
-    const { hasSession } = await resolveSessionContext(sessionVault, site);
+  async function saveOutcome(
+    site: SiteBlueprint,
+    branch: SiteBranch,
+    by: GrownBy,
+    { homeKeys, ...outcome }: Outcome,
+  ): Promise<GrowResult> {
+    const hasSession = 'tools' in outcome && (await resolveSessionContext(sessionVault, site)).hasSession;
     const saved = await change(
-      siteId,
+      site.id,
       `Explored ${branch.pattern}`,
       (latest) => {
-        const current = findBranch(latest.tree ?? [], branchId);
+        const current = findBranch(latest.tree ?? [], branch.id);
         if (!current || removed.has(keyOf(site, branch))) {
           throw new GrowthError(409, `"${branch.pattern}" was removed while it was being explored`);
         }
         if (!isGrowable(current)) return null;
         const root = findRoot(latest);
         const compared = patchBranch(latest, root.id, { contentKeys: root.contentKeys ?? homeKeys });
-        const stamped = patchBranch(compared, branchId, {
+        const stamped = patchBranch(compared, branch.id, {
           error: undefined,
           grownBy: by,
           exploredAt: new Date(now()).toISOString(),
         });
-        if ('state' in outcome) return patchBranch(stamped, branchId, outcome);
+        if ('state' in outcome) return patchBranch(stamped, branch.id, outcome);
         const stored = storeExplored(stamped, current, outcome);
-        const grown = requireBranch(stored, branchId);
-        const auto = by === 'agent' && latest.agentGrowth === 'auto' && !hasSession;
+        const grown = requireBranch(stored, branch.id);
+        const signedIn = hasSession || hasLoginHeader(latest);
+        const auto = by === 'agent' && latest.agentGrowth === 'auto' && !signedIn;
         return auto && grown.state === 'pending' ? goLive(stored, grown) : stored;
       },
-      branchId,
+      branch.id,
       (latest) =>
-        by === 'agent' && requireBranch(latest, branchId).state === 'pending'
+        by === 'agent' && requireBranch(latest, branch.id).state === 'pending'
           ? 'pending_growth'
           : 'site_updated',
     );
-    return { site: saved, branch: requireBranch(saved, branchId) };
+    return { site: saved, branch: requireBranch(saved, branch.id) };
+  }
+
+  async function exploreAndSave(siteId: string, branchId: string, by: GrownBy): Promise<GrowResult> {
+    const site = await loadSite(siteId);
+    const branch = requireBranch(site, branchId);
+    if (!needsExploring(site, branch, by)) return { site, branch };
+    try {
+      return await saveOutcome(site, branch, by, await explore(site, branch, by));
+    } catch (err) {
+      if (err instanceof GrowthError) throw err;
+      return saveOutcome(site, branch, by, { state: 'failed', error: messageOf(err) });
+    }
   }
 
   async function grow(slug: string, requested: string, by: GrownBy): Promise<GrowResult> {

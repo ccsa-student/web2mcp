@@ -200,6 +200,17 @@ describe('site growth', () => {
     expect(names(proposed.site.tools)).toEqual(names(auto.site.tools));
   });
 
+  it('treats a saved login header like a saved session', async () => {
+    await edit(() => ({ agentGrowth: 'auto', headers: { 'X-Lang': 'en' } }));
+    const grower = createGrower();
+    expect((await grower.grow(SLUG, '/cat/{slug}', 'agent')).branch.state).toBe('live');
+    await edit(() => ({ headers: { COOKIE: 'sid=abc' } }));
+    expect((await grower.grow(SLUG, '/item/{slug}', 'agent')).branch.state).toBe('pending');
+    await edit(() => ({ headers: { authorization: 'Bearer abc' } }));
+    expect((await grower.grow(SLUG, '/cal/{slug}/{slug2}', 'agent')).branch.state).toBe('pending');
+    expect(events.map((event) => event.type)).toEqual(['site_updated', 'pending_growth', 'pending_growth']);
+  });
+
   it('sends the saved session when exploring', async () => {
     const sessionVault = createSessionVault(dataDir);
     await sessionVault.saveSession(home.id, {
@@ -322,15 +333,77 @@ describe('site growth', () => {
     expect(events).toHaveLength(1);
   });
 
-  it('keeps growing after an unexpected error', async () => {
+  it('stores an unexpected error as a failed branch', async () => {
     let broken = true;
     const execute = createDefaultToolExecutor(store);
     const grower = createGrower({
       executeToolFn: (...args) => (broken ? Promise.reject(new Error('boom')) : execute(...args)),
     });
-    await expect(grower.grow(SLUG, '/cat/{slug}', 'user')).rejects.toThrow('boom');
+    const failed = await grower.grow(SLUG, '/cat/{slug}', 'agent');
+    expect(failed.branch).toMatchObject({
+      state: 'failed',
+      error: 'boom',
+      grownBy: 'agent',
+      exploredAt: new Date(clock).toISOString(),
+    });
+    const before = web.total();
+    expect(await grower.grow(SLUG, '/cat/{slug}', 'agent')).toEqual(failed);
+    expect(web.total()).toBe(before);
     broken = false;
-    expect((await grower.grow(SLUG, '/cat/{slug}', 'user')).branch.state).toBe('pending');
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    expect(branch.state).toBe('pending');
+    expect(branch.error).toBeUndefined();
+  });
+
+  it('stores a failure when the result itself cannot be saved', async () => {
+    const grower = createGrower({
+      discoverSiteFn: (options) =>
+        discoverSite({ ...options, onPage: ({ url }) => options.onPage?.({ url, links: [{ url: 'broken', text: 'x' }] }) }),
+    });
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    expect(branch).toMatchObject({ state: 'failed', grownBy: 'user' });
+  });
+
+  it('stores a failure when the saved session cannot be read', async () => {
+    const sessionVault = createSessionVault(dataDir);
+    sessionVault.loadSession = async () => {
+      throw new Error('locked');
+    };
+    const { branch } = await createGrower({ sessionVault }).grow(SLUG, '/cat/{slug}', 'agent');
+    expect(branch).toMatchObject({ state: 'failed', error: 'locked' });
+  });
+
+  it('reports a removal even when exploring fails', async () => {
+    const parent = await branchOf('/item/{slug}');
+    const grower = createGrower({
+      executeToolFn: async () => {
+        await grower.remove(SLUG, parent.id);
+        throw new Error('boom');
+      },
+    });
+    await expect(grower.grow(SLUG, parent.id, 'user')).rejects.toEqual(rejection(409));
+    expect((await branchOf('/item/{slug}')).state).toBe('unexplored');
+  });
+
+  it('grows addresses with malformed escapes', async () => {
+    const odd = ['/100%-free', '/caf%E9/list', '/tag/caf%E9'];
+    await edit(({ tree }) => ({
+      tree: [
+        ...tree!,
+        ...odd.map((address, index) => ({
+          ...tree![1],
+          id: `odd_${index}`,
+          pattern: address.replace('/tag/caf%E9', '/tag/{slug}'),
+          samples: [web.baseUrl + address],
+        })),
+      ],
+    }));
+    const grower = createGrower();
+    const free = await grower.grow(SLUG, 'odd_0', 'user');
+    expect(names(free.branch.proposedTools)).toEqual(['list_100_free']);
+    const menu = await grower.grow(SLUG, 'odd_1', 'user');
+    expect(names(menu.branch.proposedTools)).toEqual(['list_list']);
+    expect((await grower.grow(SLUG, 'odd_2', 'user')).branch.state).toBe('empty');
   });
 
   it('splits a pattern whose pages differ', async () => {

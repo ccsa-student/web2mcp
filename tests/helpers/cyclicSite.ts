@@ -76,6 +76,8 @@ function render(
   }
   if (path === '/doc/1') return { html: list('Document 1', range(201, 6), ['/']) };
   if (path === '/doc/2') return { html: article('Document 2', ['/']) };
+  if (path === '/100%-free') return { html: list('Free', range(301, 5), ['/']) };
+  if (path === '/caf%E9/list' || path === '/tag/caf%E9') return { html: list('Menu', range(401, 5), ['/']) };
   if (section === 'item') {
     return { html: article(`Item number ${value}`, [`/cat/${LETTERS[Number(value) % 5]}`, '/', '/copy']) };
   }
