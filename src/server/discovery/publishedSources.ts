@@ -3,7 +3,7 @@ import { findApiTool } from '../../shared/capturedApis.js';
 import { isDisallowed } from '../../shared/robots.js';
 import type { CapturedApiEndpoint, RobotsRule, SiteBlueprint } from '../../shared/types.js';
 import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
-import { robotsCheck } from '../growth/robotsPolicy.js';
+import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
 import { parseApiSpec } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
@@ -45,11 +45,13 @@ export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'f
 
 export interface Robots {
   rules: RobotsRule[];
+  rulesCut?: boolean;
   sitemaps: string[];
 }
 
 export interface PublishedFindings {
   rules?: RobotsRule[];
+  rulesCut?: boolean;
   pages: string[];
   spec?: { url: string; apis: CapturedApiEndpoint[]; unused: number };
 }
@@ -63,7 +65,7 @@ export function parseRobots(text: string, isCut = false): Robots {
   let namingAgents = false;
   if (text.trimStart().startsWith('<')) return { rules: [], sitemaps };
 
-  for (const line of text.split(/\r\n?|\n/)) {
+  for (const line of text.split(/\r\n?|\n/).slice(0, isCut ? -1 : undefined)) {
     const [, field, value] = /^\s*([\w-]+)\s*:\s*([^#]*)/.exec(line) ?? [];
     const key = field?.toLowerCase();
     if (key === 'sitemap') sitemaps.push(value.trim());
@@ -90,8 +92,8 @@ export function parseRobots(text: string, isCut = false): Robots {
     }
   }
   const rules = [...(groups.get('web2mcp') ?? groups.get('*') ?? new Map()).values()];
-  const closed = [{ allow: false, path: '/' }];
-  return { rules: isCut || rules.length > LIMITS.rules ? closed : rules, sitemaps };
+  const rulesCut = isCut || rules.length > LIMITS.rules;
+  return { rules: rules.slice(0, LIMITS.rules), sitemaps, ...(rulesCut ? { rulesCut } : {}) };
 }
 
 export function parseSitemap(bytes: Buffer): { isIndex: boolean; urls: string[] } {
@@ -224,7 +226,7 @@ export async function readPublished(
   const deadline = Date.now() + LIMITS.totalMs;
   const robots = await readRobots(origin, options);
   if (!robots && respectRobots) return undefined;
-  const respected = { sitemaps: robots?.sitemaps ?? [], rules: (respectRobots && robots?.rules) || [] };
+  const respected = { sitemaps: robots?.sitemaps ?? [], rules: respectRobots && robots ? enforcedRules(robots) : [] };
   const checkUrl = robotsCheck(origin, respected.rules);
 
   const download: Download = async (url, maxBytes) => {
@@ -244,7 +246,7 @@ export async function readPublished(
   };
   const pages = await readSitemaps(origin, respected, download);
   const spec = await readSpec(origin, respected, download);
-  return { rules: robots?.rules, pages, ...(spec ? { spec } : {}) };
+  return { rules: robots?.rules, rulesCut: robots?.rulesCut, pages, ...(spec ? { spec } : {}) };
 }
 
 function mergeApis(site: SiteBlueprint, published: CapturedApiEndpoint[]): CapturedApiEndpoint[] {
@@ -256,7 +258,7 @@ function mergeApis(site: SiteBlueprint, published: CapturedApiEndpoint[]): Captu
 
 export function addPublished(
   site: SiteBlueprint,
-  { rules, pages, spec }: PublishedFindings,
+  { rules, rulesCut, pages, spec }: PublishedFindings,
   readAt: string,
 ): SiteBlueprint {
   return {
@@ -268,6 +270,7 @@ export function addPublished(
       robotsReadAt: rules ? readAt : (site.published?.robotsReadAt ?? new Date(0).toISOString()),
       readAt,
       rules: rules ?? site.published?.rules ?? [],
+      rulesCut: rules ? rulesCut : site.published?.rulesCut,
       sitemapPages: pages.length,
       ...(spec ? { specUrl: spec.url, unusedApis: spec.unused } : {}),
     },

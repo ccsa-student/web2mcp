@@ -442,10 +442,10 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
   async function refreshRules(site: SiteBlueprint): Promise<SiteBlueprint | undefined> {
     const robots = await readRobots(site.origin, await readOptionsFor(site));
     if (!robots) return undefined;
-    const { rules } = robots;
+    const { rules, rulesCut } = robots;
     return change(site.id, `Read robots.txt of ${site.name}`, (latest) => ({
       ...latest,
-      published: { ...latest.published, robotsReadAt: timestamp(), rules },
+      published: { ...latest.published, robotsReadAt: timestamp(), rules, rulesCut },
     }));
   }
 

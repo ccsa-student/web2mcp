@@ -5,12 +5,18 @@ import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import type { McpToolExecutor } from '../mcp/mcpServerFactory.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 
+const CLOSED: RobotsRule[] = [{ allow: false, path: '/' }];
+
+export function enforcedRules({ rules = [], rulesCut }: { rules?: RobotsRule[]; rulesCut?: boolean }): RobotsRule[] {
+  return rulesCut ? CLOSED : rules;
+}
+
 export async function respectedRules(
   store: BlueprintStore,
   { published }: SiteBlueprint,
 ): Promise<RobotsRule[] | undefined> {
   const { respectRobots } = await store.getSettings();
-  return respectRobots ? (published?.rules ?? []) : undefined;
+  return respectRobots ? enforcedRules(published ?? {}) : undefined;
 }
 
 export function robotsCheck(origin: string, rules: RobotsRule[] | undefined): UrlCheck {

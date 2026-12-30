@@ -7,7 +7,7 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import { collectPageLinks, type PageLink } from '../growth/linkPatterns.js';
-import { robotsCheck } from '../growth/robotsPolicy.js';
+import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
@@ -297,7 +297,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
   }
 
   const findings = await reading;
-  const checkUrl = robotsCheck(parsedUrl.origin, options.respectRobots ? findings?.rules : undefined);
+  const checkUrl = robotsCheck(parsedUrl.origin, options.respectRobots ? enforcedRules(findings ?? {}) : undefined);
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i];
 

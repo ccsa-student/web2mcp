@@ -274,11 +274,57 @@ describe('reading an API spec', () => {
       expect(apis[0].params![0].description.length).toBeLessThanOrEqual(300);
     });
 
-    it('stops reading after a while and counts the rest as unused', () => {
+    it('stops at the time limit whatever the paths and servers hold', () => {
+      const servers = Array.from({ length: 100 }, (_, at) => ({ url: `https://h${at}.example.org/a` }));
+      const filled = { url: '{a}'.repeat(166), variables: { a: { default: 'x'.repeat(500) } } };
+      expect(quickly(spec(share(150_000, { get: {} }), { servers })).unused).toBeGreaterThan(0);
+      expect(quickly(spec(share(3_000, { get: {} }), { servers: Array(100).fill(filled) })).apis).toEqual([]);
+      quickly(spec(share(20_000, { get: json(), servers: Array(100).fill(filled) })));
+    });
+
+    it('scans long lists of values once for each parameter at most', () => {
+      const values = { enum: Array.from({ length: 300_000 }, (_, at) => `view${at}`) };
+      const parameters = Array.from({ length: 100 }, (_, at) => query(`q${at}`, { schema: { $ref: '#/values' } }));
+      quickly(spec(share(3_000, { parameters, get: { ...json(), parameters } }), { values }));
+    });
+
+    it('does not count operations it had no time for', () => {
+      const parameters = Array.from({ length: 100 }, (_, at) => query(`q${at}`, { schema: { enum: Array(300).fill('view') } }));
+      const { apis, unused } = quickly(spec(share(50_000, { parameters, get: json() })));
+      expect(apis).toHaveLength(40);
+      expect(apis.length + unused).toBeLessThan(50_000);
+    });
+
+    it('finds the simplest operations of an ordinary large spec', () => {
+      const ref = (at: number) => ({ $ref: `#/components/schemas/S${at % 800}` });
+      const schemas = Object.fromEntries(
+        Array.from({ length: 800 }, (_, at) => {
+          const fields = Array.from({ length: 12 }, (__, field) => [
+            `field${field}`,
+            field < 3
+              ? ref(at * 7 + field * 31 + 1)
+              : field === 5
+                ? { type: 'array', items: ref(at + field) }
+                : { type: 'string', description: 'some text here' },
+          ]);
+          return [`S${at}`, { type: 'object', properties: Object.fromEntries(fields) }];
+        }),
+      );
+      const id = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+      const paths = Array.from({ length: 2_000 }, (_, at) =>
+        at < 1_950
+          ? [`/things${at}/{id}`, { get: { ...json(ref(at)), parameters: [id] } }]
+          : [`/simple${at}`, { get: json(ref(at)) }],
+      );
+      const { apis, unused } = quickly(spec(Object.fromEntries(paths), { components: { schemas } }));
+      expect(apis.filter(({ url }) => url.includes('/simple'))).toHaveLength(40);
+      expect(unused).toBe(1_960);
+    });
+
+    it('searches a huge answer for lists in time', () => {
       const names = Array.from({ length: 300_000 }, (_, at) => [`p${at}`, { type: 'string' }]);
       const schema = { type: 'object', properties: Object.fromEntries(names) };
-      const { apis, unused } = quickly(spec(share(3_000, { get: json(schema) })));
-      expect(apis.length + unused).toBe(3_000);
+      expect(quickly(spec(share(3_000, { get: json(schema) }))).apis).toHaveLength(40);
     });
 
     it('stores little of a large spec', () => {

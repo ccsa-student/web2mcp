@@ -13,6 +13,7 @@ import { createSessionVault } from '../src/server/store/sessionVault.js';
 import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
 import { createWatchdogScheduler } from '../src/server/watchdog/scheduler.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
+import { isBranchDisallowed } from '../src/shared/robots.js';
 import type { SiteBlueprint, SiteBranch, StudioEvent, ToolSpec } from '../src/shared/types.js';
 import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
@@ -668,6 +669,15 @@ describe('site growth', () => {
       expect(listed(site, [])).toContain('/cat/{slug}');
       expect((await grower.grow(SLUG, '/cat/{slug}', 'user')).branch.state).toBe('pending');
       expect(listed(await load())).toContain('/cat/{slug}');
+    });
+
+    it('keeps agents off every page when the rules were cut off', async () => {
+      const site = (await edit(() => ({
+        published: { robotsReadAt: new Date(clock).toISOString(), rules: [], rulesCut: true },
+      })))!;
+      await expect(createGrower().grow(SLUG, '/cat/{slug}', 'agent')).rejects.toEqual(rejection(409));
+      expect(web.total()).toBe(0);
+      expect(isBranchDisallowed(site.published!.rules, site.tree!.find(({ pattern }) => pattern === '/cat/{slug}')!)).toBe(false);
     });
 
     it('follows the setting at once', async () => {

@@ -201,6 +201,7 @@ export interface RobotsRule {
 export interface PublishedSources {
   robotsReadAt: string;
   rules: RobotsRule[];
+  rulesCut?: boolean;
   readAt?: string;
   sitemapPages?: number;
   specUrl?: string;

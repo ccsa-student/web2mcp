@@ -210,6 +210,7 @@ export const capturedApiEndpointSchema = z.object({
 export const publishedSourcesSchema = z.object({
   robotsReadAt: z.string(),
   rules: z.array(z.object({ allow: z.boolean(), path: z.string() })),
+  rulesCut: z.boolean().optional(),
   readAt: z.string().optional(),
   sitemapPages: z.number().int().nonnegative().optional(),
   specUrl: z.string().optional(),

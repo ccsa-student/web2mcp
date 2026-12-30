@@ -8,6 +8,7 @@ import {
   readPublished,
   readRobots,
 } from '../src/server/discovery/publishedSources.js';
+import { enforcedRules } from '../src/server/growth/robotsPolicy.js';
 import { addSitemapPages, createTree } from '../src/server/growth/treeBuilder.js';
 import { isDisallowed } from '../src/shared/robots.js';
 import { siteBlueprintSchema } from '../src/shared/schemas.js';
@@ -79,13 +80,18 @@ describe('robots rules', () => {
     ]);
   });
 
-  it('closes a site to robots when its rules are cut off', () => {
-    const rulesFor = (count: number) =>
-      parseRobots(`User-agent: *\nAllow: /\n${many('Disallow: /x', count).join('\n')}`).rules;
-    expect(isDisallowed(rulesFor(999), `${B}/a`)).toBe(false);
-    expect(isDisallowed(rulesFor(1_000), `${B}/a`)).toBe(true);
-    expect(isDisallowed(parseRobots('User-agent: *\nAllow: /', true).rules, `${B}/a`)).toBe(true);
-    expect(parseRobots('<html>', true).rules).toEqual([]);
+  it('closes a site to robots when its rules are cut off, but notes only the rules it kept', () => {
+    const robotsWith = (count: number) =>
+      parseRobots(`User-agent: *\nAllow: /\n${many('Disallow: /x', count).join('\n')}`);
+    const cut = parseRobots('User-agent: *\nDisallow: /b\nDisallow: /', true);
+    expect(isDisallowed(enforcedRules(robotsWith(999)), `${B}/a`)).toBe(false);
+    for (const robots of [robotsWith(1_000), cut]) {
+      expect(isDisallowed(enforcedRules(robots), `${B}/a`)).toBe(true);
+      expect(isDisallowed(robots.rules, `${B}/a`)).toBe(false);
+    }
+    expect(robotsWith(5_000).rules).toHaveLength(1_000);
+    expect(cut.rules).toEqual([{ allow: false, path: '/b' }]);
+    expect(enforcedRules(parseRobots('<html>', true))).toEqual([]);
   });
 });
 
@@ -283,6 +289,14 @@ describe('published files', () => {
     expect(addPublished({ ...site, published: known }, findings, '2026-12-30T12:00:00.000Z').published).toMatchObject(known);
   });
 
+  it('forgets that rules were cut off once it reads all of them', async () => {
+    const site = await discoverSite({ url: `${web.baseUrl}/`, allowLocalhost: true, useHeadless: false });
+    const cut = addPublished(site, { rules: [], rulesCut: true, pages: [] }, '2026-12-30T12:00:00.000Z');
+    expect(siteBlueprintSchema.parse(cut).published!.rulesCut).toBe(true);
+    expect(addPublished(cut, { pages: [] }, '2026-12-30T13:00:00.000Z').published!.rulesCut).toBe(true);
+    expect(addPublished(cut, { rules: [], pages: [] }, '2026-12-30T13:00:00.000Z').published!.rulesCut).toBeUndefined();
+  });
+
   it('opens a linked item page only where robots may go', async () => {
     publish('/robots.txt', 'User-agent: *\nDisallow: /hidden', 'text/plain');
     for (const item of many('/item/', 11)) web.overrides.set(item, { status: 302, location: '/hidden' });
@@ -329,6 +343,14 @@ describe('published files', () => {
     const { pages } = (await quickly(() => readPublished(web.baseUrl, options)))!;
     expect(pages.length).toBeLessThan(6_000);
   }, 90_000);
+
+  it('reads nothing more when the rules were cut off and the setting is on', async () => {
+    publish('/robots.txt', `User-agent: *\n${many('Disallow: /x', 1_001).join('\n')}`, 'text/plain');
+    publish('/sitemap.xml', sitemap(own(['/a'])));
+    expect(await read()).toMatchObject({ pages: [], rulesCut: true });
+    expect(web.total()).toBe(1);
+    expect(await readPublished(web.baseUrl, { allowLocalhost: true })).toMatchObject({ pages: own(['/a']) });
+  });
 
   it('counts redirects as requests', async () => {
     const moved = ['/robots.txt', '/sitemap.xml', '/openapi.json', '/swagger.json', '/v3/api-docs', '/v2/api-docs'];

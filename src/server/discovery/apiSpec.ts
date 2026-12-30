@@ -12,6 +12,7 @@ const LIMITS = {
   readMs: 1_000,
   apis: 40,
   address: 500,
+  servers: 5,
   params: 20,
   declaredParams: 100,
   paramName: 100,
@@ -83,12 +84,12 @@ function objectLists(schema: Node, resolve: Resolve, seen: Set<Node>, depth = 0)
   return [...inherited, ...own];
 }
 
-function itemsPathOf(schema: Node | undefined, path: string, resolve: Resolve): '$' | undefined {
-  const isItem = path.endsWith('}');
-  const type = schema && typeOf(schema);
+function itemsPathOf(schema: Node | undefined, isItem: boolean, resolve: Resolve, isLate: () => boolean): '$' | undefined {
+  const type = schema && !isLate() ? typeOf(schema) : undefined;
   if (type === 'array') return '$';
   if (type !== 'object') return isItem ? '$' : undefined;
   const lists = objectLists(schema!, resolve, new Set());
+  if (isLate()) return isItem ? '$' : undefined;
   return lists.length === 0 || (isItem && !lists.some((name) => PREFERRED_COLLECTION_KEYS.has(name.toLowerCase())))
     ? '$'
     : undefined;
@@ -100,11 +101,10 @@ function exampleOf(param: Node, schema: Node, type: ToolParam['type'], resolve: 
     param['x-example'],
     ...valuesOf(param.examples).map((entry) => resolve(entry)?.value),
     schema.example,
-    schema.examples,
+    ...listOf(schema.examples),
     schema.default,
-    schema.enum,
+    ...listOf(schema.enum),
   ]
-    .flat()
     .find((value) => isPlain(value) && value !== '' && String(value).length <= LIMITS.text);
   if (example === undefined) return undefined;
   if (type === 'string') return String(example);
@@ -130,7 +130,7 @@ function readParams(
       typeOf(schema) !== 'object' &&
       !param.content &&
       name.length <= LIMITS.paramName;
-    const choices = [schema.enum, resolve(schema.items)?.enum].flat();
+    const choices = [schema.enum, resolve(schema.items)?.enum].flatMap(listOf);
     if (choices.some((choice) => isPlain(choice) && isWriteChoice(name, choice))) return undefined;
     if (!isUsable && required) return undefined;
     if (!isUsable) continue;
@@ -176,15 +176,15 @@ function readParams(
   };
 }
 
-function serversOf(doc: Node, levels: Node[], specUrl: string): string[] {
+function serversOf(doc: Node, level: Node, specUrl: string): string[] {
   if (doc.swagger) {
     const { protocol, host } = new URL(specUrl);
     const schemes = listOf(doc.schemes);
     const scheme = schemes.includes('https') ? 'https' : (schemes[0] ?? protocol.slice(0, -1));
     return [`${scheme}://${doc.host ?? host}${doc.basePath ?? ''}`];
   }
-  const servers = levels.map((level) => listOf(level.servers).filter(isNode)).find(({ length }) => length > 0);
-  return (servers ?? [{ url: '/' }]).map(({ url, variables }) =>
+  const servers = listOf(level.servers).filter(isNode).slice(0, LIMITS.servers);
+  return (servers.length > 0 ? servers : [{ url: '/' } as Node]).map(({ url, variables }) =>
     plainText(url, LIMITS.address).replace(PLACEHOLDER, (_, name: string) => {
       const variable = isNode(variables) ? variables[name] : undefined;
       return isNode(variable) ? plainText(variable.default, LIMITS.address) : '';
@@ -192,8 +192,8 @@ function serversOf(doc: Node, levels: Node[], specUrl: string): string[] {
   );
 }
 
-function baseAddressOf(doc: Node, levels: Node[], specUrl: string, origin: string): string | undefined {
-  const bases = serversOf(doc, levels, specUrl).flatMap((server) => {
+function baseAddressOf(doc: Node, level: Node, specUrl: string, origin: string): string | undefined {
+  const bases = serversOf(doc, level, specUrl).flatMap((server) => {
     if (server.length > LIMITS.address || !URL.canParse(server, specUrl)) return [];
     const { host, origin: serverOrigin, pathname } = new URL(server, specUrl);
     const path = pathname.replace(/\/+$/, '');
@@ -219,17 +219,23 @@ function answerOf(operation: Node, doc: Node, resolve: Resolve): { schema?: Node
   return { schema: schemaOf(content?.schema, resolve) };
 }
 
+interface Reading {
+  api: CapturedApiEndpoint;
+  schema?: Node;
+  isItem: boolean;
+  requiredCount: number;
+}
+
 function readOperation(
   doc: Node,
   path: string,
   item: Node,
   operation: Node,
-  specUrl: string,
-  origin: string,
+  baseOf: (level: Node) => string | undefined,
   resolve: Resolve,
-): CapturedApiEndpoint | undefined {
+): Reading | undefined {
   if (!path.startsWith('/') || path.length > LIMITS.address) return undefined;
-  const base = baseAddressOf(doc, [operation, item, doc], specUrl, origin);
+  const base = baseOf([operation, item].find(({ servers }) => listOf(servers).some(isNode)) ?? doc);
   const answer = answerOf(operation, doc, resolve);
   const needsBody = resolve(operation.requestBody)?.required === true;
   if (!base || !answer || needsBody || operation.deprecated === true) return undefined;
@@ -253,18 +259,21 @@ function readOperation(
     return undefined;
   }
   const queryParams = params.flatMap(({ queryParamName }) => queryParamName ?? []);
-  const itemsJsonPath = itemsPathOf(answer.schema, path, resolve);
   const description = textOf(operation.summary) || textOf(operation.description);
   return {
-    url: base + pattern,
-    method: 'GET',
-    statusCode: 0,
-    contentType: 'application/json',
-    source: 'published',
-    params,
-    ...(description ? { description } : {}),
-    ...(itemsJsonPath ? { itemsJsonPath } : {}),
-    ...(queryParams.length > 0 ? { queryParams } : {}),
+    api: {
+      url: base + pattern,
+      method: 'GET',
+      statusCode: 0,
+      contentType: 'application/json',
+      source: 'published',
+      params,
+      ...(description ? { description } : {}),
+      ...(queryParams.length > 0 ? { queryParams } : {}),
+    },
+    schema: answer.schema,
+    isItem: path.endsWith('}'),
+    requiredCount: params.filter(({ required }) => required).length,
   };
 }
 
@@ -279,20 +288,28 @@ export function parseApiSpec(
   const deadline = performance.now() + LIMITS.readMs;
   const isLate = () => performance.now() > deadline;
   const resolve = createResolver(doc, isLate);
-  const apis: CapturedApiEndpoint[] = [];
+  const docBase = baseAddressOf(doc, doc, specUrl, origin);
+  const baseOf = (level: Node) => (level === doc ? docBase : baseAddressOf(doc, level, specUrl, origin));
+  const readings: Reading[] = [];
   let operations = 0;
   for (const [path, value] of Object.entries(doc.paths)) {
     const item = resolve(value) ?? (isNode(value) ? value : {});
-    operations += METHODS.filter((method) => isNode(item[method])).length;
-    if (!isNode(item.get)) continue;
+    let reading: Reading | undefined;
     try {
-      const api = readOperation(doc, path, item, item.get, specUrl, origin, resolve);
-      if (api && !isLate()) apis.push(api);
+      reading = isNode(item.get) ? readOperation(doc, path, item, item.get, baseOf, resolve) : undefined;
     } catch {
-      continue;
+      reading = undefined;
     }
+    if (isLate()) break;
+    operations += METHODS.filter((method) => isNode(item[method])).length;
+    if (reading) readings.push(reading);
   }
-  const requiredCount = ({ params = [] }: CapturedApiEndpoint) => params.filter(({ required }) => required).length;
-  const simplest = apis.sort((a, b) => requiredCount(a) - requiredCount(b)).slice(0, LIMITS.apis);
-  return { apis: simplest, unused: operations - simplest.length };
+  const apis = readings
+    .sort((a, b) => a.requiredCount - b.requiredCount)
+    .slice(0, LIMITS.apis)
+    .map(({ api, schema, isItem }) => {
+      const itemsJsonPath = itemsPathOf(schema, isItem, resolve, isLate);
+      return itemsJsonPath ? { ...api, itemsJsonPath } : api;
+    });
+  return { apis, unused: operations - apis.length };
 }
