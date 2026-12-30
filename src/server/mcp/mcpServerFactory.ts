@@ -12,12 +12,12 @@ import type {
 } from '../../shared/types.js';
 import type { SiteGrower } from '../growth/siteGrower.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
+import { hideHeaders, hidingHeaders, withoutRequestHeaders } from '../store/headerPrivacy.js';
 import {
   executeCodeModeScript,
   generateCodeModeSdkTypes,
 } from './codeModeSandbox.js';
 import { describeBranch, EXPLORE_PAGE, listBranches } from './explorePage.js';
-import { hideHeaders, hidingHeaders, withoutRequestHeaders } from './headerPrivacy.js';
 
 export type McpToolExecutor = (
   site: SiteBlueprint,

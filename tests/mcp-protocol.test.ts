@@ -428,7 +428,7 @@ describe('Agent growth over MCP', () => {
     const COOKIE = 'sid=FAKE-COOKIE-7f3a; theme=FAKE-THEME-7f3a';
     const CUSTOM = 'FAKE-CUSTOM-7f3a';
     const leak = `sent ${COOKIE}, ${JSON.stringify(`FAKE-LINE-7f3a\nFAKE-BREAK-7f3a`)} and ${CUSTOM}`;
-    const headers = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Broken': 'FAKE-LINE-7f3a\nFAKE-BREAK-7f3a' };
+    const headers = { Cookie: COOKIE, 'X-Shop-Key': CUSTOM, 'X-Token': 'FAKE-LINE-7f3a\nFAKE-BREAK-7f3a' };
     const runCode = (client: Client, code: string) => call(client, 'execute_code', { code });
 
     async function readEverything(client: Client): Promise<string> {
@@ -524,13 +524,142 @@ describe('Agent growth over MCP', () => {
       expect([tool, code, failed, unmapped].map(({ text }) => text).join()).not.toMatch(/top|secret|hush/);
     });
 
+    it('and session cookies stay out of errors on a site without saved headers', async () => {
+      const executeToolFn = async () => {
+        throw new TypeError('Headers.append: "login=FAKE-1\nFAKE-2" is an invalid header value.');
+      };
+      const { answer } = await call((await connect({ executeToolFn })).client, home.tools[0].name);
+      expect(answer.error).toBe('Headers.append: [hidden header] is an invalid header value.');
+    });
+
+    const LONG = `FAKE${'aB3x'.repeat(50)}`;
+    const ENCODED = 'FAKE%2Babc%2F12345%3D%3D';
+    const credentials: [string, Record<string, string>, unknown, string][] = [
+      ['a cookie without its name', { Cookie: 'sid=FAKE-1111; csrf=FAKE-2222' }, 'token FAKE-2222', 'FAKE-2222'],
+      ['a cookie in a link', { Cookie: 'csrf=FAKE-2222' }, '/cat/a?t=FAKE-2222&page=2', 'FAKE-2222'],
+      ['a letters-only token', { Authorization: 'Bearer FAKEtokenLetters' }, 'bad FAKEtokenLetters', 'FAKEtokenLetters'],
+      ['a basic login', { Authorization: 'Basic dXNlcjpwYXNz' }, 'bad dXNlcjpwYXNz', 'dXNlcjpwYXNz'],
+      ['a token with a slash', { Authorization: 'Bearer FAKEabc/Def.x-9' }, 'bad FAKEabc/Def.x-9', 'FAKEabc'],
+      ['a shortened token', { 'X-Api-Key': LONG }, `/a?t=${LONG.slice(0, 112)}...`, 'FAKE'],
+      ['a percent-encoded key', { 'X-Api-Key': 'FAKE+abc/12345==' }, `/login?k=${ENCODED}`, ENCODED],
+      ['a percent-decoded cookie', { Cookie: `csrf=${ENCODED}` }, 'token FAKE+abc/12345==', 'FAKE'],
+      ['an object key', { 'X-Api-Key': 'FAKE-KEY-1' }, { 'FAKE-KEY-1': { quota: 1 } }, 'FAKE-KEY-1'],
+      ['a number', { 'X-Api-Key': '918273645546' }, { key: 918273645546 }, '918273645546'],
+      ['quotes in JSON text', { Cookie: 'p={"u":"FAKE-12"}; q=1' }, JSON.stringify({ c: '{"u":"FAKE-12"}' }), 'FAKE-12'],
+      ['a collapsed line break', { Cookie: 'sid=FAKE-1\nFAKE-2' }, 'sid=FAKE-1 FAKE-2', 'FAKE'],
+    ];
+
+    it.each(credentials)('mask %s', async (_form, saved, note, secret) => {
+      const text = typeof note === 'string' ? note : JSON.stringify(note);
+      await edit(({ tools: [first, ...rest] }) => ({
+        headers: saved,
+        lastError: text,
+        tools: [
+          {
+            ...first,
+            fields: first.fields.map((field) => ({
+              ...field,
+              fingerprint: { ...field.fingerprint, sampleValues: [text] },
+            })),
+          },
+          ...rest,
+        ],
+      }));
+      const executeToolFn = async () => ({ ok: true, data: [{ title: 'Plain', note }] }) as unknown as ExecutionResult;
+      const { client } = await connect({ executeToolFn });
+      const { client: codeClient } = await connect({ executeToolFn, codeMode: true });
+      const [{ name }] = home.tools;
+      const answers = [
+        (await call(client, name)).text,
+        (await runCode(codeClient, `return (await site.${name}({})).data`)).text,
+        JSON.stringify(await readJson(client, 'spec')),
+        JSON.stringify(await readJson(client, 'health')),
+      ];
+      for (const answer of answers) {
+        expect(answer).not.toContain(secret);
+        expect(answer).toContain('[hidden header]');
+      }
+    });
+
+    it('leave website data alone unless they are credentials, but not error text', async () => {
+      const data = [
+        {
+          from: 'Ships from the United Kingdom',
+          published: '2022-11-28',
+          error: 'Not sold in the United Kingdom',
+          url: 'https://s.test/home-garden/item/1?currency=EUR&since=2026-01-02&shop=garden_tools',
+        },
+      ];
+      await edit(() => ({
+        headers: {
+          'X-Country': 'United Kingdom',
+          'X-Api-Version': '2022-11-28',
+          'X-Store': 'home-garden',
+          Cookie: 'currency=EUR; since=2026-01-02; shop=garden_tools; from=https%3A%2F%2Fs.test%2Fhome-garden',
+        },
+        description: 'Ships from the United Kingdom',
+      }));
+      const error = 'Refused "United Kingdom" since 2022-11-28';
+      const { client } = await connect({
+        executeToolFn: async () => ({ ok: false, data, error }) as unknown as ExecutionResult,
+      });
+      const { answer } = await call(client, home.tools[0].name);
+      expect(answer.data).toEqual(data);
+      expect(answer.error).toBe('Refused "[hidden header]" since [hidden header]');
+      expect((await readJson(client, 'spec')).description).toBe('Ships from the United Kingdom');
+    });
+
+    it('that are short credentials are hidden in error text only', async () => {
+      await edit(() => ({ headers: { Authorization: 'Bearer FAKE-12', Cookie: 'pin=90210' } }));
+      const note = 'Rejected FAKE-12 and 90210';
+      const { client } = await connect({
+        executeToolFn: async () => ({ ok: false, data: [{ note }], error: note }) as unknown as ExecutionResult,
+      });
+      const { answer } = await call(client, home.tools[0].name);
+      expect(answer).toMatchObject({ data: [{ note }], error: 'Rejected [hidden header] and [hidden header]' });
+    });
+
+    it('never rename tools, params, fields or branches', async () => {
+      const [{ name }] = home.tools;
+      const params = [{ name: 'search_term', type: 'string' as const, description: 'Words', required: false }];
+      await edit(({ tools: [first, ...rest], tree }) => {
+        const fields = first.fields.map((field, index) => (index ? field : { ...field, name: 'item_title' }));
+        const proposedTools = [{ ...first, name: 'list_proposed' }];
+        return {
+          tools: [{ ...first, params, fields }, ...rest],
+          tree: tree!.map((branch) =>
+            branch.pattern === '/item/{slug}' ? { ...branch, state: 'pending' as const, proposedTools } : branch,
+          ),
+        };
+      });
+      const { client } = await connect();
+      const read = async (reader: Client) => [
+        await reader.listTools(),
+        (await explore(reader)).answer,
+        (await readJson(reader, 'spec')).tools,
+      ];
+      const before = await read(client);
+      await edit(() => ({
+        headers: {
+          'X-Section': name,
+          'X-Tool-Key': name,
+          'X-Param-Key': 'search_term',
+          'X-Field-Key': 'item_title',
+          'X-Proposed-Key': 'list_proposed',
+          'X-Branch-Key': '/cat/{slug}',
+          Cookie: `last=${name}`,
+        },
+      }));
+      expect(await read((await connect()).client)).toEqual(before);
+    });
+
     it('that are short or common leave ordinary text alone', async () => {
       const { client } = await connect({
         executeToolFn: async (site) =>
           ({
             ok: false,
             data: [{ title: 'electronics', url: `${web.baseUrl}/item/1` }],
-            error: `Got 1 of 10 items in "en" as application/json from ${site.slug} at ${site.url}`,
+            error: `Got 1 of 10 items in "en" from ${site.slug} at ${site.url}`,
           }) as unknown as ExecutionResult,
       });
       const read = async () => [
@@ -546,7 +675,6 @@ describe('Agent growth over MCP', () => {
           'X-Token': 'en',
           'X-Section': 'electronics',
           'X-Site-Key': SLUG,
-          Accept: 'application/json',
           Referer: `${web.baseUrl}/`,
         },
       }));
