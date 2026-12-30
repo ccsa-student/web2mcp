@@ -1,4 +1,5 @@
 import vm from 'node:vm';
+import { liveTools } from '../../shared/siteTree.js';
 import type {
   CodeModeExecuteResult,
   CodeModeToolCallSummary,
@@ -109,7 +110,7 @@ export function generateCodeModeSdkTypes(blueprint: SiteBlueprint): string {
     'declare const site: {',
   ];
 
-  for (const tool of blueprint.tools) {
+  for (const tool of liveTools(blueprint)) {
     const key = formatPropertyKey(tool.name);
     const paramsSig = buildParamsType(tool.params);
     const dataType = buildToolDataType(tool);
@@ -454,7 +455,8 @@ export async function executeCodeModeScript(
   let aborted = false;
 
   const toolMap = new Map<string, ToolSpec>();
-  for (const tool of options.blueprint.tools) {
+  const tools = liveTools(options.blueprint);
+  for (const tool of tools) {
     toolMap.set(tool.name, tool);
   }
 
@@ -481,8 +483,8 @@ export async function executeCodeModeScript(
   };
 
   const bridge: SandboxBridge & { toolNamesJson: string } = {
-    toolNames: options.blueprint.tools.map((t) => t.name),
-    toolNamesJson: JSON.stringify(options.blueprint.tools.map((t) => t.name)),
+    toolNames: tools.map((t) => t.name),
+    toolNamesJson: JSON.stringify(tools.map((t) => t.name)),
     log(level: string, message: string): void {
       pushLog(level, message);
     },

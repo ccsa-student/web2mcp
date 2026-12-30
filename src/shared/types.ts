@@ -2,6 +2,8 @@ export type SiteStatus = 'healthy' | 'healed' | 'degraded' | 'broken' | 'discove
 
 export type HealPolicy = 'auto' | 'propose' | 'off';
 
+export type AgentGrowthPolicy = 'off' | 'propose' | 'auto';
+
 export type ValueType =
   | 'text'
   | 'price'
@@ -117,6 +119,35 @@ export interface ToolSpec {
   cacheTtlSeconds?: number;
   baselineSampleCount?: number;
   lastVerifiedAt?: string;
+  branchId?: string;
+}
+
+export type BranchState =
+  | 'unexplored'
+  | 'pending'
+  | 'live'
+  | 'duplicate'
+  | 'empty'
+  | 'failed'
+  | 'skipped'
+  | 'split';
+
+export interface SiteBranch {
+  id: string;
+  parentId?: string;
+  pattern: string;
+  depth: number;
+  samples: string[];
+  linkCount: number;
+  state: BranchState;
+  enabled: boolean;
+  duplicateOf?: string;
+  contentKeys?: string[];
+  proposedTools?: ToolSpec[];
+  sampleItems?: Record<string, unknown>[];
+  grownBy?: 'user' | 'agent';
+  exploredAt?: string;
+  error?: string;
 }
 
 export interface StructuredFeedLink {
@@ -182,6 +213,8 @@ export interface SiteBlueprint {
   capturedApis?: CapturedApiEndpoint[];
   headers?: Record<string, string>;
   tools: ToolSpec[];
+  tree?: SiteBranch[];
+  agentGrowth?: AgentGrowthPolicy;
   structuredData?: StructuredDataSummary;
   createdAt: string;
   updatedAt: string;
@@ -196,7 +229,8 @@ export type RevisionSource =
   | 'heal_tier2'
   | 'heal_tier3'
   | 'manual'
-  | 'rollback';
+  | 'rollback'
+  | 'growth';
 
 export interface BlueprintRevision {
   id: string;
@@ -467,7 +501,8 @@ export type StudioEventType =
   | 'pending_heal'
   | 'watchdog_result'
   | 'auth_expired'
-  | 'content_changed';
+  | 'content_changed'
+  | 'pending_growth';
 
 export interface StudioEvent {
   id: string;

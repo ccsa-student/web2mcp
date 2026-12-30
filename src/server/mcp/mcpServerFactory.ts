@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z, type ZodTypeAny } from 'zod';
+import { liveTools } from '../../shared/siteTree.js';
 import type {
   ExecutionResult,
   SiteBlueprint,
@@ -375,7 +376,7 @@ function registerCodeModeTools(
           version: latest.version,
           status: latest.status,
         },
-        tools: latest.tools.map((t) => ({
+        tools: liveTools(latest).map((t) => ({
           name: t.name,
           description: t.description,
           kind: t.kind,
@@ -491,7 +492,7 @@ export function createSiteMcpServer(
   if (effectiveCodeMode) {
     registerCodeModeTools(server, blueprint, options);
   } else {
-    for (const tool of blueprint.tools) {
+    for (const tool of liveTools(blueprint)) {
       registerBlueprintTool(server, blueprint.slug, tool, options);
     }
   }

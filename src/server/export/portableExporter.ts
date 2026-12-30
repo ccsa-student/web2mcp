@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { liveTools } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
   ExportedFile,
@@ -1927,7 +1928,11 @@ export function buildPortableExportBundle(
   options: PortableExportOptions = {},
 ): PortableExportBundle {
   const includeDocker = options.includeDocker !== false;
-  const { sanitizedBlueprint, redactedHeaders, envVars } = sanitizeBlueprintForExport(blueprint);
+  const { sanitizedBlueprint, redactedHeaders, envVars } = sanitizeBlueprintForExport({
+    ...blueprint,
+    tools: liveTools(blueprint),
+    tree: undefined,
+  });
   const exportedAt = new Date().toISOString();
 
   const files: ExportedFile[] = [

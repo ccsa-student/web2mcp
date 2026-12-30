@@ -156,6 +156,7 @@ const SOURCE_LABELS: Record<BlueprintRevision['source'], string> = {
   heal_tier3: 'Tier 3 Heal',
   manual: 'Manual Edit',
   rollback: 'Rollback',
+  growth: 'Growth',
 };
 
 export const HealTimeline: React.FC<HealTimelineProps> = ({

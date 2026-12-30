@@ -10,6 +10,8 @@ export const siteStatusSchema = z.enum([
 
 export const healPolicySchema = z.enum(['auto', 'propose', 'off']);
 
+export const agentGrowthPolicySchema = z.enum(['off', 'propose', 'auto']);
+
 export const valueTypeSchema = z.enum([
   'text',
   'price',
@@ -132,6 +134,36 @@ export const toolSpecSchema = z.object({
   cacheTtlSeconds: z.number().int().min(0).max(3600).optional(),
   baselineSampleCount: z.number().int().nonnegative().optional(),
   lastVerifiedAt: z.string().optional(),
+  branchId: z.string().optional(),
+});
+
+export const branchStateSchema = z.enum([
+  'unexplored',
+  'pending',
+  'live',
+  'duplicate',
+  'empty',
+  'failed',
+  'skipped',
+  'split',
+]);
+
+export const siteBranchSchema = z.object({
+  id: z.string().min(1),
+  parentId: z.string().optional(),
+  pattern: z.string().min(1),
+  depth: z.number().int().nonnegative(),
+  samples: z.array(z.string()),
+  linkCount: z.number().int().nonnegative(),
+  state: branchStateSchema,
+  enabled: z.boolean(),
+  duplicateOf: z.string().optional(),
+  contentKeys: z.array(z.string()).optional(),
+  proposedTools: z.array(toolSpecSchema).optional(),
+  sampleItems: z.array(z.record(z.string(), z.unknown())).optional(),
+  grownBy: z.enum(['user', 'agent']).optional(),
+  exploredAt: z.string().optional(),
+  error: z.string().optional(),
 });
 
 export const structuredDataSummarySchema = z.object({
@@ -197,6 +229,8 @@ export const siteBlueprintSchema = z.object({
   capturedApis: z.array(capturedApiEndpointSchema).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   tools: z.array(toolSpecSchema),
+  tree: z.array(siteBranchSchema).optional(),
+  agentGrowth: agentGrowthPolicySchema.optional(),
   structuredData: structuredDataSummarySchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -212,6 +246,7 @@ export const revisionSourceSchema = z.enum([
   'heal_tier3',
   'manual',
   'rollback',
+  'growth',
 ]);
 
 export const blueprintRevisionSchema = z.object({
@@ -483,6 +518,7 @@ export const studioEventTypeSchema = z.enum([
   'pending_heal',
   'watchdog_result',
   'auth_expired',
+  'pending_growth',
 ]);
 
 export const studioEventSchema = z.object({

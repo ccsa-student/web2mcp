@@ -1,3 +1,4 @@
+import { liveTools } from '../../shared/siteTree.js';
 import type { FieldRecipe, SiteBlueprint, ToolParam, ToolSpec, ValueType } from '../../shared/types.js';
 
 export interface OpenApiDocument {
@@ -219,7 +220,7 @@ export function generateOpenApiSpec(
     },
   };
 
-  for (const tool of blueprint.tools) {
+  for (const tool of liveTools(blueprint)) {
     const schemaName = `${sanitizeSchemaName(tool.name)}Item`;
     const isListLike = tool.kind === 'collection' || tool.kind === 'search' || tool.kind === 'action';
     const itemSchema = buildToolItemSchema(tool);

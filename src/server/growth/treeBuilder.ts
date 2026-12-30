@@ -1,0 +1,100 @@
+import { findBranch, TREE_LIMITS } from '../../shared/siteTree.js';
+import type { SiteBlueprint, SiteBranch, ToolSpec } from '../../shared/types.js';
+import {
+  groupLinks,
+  isActionLink,
+  isPagerLink,
+  matchesPattern,
+  patternOf,
+  type PageLink,
+} from './linkPatterns.js';
+
+const SAMPLES = 5;
+const CONTENT_KEYS = 50;
+const SAME_CONTENT = 0.8;
+
+function newBranchId(): string {
+  return `branch_${crypto.randomUUID().slice(0, 8)}`;
+}
+
+export function resolveBranch(tree: SiteBranch[], idPatternOrUrl: string): SiteBranch | undefined {
+  const exact = findBranch(tree, idPatternOrUrl);
+  if (exact || !URL.canParse(idPatternOrUrl)) return exact;
+  const matches = tree.filter((branch) => matchesPattern(branch.pattern, idPatternOrUrl));
+  return matches.find((branch) => !branch.pattern.includes('{slug')) ?? matches[0];
+}
+
+export function addLinks(tree: SiteBranch[], parentId: string, links: PageLink[]): SiteBranch[] {
+  const parent = tree.find((branch) => branch.id === parentId);
+  if (!parent || parent.depth >= TREE_LIMITS.depth) return [...tree];
+  const urls = links
+    .filter((link) => !isPagerLink(link) && !resolveBranch(tree, link.url))
+    .map((link) => link.url);
+  const added = [...groupLinks(urls)]
+    .map(([pattern, grouped]): SiteBranch => {
+      const safe = grouped.filter((url) => !isActionLink(url));
+      const samples = safe.length > 0 ? safe : grouped;
+      return {
+        id: newBranchId(),
+        parentId,
+        pattern,
+        depth: parent.depth + 1,
+        samples: samples.slice(0, SAMPLES),
+        linkCount: samples.length,
+        state: safe.length > 0 ? 'unexplored' : 'skipped',
+        enabled: true,
+      };
+    })
+    .sort((a, b) => Number(a.state === 'skipped') - Number(b.state === 'skipped'));
+  return [...tree, ...added.slice(0, TREE_LIMITS.branches - tree.length)];
+}
+
+export function createTree(homeUrl: string, links: PageLink[]): SiteBranch[] {
+  const root: SiteBranch = {
+    id: newBranchId(),
+    pattern: patternOf(homeUrl),
+    depth: 0,
+    samples: [homeUrl],
+    linkCount: 1,
+    state: 'live',
+    enabled: true,
+  };
+  return addLinks([root], root.id, links);
+}
+
+export function removeBranch(site: SiteBlueprint, branchId: string): SiteBlueprint {
+  const tree = site.tree ?? [];
+  const removed = new Set([branchId]);
+  for (const branch of tree) {
+    if (branch.parentId && removed.has(branch.parentId)) removed.add(branch.id);
+  }
+  return {
+    ...site,
+    tree: tree
+      .filter((branch) => branch.id === branchId || !removed.has(branch.id))
+      .map((branch) => {
+        if (branch.id !== branchId) return branch;
+        const { id, parentId, pattern, depth, samples, linkCount, enabled } = branch;
+        return { id, parentId, pattern, depth, samples, linkCount, enabled, state: 'unexplored' };
+      }),
+    tools: site.tools.filter((tool) => !tool.branchId || !removed.has(tool.branchId)),
+  };
+}
+
+export function contentKeys(tool: ToolSpec, data: unknown): string[] {
+  const field =
+    tool.fields.find((candidate) => candidate.valueType === 'url') ??
+    tool.fields.find((candidate) => candidate.required);
+  if (tool.kind !== 'collection' || !field || !Array.isArray(data)) return [];
+  return (data as Record<string, unknown>[])
+    .map((item) => String(item[field.name] ?? ''))
+    .filter(Boolean)
+    .slice(0, CONTENT_KEYS);
+}
+
+export function isSameContent(a: string[], b: string[]): boolean {
+  const first = new Set(a);
+  const second = new Set(b);
+  const shared = [...first].filter((key) => second.has(key)).length;
+  return shared > 0 && shared >= SAME_CONTENT * Math.max(first.size, second.size);
+}

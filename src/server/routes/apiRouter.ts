@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
+import { liveTools } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
   ExecutionResult,
@@ -216,7 +217,8 @@ async function handleToolInvocation(
     return;
   }
 
-  const tool = site.tools.find((t) => t.name === toolName);
+  const tools = options.fromV1Alias ? liveTools(site) : site.tools;
+  const tool = tools.find((t) => t.name === toolName);
   if (!tool) {
     res.status(404).json({
       ok: false,

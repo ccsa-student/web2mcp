@@ -1,5 +1,11 @@
+import fsp from 'node:fs/promises';
+import type http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import * as cheerio from 'cheerio';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildPatternTemplate,
   canonicalUrl,
@@ -12,7 +18,23 @@ import {
   patternOf,
 } from '../src/server/growth/linkPatterns.js';
 import { buildToolRequestUrl } from '../src/server/healing/toolUrlBuilder.js';
-import type { ToolSpec } from '../src/shared/types.js';
+import { revisionSourceSchema, siteBlueprintSchema, studioEventTypeSchema } from '../src/shared/schemas.js';
+import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
+import type { SiteBlueprint, SiteBranch, ToolSpec } from '../src/shared/types.js';
+import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
+import {
+  addLinks,
+  contentKeys,
+  createTree,
+  isSameContent,
+  removeBranch,
+  resolveBranch,
+} from '../src/server/growth/treeBuilder.js';
+import { executeCodeModeScript, generateCodeModeSdkTypes } from '../src/server/mcp/codeModeSandbox.js';
+import { createSiteMcpServer, type McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
+import { generateOpenApiSpec } from '../src/server/openapi/generator.js';
+import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
 const B = 'https://x.test';
 
@@ -129,5 +151,299 @@ describe('link patterns', () => {
     const links = collectPageLinks($, B);
     expect(links.map((l) => l.text)).toEqual(['ok']);
     expect(paramsForSample('/tag/{slug}', links[0].url)).toEqual({ slug: 'café' });
+  });
+});
+
+const HOME = 'https://shop.test/';
+
+const links = (...paths: string[]) => paths.map((p) => ({ url: new URL(p, HOME).href, text: 'Link' }));
+
+const patterns = (tree: SiteBranch[]) => tree.map((branch) => branch.pattern);
+
+function tool(name: string, extra: Partial<ToolSpec> = {}): ToolSpec {
+  return {
+    id: `tool_${name}`,
+    name,
+    description: name,
+    kind: 'collection',
+    method: 'GET',
+    urlTemplate: HOME,
+    params: [],
+    fields: [],
+    ...extra,
+  };
+}
+
+function site(extra: Partial<SiteBlueprint> = {}): SiteBlueprint {
+  return {
+    id: 'site_tree',
+    slug: 'tree-shop',
+    name: 'Tree Shop',
+    url: HOME,
+    origin: 'https://shop.test',
+    description: 'Shop',
+    status: 'healthy',
+    version: 1,
+    tools: [],
+    createdAt: '2026-12-30T00:00:00.000Z',
+    updatedAt: '2026-12-30T00:00:00.000Z',
+    ...extra,
+  };
+}
+
+function switchedOffSite(): SiteBlueprint {
+  const tree = createTree(HOME, links('/about', '/help'));
+  const about = findBranch(tree, '/about')!;
+  return site({
+    tree: tree.map((branch) => (branch === about ? { ...branch, enabled: false } : branch)),
+    tools: [
+      tool('list_home'),
+      tool('list_about', { branchId: about.id }),
+      tool('list_orphan', { branchId: 'branch_gone' }),
+    ],
+  });
+}
+
+const names = (tools: ToolSpec[]) => tools.map((t) => t.name);
+
+describe('site tree', () => {
+  it('starts with a live root holding the home page links', () => {
+    const [root, about] = createTree(HOME, links('/about'));
+    expect(root).toMatchObject({ pattern: '/', depth: 0, state: 'live', enabled: true });
+    expect(about).toMatchObject({
+      pattern: '/about',
+      parentId: root.id,
+      depth: 1,
+      state: 'unexplored',
+      enabled: true,
+      linkCount: 1,
+      samples: ['https://shop.test/about'],
+    });
+    expect(about.id).toMatch(/^branch_[\da-f]{8}$/);
+  });
+
+  it('never re-adds a parent, sibling or itself', () => {
+    const tree = createTree(HOME, links('/cat/a', '/cat/b', '/cat/c', '/cat/d', '/cat/e'));
+    const branch = findBranch(tree, '/cat/{slug}')!;
+    const before = structuredClone(tree);
+    const grown = addLinks(tree, branch.id, links('/', '/index.html', '/cat/a', '/cat/z', '/about'));
+    expect(patterns(grown)).toEqual(['/', '/cat/{slug}', '/about']);
+    expect(grown[2]).toMatchObject({ parentId: branch.id, depth: 2 });
+    expect(tree).toEqual(before);
+    expect(grown).not.toBe(tree);
+  });
+
+  it('adds a placeholder group only once', () => {
+    const tree = createTree(HOME, links('/item/1'));
+    const grown = addLinks(tree, tree[0].id, links('/item/2', '/item/3/page/2'));
+    expect(patterns(grown)).toEqual(['/', '/item/{slug}']);
+  });
+
+  it('resolves literal patterns before placeholders and ignores pagination', () => {
+    const tree = createTree(HOME, links('/tag/1'));
+    const grown = [...tree, createTree(HOME, links('/tag/x'))[1]];
+    expect(resolveBranch(grown, 'https://shop.test/tag/x/page/2')?.pattern).toBe('/tag/x');
+    expect(resolveBranch(grown, 'https://shop.test/tag/y')?.pattern).toBe('/tag/{slug}');
+    expect(resolveBranch(grown, '/tag/{slug}')).toBe(grown[1]);
+    expect(resolveBranch(grown, grown[2].id)).toBe(grown[2]);
+    expect(resolveBranch(grown, 'https://shop.test/nope')).toBeUndefined();
+    expect(resolveBranch(grown, 'nope')).toBeUndefined();
+  });
+
+  it('stops at the depth and branch limits', () => {
+    let tree = createTree(HOME, links('/a'));
+    tree = addLinks(tree, findBranch(tree, '/a')!.id, links('/b'));
+    tree = addLinks(tree, findBranch(tree, '/b')!.id, links('/c'));
+    const deepest = findBranch(tree, '/c')!;
+    expect(deepest.depth).toBe(TREE_LIMITS.depth);
+    expect(addLinks(tree, deepest.id, links('/d'))).toEqual(tree);
+
+    const many = links(...Array.from({ length: 100 }, (_, index) => `/topic-${'x'.repeat(index + 1)}`));
+    expect(createTree(HOME, many)).toHaveLength(60);
+    const withLogin = createTree(HOME, [...links('/login'), ...many]);
+    expect(withLogin.some((branch) => branch.state === 'skipped')).toBe(false);
+  });
+
+  it('lists action links as skipped', () => {
+    const tree = createTree(HOME, [
+      ...links('/login'),
+      { url: 'https://shop.test/browse', text: 'Next' },
+    ]);
+    expect(patterns(tree)).toEqual(['/', '/login']);
+    expect(tree[1].state).toBe('skipped');
+  });
+
+  it('keeps action links out of the samples of an explorable branch', () => {
+    const tree = createTree(HOME, links('/item?id=1&do=delete', '/item?id=2&do=view'));
+    expect(tree[1]).toMatchObject({ state: 'unexplored', samples: ['https://shop.test/item?id=2&do=view'] });
+  });
+
+  it('keeps at most five samples', () => {
+    const tree = createTree(HOME, links(...[1, 2, 3, 4, 5, 6, 7].map((n) => `/item/${n}`)));
+    expect(tree[1].samples).toHaveLength(5);
+    expect(tree[1].linkCount).toBe(7);
+  });
+
+  it('compares lists by items', () => {
+    const fields = [
+      { name: 'title', valueType: 'text', required: true },
+      { name: 'link', valueType: 'url', required: false },
+    ] as ToolSpec['fields'];
+    const data = [{ title: 'A', link: '/a' }, { title: 'B', link: '/b' }, { title: 'C' }];
+    expect(contentKeys(tool('list', { fields }), data)).toEqual(['/a', '/b']);
+    expect(contentKeys(tool('list', { fields: [fields[0]] }), data)).toEqual(['A', 'B', 'C']);
+    expect(contentKeys(tool('list', { fields }), Array.from({ length: 70 }, (_, i) => ({ link: `/${i}` })))).toHaveLength(50);
+    expect(contentKeys(tool('get', { kind: 'detail', fields }), data[0])).toEqual([]);
+    expect(contentKeys(tool('find', { kind: 'search', fields }), data)).toEqual([]);
+
+    const keys = Array.from({ length: 20 }, (_, i) => `k${i}`);
+    const overlap = (shared: number) => keys.map((key, i) => (i < shared ? key : `other-${i}`));
+    expect(isSameContent(keys, [...keys])).toBe(true);
+    expect(isSameContent(keys, overlap(16))).toBe(true);
+    expect(isSameContent(keys, overlap(11))).toBe(false);
+    expect(isSameContent(keys, keys.slice(0, 11))).toBe(false);
+    expect(isSameContent([], [])).toBe(false);
+  });
+
+  it('removing a branch removes its descendants and their tools', () => {
+    let tree = createTree(HOME, links('/a', '/z'));
+    const a = findBranch(tree, '/a')!.id;
+    tree = addLinks(tree, a, links('/b'));
+    const b = findBranch(tree, '/b')!.id;
+    tree = addLinks(tree, b, links('/c'));
+    const explored = tree.map((branch) =>
+      branch.id === a
+        ? { ...branch, state: 'live' as const, contentKeys: ['k'], grownBy: 'user' as const, exploredAt: 'now' }
+        : branch,
+    );
+    const removed = removeBranch(
+      site({
+        tree: explored,
+        tools: [tool('root'), tool('on_a', { branchId: a }), tool('on_b', { branchId: b })],
+      }),
+      a,
+    );
+    expect(patterns(removed.tree!)).toEqual(['/', '/a', '/z']);
+    expect(removed.tree![1]).toStrictEqual(tree.find((branch) => branch.id === a));
+    expect(names(removed.tools)).toEqual(['root']);
+  });
+
+  it('hides switched-off branches', () => {
+    const shop = switchedOffSite();
+    expect(names(liveTools(shop))).toEqual(['list_home', 'list_orphan']);
+    expect(Object.keys(generateOpenApiSpec(shop).paths)).toEqual([
+      '/api/v1/tree-shop/list_home',
+      '/api/v1/tree-shop/list_orphan',
+    ]);
+    const bundle = buildPortableExportBundle(shop);
+    const file = (name: string) => bundle.files.find((f) => f.path === name)!.content;
+    const exported = JSON.parse(file('blueprint.json')) as SiteBlueprint;
+    expect(names(exported.tools)).toEqual(['list_home', 'list_orphan']);
+    expect(exported.tree).toBeUndefined();
+    expect(file('README.md')).not.toContain('list_about');
+  });
+
+  it('keeps switched-off tools out of MCP and Code Mode', async () => {
+    const shop = switchedOffSite();
+    const store = createBlueprintStore(await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-tree-mcp-')));
+    await store.saveSite(shop);
+    const executeToolFn: McpToolExecutor = async () => {
+      throw new Error('unused');
+    };
+
+    const listed = async (codeMode: boolean) => {
+      const server = createSiteMcpServer(shop, { store, executeToolFn, codeMode });
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverSide);
+      await client.connect(clientSide);
+      const result = codeMode
+        ? JSON.stringify(await client.callTool({ name: 'describe_tools', arguments: {} }))
+        : (await client.listTools()).tools.map((t) => t.name).join();
+      await client.close();
+      return result;
+    };
+
+    expect(await listed(false)).toBe('list_home,list_orphan');
+    expect(await listed(true)).not.toContain('list_about');
+    expect(generateCodeModeSdkTypes(shop)).not.toContain('list_about');
+    const run = await executeCodeModeScript({
+      blueprint: shop,
+      code: 'return Object.keys(site);',
+      executeToolFn,
+    });
+    expect(run.result).toEqual(['list_home', 'list_orphan']);
+  });
+
+  it('serves sites saved without a tree', () => {
+    const shop = site({ tools: [tool('a'), tool('b', { branchId: 'branch_gone' })] });
+    expect(liveTools(shop)).toEqual(shop.tools);
+  });
+
+  it('keeps tree fields through the schema', () => {
+    const branch: SiteBranch = {
+      id: 'branch_1',
+      parentId: 'branch_0',
+      pattern: '/a',
+      depth: 1,
+      samples: ['https://shop.test/a'],
+      linkCount: 1,
+      state: 'duplicate',
+      enabled: true,
+      duplicateOf: 'branch_0',
+      contentKeys: ['k'],
+      proposedTools: [tool('p', { branchId: 'branch_1' })],
+      sampleItems: [{ title: 'A' }],
+      grownBy: 'agent',
+      exploredAt: '2026-12-30T00:00:00.000Z',
+      error: 'x',
+    };
+    const shop = site({ tree: [branch], agentGrowth: 'auto', tools: [tool('a', { branchId: 'branch_1' })] });
+    expect(siteBlueprintSchema.parse(shop)).toEqual(shop);
+    expect(revisionSourceSchema.parse('growth')).toBe('growth');
+    expect(studioEventTypeSchema.parse('pending_growth')).toBe('pending_growth');
+  });
+});
+
+describe('switched-off tools over HTTP', () => {
+  let tmpDir: string;
+  let webApp: Web2McpApp;
+  let server: http.Server;
+  let baseUrl = '';
+
+  beforeAll(async () => {
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-tree-api-'));
+    const store = createBlueprintStore(tmpDir);
+    await store.saveSite(switchedOffSite());
+    webApp = createApp({
+      store,
+      startWatchdog: false,
+      executeToolFn: async (_site, toolName) =>
+        ({ ok: true, toolName, data: [], healed: false }) as never,
+    });
+    server = webApp.app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(async () => {
+    await webApp.close();
+    await new Promise((resolve) => server.close(resolve));
+    await fsp.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const post = async (route: string) =>
+    (
+      await fetch(`${baseUrl}${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+    ).status;
+
+  it('returns 404 from v1 and still invokes from Studio', async () => {
+    expect(await post('/api/v1/tree-shop/list_about')).toBe(404);
+    expect(await post('/api/v1/tree-shop/list_home')).toBe(200);
+    expect(await post('/api/sites/tree-shop/tools/list_about/invoke')).toBe(200);
   });
 });
