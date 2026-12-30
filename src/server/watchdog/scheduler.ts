@@ -22,15 +22,17 @@ export interface CheckOptions {
 
 interface LastCheck {
   toolName: string;
+  branchId?: string;
   failure?: 'transient' | 'auth_expired' | 'other';
   error?: string;
-  cutShort?: boolean;
+  outages?: number;
+  resumeAt?: number;
   verifiedAt?: string;
 }
 
 interface ExampleSearch {
   tries: number;
-  cutShort?: boolean;
+  resumeAt?: number;
   result?: ExecutionResult;
 }
 
@@ -51,6 +53,7 @@ export interface WatchdogSchedulerOptions {
   eventBus?: StudioEventBus;
   webhookAllowLocalhost?: boolean;
   webhookFetchImpl?: typeof fetch;
+  pauseMs?: number;
   onCheckComplete?: (results: HealthCheckResult[]) => void;
 }
 
@@ -142,6 +145,7 @@ function otherExamples(site: SiteBlueprint, tool: ToolSpec): Record<string, stri
 }
 
 export function createWatchdogScheduler(options: WatchdogSchedulerOptions): WatchdogScheduler {
+  const { pauseMs = 500 } = options;
   let timer: NodeJS.Timeout | undefined;
   let running = false;
   let enabled = false;
@@ -150,9 +154,11 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
   let nextRunAt: string | undefined;
   let lastResults: HealthCheckResult[] = [];
   let stopped = true;
-  const transientFailureCounts = new Map<string, number>();
+  const homeOutageCounts = new Map<string, number>();
   const lastContentHashByTool = new Map<string, string>();
   const lastChecksBySite = new Map<string, Map<string, LastCheck>>();
+
+  const pause = () => new Promise((resolve) => setTimeout(resolve, pauseMs));
 
   function clearTimer(): void {
     if (timer) {
@@ -214,12 +220,14 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
   async function findWorkingExample(
     site: SiteBlueprint,
     tool: ToolSpec,
+    startAt: number,
     maxTries: number,
   ): Promise<ExampleSearch> {
     let tries = 0;
-    for (const example of otherExamples(site, tool)) {
-      if (tries >= maxTries) return { tries, cutShort: true };
+    for (const example of otherExamples(site, tool).slice(startAt)) {
+      if (tries >= maxTries) return { tries, resumeAt: startAt + tries };
       tries += 1;
+      await pause();
       const params = { ...defaultParamsOf(tool), ...example };
       const result = await options.executeToolFn(site, tool.name, params, {
         autoHeal: false,
@@ -252,7 +260,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     lastChecksBySite.set(site.id, lastChecks);
     const checkedOrder = [...lastChecks.keys()];
     const turnOf = (tool: ToolSpec) =>
-      lastChecks.get(keyOf(tool))?.cutShort ? -1 : checkedOrder.indexOf(keyOf(tool));
+      lastChecks.get(keyOf(tool))?.resumeAt === undefined ? checkedOrder.indexOf(keyOf(tool)) : -1;
     const tools = checkableTools(site);
     const queue = [
       ...tools.filter((tool) => !tool.branchId),
@@ -260,13 +268,15 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         .filter((tool) => tool.branchId)
         .sort((a, b) => turnOf(a) - turnOf(b)),
     ];
+    const resumed = new Map<string, LastCheck>();
     let grownChecksLeft = full ? Infinity : GROWN_CHECKS_PER_ROUND;
 
     for (const queued of queue) {
       const tool = checkableTools(currentSite).find((other) => keyOf(other) === keyOf(queued));
       if (!tool) continue;
       if (tool.branchId && grownChecksLeft-- <= 0) break;
-      const check: LastCheck = { toolName: tool.name };
+      const lastCheck = lastChecks.get(keyOf(tool));
+      const check: LastCheck = { toolName: tool.name, branchId: tool.branchId };
 
       try {
         let result = await options.executeToolFn(currentSite, tool.name, defaultParamsOf(tool)!, {
@@ -276,9 +286,14 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         });
         const toolKey = `${currentSite.id}::${tool.name}`;
         if (!result.ok && (result.statusCode === 404 || result.statusCode === 410)) {
-          const search = await findWorkingExample(currentSite, tool, grownChecksLeft);
+          const search = await findWorkingExample(
+            currentSite,
+            tool,
+            lastCheck?.resumeAt ?? 0,
+            grownChecksLeft,
+          );
           grownChecksLeft -= search.tries;
-          check.cutShort = search.cutShort;
+          check.resumeAt = search.resumeAt;
           if (search.result) {
             result = search.result;
             movedAny = true;
@@ -383,12 +398,18 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           error: message,
         });
       }
+      if (check.failure === 'transient') check.outages = (lastCheck?.outages ?? 0) + 1;
       lastChecks.delete(keyOf(tool));
       lastChecks.set(keyOf(tool), check);
+      if (lastCheck?.resumeAt !== undefined) resumed.set(keyOf(tool), check);
       currentSite = (await options.store.getSite(currentSite.id)) ?? currentSite;
       check.verifiedAt = currentSite.tools.find((other) => keyOf(other) === keyOf(tool))?.lastVerifiedAt;
     }
 
+    for (const [key, check] of resumed) {
+      lastChecks.delete(key);
+      lastChecks.set(key, check);
+    }
     const current = new Map(checkableTools(currentSite).map((tool) => [keyOf(tool), tool]));
     for (const [key, check] of lastChecks) {
       const tool = current.get(key);
@@ -398,20 +419,23 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const anyAuthExpired = failures.some((check) => check.failure === 'auth_expired');
     const total = lastChecks.size;
     const passed = total - failures.length;
+    const homeFailures = failures.filter((check) => !check.branchId);
+    const homeOutages =
+      homeFailures.length > 0 && homeFailures.every((check) => check.failure === 'transient')
+        ? (homeOutageCounts.get(site.id) ?? 0) + 1
+        : 0;
+    homeOutageCounts.set(site.id, homeOutages);
     let status: SiteStatus;
     if (total === 0) {
       status = previousStatus;
-    } else if (passed === total) {
-      transientFailureCounts.set(site.id, 0);
-      status = healedAny ? 'healed' : 'healthy';
-    } else if (failures.every((check) => check.failure === 'transient')) {
-      const failedNow = toolResults.some((t) => !t.ok);
-      const nextCount = (transientFailureCounts.get(site.id) ?? 0) + (failedNow ? 1 : 0);
-      transientFailureCounts.set(site.id, nextCount);
-      status = nextCount >= 2 ? 'degraded' : previousStatus;
-    } else {
-      transientFailureCounts.set(site.id, 0);
+    } else if (failures.some((check) => check.failure !== 'transient')) {
       status = passed > 0 ? 'degraded' : 'broken';
+    } else if (homeOutages >= 2 || failures.some((check) => check.branchId && check.outages! >= 2)) {
+      status = 'degraded';
+    } else if (failures.length > 0 && toolResults.some((t) => !t.ok)) {
+      status = previousStatus;
+    } else {
+      status = healedAny ? 'healed' : 'healthy';
     }
 
     const firstError = failures.find((check) => check.error)?.error;

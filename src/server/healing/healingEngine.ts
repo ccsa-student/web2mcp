@@ -31,7 +31,7 @@ import {
   resolveSessionContext,
 } from './authGuard.js';
 import { extractToolData, validateExtraction } from './contractValidator.js';
-import { describeProposal, healToolOnHtml, healToolOnJson } from './healOrchestrator.js';
+import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './healOrchestrator.js';
 import { executeJsonApiTool } from './jsonApiExecutor.js';
 import {
   mergeCapturedApis,
@@ -110,6 +110,7 @@ async function tryDomFallback(
     (t) => t.name === tool.fallbackToolName && t.name !== tool.name,
   );
   if (!fallbackTool) return undefined;
+  if (persistStore && !(await toolExists(persistStore, options.blueprint.id, tool))) return undefined;
 
   const isCustomUrl = hasCustomUrlOverride(tool, options.params ?? {});
   const fallbackResult = await executeToolInternal(

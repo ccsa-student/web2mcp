@@ -429,7 +429,13 @@ export async function executeActionTool(
   });
 
   if (validation.valid) {
-    if (persistStore && !healed && activeBlueprint.status !== 'healthy' && activeBlueprint.status !== 'healed') {
+    if (
+      persistStore &&
+      !healed &&
+      activeBlueprint.status !== 'healthy' &&
+      activeBlueprint.status !== 'healed' &&
+      (await toolExists(persistStore, blueprint.id, tool))
+    ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
         lastCheckedAt: now,

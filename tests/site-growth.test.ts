@@ -1051,6 +1051,21 @@ describe('site growth', () => {
       }
     });
 
+    it('leaves the status alone after a discarded repair', async () => {
+      await addApiTool({}, { fallbackToolName: 'list_news' });
+      const site = (await edit(({ tools }) => ({
+        status: 'degraded',
+        lastError: 'boom',
+        tools: [...tools, { ...home.tools[0], id: 'page_tool', name: 'list_news', branchId: 'api' }],
+      })))!;
+      const after = await createGrower().remove(SLUG, 'api');
+      for (const reply of [undefined, { type: 'application/json', html: JSON.stringify({ gone: true }) }]) {
+        if (reply) web.overrides.set('/api/news', reply);
+        expect(await run({}, site)).toMatchObject({ ok: false, healed: false });
+        expect(await load()).toEqual(after);
+      }
+    });
+
     it('says a proposal is queued only when it is', async () => {
       await edit(() => ({ healPolicy: 'propose' }));
       await addApiTool({});
@@ -1098,8 +1113,8 @@ describe('site growth', () => {
         ...outcomes.get(toolName),
       } as never;
     };
-    const createWatchdog = (executeToolFn: McpToolExecutor = execute) =>
-      createWatchdogScheduler({ store, allowLocalhost: true, executeToolFn });
+    const createWatchdog = (executeToolFn: McpToolExecutor = execute, pauseMs: number | undefined = 0) =>
+      createWatchdogScheduler({ store, allowLocalhost: true, executeToolFn, pauseMs });
     const round = async (watchdog: ReturnType<typeof createWatchdog>, options?: { full?: boolean }) => {
       calls.length = 0;
       const result = await watchdog.checkSite(await load(), options);
@@ -1202,6 +1217,30 @@ describe('site growth', () => {
       const skipped = await round(watchdog);
       expect(skipped.calls).not.toContain('grown_9');
       expect(skipped.status).toBe('degraded');
+    });
+
+    it('does not add an old outage of a grown tool to a new one of a home tool', async () => {
+      await useGrownTools(30);
+      const watchdog = createWatchdog();
+      const statuses: string[] = [];
+      for (const failing of ['grown_9', undefined, 'home', undefined, 'home', 'home', undefined]) {
+        outcomes.clear();
+        if (failing) outcomes.set(failing, outage);
+        statuses.push((await round(watchdog)).status);
+      }
+      expect(statuses).toEqual(['healthy', 'healthy', 'healthy', 'healthy', 'healthy', 'degraded', 'healthy']);
+      expect((await load()).lastError).toBeUndefined();
+    });
+
+    it('does not let one old outage of a grown tool hold back a recovery', async () => {
+      await useGrownTools(20);
+      const watchdog = createWatchdog();
+      outcomes.set('grown_9', outage).set('home', drift);
+      expect((await round(watchdog)).status).toBe('degraded');
+      outcomes.clear();
+      const skipped = await round(watchdog);
+      expect(skipped.calls).not.toContain('grown_9');
+      expect(skipped.status).toBe('healthy');
     });
 
     it('treats tools as unknown after a restart', async () => {
@@ -1327,14 +1366,17 @@ describe('site growth', () => {
             ),
           })),
         );
-      const failing = (works: (params: Record<string, unknown>, toolName: string) => boolean) => {
+      const failing = (
+        works: (params: Record<string, unknown>, toolName: string) => boolean,
+        pauseMs?: number,
+      ) => {
         attempts.length = 0;
         return createWatchdog(async (site, toolName, params, options) => {
           const result = await execute(site, toolName, params, options);
           if (toolName === 'home') return result;
-          attempts.push({ toolName, ...params });
+          attempts.push({ toolName, at: performance.now(), ...params });
           return works(params, toolName) ? result : { ...result, ...outage, ok: false, statusCode: 404 } as never;
-        });
+        }, pauseMs);
       };
 
       it('changes several values together', async () => {
@@ -1343,6 +1385,52 @@ describe('site growth', () => {
         expect(attempts.map(({ slug, slug2 }) => `${slug}/${slug2}`)).toEqual(['2026/1', '2026/2', '2025/3']);
         const { params } = (await load()).tools[1];
         expect(params.map((param) => param.defaultValue)).toEqual(['2025', '3']);
+      });
+
+      it('continues a search and then lets other tools go first', async () => {
+        const letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+        await useGoneTools(5, letters, ['slug']);
+        await edit(({ tools }) => ({
+          tools: tools.map((tool) => ({
+            ...tool,
+            params: tool.params.map((param) => (param.name === 'slug' ? { ...param, defaultValue: 'edited' } : param)),
+          })),
+        }));
+        const watchdog = failing((_, toolName) => toolName !== 'grown_1');
+        const rounds: string[][] = [];
+        for (let count = 0; count < 4; count++) {
+          attempts.length = 0;
+          await round(watchdog);
+          rounds.push(attempts.map(({ toolName, slug }) => (toolName === 'grown_1' ? String(slug) : String(toolName))));
+        }
+        const others = grownNames(2, 5);
+        expect(rounds).toEqual([
+          ['edited', ...letters.slice(0, 9)],
+          ['edited', 'j', ...others],
+          [...others, 'edited', ...letters.slice(0, 5)],
+          ['edited', ...letters.slice(5), ...others.slice(0, 4)],
+        ]);
+      });
+
+      it('pauses before each other example', async () => {
+        const gaps = () => attempts.slice(1).map(({ at }, index) => Number(at) - Number(attempts[index].at));
+        await useGoneTools(1, ['a', 'b', 'c'], ['slug']);
+        await round(failing(({ slug }) => slug === 'c', 60));
+        expect(gaps()).toHaveLength(2);
+        expect(Math.min(...gaps())).toBeGreaterThan(50);
+
+        await useGoneTools(1, ['a', 'b'], ['slug']);
+        const watchdog = createWatchdogScheduler({
+          store,
+          executeToolFn: async (site, toolName, params) => {
+            attempts.push({ at: performance.now() });
+            return { ...(await execute(site, toolName, params)), ok: params.slug !== 'a', statusCode: 404 };
+          },
+        });
+        attempts.length = 0;
+        await round(watchdog);
+        expect(gaps()).toHaveLength(2);
+        expect(gaps()[1]).toBeGreaterThan(490);
       });
 
       it('shares one budget between tools and examples', async () => {

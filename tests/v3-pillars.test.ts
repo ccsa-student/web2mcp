@@ -516,6 +516,8 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
         const blueprint = {
           ...buildSpaActionBlueprint(baseUrl, 'button[data-action="stale-nonexistent-btn"]', ['button.spa-action-btn']),
           healPolicy,
+          status: 'degraded' as const,
+          lastError: 'boom',
         };
         await store.saveSite(blueprint);
         const remove = () => store.mutateSite(blueprint.id, (site) => ({ ...site, tools: [] }), {});
@@ -536,7 +538,7 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
         store.updateSiteToolAtomic = updateSiteToolAtomic;
         expect(result).toMatchObject({ ok: true, healed: false, blueprintVersion: 1 });
         expect(result.healEvent).toBeUndefined();
-        expect((await store.getSite(blueprint.id))!.tools).toEqual([]);
+        expect(await store.getSite(blueprint.id)).toMatchObject({ tools: [], status: 'degraded', lastError: 'boom' });
         expect(await store.listHealEvents({ siteId: blueprint.id })).toEqual([]);
       }
     }, 60000);
