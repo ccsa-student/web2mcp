@@ -605,7 +605,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <span className="text-xs font-medium text-[#1C1D1F]">
                   Respect robots.txt
                   <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
-                    Agents and automatic steps stay off pages a site asks robots to avoid. You can still open them.
+                    Agents stay off pages a site asks robots to avoid, and its sitemaps and API specs there are not
+                    read. Health checks and pages you open yourself are not affected.
                   </span>
                 </span>
               </label>

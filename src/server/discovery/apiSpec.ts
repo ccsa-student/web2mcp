@@ -1,7 +1,7 @@
 import { unescape } from 'node:querystring';
 import type { CapturedApiEndpoint, ToolParam } from '../../shared/types.js';
 import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
-import { isWriteChoice, isWriteLike, isWriteWord } from './apiPatterns.js';
+import { hasWriteWord, isActionKey, isWriteLike, isWriteParam, startsWithWriteVerb } from './apiPatterns.js';
 import { PREFERRED_COLLECTION_KEYS, toSnakeCaseIdentifier } from './apiPromoter.js';
 import { assertSafeUrl } from './fetcher.js';
 
@@ -20,6 +20,7 @@ const LIMITS = {
   references: 10,
   referenceLength: 1_000,
   listItems: 100,
+  checkedValues: 1_000,
   enumValues: 10,
   enumText: 50,
   rawText: 2_000,
@@ -125,17 +126,29 @@ function readParams(
     const required = isPath || param.required === true;
     const schema = schemaOf(param.schema ?? param, resolve) ?? {};
     if (typeof name !== 'string' || (isPath && !placeholders.includes(name))) continue;
+    const isSent = isPath || place === 'query';
     const isUsable =
-      (isPath || place === 'query') &&
+      isSent &&
       typeOf(schema) !== 'object' &&
       !param.content &&
       name.length <= LIMITS.paramName;
-    const choices = [schema.enum, resolve(schema.items)?.enum].flatMap(listOf);
-    if (choices.some((choice) => isPlain(choice) && isWriteChoice(name, choice))) return undefined;
-    if (!isUsable && required) return undefined;
-    if (!isUsable) continue;
-
     const wanted = typeOf(schema);
+    const listed = [[schema.const], schema.enum, resolve(schema.items)?.enum].filter(Array.isArray).flat();
+    const choices = listed
+      .slice(0, LIMITS.checkedValues)
+      .filter(isPlain)
+      .map((choice) => plainText(choice, LIMITS.text));
+    const isAction = isSent && isActionKey(name);
+    if (isAction && choices.some(hasWriteWord)) return undefined;
+    const isFree = choices.length === 0 || listed.length > LIMITS.checkedValues;
+    const isRisky =
+      (isAction && isFree && !['integer', 'number', 'boolean'].includes(String(wanted))) ||
+      ['', ...choices].some((choice) => isWriteParam(isPath ? '' : name, choice));
+    if (!isUsable || isRisky) {
+      if (required) return undefined;
+      continue;
+    }
+
     const type = wanted === 'integer' || wanted === 'number' ? 'number' : wanted === 'boolean' ? 'boolean' : 'string';
     const values = listOf(schema.enum)
       .slice(0, LIMITS.enumValues)
@@ -254,12 +267,16 @@ function readOperation(
   if (/[{}#]/.test(filled) || !URL.canParse(filled)) return undefined;
 
   const { params, pattern } = read;
-  const names = plainText(operation.operationId, LIMITS.text).split(/Controller_|[./]/);
-  if (names.some(isWriteWord) || isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }))) {
+  const texts = [textOf(operation.summary), textOf(operation.description)];
+  if (
+    hasWriteWord(plainText(operation.operationId, LIMITS.text)) ||
+    texts.some(startsWithWriteVerb) ||
+    isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }))
+  ) {
     return undefined;
   }
   const queryParams = params.flatMap(({ queryParamName }) => queryParamName ?? []);
-  const description = textOf(operation.summary) || textOf(operation.description);
+  const description = texts.find(Boolean);
   return {
     api: {
       url: base + pattern,

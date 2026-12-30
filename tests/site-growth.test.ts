@@ -756,6 +756,25 @@ describe('site growth', () => {
       expect(Object.fromEntries(web.requests)).toEqual({ '/robots.txt': 1 });
     });
 
+    it('lets agents try again at once when the setting is switched off', async () => {
+      const grower = createGrower();
+      const grow = async () => (await grower.grow(SLUG, '/docs', 'agent')).branch;
+      await forbid('/private');
+      web.overrides.set('/docs', { status: 302, location: '/private' });
+      web.overrides.set('/private', { html: redesignedList('Private', [1, 2, 3, 4, 5]) });
+      expect((await grow()).state).toBe('failed');
+      await store.updateSettings({ respectRobots: false });
+      expect((await grow()).state).toBe('pending');
+
+      await edit(({ tree }) => ({
+        tree: tree!.map((branch) => (branch.pattern === '/docs' ? { ...branch, state: 'unexplored' as const } : branch)),
+      }));
+      web.overrides.set('/docs', { status: 500 });
+      expect((await grow()).state).toBe('failed');
+      web.overrides.delete('/docs');
+      expect((await grow()).state).toBe('failed');
+    });
+
     it('reads published files while mapping', async () => {
       await edit(() => ({ tree: undefined, published: undefined }));
       robots('User-agent: *\nDisallow: /cat/');

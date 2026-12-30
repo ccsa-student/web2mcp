@@ -1,5 +1,5 @@
 import { isDisallowed } from '../../shared/robots.js';
-import type { RobotsRule, SiteBlueprint } from '../../shared/types.js';
+import type { RobotsRule, SiteBlueprint, ToolSpec } from '../../shared/types.js';
 import { UnsafeUrlError, type UrlCheck } from '../discovery/fetcher.js';
 import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import type { McpToolExecutor } from '../mcp/mcpServerFactory.js';
@@ -28,12 +28,21 @@ export function robotsCheck(origin: string, rules: RobotsRule[] | undefined): Ur
   };
 }
 
+function isDisallowedByDefault(rules: RobotsRule[], tool: ToolSpec | undefined): boolean {
+  try {
+    return tool !== undefined && isDisallowed(rules, buildToolRequestUrl(tool));
+  } catch {
+    return false;
+  }
+}
+
+export const isRobotsError = (error = ''): boolean => error.includes('robots.txt');
+
 export function respectingRobots(executeToolFn: McpToolExecutor, store: BlueprintStore): McpToolExecutor {
   return async (site, toolName, params, options) => {
     const rules = await respectedRules(store, site);
     const tool = site.tools.find(({ name }) => name === toolName);
-    const isChosenByUser = tool && isDisallowed(rules, buildToolRequestUrl(tool));
-    const checkUrl = rules && !isChosenByUser ? robotsCheck(site.origin, rules) : undefined;
+    const checkUrl = rules && !isDisallowedByDefault(rules, tool) ? robotsCheck(site.origin, rules) : undefined;
     return executeToolFn(site, toolName, params, { ...options, checkUrl });
   };
 }

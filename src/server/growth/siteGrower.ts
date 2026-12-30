@@ -33,7 +33,7 @@ import {
   stemOf,
   type PageLink,
 } from './linkPatterns.js';
-import { respectedRules, respectingRobots, robotsCheck } from './robotsPolicy.js';
+import { isRobotsError, respectedRules, respectingRobots, robotsCheck } from './robotsPolicy.js';
 import {
   addLinks,
   contentKeys,
@@ -460,7 +460,8 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       throw new GrowthError(409, `"${branch.pattern}" performs an action, so it is never opened`);
     }
     if (!isGrowable(branch) || (by === 'agent' && !branch.enabled)) return false;
-    if (by === 'agent' && branch.state === 'failed' && isRecent(branch)) return false;
+    const isFreed = !rules && isRobotsError(branch.error);
+    if (by === 'agent' && branch.state === 'failed' && isRecent(branch) && !isFreed) return false;
     refuseWhenOff(site, by);
     if (by === 'agent' && hasFreshRules(site) && isBranchDisallowed(rules, branch)) {
       throw new GrowthError(409, `The site's robots.txt asks robots not to open "${branch.pattern}"`);

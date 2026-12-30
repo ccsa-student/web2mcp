@@ -495,6 +495,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       const respectRobots = page.getByRole('checkbox', { name: 'Respect robots.txt' });
       expect(await respectRobots.isChecked()).toBe(false);
+      expect(await page.getByText(/Health checks and pages you open yourself are not affected/).isVisible()).toBe(true);
       await respectRobots.check();
       await page.getByRole('button', { name: /Save Settings/i }).click();
       await page.waitForTimeout(300);
