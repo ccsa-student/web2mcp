@@ -6,6 +6,8 @@ import type {
   SiteBlueprint,
   ToolSpec,
 } from '../../shared/types.js';
+import { collectPageLinks, type PageLink } from '../growth/linkPatterns.js';
+import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
   compactSampleItems,
@@ -37,6 +39,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   llmConfig?: LlmProviderConfig;
   aiAssist?: boolean | 'auto';
   llmFetchImpl?: typeof fetch;
+  onPage?: (page: { url: string; links: PageLink[] }) => void;
 }
 
 function slugifySiteName(name: string, parsedUrl: URL): string {
@@ -211,6 +214,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     }
   }
 
+  const links = collectPageLinks($, fetched.url);
   const parsedUrl = new URL(fetched.url);
   const now = new Date().toISOString();
 
@@ -469,11 +473,13 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     ...(capturedApis && capturedApis.length > 0 ? { capturedApis } : {}),
     ...(options.headers ? { headers: { ...options.headers } } : {}),
     tools,
+    tree: createTree(fetched.url, links),
     structuredData: structured.summary,
     createdAt: now,
     updatedAt: now,
     lastCheckedAt: now,
   };
 
+  options.onPage?.({ url: fetched.url, links });
   return blueprint;
 }

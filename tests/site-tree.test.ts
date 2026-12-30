@@ -1,11 +1,11 @@
 import fsp from 'node:fs/promises';
-import type http from 'node:http';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import * as cheerio from 'cheerio';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   buildPatternTemplate,
   canonicalUrl,
@@ -34,6 +34,8 @@ import {
 import { executeCodeModeScript, generateCodeModeSdkTypes } from '../src/server/mcp/codeModeSandbox.js';
 import { createSiteMcpServer, type McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
 import { generateOpenApiSpec } from '../src/server/openapi/generator.js';
+import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { getHeadlessEnvironmentStatus } from '../src/server/discovery/fetcher.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
 const B = 'https://x.test';
@@ -494,5 +496,148 @@ describe('switched-off tools over HTTP', () => {
     expect(await post('/api/v1/tree-shop/list_about')).toBe(404);
     expect(await post('/api/v1/tree-shop/list_home')).toBe(200);
     expect(await post('/api/sites/tree-shop/tools/list_about/invoke')).toBe(200);
+  });
+});
+
+describe('links recorded at discovery', () => {
+  let server: http.Server;
+  let baseUrl = '';
+  let requests: string[] = [];
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      requests.push(req.url!);
+      if (req.url === '/old') {
+        res.writeHead(302, { location: '/' }).end();
+        return;
+      }
+      res.writeHead(req.url === '/' ? 200 : 404, { 'content-type': 'text/html' });
+      res.end('<h1>Shop</h1><a href="/about">About</a><a href="/item/1">One</a><a href="/item/2">Two</a>');
+    });
+    server.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  const discover = async (route: string) => {
+    requests = [];
+    const pages: unknown[] = [];
+    const blueprint = await discoverSite({
+      url: `${baseUrl}${route}`,
+      allowLocalhost: true,
+      useHeadless: false,
+      onPage: (page) => pages.push(page),
+    });
+    return { blueprint, pages };
+  };
+
+  it('returns the first branches', async () => {
+    const { blueprint, pages } = await discover('/');
+    expect(patterns(blueprint.tree!)).toEqual(['/', '/about', '/item/{slug}']);
+    expect(requests).toEqual(['/']);
+    expect(pages).toHaveLength(1);
+    expect(siteBlueprintSchema.parse(blueprint).tree).toEqual(blueprint.tree);
+  });
+
+  it('reports the address after redirects', async () => {
+    const { blueprint, pages } = await discover('/old');
+    expect(blueprint.tree![0].samples).toEqual([`${baseUrl}/`]);
+    expect(pages).toEqual([
+      {
+        url: `${baseUrl}/`,
+        links: [
+          { url: `${baseUrl}/about`, text: 'About' },
+          { url: `${baseUrl}/item/1`, text: 'One' },
+          { url: `${baseUrl}/item/2`, text: 'Two' },
+        ],
+      },
+    ]);
+  });
+
+  it('reports nothing when discovery fails', async () => {
+    const pages: unknown[] = [];
+    await expect(
+      discoverSite({ url: `${baseUrl}/nope`, allowLocalhost: true, onPage: (page) => pages.push(page) }),
+    ).rejects.toThrow('Failed to fetch');
+    expect(pages).toEqual([]);
+  });
+
+  it.skipIf(!getHeadlessEnvironmentStatus().ready)('takes links from the rendered page it chose', async () => {
+    const card = (n: number) =>
+      `<li class="card"><h3><a href="/rendered/${n}">Product ${n}</a></h3><p class="price">$${n}.00</p></li>`;
+    const blueprint = await discoverSite({
+      url: `${baseUrl}/`,
+      allowLocalhost: true,
+      headlessAdapter: {
+        fetchHtml: async (url) => ({
+          html: `<ul>${[1, 2, 3, 4].map(card).join('')}</ul>`,
+          finalUrl: url,
+          statusCode: 200,
+        }),
+      },
+    });
+    expect(patterns(blueprint.tree!)).toEqual(['/', '/rendered/{slug}']);
+  });
+});
+
+describe('atomic site updates', () => {
+  let dataDir: string;
+
+  beforeEach(async () => {
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-tree-store-'));
+    await createBlueprintStore(dataDir).saveSite(site({ headers: { authorization: 'Bearer secret' } }));
+  });
+
+  afterEach(async () => {
+    await fsp.rm(dataDir, { recursive: true, force: true });
+  });
+
+  const addTool = (name: string) => (latest: SiteBlueprint) => {
+    latest.tools.push(tool(name));
+    return latest;
+  };
+
+  it('mutateSite keeps parallel changes', async () => {
+    const [first, second] = [createBlueprintStore(dataDir), createBlueprintStore(dataDir)];
+    const saved = await Promise.all([
+      first.mutateSite('site_tree', addTool('a'), { source: 'growth' }),
+      second.mutateSite('tree-shop', addTool('b'), { source: 'growth' }),
+    ]);
+    expect(saved.map((result) => result!.version).sort()).toEqual([2, 3]);
+    expect(names((await first.getSite('site_tree'))!.tools).sort()).toEqual(['a', 'b']);
+    const revisions = await first.listRevisions('site_tree');
+    expect(revisions.map((revision) => revision.version).sort()).toEqual([1, 2, 3]);
+    expect(revisions.filter((revision) => revision.source === 'growth')).toHaveLength(2);
+  });
+
+  it('keeps identity, sets the version and encrypts headers', async () => {
+    const store = createBlueprintStore(dataDir);
+    const saved = await store.mutateSite(
+      'site_tree',
+      (latest) => ({ ...latest, id: 'other', createdAt: 'other', updatedAt: 'other', version: 99 }),
+      {},
+    );
+    expect(saved).toMatchObject({
+      id: 'site_tree',
+      createdAt: '2026-12-30T00:00:00.000Z',
+      version: 2,
+      headers: { authorization: 'Bearer secret' },
+    });
+    expect(saved!.updatedAt).not.toBe('other');
+    expect(await store.getSite('site_tree')).toEqual(saved);
+    expect(await fsp.readFile(path.join(dataDir, 'sites.json'), 'utf8')).not.toContain('Bearer secret');
+  });
+
+  it('saves nothing for a null mutation or an unknown site', async () => {
+    const store = createBlueprintStore(dataDir);
+    const before = await store.getSite('site_tree');
+    expect(await store.mutateSite('site_tree', () => null, {})).toBeUndefined();
+    expect(await store.mutateSite('nope', addTool('a'), {})).toBeUndefined();
+    expect(await store.getSite('site_tree')).toEqual(before);
+    expect(await store.listRevisions('site_tree')).toHaveLength(1);
   });
 });

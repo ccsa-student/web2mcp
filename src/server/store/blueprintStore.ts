@@ -93,6 +93,11 @@ export interface BlueprintStore {
       latestTool: ToolSpec | undefined,
     ) => UpdateSiteToolMutation | null,
   ): Promise<UpdateSiteToolResult | undefined>;
+  mutateSite(
+    idOrSlug: string,
+    mutator: (latest: SiteBlueprint) => SiteBlueprint | null,
+    options: SaveSiteOptions,
+  ): Promise<SiteBlueprint | undefined>;
   updateSiteStatus(
     siteId: string,
     patch: Partial<Pick<SiteBlueprint, 'status' | 'lastCheckedAt' | 'lastHealedAt' | 'lastError'>>,
@@ -602,6 +607,44 @@ export function createBlueprintStore(
           fromVersion,
           toVersion,
         };
+      });
+    },
+
+    async mutateSite(
+      idOrSlug: string,
+      mutator: (latest: SiteBlueprint) => SiteBlueprint | null,
+      options: SaveSiteOptions,
+    ): Promise<SiteBlueprint | undefined> {
+      return withLock('sites', async () => {
+        const sites = await readSitesRaw();
+        const idx = sites.findIndex((s) => s.id === idOrSlug || s.slug === idOrSlug);
+        if (idx < 0) return undefined;
+
+        const current = sites[idx];
+        const mutated = mutator(deepClone(current));
+        if (!mutated) return undefined;
+
+        const updated: SiteBlueprint = {
+          ...deepClone(mutated),
+          id: current.id,
+          createdAt: current.createdAt,
+          updatedAt: new Date().toISOString(),
+          version: current.version + 1,
+        };
+        sites[idx] = updated;
+        await writeSitesEncrypted(sites);
+
+        if (options.createRevision ?? true) {
+          await withLock(`rev:${updated.id}`, async () => {
+            await saveRevisionInternal(updated.id, updated, {
+              reason: options.reason ?? 'Blueprint updated',
+              source: options.source ?? 'manual',
+              healEventId: options.healEventId,
+            });
+          });
+        }
+
+        return deepClone(updated);
       });
     },
 
