@@ -284,8 +284,13 @@ export function parseApiSpec(
   for (const [path, value] of Object.entries(doc.paths)) {
     const item = resolve(value) ?? (isNode(value) ? value : {});
     operations += METHODS.filter((method) => isNode(item[method])).length;
-    const api = isNode(item.get) && readOperation(doc, path, item, item.get, specUrl, origin, resolve);
-    if (api && !isLate()) apis.push(api);
+    if (!isNode(item.get)) continue;
+    try {
+      const api = readOperation(doc, path, item, item.get, specUrl, origin, resolve);
+      if (api && !isLate()) apis.push(api);
+    } catch {
+      continue;
+    }
   }
   const requiredCount = ({ params = [] }: CapturedApiEndpoint) => params.filter(({ required }) => required).length;
   const simplest = apis.sort((a, b) => requiredCount(a) - requiredCount(b)).slice(0, LIMITS.apis);

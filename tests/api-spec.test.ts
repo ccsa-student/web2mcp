@@ -128,6 +128,17 @@ describe('reading an API spec', () => {
     expect(parse(doc)).toMatchObject({ apis: [{ url: `${ORIGIN}/pets` }], unused: 6 });
   });
 
+  it('loses only the operation it cannot read', () => {
+    const example = (value: string) => [{ name: 'id', in: 'path', required: true, schema: { type: 'string' }, example: value }];
+    const doc = spec({
+      '/a/../b': { get: json() },
+      '/c/{id}': { get: { ...json(), parameters: example('..') } },
+      '/d/{id}': { get: { ...json(), parameters: example('\ud800') } },
+      '/fine': { get: json() },
+    });
+    expect(parse(doc)).toMatchObject({ apis: [{ url: `${ORIGIN}/fine` }], unused: 3 });
+  });
+
   it('tells reading from changing', () => {
     const changing = [
       '/api/cart/add',
