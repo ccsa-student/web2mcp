@@ -401,7 +401,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="studio-grid-bg min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6 lg:rounded-2xl lg:px-6">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 sm:py-6 lg:rounded-2xl lg:px-6">
           <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
             {globalError && (
               <ErrorBanner
