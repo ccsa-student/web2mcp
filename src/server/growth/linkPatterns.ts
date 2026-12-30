@@ -15,6 +15,7 @@ const ACTION_WORD =
 const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_.].*)?$`, 'i');
 const ACTION_QUERY = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
 const SIBLINGS_TO_COLLAPSE = 5;
+const MAX_SEGMENTS = 30;
 
 interface Address {
   segments: string[];
@@ -132,7 +133,9 @@ export function groupLinks(urls: string[]): Map<string, string[]> {
     const address = addressOf(url);
     const { segments, keys } = address;
     const family = JSON.stringify([segments.length, extensionOf(segments.at(-1) ?? ''), keys]);
-    families.set(family, [...(families.get(family) ?? []), { ...address, url, masked: maskIds(segments) }]);
+    const members = families.get(family) ?? [];
+    members.push({ ...address, url, masked: maskIds(segments) });
+    families.set(family, members);
   }
 
   const groups = new Map<string, string[]>();
@@ -152,7 +155,9 @@ export function groupLinks(urls: string[]): Map<string, string[]> {
     }
     for (const { url, masked, keys } of members) {
       const pattern = formatPattern(masked, keys);
-      groups.set(pattern, [...(groups.get(pattern) ?? []), url]);
+      const samples = groups.get(pattern) ?? [];
+      samples.push(url);
+      groups.set(pattern, samples);
     }
   }
   for (const samples of groups.values()) {
@@ -166,7 +171,7 @@ export function pageAddress(href: string, base: string | URL, origin: string): s
     const url = new URL(href, base);
     decodeURIComponent(url.href);
     const isPage = url.origin === origin && /^https?:$/.test(url.protocol) && !ASSET.test(url.pathname);
-    return isPage ? url.href : undefined;
+    return isPage && url.pathname.split('/').length <= MAX_SEGMENTS + 1 ? url.href : undefined;
   } catch {
     return undefined;
   }

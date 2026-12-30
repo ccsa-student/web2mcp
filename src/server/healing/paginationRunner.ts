@@ -45,12 +45,14 @@ export function mergeCapturedApis(
 ): void {
   if (!incoming || incoming.length === 0) return;
   const seen = new Set(target.map((ep) => `${ep.method} ${ep.url}`));
+  let captured = target.filter(({ source }) => !source).length;
   for (const ep of incoming) {
-    if (target.length >= 30) break;
+    if (captured >= 30) break;
     const key = `${ep.method} ${ep.url}`;
     if (seen.has(key)) continue;
     seen.add(key);
     target.push(ep);
+    captured += 1;
   }
 }
 

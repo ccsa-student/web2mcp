@@ -11,6 +11,7 @@ import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { addPublished, readPublished } from '../src/server/discovery/publishedSources.js';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
+import { mergeCapturedApis } from '../src/server/healing/paginationRunner.js';
 import { buildToolRequestUrl } from '../src/server/healing/toolUrlBuilder.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { siteBlueprintSchema } from '../src/shared/schemas.js';
@@ -196,6 +197,63 @@ describe('reading an API spec', () => {
     expect(unused).toBe(20);
     expect(apis).toHaveLength(40);
     expect(apis.slice(0, 30).every(({ url }) => url.includes('/plain'))).toBe(true);
+  });
+
+  describe('hostile specs', () => {
+    const quickly = (doc: object) => {
+      const startedAt = performance.now();
+      const result = parse(doc);
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+      return result;
+    };
+    const query = (name: string, rest: object = {}) => ({ name, in: 'query', schema: { type: 'string' }, ...rest });
+    const share = (count: number, item: object) =>
+      Object.fromEntries(Array.from({ length: count }, (_, at) => [`/a${at}`, item]));
+
+    it('visits a schema that contains itself once', () => {
+      const own = { $ref: '#/components/schemas/A' };
+      const schemas = { A: { type: 'object', allOf: Array(120).fill(own), properties: { a: own } } };
+      expect(quickly(spec({ '/a': { get: json(own) } }, { components: { schemas } })).apis).toHaveLength(1);
+    });
+
+    it('cuts text before cleaning it', () => {
+      const parameters = [query('q', { description: 'a '.repeat(1_000_000) })];
+      const { apis } = quickly(spec(share(200, { get: { ...json(), parameters } })));
+      expect(apis[0].params![0].description.length).toBeLessThanOrEqual(300);
+    });
+
+    it('stops reading after a while and counts the rest as unused', () => {
+      const names = Array.from({ length: 300_000 }, (_, at) => [`p${at}`, { type: 'string' }]);
+      const schema = { type: 'object', properties: Object.fromEntries(names) };
+      const { apis, unused } = quickly(spec(share(3_000, { get: json(schema) })));
+      expect(apis.length + unused).toBe(3_000);
+    });
+
+    it('stores little of a large spec', () => {
+      const long = 'x'.repeat(1_000_000);
+      const wide = Array.from({ length: 20 }, (_, at) => query(`q${at}`, { schema: { enum: [long, ...Array(9).fill(long)] } }));
+      const { apis } = quickly(spec(share(40, { get: { ...json(), summary: long, parameters: wide } })));
+      expect(apis).toHaveLength(40);
+      expect(JSON.stringify(apis).length).toBeLessThan(500_000);
+    });
+
+    it('leaves out what is too long to use', () => {
+      const long = 'x'.repeat(300);
+      const { apis, unused } = quickly(
+        spec({
+          [`/${long.repeat(2)}`]: { get: json() },
+          '/name': { get: { ...json(), parameters: [query(long, { required: true })] } },
+          '/many': { get: { ...json(), parameters: Array.from({ length: 101 }, (_, at) => query(`q${at}`)) } },
+          '/needy': {
+            get: { ...json(), parameters: Array.from({ length: 21 }, (_, at) => query(`q${at}`, { required: true })) },
+          },
+          '/ok': { get: { ...json(), parameters: [query(long), query('q', { required: true, example: long })] } },
+        }),
+      );
+      expect(unused).toBe(4);
+      expect(apis).toMatchObject([{ url: `${ORIGIN}/ok`, params: [{ name: 'q' }] }]);
+      expect(apis[0].params![0]).not.toHaveProperty('defaultValue');
+    });
   });
 
   it('names and types parameters', () => {
@@ -385,6 +443,13 @@ describe('published APIs of a site', () => {
     const later = addPublished(updated, findings, 'later');
     expect(later.capturedApis).toEqual(updated.capturedApis);
     expect(later.published).toMatchObject({ readAt: 'later', specUrl: SPEC_URL, unusedApis: 3 });
+  });
+
+  it('still records what pages call beside many suggestions', () => {
+    const api = (url: string) => ({ url, method: 'GET', statusCode: 200, contentType: 'application/json' });
+    const target = Array.from({ length: 40 }, (_, at) => ({ ...api(`/suggested${at}`), source: 'published' as const }));
+    mergeCapturedApis(target, Array.from({ length: 35 }, (_, at) => api(`/called${at}`)));
+    expect(target).toHaveLength(70);
   });
 
   it('stores suggestions that survive the schema', async () => {

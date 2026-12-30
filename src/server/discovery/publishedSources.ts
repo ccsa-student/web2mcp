@@ -9,11 +9,15 @@ import { fetchBytes, type FetchOptions } from './fetcher.js';
 
 const MB = 1024 * 1024;
 const LIMITS = {
+  requests: 15,
   requestMs: 5_000,
   totalMs: 20_000,
+  rulesMs: 1_000,
   robotsBytes: 500 * 1024,
   rules: 1_000,
   sitemaps: 6,
+  indexEntries: 5_000,
+  sitemapEntries: 50_000,
   sitemapBytes: 5 * MB,
   unzippedBytes: 50 * MB,
   pagesPerSitemap: 1_000,
@@ -47,10 +51,10 @@ export interface PublishedFindings {
 
 type Download = (url: string, maxBytes: number) => Promise<Buffer | undefined>;
 
-export function parseRobots(text: string): Robots {
+export function parseRobots(text: string, isCut = false): Robots {
   const sitemaps: string[] = [];
-  const groups = new Map<string, RobotsRule[]>();
-  let agents: string[] = [];
+  const groups = new Map<string, Map<string, RobotsRule>>();
+  let agents = new Set<string>();
   let namingAgents = false;
   if (text.trimStart().startsWith('<')) return { rules: [], sitemaps };
 
@@ -60,17 +64,25 @@ export function parseRobots(text: string): Robots {
     if (key === 'sitemap') sitemaps.push(value.trim());
     if (key === 'user-agent') {
       const agent = value.split('/')[0].trim().toLowerCase();
-      agents = namingAgents ? [...agents, agent] : [agent];
+      if (!namingAgents) agents = new Set();
       namingAgents = true;
-      groups.set(agent, groups.get(agent) ?? []);
+      if (agent === 'web2mcp' || agent === '*') {
+        agents.add(agent);
+        groups.set(agent, groups.get(agent) ?? new Map());
+      }
     }
     if (key === 'allow' || key === 'disallow') {
       namingAgents = false;
-      for (const agent of agents) groups.get(agent)!.push({ allow: key === 'allow', path: value.trim() });
+      const rule = { allow: key === 'allow', path: value.trim() };
+      for (const agent of agents) {
+        const group = groups.get(agent)!;
+        if (group.size <= LIMITS.rules) group.set(`${key} ${rule.path}`, rule);
+      }
     }
   }
-  const rules = groups.get('web2mcp') ?? groups.get('*') ?? [];
-  return { rules: rules.slice(0, LIMITS.rules), sitemaps };
+  const rules = [...(groups.get('web2mcp') ?? groups.get('*') ?? new Map()).values()];
+  const closed = [{ allow: false, path: '/' }];
+  return { rules: isCut || rules.length > LIMITS.rules ? closed : rules, sitemaps };
 }
 
 export function parseSitemap(bytes: Buffer): { isIndex: boolean; urls: string[] } {
@@ -80,15 +92,17 @@ export function parseSitemap(bytes: Buffer): { isIndex: boolean; urls: string[] 
       ? gunzipSync(bytes, { finishFlush: constants.Z_SYNC_FLUSH, maxOutputLength: LIMITS.unzippedBytes })
       : bytes
   ).toString('utf8');
-  const locations = text.matchAll(/<loc>(?:\s*<!\[CDATA\[)?([^<]*?)(?:\]\]>\s*)?<\/loc>/gi);
-  return {
-    isIndex: /<sitemapindex[\s>]/i.test(text),
-    urls: Array.from(locations, ([, url]) => url.trim().replaceAll('&amp;', '&')),
-  };
+  const isIndex = /<sitemapindex[\s>]/i.test(text);
+  const urls: string[] = [];
+  for (const [, url] of text.matchAll(/<loc>(?:\s*<!\[CDATA\[)?([^<]*?)(?:\]\]>\s*)?<\/loc>/gi)) {
+    urls.push(url.trim().replaceAll('&amp;', '&'));
+    if (urls.length === (isIndex ? LIMITS.indexEntries : LIMITS.sitemapEntries)) break;
+  }
+  return { isIndex, urls };
 }
 
 function onSite(raw: string, origin: string): string | undefined {
-  if (!URL.canParse(raw, origin)) return undefined;
+  if (raw.length > LIMITS.addressLength || !URL.canParse(raw, origin)) return undefined;
   const site = new URL(origin);
   const url = new URL(raw, origin);
   if (url.host !== site.host || !/^https?:$/.test(url.protocol)) return undefined;
@@ -113,7 +127,14 @@ function oneOfEachKindFirst(urls: string[]): string[] {
 async function readSitemaps(origin: string, { rules, sitemaps }: Robots, download: Download): Promise<string[]> {
   const ownAddresses = (urls: string[]) =>
     urls.map((url) => onSite(url, origin)).filter((url): url is string => url !== undefined);
-  const isAllowed = (url: string) => !isDisallowed(rules, url);
+  let rulesMs = 0;
+  const isAllowed = (url: string) => {
+    if (rulesMs > LIMITS.rulesMs) return false;
+    const startedAt = performance.now();
+    const allowed = !isDisallowed(rules, url);
+    rulesMs += performance.now() - startedAt;
+    return allowed;
+  };
   const named = ownAddresses(sitemaps);
   const sources = new Set(named.length > 0 ? named : [`${origin}/sitemap.xml`].filter(isAllowed));
   const files = new Set(sources);
@@ -162,13 +183,13 @@ async function readSpec(
 
 export async function readRobots(origin: string, options: ReadOptions): Promise<Robots | undefined> {
   try {
-    const { statusCode, bytes } = await fetchBytes(`${origin}/robots.txt`, {
+    const { statusCode, bytes, truncated } = await fetchBytes(`${origin}/robots.txt`, {
       ...options,
       timeoutMs: Math.min(options.timeoutMs ?? LIMITS.requestMs, LIMITS.requestMs),
       maxBytes: LIMITS.robotsBytes,
     });
     if (statusCode >= 500) return undefined;
-    return parseRobots(statusCode < 300 ? bytes.toString('utf8') : '');
+    return statusCode < 300 ? parseRobots(bytes.toString('utf8'), truncated) : { rules: [], sitemaps: [] };
   } catch {
     return undefined;
   }
@@ -176,8 +197,17 @@ export async function readRobots(origin: string, options: ReadOptions): Promise<
 
 export async function readPublished(
   origin: string,
-  options: ReadOptions,
+  { fetchImpl = fetch, ...rest }: ReadOptions,
 ): Promise<PublishedFindings | undefined> {
+  let requests = 0;
+  const options: ReadOptions = {
+    ...rest,
+    fetchImpl: async (...request) => {
+      requests += 1;
+      if (requests > LIMITS.requests) throw new Error('Too many requests');
+      return fetchImpl(...request);
+    },
+  };
   const deadline = Date.now() + LIMITS.totalMs;
   const robots = await readRobots(origin, options);
   if (!robots) return undefined;

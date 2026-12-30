@@ -22,6 +22,13 @@ const index = (urls: string[]) => `<sitemapindex>${locs(urls)}</sitemapindex>`;
 const many = (prefix: string, count: number) => Array.from({ length: count }, (_, at) => `${prefix}${at}`);
 const patterns = (tree: SiteBranch[]) => tree.map(({ pattern }) => pattern);
 
+async function quickly<T>(job: () => T | Promise<T>): Promise<T> {
+  const startedAt = performance.now();
+  const result = await job();
+  expect(performance.now() - startedAt).toBeLessThan(2_000);
+  return result;
+}
+
 describe('robots rules', () => {
   it.each([
     ['Disallow: /a', '/a/b', true],
@@ -52,6 +59,20 @@ describe('robots rules', () => {
     expect(isDisallowed(rules, `${B}/${'a'.repeat(2_000)}`)).toBe(false);
     expect(performance.now() - started).toBeLessThan(100);
   });
+
+  it('reads 48,000 repeated lines quickly', async () => {
+    const lines = 'user-agent:*\n'.repeat(24_000) + 'allow:/\n'.repeat(24_000);
+    expect((await quickly(() => parseRobots(lines))).rules).toEqual([{ allow: true, path: '/' }]);
+  });
+
+  it('closes a site to robots when its rules are cut off', () => {
+    const rulesFor = (count: number) =>
+      parseRobots(`User-agent: *\nAllow: /\n${many('Disallow: /x', count).join('\n')}`).rules;
+    expect(isDisallowed(rulesFor(999), `${B}/a`)).toBe(false);
+    expect(isDisallowed(rulesFor(1_000), `${B}/a`)).toBe(true);
+    expect(isDisallowed(parseRobots('User-agent: *\nAllow: /', true).rules, `${B}/a`)).toBe(true);
+    expect(parseRobots('<html>', true).rules).toEqual([]);
+  });
 });
 
 describe('pages from sitemaps', () => {
@@ -76,6 +97,13 @@ describe('pages from sitemaps', () => {
 
     const shops = [...many(`${B}/de/shop/x`, 50), ...many(`${B}/shop/x`, 6)];
     expect(patterns(addSitemapPages(home(), shops)).slice(1)).toEqual(['/shop/{slug}', '/de/shop/{slug}']);
+  });
+
+  it('ranks thousands of different kinds of pages quickly', async () => {
+    const words = Array.from({ length: 6_000 }, (_, at) => at.toString(26).replace(/\d/g, (digit) => 'qrstuvwxyz'[+digit]));
+    const known = home(words.slice(0, 40).map((word) => `/${word}/{slug}/{id}`));
+    const urls = words.map((word) => `${B}/${word}/${'a/'.repeat(25)}x`);
+    expect((await quickly(() => addSitemapPages(known, urls))).length).toBeGreaterThan(known.length);
   });
 
   it('skips pages the tree already has', () => {
@@ -202,6 +230,44 @@ describe('published files', () => {
     publish('/sitemap.xml', sitemap(own(['/a'])));
     expect(await read()).toMatchObject({ rules: [], pages: own(['/a']) });
     expect(await readRobots('http://127.0.0.1:1', options)).toBeUndefined();
+  });
+
+  it('gives up on addresses with hundreds of parts', async () => {
+    const deep = '/a'.repeat(400);
+    web.overrides.set('/robots.txt', { html: many(`Sitemap: ${web.baseUrl}/s`, 6).join('\n') });
+    for (const name of many('/s', 6)) {
+      web.overrides.set(name, { html: sitemap(many(`${web.baseUrl}${deep}${name}/`, 1_000)) });
+    }
+    const { pages } = (await quickly(() => readPublished(web.baseUrl, options)))!;
+    expect(pages).toEqual([]);
+  });
+
+  it('reads the start of an index with a million entries', async () => {
+    const entries = many('/part', 1_300_000).map((path) => `<loc>${path}</loc>`);
+    const zipped = gzipSync(`<sitemapindex>${entries.join('')}</sitemapindex>`);
+    web.overrides.set('/robots.txt', { html: many(`Sitemap: ${web.baseUrl}/s`, 6).join('\n') });
+    for (const name of many('/s', 6)) web.overrides.set(name, { html: zipped });
+    expect((await quickly(() => readPublished(web.baseUrl, options)))!.pages).toEqual([]);
+  }, 60_000);
+
+  it('drops the pages it has no time to check against the rules', async () => {
+    const rules = Array.from({ length: 1_000 }, (_, at) => `Disallow: /${'*ab'.repeat(120)}*-${at}x`).join('\n');
+    const names = many(`Sitemap: ${web.baseUrl}/s`, 6).join('\n');
+    web.overrides.set('/robots.txt', { html: `${names}\nUser-agent: *\n${rules}` });
+    for (const name of many('/s', 6)) {
+      const pages = many(`${web.baseUrl}${name}/${'ab'.repeat(930)}-`, 1_000);
+      web.overrides.set(name, { html: sitemap(pages) });
+    }
+    const { pages } = (await quickly(() => readPublished(web.baseUrl, options)))!;
+    expect(pages.length).toBeLessThan(6_000);
+  }, 90_000);
+
+  it('counts redirects as requests', async () => {
+    const moved = ['/robots.txt', '/sitemap.xml', '/openapi.json', '/swagger.json', '/v3/api-docs', '/v2/api-docs'];
+    const rest = ['/api/openapi.json', '/api/swagger.json', '/swagger/v1/swagger.json', '/openapi/v1.json'];
+    for (const path of [...moved, ...rest]) web.overrides.set(path, { status: 302, location: '/docs/intro' });
+    expect(await readPublished(web.baseUrl, options)).toEqual({ rules: [], pages: [] });
+    expect(web.total()).toBe(15);
   });
 
   it('sends no saved headers', async () => {
