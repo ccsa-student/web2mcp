@@ -514,26 +514,55 @@ describe('Agent growth over MCP', () => {
     expect((await call(client, name)).answer).toMatchObject({ pendingHealEventId: 'heal_1', healEvent });
   });
 
-  it('tells HTTP clients with an open stream to list tools again', async () => {
+  async function connectOverHttp() {
     const webApp = createApp({ store, allowLocalhost: true, startWatchdog: false, apiToken: '' });
     const server = http.createServer(webApp.app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as { port: number };
     const client = new Client({ name: 'test', version: '1.0.0' });
     const listChanged = countListChanges(client);
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp/${SLUG}`)));
-    try {
-      expect(await toolNames(client)).toEqual([...home.tools.map((tool) => tool.name), 'explore_page']);
-      await vi.waitFor(() => expect(webApp.notificationHub.getConnectedCount(SLUG)).toBe(1));
-      await webApp.grower.setEnabled(SLUG, home.tree![0].id, false);
-      await vi.waitFor(() => expect(listChanged).toHaveBeenCalledTimes(1));
-      expect(await toolNames(client)).toEqual(['explore_page']);
-    } finally {
+    closers.push(async () => {
       await client.close();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       await webApp.close();
+    });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp/${SLUG}`)));
+    return { webApp, client, listChanged };
+  }
+
+  it('tells HTTP clients with an open stream to list tools again', async () => {
+    const { webApp, client, listChanged } = await connectOverHttp();
+    expect(await toolNames(client)).toEqual([...home.tools.map((tool) => tool.name), 'explore_page']);
+    await vi.waitFor(() => expect(webApp.notificationHub.getConnectedCount(SLUG)).toBe(1));
+    await webApp.grower.setEnabled(SLUG, home.tree![0].id, false);
+    await vi.waitFor(() => expect(listChanged).toHaveBeenCalledTimes(1));
+    expect(await toolNames(client)).toEqual(['explore_page']);
+  });
+
+  it('explore_page over HTTP never opens a switched-off branch', async () => {
+    await edit(({ tree }) => ({
+      agentGrowth: 'auto',
+      tree: tree!.map((branch) => {
+        if (branch.pattern === '/item/{slug}') return { ...branch, enabled: false };
+        if (branch.pattern !== '/cat/{slug}') return branch;
+        return { ...branch, enabled: false, state: 'failed' as const, exploredAt: '2020-01-01T00:00:00.000Z' };
+      }),
+    }));
+    const before = await load();
+    const { client } = await connectOverHttp();
+    for (const [pattern, page, state] of [
+      ['/item/{slug}', '/item/3', 'unexplored'],
+      ['/cat/{slug}', '/cat/b', 'failed'],
+    ]) {
+      for (const requested of [pattern, `${web.baseUrl}${page}`]) {
+        const { isError, answer } = await explore(client, requested);
+        expect(isError).toBe(false);
+        expect(answer).toEqual({ branch: pattern, state, note: expect.stringContaining('switched') });
+      }
     }
+    expect(web.total()).toBe(0);
+    expect(await load()).toEqual(before);
   });
 
   it('a stdio server picks up a tool approved by another process', async () => {

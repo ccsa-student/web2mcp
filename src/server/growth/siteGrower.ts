@@ -405,7 +405,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     if (branch.state === 'skipped') {
       throw new GrowthError(409, `"${branch.pattern}" performs an action, so it is never opened`);
     }
-    if (!isGrowable(branch)) return false;
+    if (!isGrowable(branch) || (by === 'agent' && !branch.enabled)) return false;
     if (by === 'agent' && branch.state === 'failed' && isRecent(branch)) return false;
     refuseWhenOff(site, by);
     const parent = tree.find(({ id }) => id === branch.parentId);
@@ -541,7 +541,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
         const stored = storeExplored(stamped, current, outcome);
         const grown = requireBranch(stored, branch.id);
         const signedIn = hasSession || hasLoginHeader(latest);
-        const auto = by === 'agent' && latest.agentGrowth === 'auto' && !signedIn;
+        const auto = by === 'agent' && latest.agentGrowth === 'auto' && current.enabled && !signedIn;
         return auto && grown.state === 'pending' ? goLive(stored, grown) : stored;
       },
       branch.id,

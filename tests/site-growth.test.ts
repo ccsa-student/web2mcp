@@ -217,6 +217,51 @@ describe('site growth', () => {
     expect(events.map((event) => event.type)).toEqual(['site_updated', 'pending_growth', 'pending_growth']);
   });
 
+  it('lets only a user explore a switched-off branch', async () => {
+    const grower = createGrower();
+    const { id } = await branchOf('/cal/{slug}/{slug2}');
+    const { site, branch } = await grower.setEnabled(SLUG, id, false);
+    expect(await grower.grow(SLUG, id, 'agent')).toEqual({ site, branch });
+    expect(web.total()).toBe(0);
+    expect((await grower.grow(SLUG, id, 'user')).branch).toMatchObject({ state: 'pending', enabled: false });
+  });
+
+  it('skips agent growth whose branch is switched off while it waits', async () => {
+    await edit(() => ({ agentGrowth: 'auto' }));
+    const waiting = (await branchOf('/item/{slug}')).id;
+    let queued: Promise<unknown> | undefined;
+    const grower = createGrower({
+      discoverSiteFn: async (options) => {
+        if (!queued) {
+          queued = grower.grow(SLUG, waiting, 'agent');
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          await grower.setEnabled(SLUG, waiting, false);
+        }
+        return discoverSite(options);
+      },
+    });
+    const { site } = await grower.grow(SLUG, '/cal/{slug}/{slug2}', 'agent');
+    const requests = web.total();
+    expect(await queued).toMatchObject({ branch: { state: 'unexplored', enabled: false } });
+    expect(web.total()).toBe(requests);
+    expect((await load()).version).toBe(site.version);
+  });
+
+  it('keeps auto growth pending when its branch is switched off meanwhile', async () => {
+    await edit(() => ({ agentGrowth: 'auto' }));
+    const { id } = await branchOf('/cat/{slug}');
+    const grower = createGrower({
+      discoverSiteFn: async (options) => {
+        await grower.setEnabled(SLUG, id, false);
+        return discoverSite(options);
+      },
+    });
+    const { site, branch } = await grower.grow(SLUG, id, 'agent');
+    expect(branch).toMatchObject({ state: 'pending', enabled: false, grownBy: 'agent' });
+    expect(names(branch.proposedTools)).toEqual(['list_cat']);
+    expect(names(site.tools)).toEqual(names(home.tools));
+  });
+
   it('sends the saved session when exploring', async () => {
     const sessionVault = createSessionVault(dataDir);
     await sessionVault.saveSession(home.id, {
