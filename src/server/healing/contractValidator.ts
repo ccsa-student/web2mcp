@@ -7,6 +7,7 @@ import type {
   ValidationFailureKind,
   ValidationResult,
 } from '../../shared/types.js';
+import { extractReadableText } from '../discovery/domTextUtils.js';
 import { matchesValueType } from '../discovery/fingerprint.js';
 import {
   extractStructuredData,
@@ -356,14 +357,14 @@ function extractCssValue(
   if ($matches.length === 0) return [];
 
   const results: string[] = [];
-  const limit = multiple ? $matches.length : 1;
-  for (let i = 0; i < Math.min($matches.length, limit); i++) {
+  const maxResults = multiple ? $matches.length : 1;
+  for (let i = 0; i < $matches.length && results.length < maxResults; i++) {
     const $el = $matches.eq(i);
     let val = '';
     if (attribute) {
-      val = $el.attr(attribute) ?? '';
+      val = $el.attr(attribute) ?? (attribute === 'href' ? ($el.attr('xlink:href') ?? '') : '');
     } else {
-      val = $el.text();
+      val = extractReadableText($, $el);
     }
     const normalized = val.replace(/\s+/g, ' ').trim();
     if (normalized) {

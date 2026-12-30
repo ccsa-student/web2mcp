@@ -16,6 +16,8 @@ export const DEFAULT_EDGE_EXECUTABLE_PATH =
 
 const IDLE_CLOSE_MS = 60_000;
 const MAX_JSON_INSPECT_BYTES = 10_000_000;
+const MAX_HTML_FRAGMENT_BYTES = 2_500_000;
+const MAX_HTML_FRAGMENTS = 5;
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 const DEFAULT_MAX_CAPTURE = 15;
 const MAX_NAV_REDIRECT_HOPS = 5;
@@ -205,17 +207,26 @@ export interface HeadlessFetchOptions {
   lookupImpl?: DnsLookupFn;
 }
 
+export interface CapturedHtmlFragment {
+  url: string;
+  statusCode: number;
+  contentType: string;
+  html: string;
+}
+
 export interface HeadlessFetchResult {
   html: string;
   finalUrl: string;
   statusCode: number;
   capturedApis: CapturedApiEndpoint[];
+  capturedHtmlFragments?: CapturedHtmlFragment[];
 }
 
 export interface PooledPageSession {
   page: PlaywrightPage;
   navigate(url: string, timeoutMs: number): Promise<PlaywrightResponse | null>;
   getCapturedApis(): CapturedApiEndpoint[];
+  getCapturedHtmlFragments(): CapturedHtmlFragment[];
   flushCaptureTasks(timeoutMs?: number): Promise<void>;
   getSsrfError(): UnsafeUrlError | null;
 }
@@ -428,6 +439,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function isJsonContentType(contentType: string): boolean {
   const lower = contentType.toLowerCase();
   return lower.includes('application/json') || lower.includes('+json');
+}
+
+function isHtmlContentType(contentType: string): boolean {
+  const lower = contentType.toLowerCase();
+  return lower.includes('text/html') || lower.includes('application/xhtml+xml');
 }
 
 function shouldIgnoreCapturedUrl(url: string): boolean {
@@ -864,22 +880,71 @@ export async function withPooledPlaywrightPage<T>(
 
     const capturedApis: CapturedApiEndpoint[] = [];
     const seenApiKeys = new Set<string>();
+    const capturedHtmlFragments: CapturedHtmlFragment[] = [];
+    const seenHtmlUrls = new Set<string>();
     const captureTasks: Promise<void>[] = [];
 
     page.on('response', (response) => {
-      if (capturedApis.length >= maxCapture) return;
       const status = response.status();
       if (status < 200 || status >= 300) return;
 
       const respHeaders = response.headers();
       const contentType = respHeaders['content-type'] ?? '';
-      if (!isJsonContentType(contentType)) return;
-
       const reqUrl = response.url();
       if (!reqUrl || shouldIgnoreCapturedUrl(reqUrl)) return;
 
       const req = response.request();
       const method = req.method().toUpperCase();
+
+      if (
+        isHtmlContentType(contentType) &&
+        method === 'GET' &&
+        !req.isNavigationRequest() &&
+        capturedHtmlFragments.length < MAX_HTML_FRAGMENTS &&
+        !seenHtmlUrls.has(reqUrl)
+      ) {
+        let sameOrigin = false;
+        let isDistinctUrl = false;
+        try {
+          const parsedRespUrl = new URL(reqUrl);
+          sameOrigin = parsedRespUrl.origin === opts.initialUrl.origin;
+          isDistinctUrl = parsedRespUrl.href !== opts.initialUrl.href;
+        } catch {
+          sameOrigin = false;
+        }
+        if (sameOrigin && isDistinctUrl) {
+          seenHtmlUrls.add(reqUrl);
+          const contentLengthHeader = respHeaders['content-length'];
+          const contentLength = contentLengthHeader ? Number.parseInt(contentLengthHeader, 10) : 0;
+          if (!Number.isFinite(contentLength) || contentLength <= MAX_HTML_FRAGMENT_BYTES) {
+            const htmlTask = (async () => {
+              try {
+                const htmlText = await response.text();
+                if (
+                  htmlText &&
+                  htmlText.length >= 200 &&
+                  htmlText.length <= MAX_HTML_FRAGMENT_BYTES &&
+                  capturedHtmlFragments.length < MAX_HTML_FRAGMENTS
+                ) {
+                  capturedHtmlFragments.push({
+                    url: reqUrl,
+                    statusCode: status,
+                    contentType: contentType.split(';')[0].trim(),
+                    html: htmlText,
+                  });
+                }
+              } catch {
+                void 0;
+              }
+            })();
+            captureTasks.push(htmlTask);
+          }
+        }
+        return;
+      }
+
+      if (capturedApis.length >= maxCapture) return;
+      if (!isJsonContentType(contentType)) return;
       if (method !== 'GET' && method !== 'POST') return;
 
       let postMeta: ReturnType<typeof sanitizeAndInspectPostBody> = {};
@@ -1004,6 +1069,7 @@ export async function withPooledPlaywrightPage<T>(
       page: activePage,
       navigate,
       getCapturedApis: () => capturedApis.slice(0, maxCapture),
+      getCapturedHtmlFragments: () => capturedHtmlFragments.slice(0, MAX_HTML_FRAGMENTS),
       flushCaptureTasks: async (flushTimeoutMs = 400) => {
         if (captureTasks.length > 0) {
           await Promise.race([
@@ -1114,12 +1180,14 @@ export async function fetchWithHeadlessBrowser(
 
       const html = await page.content();
       const statusCode = navResponse?.status() ?? 200;
+      const capturedHtmlFragments = session.getCapturedHtmlFragments();
 
       return {
         html,
         finalUrl,
         statusCode,
         capturedApis: session.getCapturedApis(),
+        ...(capturedHtmlFragments.length > 0 ? { capturedHtmlFragments } : {}),
       };
     },
   );

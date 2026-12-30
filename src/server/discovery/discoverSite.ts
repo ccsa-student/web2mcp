@@ -200,18 +200,67 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
   const parsedUrl = new URL(fetched.url);
   const now = new Date().toISOString();
 
+  const fragmentHtmlByUrl = new Map<
+    string,
+    { html: string; $: cheerio.CheerioAPI; isStatic: boolean }
+  >();
+  if (fetched.capturedHtmlFragments && fetched.capturedHtmlFragments.length > 0) {
+    const mainCollectionScore = scoreDiscoveryPass(
+      tools.filter((t) => t.kind === 'collection' || t.kind === 'search'),
+      undefined,
+    );
+    let bestFragScore = mainCollectionScore;
+    let bestFragTools: ToolSpec[] | undefined;
+
+    for (const frag of fetched.capturedHtmlFragments) {
+      try {
+        const $frag = cheerio.load(frag.html);
+        const fragStructured = extractStructuredData($frag, frag.url);
+        const fragTools = analyzeDomForTools($frag, frag.url, fragStructured);
+        const fragPrimary = fragTools.filter(
+          (t) => t.kind === 'collection' || t.kind === 'search',
+        );
+        if (fragPrimary.length === 0) continue;
+        const fragScore = scoreDiscoveryPass(fragPrimary, undefined);
+        const hasScripts = $frag('script').length > 0;
+        fragmentHtmlByUrl.set(frag.url, { html: frag.html, $: $frag, isStatic: !hasScripts });
+        if (fragScore > bestFragScore) {
+          bestFragScore = fragScore;
+          bestFragTools = fragTools;
+        }
+      } catch {
+        void 0;
+      }
+    }
+
+    if (bestFragTools && bestFragTools.length > 0) {
+      const mainStructuredTool = tools.find((t) => t.kind === 'structured');
+      const adoptedTools = bestFragTools.filter((t) => t.kind !== 'structured');
+      if (mainStructuredTool && !adoptedTools.some((t) => t.name === mainStructuredTool.name)) {
+        adoptedTools.push(mainStructuredTool);
+      }
+      tools = adoptedTools;
+    }
+  }
+
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i];
 
     if (tool.kind === 'detail' && tool.urlTemplate !== fetched.url) {
       try {
+        let detailSameOrigin = false;
+        try {
+          detailSameOrigin = new URL(tool.urlTemplate).origin === parsedUrl.origin;
+        } catch {
+          detailSameOrigin = false;
+        }
         const detailFetch = await fetchPage(tool.urlTemplate, {
           timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
           maxRetries: 0,
           headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers),
           allowLocalhost: options.allowLocalhost,
-          useHeadless: Boolean(fetched.renderedWithHeadless),
-          storageState: options.storageState,
+          useHeadless: detailSameOrigin ? Boolean(fetched.renderedWithHeadless) : false,
+          ...(detailSameOrigin && options.storageState ? { storageState: options.storageState } : {}),
           headlessAdapter: options.headlessAdapter,
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
@@ -243,8 +292,12 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
       continue;
     }
 
-    const extraction = extractToolData(fetched.html, tool, fetched.url, {}, $);
-    const validation = validateExtraction(tool, extraction, fetched.html, {
+    const fragmentTarget = fragmentHtmlByUrl.get(tool.urlTemplate);
+    const sourceHtml = fragmentTarget ? fragmentTarget.html : fetched.html;
+    const source$ = fragmentTarget ? fragmentTarget.$ : $;
+    const sourceUrl = fragmentTarget ? tool.urlTemplate : fetched.url;
+    const extraction = extractToolData(sourceHtml, tool, sourceUrl, {}, source$);
+    const validation = validateExtraction(tool, extraction, sourceHtml, {
       httpStatus: fetched.statusCode,
     });
     tool.baselineSampleCount = extraction.rawItemCount;
@@ -351,6 +404,14 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     structured.metaTags.description ||
     `Auto-discovered MCP tools for ${name} (${parsedUrl.hostname})`;
 
+  const primaryCollections = tools.filter(
+    (t) => (t.kind === 'collection' || t.kind === 'search') && t.sourceMode !== 'json_api',
+  );
+  const allPrimaryStaticFragments =
+    primaryCollections.length > 0 &&
+    primaryCollections.every((t) => fragmentHtmlByUrl.get(t.urlTemplate)?.isStatic === true);
+  const needsRuntimeHeadless = Boolean(fetched.renderedWithHeadless) && !allPrimaryStaticFragments;
+
   const blueprint: SiteBlueprint = {
     id: `site_${shortId}`,
     slug,
@@ -361,7 +422,12 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     status: 'healthy',
     version: 1,
     ...(options.allowLocalhost ? { allowLocalhost: true } : {}),
-    ...(fetched.renderedWithHeadless ? { useHeadless: true, renderedWithHeadless: true } : {}),
+    ...(fetched.renderedWithHeadless
+      ? {
+          ...(needsRuntimeHeadless ? { useHeadless: true } : {}),
+          renderedWithHeadless: true,
+        }
+      : {}),
     ...(capturedApis && capturedApis.length > 0 ? { capturedApis } : {}),
     ...(options.headers ? { headers: { ...options.headers } } : {}),
     tools,

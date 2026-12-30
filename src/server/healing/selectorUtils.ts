@@ -19,6 +19,7 @@ const HASHED_CLASS_PATTERNS = [
   /^jsx-[0-9]{5,}$/,
   /^_[a-zA-Z0-9]{6,}$/,
   /^[a-zA-Z]{1,3}[0-9a-f]{5,}$/,
+  /^mw[A-Za-z0-9_-]{2,8}$/,
 ];
 
 const CSS_MODULE_INFIX_HASH_RE =

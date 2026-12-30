@@ -10,6 +10,7 @@ import {
 } from '../healing/selectorUtils.js';
 import {
   chooseFieldName,
+  extractReadableText,
   isConstantFillerSeries,
   isInsideSkippedLandmark,
   isLeafOrTextElement,
@@ -350,37 +351,42 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
               tagName: tag,
               tokens: rawTokens,
             });
-            if (!attr && isConstantFillerSeries(values, valueType, containers.length)) {
-              continue;
-            }
-            seenValueSignatures.add(valSig);
-            usedSelectors.add(selKey);
-            const isRank = !attr && isRankValueSeries(values);
-            const tokens = isRank
-              ? rawTokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t))
-              : rawTokens;
-            const explicitHint = isRank
-              ? 'rank'
-              : el.attribs?.itemprop || el.attribs?.['data-field'];
-            const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
-            const fallbacks = buildFallbackSelectors($, el, selector, firstContainer);
+            const isConstantFiller =
+              !attr && isConstantFillerSeries(values, valueType, containers.length);
+            if (!isConstantFiller) {
+              seenValueSignatures.add(valSig);
+              usedSelectors.add(selKey);
+              const isRank = !attr && isRankValueSeries(values);
+              const tokens = isRank
+                ? rawTokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t))
+                : rawTokens;
+              const explicitHint = isRank
+                ? 'rank'
+                : el.attribs?.itemprop ||
+                  el.attribs?.['data-field'] ||
+                  (tag === 'p' && valueType === 'text' && values.some((v) => v.length >= 40)
+                    ? 'description'
+                    : undefined);
+              const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
+              const fallbacks = buildFallbackSelectors($, el, selector, firstContainer);
 
-            fields.push({
-              name,
-              description: `Extracted ${name} (${valueType})`,
-              strategy: attr ? 'attribute' : 'css',
-              selector,
-              ...(attr ? { attribute: attr } : {}),
-              fallbackSelectors: fallbacks,
-              valueType,
-              required: coverage >= 0.85 && fields.length < 5,
-              fingerprint: buildSemanticFingerprint($, matchedEls, values, {
-                rootEl: firstContainer,
-                attribute: attr,
-                fieldName: name,
+              fields.push({
+                name,
+                description: `Extracted ${name} (${valueType})`,
+                strategy: attr ? 'attribute' : 'css',
+                selector,
+                ...(attr ? { attribute: attr } : {}),
+                fallbackSelectors: fallbacks,
                 valueType,
-              }),
-            });
+                required: coverage >= 0.85 && fields.length < 5,
+                fingerprint: buildSemanticFingerprint($, matchedEls, values, {
+                  rootEl: firstContainer,
+                  attribute: attr,
+                  fieldName: name,
+                  valueType,
+                }),
+              });
+            }
           }
         }
       }
@@ -471,12 +477,41 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     }
   }
 
+  if (!usedNames.has('title') && fields.every((f) => f.valueType === 'url' || f.valueType === 'image')) {
+    const matchedEls: Element[] = [];
+    const values: string[] = [];
+    for (const container of containers) {
+      const text = extractReadableText($, $(container));
+      if (text.length >= 2) {
+        matchedEls.push(container);
+        values.push(text);
+      }
+    }
+    if (values.length / containers.length >= 0.6) {
+      usedNames.add('title');
+      fields.unshift({
+        name: 'title',
+        description: 'Primary item label',
+        strategy: 'css',
+        selector: ':scope',
+        fallbackSelectors: [],
+        valueType: 'text',
+        required: values.length / containers.length >= 0.85,
+        fingerprint: buildSemanticFingerprint($, matchedEls, values, {
+          rootEl: firstContainer,
+          fieldName: 'title',
+          valueType: 'text',
+        }),
+      });
+    }
+  }
+
   if (!usedNames.has('url')) {
     const matchedEls: Element[] = [];
     const values: string[] = [];
     for (const container of containers) {
       if (getElementTag(container) !== 'a') continue;
-      const href = container.attribs?.href?.trim();
+      const href = (container.attribs?.href ?? container.attribs?.['xlink:href'] ?? '').trim();
       if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
         matchedEls.push(container);
         values.push(href);
@@ -548,12 +583,18 @@ export function buildDetailTool(
   }
 
   const candidates = $root.find('[itemprop], [data-testid], p, time, span[class], div[class]').toArray();
+  const rootTag = getElementTag(rootEl);
   for (const el of candidates) {
     if (fields.length >= 6) break;
     if (!isLeafOrTextElement($, el)) continue;
     if (isInsideSkippedLandmark($, el)) continue;
+    if (
+      $(el).closest('.references, .reflist, .navbox, .hatnote, .metadata, .infobox, .citation, table').length > 0
+    ) {
+      continue;
+    }
     const text = $(el).text().replace(/\s+/g, ' ').trim();
-    if (text.length < 3 || text.length > 800) continue;
+    if (text.length < 3 || text.length > 1600) continue;
 
     const tag = getElementTag(el);
     const tokens = extractElementTokens($, el);
@@ -561,18 +602,28 @@ export function buildDetailTool(
     const isInteresting =
       valueType !== 'text' ||
       Boolean(el.attribs?.itemprop || el.attribs?.['data-testid']) ||
-      (tag === 'p' && text.length >= 30 && !usedNames.has('description'));
+      (tag === 'p' && text.length >= 50 && !usedNames.has('description'));
     if (!isInteresting) continue;
 
     const hint = tag === 'p' && !usedNames.has('description') ? 'description' : el.attribs?.itemprop;
     const name = chooseFieldName(tokens, valueType, tag, usedNames, hint);
-    const sel = buildCleanSelector($, el);
+    let sel = buildCleanSelector($, el);
+    if (tag === 'p' && sel.startsWith('#')) {
+      sel = rootTag === 'main' || rootTag === 'article' ? `${rootTag} p` : 'p';
+    }
+    const fallbacks = buildFallbackSelectors($, el, sel).filter((fb) => !(tag === 'p' && fb.startsWith('#')));
+    if (tag === 'p' && !fallbacks.includes('main p') && sel !== 'main p') {
+      fallbacks.push('main p');
+    }
+    if (tag === 'p' && !fallbacks.includes('p') && sel !== 'p') {
+      fallbacks.push('p');
+    }
     fields.push({
       name,
       description: `Page ${name} field`,
       strategy: 'css',
       selector: sel,
-      fallbackSelectors: buildFallbackSelectors($, el, sel),
+      fallbackSelectors: fallbacks,
       valueType,
       required: fields.length < 2,
       fingerprint: buildSemanticFingerprint($, [el], [text], {

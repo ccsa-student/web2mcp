@@ -299,7 +299,15 @@ async function executeToolInternal(
     return jsonResult;
   }
 
-  const useHeadless = options.fetchOptions?.useHeadless ?? blueprint.useHeadless;
+  let isSameOriginTarget = false;
+  try {
+    isSameOriginTarget = new URL(targetUrl).origin === blueprint.origin;
+  } catch {
+    isSameOriginTarget = false;
+  }
+  const useHeadless =
+    options.fetchOptions?.useHeadless ??
+    (tool.kind === 'detail' && !isSameOriginTarget ? false : blueprint.useHeadless);
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
   const sessionCookie = await buildSameOriginSessionCookie(
     options.sessionVault,
@@ -321,7 +329,9 @@ async function executeToolInternal(
     ),
     allowLocalhost,
     useHeadless,
-    ...(sessionCtx.storageState ? { storageState: sessionCtx.storageState } : {}),
+    ...(isSameOriginTarget && sessionCtx.storageState
+      ? { storageState: sessionCtx.storageState }
+      : {}),
     ...(scrollPasses ? { scrollPasses } : {}),
     headlessAdapter: options.fetchOptions?.headlessAdapter,
     fetchImpl: options.fetchOptions?.fetchImpl,

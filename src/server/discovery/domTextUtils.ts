@@ -1,4 +1,4 @@
-import type { CheerioAPI } from 'cheerio';
+import type { Cheerio, CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 import type { FieldRecipe, ValueType } from '../../shared/types.js';
 import {
@@ -187,6 +187,9 @@ export function toSingularEntity(entity: string): string {
   if (entity.endsWith('ies') && entity.length > 4) {
     return `${entity.slice(0, -3)}y`;
   }
+  if (entity.endsWith('ses') && entity.length > 4) {
+    return entity.slice(0, -2);
+  }
   if (entity.endsWith('s') && entity.length > 2) {
     return entity.slice(0, -1);
   }
@@ -195,6 +198,7 @@ export function toSingularEntity(entity: string): string {
 
 export function pluralizeEntity(token: string): string {
   const lower = token.toLowerCase();
+  if (lower === 'bias') return 'biases';
   if (lower.endsWith('s')) return lower;
   if (lower.length >= 2 && lower.endsWith('y') && !/[aeiou]y$/.test(lower)) {
     return `${lower.slice(0, -1)}ies`;
@@ -246,6 +250,40 @@ export function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
     curr = curr.parent;
   }
   return false;
+}
+
+export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): string {
+  if ($el.length === 0) return '';
+  if ($el.find('switch').length === 0) {
+    return $el.text().replace(/\s+/g, ' ').trim();
+  }
+  const $clone = $el.clone();
+  $clone.find('switch').each((_, sw) => {
+    const children = $(sw)
+      .children()
+      .toArray()
+      .filter((c): c is Element => c.type === 'tag');
+    if (children.length <= 1) return;
+    let chosen: Element | undefined = children.find((c) => {
+      const lang = (c.attribs?.systemLanguage ?? c.attribs?.systemlanguage ?? '').trim().toLowerCase();
+      return lang === 'en' || lang.startsWith('en-');
+    });
+    if (!chosen) {
+      chosen = children.find((c) => {
+        const lang = (c.attribs?.systemLanguage ?? c.attribs?.systemlanguage ?? '').trim();
+        return lang.length === 0;
+      });
+    }
+    if (!chosen) {
+      chosen = children[children.length - 1];
+    }
+    for (const child of children) {
+      if (child !== chosen) {
+        $(child).remove();
+      }
+    }
+  });
+  return $clone.text().replace(/\s+/g, ' ').trim();
 }
 
 export function isBrittleSelector(selector: string): boolean {
@@ -453,6 +491,14 @@ const KNOWN_ENTITY_NAMES = [
   'tool',
   'tools',
   'catalog',
+  'bias',
+  'biases',
+  'term',
+  'terms',
+  'concept',
+  'concepts',
+  'topic',
+  'topics',
 ];
 
 export function inferEntityName(elements: Element[], url: string): string {

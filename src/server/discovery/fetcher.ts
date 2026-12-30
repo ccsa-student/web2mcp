@@ -8,9 +8,10 @@ import {
   DEFAULT_EDGE_EXECUTABLE_PATH,
   detectHeadlessEnvironment,
   fetchWithHeadlessBrowser,
+  type CapturedHtmlFragment,
 } from './headlessBrowser.js';
 
-export { closeHeadlessBrowser, DEFAULT_EDGE_EXECUTABLE_PATH };
+export { closeHeadlessBrowser, DEFAULT_EDGE_EXECUTABLE_PATH, type CapturedHtmlFragment };
 
 const MAX_REDIRECT_HOPS = 5;
 const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
@@ -33,6 +34,7 @@ export interface HeadlessAdapter {
     finalUrl: string;
     statusCode: number;
     capturedApis?: CapturedApiEndpoint[];
+    capturedHtmlFragments?: CapturedHtmlFragment[];
   }>;
 }
 
@@ -65,6 +67,7 @@ export interface FetchResult {
   error?: string;
   headlessNotice?: string;
   capturedApis?: CapturedApiEndpoint[];
+  capturedHtmlFragments?: CapturedHtmlFragment[];
   renderedWithHeadless?: boolean;
 }
 
@@ -332,6 +335,7 @@ async function tryHeadlessFallback(
     finalUrl: string;
     statusCode: number;
     capturedApis?: CapturedApiEndpoint[];
+    capturedHtmlFragments?: CapturedHtmlFragment[];
   };
   notice?: string;
 }> {
@@ -524,6 +528,10 @@ export async function fetchPage(
           renderedWithHeadless: true,
           ...(headless.result.capturedApis && headless.result.capturedApis.length > 0
             ? { capturedApis: headless.result.capturedApis }
+            : {}),
+          ...(headless.result.capturedHtmlFragments &&
+          headless.result.capturedHtmlFragments.length > 0
+            ? { capturedHtmlFragments: headless.result.capturedHtmlFragments }
             : {}),
         };
       }

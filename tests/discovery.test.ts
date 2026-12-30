@@ -21,6 +21,14 @@ import {
   resolveJsonPath,
 } from '../src/server/discovery/structuredExtractor.js';
 import {
+  extractToolData,
+  validateExtraction,
+} from '../src/server/healing/contractValidator.js';
+import {
+  analyzeDomForTools,
+  buildDetailTool,
+} from '../src/server/discovery/domAnalyzer.js';
+import {
   buildCleanSelector,
   buildDomSkeleton,
   isHashedClass,
@@ -371,6 +379,209 @@ describe('Discovery & Fetcher', () => {
       expect(titleField?.fingerprint.sampleValues[0]).toBe('Self-Healing MCP Servers for Live Web Pages');
       expect(titleField?.fingerprint.sampleValues[0]).not.toMatch(/^\d+\.$/);
       expect(urlField?.fingerprint.sampleValues[0]).toBe('https://example.com/hn-1');
+    });
+
+    it('detects interactive SVG link collections with clean SVG switch language selection', () => {
+      const svgHtml = `
+        <html><body>
+          <div id="svg-container">
+            <svg viewBox="0 0 800 600">
+              <a href="https://en.wikipedia.org/wiki/Availability_heuristic">
+                <g><switch>
+                  <text systemLanguage="pt"><tspan>Heurística de disponibilidade</tspan></text>
+                  <text systemLanguage="eu"><tspan>Eskuragarritasunaren heuristika</tspan></text>
+                  <text><tspan>Availability heuristic</tspan></text>
+                </switch></g>
+              </a>
+              <a href="https://en.wikipedia.org/wiki/Attentional_bias">
+                <g><switch>
+                  <text systemLanguage="pt"><tspan>Viés atencional</tspan></text>
+                  <text><tspan>Attentional bias</tspan></text>
+                </switch></g>
+              </a>
+              <a href="https://en.wikipedia.org/wiki/Confirmation_bias">
+                <g><switch>
+                  <text systemLanguage="pt"><tspan>Viés de confirmação</tspan></text>
+                  <text><tspan>Confirmation bias</tspan></text>
+                </switch></g>
+              </a>
+              <a href="https://en.wikipedia.org/wiki/Framing_effect">
+                <g><switch>
+                  <text systemLanguage="pt"><tspan>Efeito de enquadramento</tspan></text>
+                  <text><tspan>Framing effect</tspan></text>
+                </switch></g>
+              </a>
+              <a href="https://en.wikipedia.org/wiki/Anchoring_effect">
+                <g><switch>
+                  <text systemLanguage="pt"><tspan>Ancoragem</tspan></text>
+                  <text><tspan>Anchoring effect</tspan></text>
+                </switch></g>
+              </a>
+            </svg>
+          </div>
+        </body></html>
+      `;
+      const $ = cheerio.load(svgHtml);
+      const tools = analyzeDomForTools($, 'https://bias.example/', extractStructuredData($, 'https://bias.example/'));
+      const listTool = tools.find((t) => t.kind === 'collection');
+      expect(listTool).toBeDefined();
+      const extracted = extractToolData(svgHtml, listTool!, 'https://bias.example/', {}, $);
+      expect(extracted.items).toHaveLength(5);
+      expect(extracted.items[0]).toEqual({
+        title: 'Availability heuristic',
+        url: 'https://en.wikipedia.org/wiki/Availability_heuristic',
+      });
+      const detailTool = tools.find((t) => t.kind === 'detail');
+      expect(detailTool).toBeDefined();
+      expect(detailTool?.urlTemplate).toBe('https://en.wikipedia.org/wiki/Availability_heuristic');
+    });
+
+    it('adopts richer same-origin XHR HTML fragments and preserves href on constant-text links', async () => {
+      const shellHtml = `
+        <html>
+          <head>
+            <title>Cognitive Bias Codex</title>
+            <meta property="og:title" content="Cognitive Bias Codex" />
+          </head>
+          <body>
+            <div id="svg-container"></div>
+            <script src="/assets/main.js"></script>
+          </body>
+        </html>
+      `;
+      const fragmentHtml = `
+        <html><body>
+          <div class="bias">
+            <h2>Availability heuristic</h2>
+            <a href="https://en.wikipedia.org/wiki/Availability_heuristic">Wikipedia Link</a>
+            <div class="content"><p>A mental shortcut that relies on immediate examples that come to mind when evaluating a topic.</p></div>
+          </div>
+          <div class="bias">
+            <h2>Confirmation bias</h2>
+            <a href="https://en.wikipedia.org/wiki/Confirmation_bias">Wikipedia Link</a>
+            <div class="content"><p>The tendency to search for, interpret, favor, and recall information confirming prior beliefs.</p></div>
+          </div>
+          <div class="bias">
+            <h2>Anchoring effect</h2>
+            <a href="https://en.wikipedia.org/wiki/Anchoring_effect">Wikipedia Link</a>
+            <div class="content"><p>The tendency to rely too heavily on the first piece of information encountered during decisions.</p></div>
+          </div>
+          <div class="bias">
+            <h2>Framing effect</h2>
+            <a href="https://en.wikipedia.org/wiki/Framing_effect">Wikipedia Link</a>
+            <div class="content"><p>Drawing different conclusions from the same information depending on how that information is presented.</p></div>
+          </div>
+        </body></html>
+      `;
+      const wikiArticleHtml = `
+        <html><body>
+          <main>
+            <h1 id="firstHeading">Availability heuristic</h1>
+            <p class="mw-empty-elt"></p>
+            <p id="mwSw">The availability heuristic is a mental shortcut relying on immediate examples recalled quickly.</p>
+            <div class="references"><span id="mwAdY" class="reference-accessdate">2025-11-30</span></div>
+          </main>
+        </body></html>
+      `;
+
+      const mockFetch = (async (input: string | URL | Request) => {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (urlStr.includes('en.wikipedia.org')) {
+          return new Response(wikiArticleHtml, {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          });
+        }
+        return new Response(shellHtml, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      }) as typeof fetch;
+
+      const bp = await discoverSite({
+        url: 'https://bias.example/',
+        fetchImpl: mockFetch,
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        headlessAdapter: {
+          async fetchHtml() {
+            return {
+              html: shellHtml,
+              finalUrl: 'https://bias.example/',
+              statusCode: 200,
+              capturedHtmlFragments: [
+                {
+                  url: 'https://bias.example/biases_wikipedia.html',
+                  statusCode: 200,
+                  contentType: 'text/html',
+                  html: fragmentHtml,
+                },
+              ],
+            };
+          },
+        },
+      });
+
+      expect(siteBlueprintSchema.safeParse(bp).success).toBe(true);
+      expect(bp.renderedWithHeadless).toBe(true);
+      expect(bp.useHeadless).toBeUndefined();
+
+      const listTool = bp.tools.find((t) => t.name === 'list_biases');
+      expect(listTool).toBeDefined();
+      expect(listTool?.urlTemplate).toBe('https://bias.example/biases_wikipedia.html');
+      expect(listTool?.baselineSampleCount).toBe(4);
+      expect(listTool?.fields.map((f) => f.name)).toEqual(
+        expect.arrayContaining(['title', 'description', 'url']),
+      );
+
+      const detailTool = bp.tools.find((t) => t.name === 'get_bias_detail');
+      expect(detailTool).toBeDefined();
+      expect(detailTool?.urlTemplate).toBe('https://en.wikipedia.org/wiki/Availability_heuristic');
+      const descField = detailTool?.fields.find((f) => f.name === 'description');
+      expect(descField).toBeDefined();
+      expect(descField?.selector).not.toMatch(/^#mw/);
+
+      const siblingWikiHtml = `
+        <html><body>
+          <main>
+            <h1 id="firstHeading">Confirmation bias</h1>
+            <p class="mw-empty-elt"></p>
+            <p id="mwZZ9">Confirmation bias is the tendency to favor information confirming prior beliefs.</p>
+          </main>
+        </body></html>
+      `;
+      const siblingExtraction = extractToolData(
+        siblingWikiHtml,
+        detailTool!,
+        'https://en.wikipedia.org/wiki/Confirmation_bias',
+      );
+      const siblingValidation = validateExtraction(detailTool!, siblingExtraction, siblingWikiHtml);
+      expect(siblingValidation.valid).toBe(true);
+      expect(siblingExtraction.items[0]).toEqual({
+        title: 'Confirmation bias',
+        description: 'Confirmation bias is the tendency to favor information confirming prior beliefs.',
+      });
+    });
+
+    it('rejects Parsoid generated IDs and reference dates in buildDetailTool', () => {
+      expect(isHashedClass('mwSw')).toBe(true);
+      expect(isHashedClass('mwAdY')).toBe(true);
+      const html = `
+        <html><body>
+          <main>
+            <h1 id="firstHeading">Framing effect</h1>
+            <p class="mw-empty-elt"></p>
+            <p id="mwK2">The framing effect is a cognitive bias where people decide on options based on positive or negative framing.</p>
+            <ol class="references"><li><span id="mwRef1">2024-01-15</span></li></ol>
+          </main>
+        </body></html>
+      `;
+      const $ = cheerio.load(html);
+      const detail = buildDetailTool($, 'https://en.wikipedia.org/wiki/Framing_effect', 'get_bias_detail');
+      expect(detail).toBeDefined();
+      expect(detail?.fields.map((f) => f.name)).toEqual(['title', 'description']);
+      const descSel = detail?.fields.find((f) => f.name === 'description')?.selector;
+      expect(descSel).not.toMatch(/^#mw/);
+      expect(['p', 'main p']).toContain(descSel);
     });
   });
 });

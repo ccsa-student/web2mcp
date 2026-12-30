@@ -12,6 +12,7 @@ import {
   stripHashedSuffix,
 } from '../healing/selectorUtils.js';
 import {
+  extractReadableText,
   inferEntityName,
   isBrittleSelector,
   isInsideSkippedLandmark,
@@ -645,6 +646,52 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         entityHint: inferEntityName(elems, url),
       });
     }
+  });
+
+  $('svg').each((_, svgEl) => {
+    if (isInsideSkippedLandmark($, svgEl)) return;
+    const links = $(svgEl)
+      .find('a')
+      .toArray()
+      .filter((el): el is Element => {
+        if (el.type !== 'tag') return false;
+        const href = (el.attribs?.href ?? el.attribs?.['xlink:href'] ?? '').trim();
+        if (!href || href.startsWith('#') || href.startsWith('javascript:')) return false;
+        return extractReadableText($, $(el)).length >= 2;
+      });
+    if (links.length < 5) return;
+
+    const uniqueLabels = new Set(
+      links.map((el) => extractReadableText($, $(el)).toLowerCase()),
+    );
+    if (uniqueLabels.size < 5) return;
+
+    let primary = 'svg a[href]';
+    const fallbacks: string[] = ['svg a'];
+    const parentEl = svgEl.parent?.type === 'tag' ? (svgEl.parent as Element) : undefined;
+    if (parentEl?.attribs?.id && !isHashedClass(parentEl.attribs.id)) {
+      const scoped = `#${cssEscapeIdent(parentEl.attribs.id)} svg a[href]`;
+      if ($(scoped).length === links.length) {
+        primary = scoped;
+        fallbacks.unshift('svg a[href]');
+      }
+    } else if (svgEl.attribs?.id && !isHashedClass(svgEl.attribs.id)) {
+      const scoped = `svg#${cssEscapeIdent(svgEl.attribs.id)} a[href]`;
+      if ($(scoped).length === links.length) {
+        primary = scoped;
+        fallbacks.unshift('svg a[href]');
+      }
+    }
+
+    const score = Math.min(links.length, 30) * 3 + 28;
+    groups.push({
+      containerSelector: primary,
+      containerFallbackSelectors: fallbacks,
+      elements: links,
+      kind: 'list',
+      score,
+      entityHint: inferEntityName([svgEl, ...links.slice(0, 12)], url),
+    });
   });
 
   const bySelector = new Map<string, CandidateGroup>();

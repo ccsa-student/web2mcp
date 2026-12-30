@@ -453,14 +453,32 @@ export function analyzeDomForTools(
     }
 
     const urlField = fields.find((f) => f.valueType === 'url');
-    const firstRawHref = urlField?.fingerprint.sampleValues[0];
-    if (firstRawHref) {
+    const sampleHrefs = urlField?.fingerprint.sampleValues ?? [];
+    if (sampleHrefs.length > 0) {
+      const NON_DETAIL_EXT_RE =
+        /\.(?:png|jpe?g|gif|webp|svg|ico|pdf|zip|gz|tar|mp4|mp3|wav|woff2?|css|js)(?:\?|$)/i;
+      const NON_DETAIL_HOST_RE =
+        /(?:^|\.)(?:creativecommons\.org|twitter\.com|x\.com|facebook\.com|linkedin\.com)$/i;
       let resolvedHref: string | undefined;
       try {
         const parsedBase = new URL(url);
-        const parsedItem = new URL(firstRawHref, url);
-        if (parsedItem.origin === parsedBase.origin && parsedItem.href !== parsedBase.href) {
-          resolvedHref = parsedItem.toString();
+        for (const rawHref of sampleHrefs) {
+          try {
+            const parsedItem = new URL(rawHref, url);
+            if (parsedItem.protocol !== 'http:' && parsedItem.protocol !== 'https:') continue;
+            if (parsedItem.href === parsedBase.href) continue;
+            if (NON_DETAIL_EXT_RE.test(parsedItem.pathname)) continue;
+            if (
+              parsedItem.origin !== parsedBase.origin &&
+              NON_DETAIL_HOST_RE.test(parsedItem.hostname)
+            ) {
+              continue;
+            }
+            resolvedHref = parsedItem.toString();
+            break;
+          } catch {
+            continue;
+          }
         }
       } catch {
         resolvedHref = undefined;
