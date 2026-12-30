@@ -30,6 +30,7 @@ import {
   isSameContent,
   removeBranch,
   resolveBranch,
+  splitBranch,
 } from '../src/server/growth/treeBuilder.js';
 import { executeCodeModeScript, generateCodeModeSdkTypes } from '../src/server/mcp/codeModeSandbox.js';
 import { createSiteMcpServer, type McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
@@ -275,6 +276,25 @@ describe('site tree', () => {
     expect(resolveBranch(grown, 'nope')).toBeUndefined();
   });
 
+  it('treats the address a branch landed on as that branch', () => {
+    const tree = createTree(HOME, links('/docs', '/p/1'));
+    const docs = { ...tree[1], landedUrl: 'https://shop.test/docs/7?v=1' };
+    const grown = [tree[0], tree[2], { ...tree[2], id: 'branch_docs', pattern: '/docs/{slug}?v' }, docs];
+    for (const address of ['/docs/7?v=1', '/docs/7/?v=1&utm_source=x#top', '/docs/7?page=2&v=1']) {
+      expect(resolveBranch(grown, new URL(address, HOME).href)).toBe(docs);
+    }
+    expect(resolveBranch(grown, 'https://shop.test/docs/8?v=1')?.id).toBe('branch_docs');
+    expect(resolveBranch(grown, 'https://shop.test/docs/7?v=2')?.id).toBe('branch_docs');
+    expect(addLinks([tree[0], docs], tree[0].id, links('/docs/7?v=1'))).toHaveLength(2);
+  });
+
+  it('splits into pages without a page number', () => {
+    const tree = createTree(HOME, links(...['a', 'b', 'c', 'd', 'e', 'a/page/2'].map((page) => `/mix/${page}`)));
+    const children = splitBranch(tree, tree[1]);
+    expect(patterns(children)).toEqual(['/mix/a', '/mix/b', '/mix/c', '/mix/d', '/mix/e']);
+    expect(children[0].samples).toEqual(['https://shop.test/mix/a']);
+  });
+
   it('matches every awkward address to its own pattern', () => {
     for (const url of AWKWARD) {
       expect(matchesPattern(patternOf(url), url), url).toBe(true);
@@ -442,6 +462,7 @@ describe('site tree', () => {
       state: 'duplicate',
       enabled: true,
       duplicateOf: 'branch_0',
+      landedUrl: 'https://shop.test/b',
       contentKeys: ['k'],
       proposedTools: [tool('p', { branchId: 'branch_1' })],
       sampleItems: [{ title: 'A' }],

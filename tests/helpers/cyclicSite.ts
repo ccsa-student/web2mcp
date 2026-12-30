@@ -25,6 +25,7 @@ const HOME_LINKS = [
   '/flaky',
   '/doc/1',
   '/doc/2',
+  '/docs',
 ];
 
 const range = (start: number, length: number) => Array.from({ length }, (_, index) => start + index);
@@ -63,6 +64,10 @@ function render(
   if (path === '/old') return { status: 302, location: '/' };
   if (path === '/members') return { status: 302, location: '/login' };
   if (path === '/away') return { status: 302, location: `http://localhost:${port}/` };
+  if (path === '/docs') return { status: 302, location: '/docs/intro' };
+  if (path === '/docs/intro') return { html: article('Introduction', ['/docs/intro', '/docs/intro?page=2', '/']) };
+  if (path === '/cat/e/page/2') return { html: list('Category e, page 2', range(501, 8), ['/']) };
+  if (path === '/cat/a/page/2') return { status: 404, html: 'Not found' };
   if (path === '/login') return { html: article('Please sign in', ['/']) };
   if (path === '/blank1' || path === '/blank2') return { html: '<html><body></body></html>' };
   if (path === '/flaky' && visits === 1) return { html: list('Flaky', range(900, 5), ['/']) };

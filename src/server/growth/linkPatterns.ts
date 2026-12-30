@@ -52,6 +52,19 @@ function addressOf(raw: string): Address {
   return { segments, keys, paged: segments.length < depth || keys.length < allKeys.length };
 }
 
+export function isPaged(url: string): boolean {
+  return addressOf(url).paged;
+}
+
+export function isSamePage(a: string, b: string): boolean {
+  const [first, second] = [a, b].map((url) => {
+    const { segments, keys } = addressOf(url);
+    const { searchParams } = new URL(url);
+    return JSON.stringify([segments, keys.map((key) => [key, searchParams.getAll(key)])]);
+  });
+  return first === second;
+}
+
 function extensionOf(segment: string): string {
   return EXTENSION.exec(segment)?.[0] ?? '';
 }
@@ -143,7 +156,7 @@ export function groupLinks(urls: string[]): Map<string, string[]> {
     }
   }
   for (const samples of groups.values()) {
-    samples.sort((a, b) => Number(addressOf(a).paged) - Number(addressOf(b).paged));
+    samples.sort((a, b) => Number(isPaged(a)) - Number(isPaged(b)));
   }
   return groups;
 }

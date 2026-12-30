@@ -4,6 +4,7 @@ import {
   groupLinks,
   isActionLink,
   isPagerLink,
+  isSamePage,
   matchesPattern,
   patternOf,
   type PageLink,
@@ -21,7 +22,11 @@ export function resolveBranch(tree: SiteBranch[], idPatternOrUrl: string): SiteB
   const exact = findBranch(tree, idPatternOrUrl);
   if (exact || !URL.canParse(idPatternOrUrl)) return exact;
   const matches = tree.filter((branch) => matchesPattern(branch.pattern, idPatternOrUrl));
-  return matches.find((branch) => !branch.pattern.includes('{slug')) ?? matches[0];
+  return (
+    matches.find((branch) => !branch.pattern.includes('{slug')) ??
+    tree.find(({ landedUrl }) => landedUrl && isSamePage(landedUrl, idPatternOrUrl)) ??
+    matches[0]
+  );
 }
 
 export function addLinks(tree: SiteBranch[], parentId: string, links: PageLink[]): SiteBranch[] {
@@ -60,7 +65,11 @@ export function createTree(homeUrl: string, links: PageLink[]): SiteBranch[] {
 }
 
 export function splitBranch(tree: SiteBranch[], branch: SiteBranch): SiteBranch[] {
-  const pages = new Map(branch.samples.map((url) => [patternOf(url), url]));
+  const pages = new Map<string, string>();
+  for (const url of branch.samples) {
+    const pattern = patternOf(url);
+    if (!pages.has(pattern)) pages.set(pattern, url);
+  }
   if ([...pages.keys()].some((pattern) => pattern === branch.pattern || pattern.includes('{slug'))) return [];
   return [...pages]
     .filter(([pattern]) => !tree.some((other) => other.pattern === pattern))

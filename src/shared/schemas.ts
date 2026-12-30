@@ -159,6 +159,7 @@ export const siteBranchSchema = z.object({
   state: branchStateSchema,
   enabled: z.boolean(),
   duplicateOf: z.string().optional(),
+  landedUrl: z.string().optional(),
   contentKeys: z.array(z.string()).optional(),
   proposedTools: z.array(toolSpecSchema).optional(),
   sampleItems: z.array(z.record(z.string(), z.unknown())).optional(),

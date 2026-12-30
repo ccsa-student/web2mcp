@@ -23,6 +23,7 @@ import {
   canonicalUrl,
   decodeSegment,
   isActionLink,
+  isPaged,
   matchesPattern,
   paramsForSample,
   stemOf,
@@ -62,7 +63,7 @@ export interface GrowResult {
 }
 
 export interface SiteGrower {
-  start(slug: string): Promise<SiteBlueprint>;
+  start(slug: string, by?: GrownBy): Promise<SiteBlueprint>;
   grow(slug: string, branch: string, by: GrownBy): Promise<GrowResult>;
   approve(slug: string, branchId: string): Promise<GrowResult>;
   setEnabled(slug: string, branchId: string, enabled: boolean): Promise<GrowResult>;
@@ -101,7 +102,8 @@ interface Explored {
   contentKeys: string[];
 }
 
-type Outcome = (Closed | Explored) & { homeKeys?: string[] };
+type Assessment = (Closed | Explored) & { homeKeys?: string[] };
+type Outcome = Assessment & { landedUrl?: string };
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -137,6 +139,22 @@ function patchBranch(site: SiteBlueprint, branchId: string, patch: Partial<SiteB
     ...site,
     tree: site.tree!.map((branch) => (branch.id === branchId ? { ...branch, ...patch } : branch)),
   };
+}
+
+function isPatterned({ pattern }: SiteBranch): boolean {
+  return pattern.includes('{slug') || pattern.includes('?');
+}
+
+function examplesOf({ samples }: SiteBranch): Set<string> {
+  const plain = samples.filter((url) => !isPaged(url));
+  const usable = plain.length > 0 ? plain : samples;
+  return new Set([usable[0], usable.at(-1)!]);
+}
+
+function refuseWhenOff({ agentGrowth }: SiteBlueprint, by: GrownBy): void {
+  if (by === 'agent' && agentGrowth === 'off') {
+    throw new GrowthError(409, 'Agent growth is off for this site');
+  }
 }
 
 function nounOf(pattern: string): string {
@@ -209,7 +227,7 @@ function buildPageTool(branch: SiteBranch, { sample, found }: Page, tool: ToolSp
 }
 
 function buildTools(site: SiteBlueprint, branch: SiteBranch, pages: Page[]): ToolSpec[] {
-  const patterned = Object.keys(paramsForSample(branch.pattern, pages[0].sample)).length > 0;
+  const patterned = isPatterned(branch);
   const main = pickMain(pages, patterned);
   if (!main) return [];
   const { page, tool } = main;
@@ -276,11 +294,13 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
   const queues = new Map<string, Promise<unknown>>();
   const inFlight = new Map<string, Promise<GrowResult>>();
   const removed = new Set<string>();
+  const failedMappings = new Map<string, number>();
 
   const keyOf = (site: SiteBlueprint, branch: SiteBranch) => `${site.id}/${branch.id}`;
   const pause = () => new Promise((resolve) => setTimeout(resolve, pauseMs));
+  const isWithinHour = (time: number) => now() - time < HOUR_MS;
   const isRecent = ({ exploredAt }: SiteBranch) =>
-    exploredAt !== undefined && now() - Date.parse(exploredAt) < HOUR_MS;
+    exploredAt !== undefined && isWithinHour(Date.parse(exploredAt));
 
   function enqueue<T>(siteId: string, job: () => Promise<T>): Promise<T> {
     const result = (queues.get(siteId) ?? Promise.resolve()).then(job);
@@ -344,20 +364,39 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     return { found, links };
   }
 
-  async function mapHome(siteId: string): Promise<SiteBlueprint> {
-    const site = await loadSite(siteId);
-    if (site.tree) return site;
+  async function mapHome(site: SiteBlueprint): Promise<SiteBlueprint> {
     const { found, links } = await discover(site, site.url);
     if (found.origin !== site.origin) {
       throw new GrowthError(409, `The home page now leads to ${found.origin}`);
     }
+    if (isActionLink(found.url) && !isActionLink(site.url)) {
+      throw new GrowthError(409, 'The page needs sign-in');
+    }
     const tree = createTree(found.url, links);
-    return change(siteId, `Mapped ${site.name}`, (latest) => (latest.tree ? null : { ...latest, tree }));
+    return change(site.id, `Mapped ${site.name}`, (latest) => (latest.tree ? null : { ...latest, tree }));
   }
 
-  async function start(slug: string): Promise<SiteBlueprint> {
+  async function mapOnce(siteId: string, by: GrownBy): Promise<SiteBlueprint> {
+    const site = await loadSite(siteId);
+    if (site.tree) return site;
+    refuseWhenOff(site, by);
+    if (by === 'agent' && isWithinHour(failedMappings.get(siteId) ?? -Infinity)) {
+      throw new GrowthError(429, 'The home page could not be mapped within the last hour');
+    }
+    try {
+      const mapped = await mapHome(site);
+      failedMappings.delete(siteId);
+      return mapped;
+    } catch (err) {
+      failedMappings.set(siteId, now());
+      if (err instanceof GrowthError) throw err;
+      throw new GrowthError(409, `The home page could not be mapped: ${messageOf(err)}`);
+    }
+  }
+
+  async function start(slug: string, by: GrownBy = 'user'): Promise<SiteBlueprint> {
     const site = await loadSite(slug);
-    return site.tree ? site : enqueue(site.id, () => mapHome(site.id));
+    return site.tree ? site : enqueue(site.id, () => mapOnce(site.id, by));
   }
 
   function needsExploring(site: SiteBlueprint, branch: SiteBranch, by: GrownBy): boolean {
@@ -367,9 +406,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     }
     if (!isGrowable(branch)) return false;
     if (by === 'agent' && branch.state === 'failed' && isRecent(branch)) return false;
-    if (by === 'agent' && site.agentGrowth === 'off') {
-      throw new GrowthError(409, 'Agent growth is off for this site');
-    }
+    refuseWhenOff(site, by);
     const parent = tree.find(({ id }) => id === branch.parentId);
     if (parent?.state !== 'live' && parent?.state !== 'split') {
       throw new GrowthError(409, `Approve "${parent?.pattern}" before exploring "${branch.pattern}"`);
@@ -419,13 +456,19 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
 
   async function explore(site: SiteBlueprint, branch: SiteBranch, by: GrownBy): Promise<Outcome> {
     const visits: (Page | Closed)[] = [];
-    for (const sample of new Set([branch.samples[0], branch.samples.at(-1)!])) {
+    for (const sample of examplesOf(branch)) {
       if (visits.length > 0) await pause();
       visits.push(await visit(site, branch, sample, by));
     }
     const pages = visits.filter((visited): visited is Page => 'found' in visited);
     if (pages.length === 0) return visits[0] as Closed;
 
+    const [{ sample, found }] = pages;
+    const moved = !isPatterned(branch) && canonicalUrl(found.url) !== canonicalUrl(sample);
+    return { ...(await assess(site, branch, pages)), landedUrl: moved ? found.url : undefined };
+  }
+
+  async function assess(site: SiteBlueprint, branch: SiteBranch, pages: Page[]): Promise<Assessment> {
     const tools = buildTools(site, branch, pages);
     if (tools.length === 0) return { state: 'empty' };
     const [main] = tools;
@@ -489,6 +532,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
         const compared = patchBranch(latest, root.id, { contentKeys: root.contentKeys ?? homeKeys });
         const stamped = patchBranch(compared, branch.id, {
           error: undefined,
+          landedUrl: undefined,
           grownBy: by,
           exploredAt: new Date(now()).toISOString(),
         });
@@ -521,7 +565,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
   }
 
   async function grow(slug: string, requested: string, by: GrownBy): Promise<GrowResult> {
-    const site = await start(slug);
+    const site = await start(slug, by);
     const branch = resolveRequested(site, requested);
     if (!needsExploring(site, branch, by)) return { site, branch };
     const key = keyOf(site, branch);

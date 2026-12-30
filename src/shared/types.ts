@@ -143,6 +143,7 @@ export interface SiteBranch {
   state: BranchState;
   enabled: boolean;
   duplicateOf?: string;
+  landedUrl?: string;
   contentKeys?: string[];
   proposedTools?: ToolSpec[];
   sampleItems?: Record<string, unknown>[];

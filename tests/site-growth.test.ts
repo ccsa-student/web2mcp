@@ -103,6 +103,8 @@ describe('site growth', () => {
     for (const pattern of ['/old', '/copy']) {
       expect(findBranch(tree, pattern)).toMatchObject({ state: 'duplicate', duplicateOf: root.id });
     }
+    expect(state('/docs')).toBe('live');
+    expect(patterns).not.toContain('/docs/intro');
     expect(state('/logout')).toBe('skipped');
     expect(web.requests.has('/logout')).toBe(false);
 
@@ -562,6 +564,93 @@ describe('site growth', () => {
     expect(first.tools).toEqual(home.tools);
     expect(Object.fromEntries(web.requests)).toEqual({ '/': 1 });
     await expect(grower.start('nope')).rejects.toEqual(rejection(404));
+  });
+
+  it('refuses agents before mapping when growth is off', async () => {
+    const { version } = (await edit(() => ({ tree: undefined, agentGrowth: 'off' })))!;
+    await expect(createGrower().grow(SLUG, '/cat/{slug}', 'agent')).rejects.toEqual(rejection(409));
+    expect(web.total()).toBe(0);
+    expect(await load()).toMatchObject({ version });
+    expect((await load()).tree).toBeUndefined();
+  });
+
+  it('lets agents fail to map a home page once an hour, and users any time', async () => {
+    await edit(() => ({ tree: undefined, url: `${web.baseUrl}/gone` }));
+    const grower = createGrower();
+    const attempt = (by: 'user' | 'agent') => grower.grow(SLUG, '/cat/{slug}', by);
+    const results = await Promise.allSettled([attempt('agent'), attempt('agent'), attempt('agent')]);
+    const reasons = results
+      .map((result) => (result as PromiseRejectedResult).reason)
+      .sort((a, b) => a.statusCode - b.statusCode);
+    expect(reasons).toEqual([rejection(409), rejection(429), rejection(429)]);
+    expect(reasons[0].message).toContain('404');
+    expect(web.total()).toBe(1);
+
+    await expect(attempt('user')).rejects.toEqual(rejection(409));
+    expect(web.total()).toBe(2);
+    clock += 3_600_000;
+    await expect(attempt('agent')).rejects.toEqual(rejection(409));
+    expect(web.total()).toBe(3);
+
+    await edit(() => ({ url: `${web.baseUrl}/` }));
+    await grower.start(SLUG);
+    await edit(() => ({ tree: undefined }));
+    expect((await attempt('agent')).branch.state).toBe('pending');
+  });
+
+  it('does not map a home page that asks for sign-in', async () => {
+    await edit(() => ({ tree: undefined, url: `${web.baseUrl}/members` }));
+    const grower = createGrower();
+    await expect(grower.start(SLUG)).rejects.toMatchObject({ statusCode: 409, message: 'The page needs sign-in' });
+    expect((await load()).tree).toBeUndefined();
+    await expect(grower.grow(SLUG, '/', 'agent')).rejects.toEqual(rejection(429));
+
+    await edit(() => ({ url: `${web.baseUrl}/login` }));
+    expect((await grower.start(SLUG)).tree![0]).toMatchObject({ pattern: '/login', state: 'live' });
+  });
+
+  it('prefers examples without a page number', async () => {
+    const grower = createGrower();
+    const { id } = await branchOf('/cat/{slug}');
+    const setSamples = (paths: string[]) =>
+      edit(({ tree }) => ({
+        tree: tree!.map((branch) =>
+          branch.id === id ? { ...branch, samples: paths.map((address) => `${web.baseUrl}/cat/${address}`) } : branch,
+        ),
+      }));
+    for (const paged of ['e/page/2', 'a/page/2']) {
+      await setSamples(['a', 'b', 'c', 'd', 'e', paged]);
+      const { branch } = await grower.grow(SLUG, id, 'user');
+      expect(branch.state).toBe('pending');
+      expect(branch.error).toBeUndefined();
+      expect(branch.proposedTools![0].urlTemplate).toBe(`${web.baseUrl}/cat/{slug}`);
+      await grower.remove(SLUG, id);
+    }
+    await setSamples(['e/page/2']);
+    const { branch } = await grower.grow(SLUG, id, 'user');
+    expect(branch.proposedTools![0].urlTemplate).toBe(`${web.baseUrl}/cat/{slug}/page/2`);
+  });
+
+  it('keeps one place for a page reached by redirect', async () => {
+    const grower = createGrower();
+    const landedUrl = `${web.baseUrl}/docs/intro`;
+    const { site, branch } = await grower.grow(SLUG, '/docs', 'user');
+    expect(branch).toMatchObject({ state: 'pending', landedUrl });
+    expect(names(branch.proposedTools)).toEqual(['get_docs']);
+    expect(site.tree).toHaveLength(home.tree!.length);
+    const before = web.total();
+    expect((await grower.grow(SLUG, landedUrl, 'agent')).branch).toEqual(branch);
+    expect(web.total()).toBe(before);
+
+    const removed = await grower.remove(SLUG, branch.id);
+    expect(findBranch(removed.tree!, '/docs')!.landedUrl).toBeUndefined();
+    await edit(({ tree }) => ({
+      tree: [...tree!, { ...tree![1], id: 'intro', pattern: '/docs/intro', samples: [landedUrl] }],
+    }));
+    expect((await grower.grow(SLUG, '/docs', 'user')).branch).toMatchObject({
+      state: 'duplicate',
+      duplicateOf: 'intro',
+    });
   });
 
   it('keeps the JSON tool and a new search on single pages only', async () => {
