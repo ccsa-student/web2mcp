@@ -26,10 +26,6 @@ const NOTES: Partial<Record<BranchState, string>> = {
 
 const CODE_MODE_NOTE = 'These tools can be called now as site.<tool>(params) in execute_code.';
 
-export function agentError(message: string): string {
-  return message.includes('is an invalid header value') ? 'A saved header has an invalid value' : message;
-}
-
 function isUsable(tree: SiteBranch[], { state, enabled, parentId }: SiteBranch): boolean {
   if (!enabled || state === 'skipped') return false;
   const parent = tree.find(({ id }) => id === parentId);
@@ -63,7 +59,7 @@ export function describeBranch(site: SiteBlueprint, branch: SiteBranch, codeMode
     note: codeMode && state === 'live' ? CODE_MODE_NOTE : NOTES[state],
     tools: toolNames(site, branch),
     duplicateOf: duplicateOf && findBranch(tree, duplicateOf)?.pattern,
-    error: error && agentError(error),
+    error,
     branches:
       state === 'split'
         ? listBranches(site, tree.filter(({ parentId }) => parentId === id))

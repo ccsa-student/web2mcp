@@ -424,15 +424,142 @@ describe('Agent growth over MCP', () => {
     expect(web.total()).toBe(0);
   });
 
-  it('never returns a saved header, even inside an error', async () => {
-    await edit(() => ({ headers: { cookie: 'sid=top\nsecret' } }));
-    const { client } = await connect();
-    const failed = await explore(client, '/cat/{slug}');
-    expect(failed.answer).toMatchObject({ state: 'failed', error: 'A saved header has an invalid value' });
-    await edit(() => ({ tree: undefined }));
-    const unmapped = await explore(client);
-    expect(unmapped.isError).toBe(true);
-    expect(failed.text + unmapped.text).not.toMatch(/top|secret/);
+  describe('saved request headers', () => {
+    const COOKIE = 'sid=FAKE-COOKIE-7f3a; theme=FAKE-THEME-7f3a';
+    const CUSTOM = 'FAKE-CUSTOM-7f3a';
+    const leak = `sent ${COOKIE}, ${JSON.stringify(`FAKE-LINE-7f3a\nFAKE-BREAK-7f3a`)} and ${CUSTOM}`;
+    const headers = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Broken': 'FAKE-LINE-7f3a\nFAKE-BREAK-7f3a' };
+    const runCode = (client: Client, code: string) => call(client, 'execute_code', { code });
+
+    async function readEverything(client: Client): Promise<string> {
+      const { tools } = await client.listTools();
+      const { resources } = await client.listResources();
+      const answers: unknown[] = [tools, resources, client.getServerVersion()];
+      for (const { uri } of resources) answers.push(await client.readResource({ uri }));
+      for (const { name } of tools.filter((tool) => tool.name !== 'execute_code')) {
+        answers.push(await client.callTool({ name, arguments: { query: 'x' } }));
+      }
+      for (const branch of ['/cat/{slug}', '/item/{slug}', '/nope']) answers.push(await explore(client, branch));
+      return JSON.stringify(answers);
+    }
+
+    it('appear in no MCP answer', async () => {
+      const captured = { url: `${web.baseUrl}/api`, method: 'POST', statusCode: 200, contentType: 'application/json' };
+      const capturedApis = [{ ...captured, requestHeaders: { 'x-page': 'FAKE-PAGE-7f3a' } }];
+      await edit(({ tools, tree }) => ({
+        headers,
+        capturedApis,
+        name: `Shop ${CUSTOM}`,
+        description: leak,
+        lastError: leak,
+        tools: tools.map((tool) => ({ ...tool, description: leak })),
+        tree: tree!.map((branch) => {
+          const known = { ...branch, exploredAt: new Date().toISOString() };
+          if (branch.pattern === '/cat/{slug}') return { ...known, state: 'failed' as const, error: leak };
+          if (branch.pattern !== '/item/{slug}') return branch;
+          return { ...known, state: 'pending' as const, sampleItems: [{ title: leak }] };
+        }),
+      }));
+      await store.appendHealEvent({
+        id: 'heal_1',
+        siteId: home.id,
+        toolName: home.tools[0].name,
+        timestamp: new Date().toISOString(),
+        status: 'failed',
+        confidence: 0,
+        fromVersion: 1,
+        triggerReason: leak,
+        diffs: [],
+        attempts: [],
+        durationMs: 1,
+      });
+      const received: unknown[] = [];
+      const answering: McpServerFactoryOptions['executeToolFn'] = async (site) => {
+        received.push(site.headers);
+        const data = [{ title: 'Plain title', note: leak }];
+        return { ok: false, healed: false, itemCount: 1, data, capturedApis, error: leak } as unknown as ExecutionResult;
+      };
+      const throwing: McpServerFactoryOptions['executeToolFn'] = async () => {
+        throw new Error(leak);
+      };
+      for (const executeToolFn of [answering, throwing]) {
+        const standard = await readEverything((await connect({ executeToolFn })).client);
+        expect(standard).not.toContain('7f3a');
+        expect(standard).toContain('[hidden header]');
+        const { client } = await connect({ executeToolFn, codeMode: true });
+        expect(await readEverything(client)).not.toContain('7f3a');
+        const { text } = await runCode(
+          client,
+          `const result = await site.${home.tools[0].name}({});
+          console.log(result);
+          return [...JSON.stringify(result)].join('-');`,
+        );
+        expect(text).not.toContain('7f3a');
+        expect(text).not.toContain('7-f-3-a');
+        expect(text).toContain('[hidden header]');
+        expect(text.includes('P-l-a-i-n')).toBe(executeToolFn === answering);
+      }
+      expect(received).toContainEqual(headers);
+    });
+
+    it('are not quoted by real errors', async () => {
+      await edit(() => ({ headers: { cookie: 'sid=top\nsecret' } }));
+      await createSessionVault(dataDir).saveSession(home.id, {
+        cookies: [{ name: 'login', value: 'hush', domain: '127.0.0.1', path: '/', expires: -1 }],
+        origins: [],
+      });
+      const [{ name }] = home.tools;
+      const { client } = await connectOverHttp();
+      const tool = await call(client, name);
+      expect(tool.isError).toBe(true);
+      expect(tool.answer.error).toContain('[hidden header] is an invalid header value');
+      const { client: codeClient } = await connect({ codeMode: true });
+      const code = await runCode(codeClient, `const r = await site.${name}({}); console.log(r.error); return r;`);
+      expect(code.answer.result.error).toContain('is an invalid header value');
+      const failed = await explore(client, '/cat/{slug}');
+      expect(failed.answer).toMatchObject({ state: 'failed', error: expect.stringContaining('[hidden header]') });
+      await edit(() => ({ tree: undefined }));
+      const unmapped = await explore(client);
+      expect(unmapped.isError).toBe(true);
+      expect([tool, code, failed, unmapped].map(({ text }) => text).join()).not.toMatch(/top|secret|hush/);
+    });
+
+    it('that are short or common leave ordinary text alone', async () => {
+      const { client } = await connect({
+        executeToolFn: async (site) =>
+          ({
+            ok: false,
+            data: [{ title: 'electronics', url: `${web.baseUrl}/item/1` }],
+            error: `Got 1 of 10 items in "en" as application/json from ${site.slug} at ${site.url}`,
+          }) as unknown as ExecutionResult,
+      });
+      const read = async () => [
+        await client.listTools(),
+        await explore(client),
+        (await readJson(client, 'spec')).tools,
+        (await call(client, home.tools[0].name)).answer,
+      ];
+      const before = await read();
+      await edit(() => ({
+        headers: {
+          'X-Flag': '1',
+          'X-Token': 'en',
+          'X-Section': 'electronics',
+          'X-Site-Key': SLUG,
+          Accept: 'application/json',
+          Referer: `${web.baseUrl}/`,
+        },
+      }));
+      expect(await read()).toEqual(before);
+    });
+
+    it('stay in Studio', async () => {
+      await edit(() => ({ headers }));
+      const { webApp, baseUrl } = await connectOverHttp();
+      const response = await fetch(`${baseUrl}/api/sites/${SLUG}`);
+      expect(JSON.stringify(await response.json())).toContain(CUSTOM);
+      expect((await webApp.store.getSite(SLUG))!.headers).toEqual(headers);
+    });
   });
 
   it('syncSiteTools follows approvals and switches', async () => {
@@ -518,7 +645,7 @@ describe('Agent growth over MCP', () => {
     const webApp = createApp({ store, allowLocalhost: true, startWatchdog: false, apiToken: '' });
     const server = http.createServer(webApp.app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const client = new Client({ name: 'test', version: '1.0.0' });
     const listChanged = countListChanges(client);
     closers.push(async () => {
@@ -527,8 +654,8 @@ describe('Agent growth over MCP', () => {
       await new Promise((resolve) => server.close(resolve));
       await webApp.close();
     });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp/${SLUG}`)));
-    return { webApp, client, listChanged };
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/${SLUG}`)));
+    return { webApp, baseUrl, client, listChanged };
   }
 
   it('tells HTTP clients with an open stream to list tools again', async () => {

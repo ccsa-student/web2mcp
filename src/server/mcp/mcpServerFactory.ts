@@ -16,7 +16,8 @@ import {
   executeCodeModeScript,
   generateCodeModeSdkTypes,
 } from './codeModeSandbox.js';
-import { agentError, describeBranch, EXPLORE_PAGE, listBranches } from './explorePage.js';
+import { describeBranch, EXPLORE_PAGE, listBranches } from './explorePage.js';
+import { hideHeaders, hidingHeaders, withoutRequestHeaders } from './headerPrivacy.js';
 
 export type McpToolExecutor = (
   site: SiteBlueprint,
@@ -201,17 +202,21 @@ async function runExplorePage(
   options: McpServerFactoryOptions,
   requested: string | undefined,
 ): Promise<CallToolResult> {
+  let stored: SiteBlueprint | undefined;
   try {
+    stored = await options.store.getSite(slug);
     if (!requested) {
       const site = await grower.start(slug, 'agent');
       syncSiteTools(server, site, options);
-      return textResult({ branches: listBranches(site) });
+      return textResult(hideHeaders(site, { branches: listBranches(site) }));
     }
     const { site, branch } = await grower.grow(slug, requested, 'agent');
     syncSiteTools(server, site, options);
-    return textResult(describeBranch(site, branch, serverTools.get(server)!.codeMode));
+    return textResult(
+      hideHeaders(site, describeBranch(site, branch, serverTools.get(server)!.codeMode)),
+    );
   } catch (err) {
-    return textResult({ ok: false, error: agentError(messageOf(err)) }, true);
+    return textResult(hideHeaders(stored, { ok: false, error: messageOf(err) }), true);
   }
 }
 
@@ -222,7 +227,7 @@ function agentTools(
 ): Map<string, AgentTool> {
   const { slug, agentGrowth } = site;
   const { grower } = options;
-  const live = liveTools(site);
+  const live = liveTools(hideHeaders(site, site));
   const tools = new Map<string, AgentTool>();
   if (!serverTools.get(server)!.codeMode) {
     for (const { name, description, params } of live) {
@@ -289,7 +294,7 @@ async function runSiteTool(
   }
 
   try {
-    const result = await options.executeToolFn(latestSite, toolName, args, {
+    const result = await hidingHeaders(options.executeToolFn)(latestSite, toolName, args, {
       autoHeal: true,
       allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
     });
@@ -445,7 +450,7 @@ function registerCodeModeTools(
         content: [
           {
             type: 'text' as const,
-            text: JSON.stringify(payload, null, 2),
+            text: JSON.stringify(hideHeaders(latest, payload), null, 2),
           },
         ],
       };
@@ -498,7 +503,7 @@ function registerCodeModeTools(
       const result = await executeCodeModeScript({
         blueprint: latestSite,
         code: rawArgs.code,
-        executeToolFn: options.executeToolFn,
+        executeToolFn: hidingHeaders(options.executeToolFn),
         timeoutMs: rawArgs.timeoutMs,
         allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
       });
@@ -517,9 +522,10 @@ function registerCodeModeTools(
 }
 
 export function createSiteMcpServer(
-  blueprint: SiteBlueprint,
+  site: SiteBlueprint,
   options: McpServerFactoryOptions,
 ): McpServer {
+  const blueprint = hideHeaders(site, site);
   const server = new McpServer(
     {
       name: `web2mcp-${blueprint.slug}`,
@@ -539,7 +545,7 @@ export function createSiteMcpServer(
   const codeMode = options.codeMode ?? Boolean(blueprint.mcpCodeMode);
   if (codeMode) registerCodeModeTools(server, blueprint, options);
   serverTools.set(server, { codeMode, registered: new Map() });
-  syncSiteTools(server, blueprint, options);
+  syncSiteTools(server, site, options);
 
   server.registerResource(
     'spec',
@@ -551,12 +557,19 @@ export function createSiteMcpServer(
     },
     async (uri) => {
       const latest = (await options.store.getSite(blueprint.slug)) ?? blueprint;
+      const spec = {
+        ...latest,
+        tools: liveTools(latest),
+        capturedApis: withoutRequestHeaders(latest.capturedApis),
+        headers: undefined,
+        tree: undefined,
+      };
       return {
         contents: [
           {
             uri: uri.href,
             mimeType: 'application/json',
-            text: JSON.stringify({ ...latest, tools: liveTools(latest), tree: undefined }, null, 2),
+            text: JSON.stringify(hideHeaders(latest, spec), null, 2),
           },
         ],
       };
@@ -590,7 +603,7 @@ export function createSiteMcpServer(
           {
             uri: uri.href,
             mimeType: 'application/json',
-            text: JSON.stringify(health, null, 2),
+            text: JSON.stringify(hideHeaders(latest, health), null, 2),
           },
         ],
       };
@@ -608,12 +621,13 @@ export function createSiteMcpServer(
     async (uri) => {
       const latest = (await options.store.getSite(blueprint.slug)) ?? blueprint;
       const events = await options.store.listHealEvents({ siteId: latest.id, limit: 50 });
+      const healLog = { siteId: latest.id, slug: latest.slug, events };
       return {
         contents: [
           {
             uri: uri.href,
             mimeType: 'application/json',
-            text: JSON.stringify({ siteId: latest.id, slug: latest.slug, events }, null, 2),
+            text: JSON.stringify(hideHeaders(latest, healLog), null, 2),
           },
         ],
       };
