@@ -598,8 +598,45 @@ async function executeToolInternal(
   const allCapturedApis: CapturedApiEndpoint[] = [];
   mergeCapturedApis(allCapturedApis, fetched.capturedApis);
 
-  const $ = cheerio.load(fetched.html);
-  const extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+  let $ = cheerio.load(fetched.html);
+  let extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+
+  const shouldRetryHeadlessHydration =
+    useHeadless &&
+    extraction.rawItemCount === 0 &&
+    (tool.baselineSampleCount ?? 0) >= 2 &&
+    ((tool.kind === 'search' && !tool.params.some((p) => p.in === 'query')) ||
+      (!hasActiveSearchFilter(tool, params) &&
+        tool.kind === 'collection' &&
+        $('body').text().replace(/\s+/g, ' ').trim().length < 200));
+
+  if (shouldRetryHeadlessHydration) {
+    try {
+      const retryFetched = await fetchPage(targetUrl, {
+        ...baseFetchOptions,
+        timeoutMs: Math.max(baseFetchOptions.timeoutMs ?? 15000, 25000),
+        scrollPasses: Math.max(scrollPasses ?? 1, 2),
+      });
+      if (retryFetched.ok && retryFetched.html.length > 0) {
+        const $retry = cheerio.load(retryFetched.html);
+        const retryExtraction = extractToolData(
+          retryFetched.html,
+          tool,
+          retryFetched.url,
+          params,
+          $retry,
+        );
+        if (retryExtraction.rawItemCount > 0) {
+          fetched = retryFetched;
+          $ = $retry;
+          extraction = retryExtraction;
+          mergeCapturedApis(allCapturedApis, retryFetched.capturedApis);
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
 
   if (
     extraction.rawItemCount === 0 &&

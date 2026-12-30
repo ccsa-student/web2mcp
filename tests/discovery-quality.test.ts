@@ -833,4 +833,100 @@ describe('discovery quality regressions', () => {
     expect(extraction.items[0].title).toBe('Person Name 1');
     expect(listTool?.fields.some((f) => /^field_\d+$/.test(f.name))).toBe(false);
   });
+
+  it('drops ghost rows whose only populated field comes from an ancestor heading selector', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <div data-framer-name="Core">
+              <div><h2>Core</h2></div>
+              <div><a href="/people/alice"><h3>Alice One</h3></a></div>
+              <div><a href="/people/bob"><h3>Bob Roberts</h3></a></div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/team/';
+    const $ = cheerio.load(html);
+    const tool = {
+      id: 't1',
+      name: 'list_team',
+      description: 'Team list',
+      kind: 'collection' as const,
+      method: 'GET' as const,
+      urlTemplate: url,
+      containerSelector: 'div[data-framer-name="Core"] > div',
+      params: [],
+      fields: [
+        {
+          name: 'title',
+          description: 'Name',
+          strategy: 'css' as const,
+          selector: 'h3',
+          fallbackSelectors: [],
+          valueType: 'text' as const,
+          required: true,
+          fingerprint: {
+            valueType: 'text' as const,
+            lengthMin: 3,
+            lengthMax: 60,
+            lengthAvg: 12,
+            semanticTokens: ['title'],
+            preferredTags: ['h3'],
+            attributeHints: [],
+            structuralDepth: 2,
+            sampleValues: ['Alice One'],
+          },
+        },
+        {
+          name: 'url',
+          description: 'URL',
+          strategy: 'attribute' as const,
+          selector: 'a',
+          attribute: 'href',
+          fallbackSelectors: [],
+          valueType: 'url' as const,
+          required: true,
+          transform: 'url' as const,
+          fingerprint: {
+            valueType: 'url' as const,
+            lengthMin: 5,
+            lengthMax: 80,
+            lengthAvg: 20,
+            semanticTokens: ['url'],
+            preferredTags: ['a'],
+            attributeHints: ['href'],
+            structuralDepth: 2,
+            sampleValues: ['/people/alice'],
+          },
+        },
+        {
+          name: 'category',
+          description: 'Category',
+          strategy: 'css' as const,
+          selector: '^ h2',
+          fallbackSelectors: [],
+          valueType: 'text' as const,
+          required: false,
+          fingerprint: {
+            valueType: 'text' as const,
+            lengthMin: 2,
+            lengthMax: 30,
+            lengthAvg: 4,
+            semanticTokens: ['category'],
+            preferredTags: ['h2'],
+            attributeHints: [],
+            structuralDepth: 1,
+            sampleValues: ['Core'],
+          },
+        },
+      ],
+    };
+    const extraction = extractToolData(html, tool, url, {}, $);
+    expect(extraction.rawItemCount).toBe(2);
+    expect(extraction.items.map((i) => i.title)).toEqual(['Alice One', 'Bob Roberts']);
+    expect(extraction.items.every((i) => i.category === 'Core')).toBe(true);
+  });
 });

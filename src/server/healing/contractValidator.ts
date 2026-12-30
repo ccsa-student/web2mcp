@@ -750,14 +750,18 @@ export function extractToolData(
       const $item = $(el);
       const record: Record<string, unknown> = {};
       let hasAny = false;
+      let hasOwnField = false;
       for (const field of tool.fields) {
         const val = extractFieldFromScope($, $item, field, structured, baseUrl);
         if (val !== undefined && val !== '') {
           record[field.name] = val;
           hasAny = true;
+          if (!field.selector.startsWith('^ ')) {
+            hasOwnField = true;
+          }
         }
       }
-      if (hasAny) {
+      if (hasAny && (hasOwnField || tool.fields.every((f) => f.selector.startsWith('^ ')))) {
         rawItems.push(record);
       }
     });
