@@ -10,11 +10,14 @@ const UTILITY_CLASS_PATTERNS = [
   /^col-(?:xs|sm|md|lg|xl|xxl|\d+|auto|span|start|end)(?:-|$)/,
   /^row-(?:cols|gap|reverse|span|start|end|\d+)(?:-|$)/,
   /^(text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow|cursor|select|flex|grid|outline|ring)-/,
-  /^(sm|md|lg|xl|2xl|hover|focus|active|dark):/,
+  /^(?:sm|md|lg|xl|2xl|hover|focus|focus-visible|focus-within|active|dark|disabled|checked|first|last|odd|even|group-hover|peer-hover)(?:\/[a-zA-Z0-9_-]+)?:/,
   /^@/,
   /!$/,
   /^!/,
   /\[.*\]/,
+  /\(.*--.*\)/,
+  /^(?:no-underline|underline|line-through|overline|sr-only|not-sr-only|transition)$/,
+  /^(?:transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|aspect|object|inset|top|right|bottom|left|col-span|row-span|line-clamp)-/,
 ];
 
 const HASHED_CLASS_PATTERNS = [
@@ -260,10 +263,16 @@ export function getDomSignature(el: Element, rootEl?: Element): string {
 function getPreferredSemanticClass(el: Element): string | undefined {
   const classes = getElementClasses(el);
   const cleanSemantic = classes.filter((c) => !isHashedClass(c) && !isUtilityClass(c));
-  if (cleanSemantic.length > 0) {
-    return cleanSemantic[0];
-  }
-  return undefined;
+  if (cleanSemantic.length === 0) return undefined;
+  const preferred = cleanSemantic.find(
+    (c) =>
+      !/^(?:heading|display|text|title|body|caption|label)-\d+$/i.test(c) &&
+      (c.includes('__') ||
+        /(?:title|headline|name|date|time|author|category|summary|desc|excerpt|price|meta|role|byline)/i.test(
+          c,
+        )),
+  );
+  return preferred ?? cleanSemantic[0];
 }
 
 export function buildStableClassSelector(el: Element): string | null {
@@ -347,7 +356,7 @@ export function buildCleanSelector(
   if (attrs.role) {
     candidates.push(`${tag}[role="${attrs.role}"]`);
   }
-  if (attrs['aria-label']) {
+  if (!rootEl && attrs['aria-label'] && attrs['aria-label'].length <= 24) {
     candidates.push(`${tag}[aria-label="${attrs['aria-label']}"]`);
   }
 

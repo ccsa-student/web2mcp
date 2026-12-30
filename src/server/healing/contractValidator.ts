@@ -368,6 +368,40 @@ function extractCssValue(
       $matches = $scope;
     } else if (selector.startsWith('+ ')) {
       $matches = $scope.next(selector.slice(2).trim());
+    } else if (selector.startsWith('^ ')) {
+      const headingSel = selector.slice(2).trim();
+      const scopeNode = $scope[0];
+      let found: Cheerio<AnyNode> | null = null;
+      let curr = $scope.parent();
+      for (let depth = 0; depth < 5 && curr.length > 0; depth++) {
+        const tag = curr.prop('tagName')?.toLowerCase() ?? '';
+        if (tag === 'body' || tag === 'html') break;
+        const prevDirect = curr.prevAll(headingSel).first();
+        if (prevDirect.length > 0) {
+          found = prevDirect;
+          break;
+        }
+        const prevNested = curr.prevAll().find(headingSel).last();
+        if (prevNested.length > 0) {
+          found = prevNested;
+          break;
+        }
+        const childHeading = curr.children(headingSel).first();
+        if (childHeading.length > 0 && childHeading[0] !== scopeNode) {
+          found = childHeading;
+          break;
+        }
+        const descHeading = curr
+          .find(headingSel)
+          .filter((_, node) => !scopeNode || !$.contains(scopeNode, node) && node !== scopeNode)
+          .first();
+        if (descHeading.length > 0) {
+          found = descHeading;
+          break;
+        }
+        curr = curr.parent();
+      }
+      $matches = found ?? $('');
     } else {
       $matches = $scope.find(selector);
       if ($matches.length === 0 && $scope.is(selector)) {

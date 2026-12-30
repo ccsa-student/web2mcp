@@ -429,4 +429,355 @@ describe('discovery quality regressions', () => {
     expect(rec.email).toBe('jane@example.edu');
     expect(String(rec.description || '')).toContain('Research Affiliate');
   });
+
+  it('ignores Tailwind v4 CSS-variable layout wrappers in favor of nested post lists', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <div class="max-w-(--ds-page-width-with-margin)">
+              <div class="py-12"><h1>Blog</h1><a class="focus-visible:outline-2 no-underline" href="/home">Home</a></div>
+              <div class="py-12">
+                <ul>
+                  <li class="col-span-12"><a href="/blog/post-1"><h3>First engineering release post</h3><time>2026-12-01</time></a></li>
+                  <li class="col-span-12"><a href="/blog/post-2"><h3>Second engineering release post</h3><time>2026-12-02</time></a></li>
+                  <li class="col-span-12"><a href="/blog/post-3"><h3>Third engineering release post</h3><time>2026-12-03</time></a></li>
+                  <li class="col-span-12"><a href="/blog/post-4"><h3>Fourth engineering release post</h3><time>2026-12-04</time></a></li>
+                </ul>
+              </div>
+              <div class="py-12"><a href="/a">A</a></div>
+              <div class="py-12"><a href="/b">B</a></div>
+              <div class="py-12"><a href="/c">C</a></div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/blog';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.baselineSampleCount).toBe(4);
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(String(extraction.items[0].url)).toContain('/blog/post-1');
+  });
+
+  it('prefers bookmark permalink over taxonomy category links and omits long aria-label selectors', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <article class="post-card">
+              <a class="category" rel="category tag" href="/category/security/">Security</a>
+              <div class="entry-title">
+                <a rel="bookmark" href="/2026/12/post-one/" aria-label="Read More about Post One Detailed Summary">Post One Detailed Summary</a>
+              </div>
+              <time datetime="2026-12-01">Dec 1, 2026</time>
+            </article>
+            <article class="post-card">
+              <a class="category" rel="category tag" href="/category/web/">Web</a>
+              <div class="entry-title">
+                <a rel="bookmark" href="/2026/12/post-two/" aria-label="Read More about Post Two Detailed Summary">Post Two Detailed Summary</a>
+              </div>
+              <time datetime="2026-12-02">Dec 2, 2026</time>
+            </article>
+            <article class="post-card">
+              <a class="category" rel="category tag" href="/category/ai/">AI</a>
+              <div class="entry-title">
+                <a rel="bookmark" href="/2026/12/post-three/" aria-label="Read More about Post Three Detailed Summary">Post Three Detailed Summary</a>
+              </div>
+              <time datetime="2026-12-03">Dec 3, 2026</time>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(extraction.items.map((i) => String(i.url))).toEqual([
+      'https://example.com/2026/12/post-one/',
+      'https://example.com/2026/12/post-two/',
+      'https://example.com/2026/12/post-three/',
+    ]);
+    expect(listTool?.fields.every((f) => !f.selector.includes('aria-label='))).toBe(true);
+  });
+
+  it('keeps semantic headline class named title instead of description on long anchor tiles', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <a class="tile" href="/news/1"><div class="tile__category">UPDATE</div><div class="tile__headline">A substantially longer newsroom headline announcing a major release</div><div class="tile__timestamp">December 15, 2026</div></a>
+            <a class="tile" href="/news/2"><div class="tile__category">UPDATE</div><div class="tile__headline">Another substantially longer newsroom headline announcing platform news</div><div class="tile__timestamp">December 16, 2026</div></a>
+            <a class="tile" href="/news/3"><div class="tile__category">PRESS</div><div class="tile__headline">Third substantially longer newsroom headline for testing extraction</div><div class="tile__timestamp">December 17, 2026</div></a>
+            <a class="tile" href="/news/4"><div class="tile__category">PRESS</div><div class="tile__headline">Fourth substantially longer newsroom headline for testing extraction</div><div class="tile__timestamp">December 18, 2026</div></a>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/newsroom/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.fields.some((f) => f.name === 'title')).toBe(true);
+    expect(listTool?.fields.some((f) => f.name === 'category')).toBe(true);
+  });
+
+  it('does not penalize BEM card sections or extract wrapper anchors as mashed text', () => {
+    const cards = Array.from({ length: 6 }, (_, i) => `
+      <section class="mzp-c-card">
+        <a class="mzp-c-card-block-link" href="/post-${i + 1}">
+          <div class="mzp-c-card-media-wrapper"><img class="mzp-c-card-image" src="/img-${i + 1}.jpg" /></div>
+          <div class="mzp-c-card-content">
+            <h2 class="mzp-c-card-title">Article Number ${i + 1}</h2>
+            <div class="ft-c-pill">${i % 2 === 0 ? 'Security' : 'Policy'}</div>
+          </div>
+        </a>
+      </section>
+    `).join('');
+    const html = `<html><body><main><div class="grid">${cards}</div></main></body></html>`;
+    const url = 'https://example.com/en/';
+    const $ = cheerio.load(html);
+    const cols = detectRepeatingCollections($, url);
+    const mzp = cols.find((c) => c.containerSelector === '.mzp-c-card');
+    expect(mzp).toBeDefined();
+    expect(mzp!.score).toBeGreaterThan(80);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool?.fields.some((f) => f.selector === 'a.mzp-c-card-block-link' && f.valueType === 'text')).toBe(false);
+    expect(listTool?.fields.some((f) => f.name === 'category')).toBe(true);
+  });
+
+  it('extracts parent section headings as category via ancestor selector when cards lack internal metadata', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <section>
+              <h2>Core</h2>
+              <div class="grid">
+                <div class="person-card"><img src="/a.jpg" /><h3>Alice One</h3><a href="/people/alice"></a></div>
+                <div class="person-card"><img src="/b.jpg" /><h3>Bob Roberts</h3><a href="/people/bob"></a></div>
+                <div class="person-card"><img src="/e.jpg" /><h3>Eve Five</h3><a href="/people/eve"></a></div>
+                <div class="person-card"><img src="/f.jpg" /><h3>Frank Six</h3><a href="/people/frank"></a></div>
+              </div>
+            </section>
+            <section>
+              <h2>Grove</h2>
+              <div class="grid">
+                <div class="person-card"><img src="/c.jpg" /><h3>Carol Three</h3><a href="/people/carol"></a></div>
+                <div class="person-card"><img src="/d.jpg" /><h3>Dan Four</h3><a href="/people/dan"></a></div>
+              </div>
+            </section>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/team/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(extraction.items.map((i) => i.category)).toEqual(['Core', 'Core', 'Core', 'Core', 'Grove', 'Grove']);
+  });
+
+  it('collects all matching articles across multiple sections on blog index pages', () => {
+    const mk = (n: number, start: number) =>
+      Array.from({ length: n }, (_, i) => `
+        <article class="card-blog">
+          <h3>Post ${start + i}</h3>
+          <time>Dec ${((start + i) % 28) + 1}, 2026</time>
+          <a href="/blog/post-${start + i}">Read</a>
+        </article>
+      `).join('');
+    const html = `
+      <html>
+        <body>
+          <main>
+            <section class="featured"><div class="featured-wrap">${mk(12, 1)}</div></section>
+            <section class="latest"><div class="latest-wrap">${mk(13, 13)}</div></section>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/blog/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.baselineSampleCount).toBe(25);
+  });
+
+  it('extracts role and main-scoped email inside sidebar-push profile layout wrappers', () => {
+    const html = `
+      <html>
+        <body>
+          <header><a href="mailto:press@example.edu">press@example.edu</a></header>
+          <main>
+            <article>
+              <div class="content-container-inner sidebar-push">
+                <h1>Dr. Ada Lovelace</h1>
+                <div class="field field--name-field-title field__item">Research Affiliate</div>
+                <div class="email info"><a href="mailto:ada@example.edu">ada@example.edu</a></div>
+              </div>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.edu/person/ada-lovelace';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_person_detail', []);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.title).toBe('Dr. Ada Lovelace');
+    expect(rec.role).toBe('Research Affiliate');
+    expect(rec.email).toBe('ada@example.edu');
+  });
+
+  it('extracts prose paragraphs with inline links as description without promoting link text to field_1', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            ${Array.from({ length: 4 }, (_, i) => `
+              <div class="flash-card">
+                <h3>Security Update ${i + 1}</h3>
+                <p>Detailed summary of the new security oversight controls deployed across production workflows. Read the <a href="/posts/security-${i + 1}">full post</a>.</p>
+                <span class="card-date">Dec. ${10 + i}, 2026</span>
+              </div>
+            `).join('')}
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.fields.some((f) => f.name === 'description')).toBe(true);
+    expect(listTool?.fields.some((f) => /^field_\d+$/.test(f.name))).toBe(false);
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(String(extraction.items[0].url)).toContain('/posts/security-1');
+  });
+
+  it('prefers BEM card__title over typography scale classes and retries fallbacks when hero differs', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <article class="card-blog">
+              <h3 class="heading-4 card__title">Hero Featured Article</h3>
+              <a class="button" href="/blog/hero">Learn more</a>
+            </article>
+            ${Array.from({ length: 4 }, (_, i) => `
+              <article class="card-blog">
+                <h3 class="heading-6 card__title">Standard Article ${i + 1}</h3>
+                <a class="button" href="/blog/std-${i + 1}">Learn more</a>
+              </article>
+            `).join('')}
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/blog/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    const titleField = listTool?.fields.find((f) => f.name === 'title');
+    expect(titleField?.selector).toBe('h3.card__title');
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(extraction.items.map((i) => i.title)).toEqual([
+      'Hero Featured Article',
+      'Standard Article 1',
+      'Standard Article 2',
+      'Standard Article 3',
+      'Standard Article 4',
+    ]);
+  });
+
+  it('promotes repeating short secondary labels to category after post-loop title promotion', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <div class="team-grid">
+              <a class="member" href="/team/alice"><div><span>Alice One</span><span>Investing</span></div></a>
+              <a class="member" href="/team/bob"><div><span>Bob Roberts</span><span>Operations</span></div></a>
+              <a class="member" href="/team/carol"><div><span>Carol Lee</span><span>Investing</span></div></a>
+              <a class="member" href="/team/dan"><div><span>Dan Kim</span><span>Operations</span></div></a>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/team/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.fields.some((f) => f.name === 'title')).toBe(true);
+    expect(listTool?.fields.some((f) => f.name === 'category')).toBe(true);
+    expect(listTool?.fields.some((f) => /^field_\d+$/.test(f.name))).toBe(false);
+  });
+
+  it('preserves explicit semantic category labels even when constant across all items', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            ${Array.from({ length: 6 }, (_, i) => `
+              <a class="tile" href="/news/${i + 1}">
+                <div class="tile__category">UPDATE</div>
+                <div class="tile__headline">Newsroom release story number ${i + 1}</div>
+                <div class="tile__timestamp">December ${10 + i}, 2026</div>
+              </a>
+            `).join('')}
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/newsroom/';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.fields.some((f) => f.name === 'category')).toBe(true);
+  });
+
+  it('falls back to compact profile summary when only a short last-updated paragraph exists', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <article>
+              <div class="content-container-inner sidebar-push">
+                <h1>Bob Researcher</h1>
+                <div class="field field--name-field-title field__item">Research Affiliate</div>
+                <div class="email info"><a href="mailto:bob@example.edu">bob@example.edu</a></div>
+                <p class="last-updated">Last updated Jun 22 '22</p>
+              </div>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.edu/person/bob-researcher';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_person_detail', []);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.role).toBe('Research Affiliate');
+    expect(rec.email).toBe('bob@example.edu');
+    expect(String(rec.description || '').length).toBeGreaterThanOrEqual(40);
+  });
 });

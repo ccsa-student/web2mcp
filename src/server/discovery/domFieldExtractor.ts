@@ -329,31 +329,63 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     if (!isLeafOrTextElement($, el)) continue;
 
     const tag = getElementTag(el);
-    const selector = buildCleanSelector($, el, firstContainer);
+    let selector = buildCleanSelector($, el, firstContainer);
     if (!selector) continue;
 
     if (tag !== 'img') {
+      if (tag === 'a' && el.parent?.type === 'tag' && getElementTag(el.parent as Element) === 'p') {
+        const parentLen = extractReadableText($, $(el.parent as Element)).length;
+        const linkLen = extractReadableText($, $(el)).length;
+        if (parentLen >= 40 && parentLen > linkLen * 1.8) {
+          continue;
+        }
+      }
       const attr = tag === 'time' && el.attribs?.datetime ? 'datetime' : undefined;
-      const selKey = `${selector}|${attr ?? 'text'}`;
+      let selKey = `${selector}|${attr ?? 'text'}`;
       if (!usedSelectors.has(selKey)) {
-        const matchedEls: Element[] = [];
-        const values: string[] = [];
-        for (const container of containers) {
-          try {
-            const $m = $(container).find(selector).first();
-            if ($m.length > 0) {
-              matchedEls.push($m[0]);
-              const v = attr ? ($m.attr(attr) ?? '') : extractReadableText($, $m);
-              const clean = v.replace(/\s+/g, ' ').trim();
-              if (clean) values.push(clean);
+        const collectForSelector = (candSel: string) => {
+          const els: Element[] = [];
+          const vals: string[] = [];
+          for (const container of containers) {
+            try {
+              const $m = $(container).find(candSel).first();
+              if ($m.length > 0) {
+                els.push($m[0]);
+                const v = attr ? ($m.attr(attr) ?? '') : extractReadableText($, $m);
+                const clean = v.replace(/\s+/g, ' ').trim();
+                if (clean) vals.push(clean);
+              }
+            } catch {
+              void 0;
             }
-          } catch {
-            void 0;
+          }
+          return { els, vals };
+        };
+
+        let { els: matchedEls, vals: values } = collectForSelector(selector);
+        let coverage = values.length / containers.length;
+        if (coverage < 0.4) {
+          const retryCandidates = buildFallbackSelectors($, el, selector, firstContainer);
+          if (['h1', 'h2', 'h3', 'h4', 'time'].includes(tag) && !retryCandidates.includes(tag)) {
+            retryCandidates.push(tag);
+          }
+          for (const cand of retryCandidates) {
+            const candKey = `${cand}|${attr ?? 'text'}`;
+            if (usedSelectors.has(candKey)) continue;
+            const retry = collectForSelector(cand);
+            const retryCov = retry.vals.length / containers.length;
+            if (retryCov >= 0.4) {
+              selector = cand;
+              selKey = candKey;
+              matchedEls = retry.els;
+              values = retry.vals;
+              coverage = retryCov;
+              break;
+            }
           }
         }
 
         const valSig = values.slice(0, 3).join('||');
-        const coverage = values.length / containers.length;
         if (values.length > 0 && coverage >= 0.4 && !seenValueSignatures.has(valSig)) {
           const allGenericCta =
             tag === 'a' &&
@@ -369,8 +401,17 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
               tagName: tag,
               tokens: rawTokens,
             });
+            const isExplicitTaxonomyClass =
+              rawTokens.some((t) =>
+                ['category', 'tag', 'topic', 'section', 'eyebrow', 'kicker', 'badge'].includes(t),
+              ) &&
+              !values.every((v) =>
+                /^(?:read\s+more|learn\s+more|view\s+more|see\s+more|more|details|open)$/i.test(v),
+              );
             const isConstantFiller =
-              !attr && isConstantFillerSeries(values, valueType, containers.length);
+              !attr &&
+              !isExplicitTaxonomyClass &&
+              isConstantFillerSeries(values, valueType, containers.length);
             const avgValLen =
               values.reduce((sum, v) => sum + v.length, 0) / Math.max(1, values.length);
             const isTinyNoise =
@@ -448,7 +489,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                   el.attribs?.['data-field'] ||
                   (isShortTaxonomyLabel
                     ? 'category'
-                    : (tag === 'p' || tag === 'div' || tag === 'span') &&
+                    : !tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t)) &&
+                        (tag === 'p' || tag === 'div' || tag === 'span') &&
                         valueType === 'text' &&
                         !usedNames.has('description') &&
                         values.some((v) => v.length >= 35)
@@ -475,54 +517,6 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
               });
             }
           }
-        }
-      }
-    }
-
-    if (tag === 'a' && el.attribs?.href && !usedNames.has('url')) {
-      const selKey = `${selector}|href`;
-      if (!usedSelectors.has(selKey)) {
-        const matchedEls: Element[] = [];
-        const values: string[] = [];
-        for (const container of containers) {
-          try {
-            const $m = $(container).find(selector).first();
-            if ($m.length > 0) {
-              const href = $m.attr('href')?.trim();
-              if (
-                href &&
-                !href.startsWith('#') &&
-                !href.startsWith('javascript:') &&
-                !/^(?:mailto|tel|sms):/i.test(href)
-              ) {
-                matchedEls.push($m[0]);
-                values.push(href);
-              }
-            }
-          } catch {
-            void 0;
-          }
-        }
-        if (values.length / containers.length >= 0.6) {
-          usedSelectors.add(selKey);
-          usedNames.add('url');
-          fields.push({
-            name: 'url',
-            description: 'Item link URL',
-            strategy: 'attribute',
-            selector,
-            attribute: 'href',
-            fallbackSelectors: buildFallbackSelectors($, el, selector, firstContainer),
-            valueType: 'url',
-            required: values.length / containers.length >= 0.9,
-            transform: 'url',
-            fingerprint: buildSemanticFingerprint($, matchedEls, values, {
-              rootEl: firstContainer,
-              attribute: 'href',
-              fieldName: 'url',
-              valueType: 'url',
-            }),
-          });
         }
       }
     }
@@ -664,9 +658,42 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     }
   }
 
+  if (!usedNames.has('category') && (usedNames.has('title') || usedNames.has('name'))) {
+    const promoIdx = fields.findIndex((f) => {
+      if (!/^field_\d+$/.test(f.name) || f.valueType !== 'text') return false;
+      const samples = f.fingerprint.sampleValues;
+      if (samples.length < 3) return false;
+      if (f.fingerprint.lengthAvg < 3 || f.fingerprint.lengthAvg > 28) return false;
+      if (samples.some((v) => v.split(/\s+/).length > 4 || /[.!?]/.test(v))) return false;
+      if (samples.some((v) => DOMAIN_STATUS_TOKENS.has(v.toLowerCase()))) return false;
+      const uniqueRatio = new Set(samples.map((v) => v.toLowerCase())).size / samples.length;
+      return uniqueRatio <= 0.75;
+    });
+    if (promoIdx >= 0) {
+      usedNames.add('category');
+      fields[promoIdx] = {
+        ...fields[promoIdx],
+        name: 'category',
+        description: 'Extracted category (text)',
+      };
+    }
+  }
+
   if (!usedNames.has('url')) {
     const candidateLinks = $(firstContainer).find('a[href]').toArray();
-    const rankedLinks = candidateLinks
+    const isTaxonomyLink = (a: Element) => {
+      const href = (a.attribs?.href ?? '').trim();
+      const rel = a.attribs?.rel ?? '';
+      return (
+        /(?:category|tag)/i.test(rel) ||
+        /\/(?:tag|tags|category|categories|topic|topics)\//i.test(href)
+      );
+    };
+    const hasNonTaxonomy = candidateLinks.some((a) => !isTaxonomyLink(a));
+    const linkPool = hasNonTaxonomy
+      ? candidateLinks.filter((a) => !isTaxonomyLink(a))
+      : candidateLinks;
+    const rankedLinks = linkPool
       .map((a) => {
         const href = (a.attribs?.href ?? '').trim();
         if (
@@ -678,13 +705,28 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
           return null;
         }
         let score = 0;
+        const rel = a.attribs?.rel ?? '';
+        const cls = a.attribs?.class ?? '';
         if ($(a).find('h1, h2, h3, h4').length > 0 || $(a).closest('h1, h2, h3, h4').length > 0) {
           score += 100;
         }
+        if (
+          /(?:^|\s)bookmark(?:\s|$)/i.test(rel) ||
+          $(a).closest('[class*="title" i], [class*="headline" i]').length > 0 ||
+          /title|headline|permalink|card[-_]?link/i.test(cls)
+        ) {
+          score += 80;
+        }
+        if ($(a).find('img').length > 0) {
+          score += 30;
+        }
         const txt = extractReadableText($, $(a));
         if (txt.length >= 8 && txt.length <= 140) score += 20;
-        if (/\/(?:tag|tags|category|categories|topic|topics|author|authors)\//i.test(href)) {
-          score -= 50;
+        if (
+          /(?:category|tag)/i.test(rel) ||
+          /\/(?:tag|tags|category|categories|topic|topics|author|authors)\//i.test(href)
+        ) {
+          score -= 80;
         }
         return { el: a, score };
       })
@@ -814,6 +856,79 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
             }),
           });
         }
+      }
+    }
+  }
+
+  if (
+    !usedNames.has('category') &&
+    (usedNames.has('title') || usedNames.has('name')) &&
+    usedNames.has('url') &&
+    containers.length >= 4 &&
+    fields.every((f) => ['title', 'name', 'url', 'image'].includes(f.name))
+  ) {
+    const hasH3OrH4 = $(firstContainer).find('h3, h4').length > 0;
+    const hasH4 = $(firstContainer).find('h4').length > 0;
+    const headingTags = hasH3OrH4 ? (hasH4 ? ['h3', 'h2'] : ['h2']) : ['h2', 'h3'];
+    const pageH1Text = extractReadableText($, $('h1').first()).toLowerCase();
+    const resolveAncestorHeading = (container: Element, headingSel: string): Element | undefined => {
+      let curr = $(container).parent();
+      for (let depth = 0; depth < 5 && curr.length > 0; depth++) {
+        const tag = curr.prop('tagName')?.toLowerCase() ?? '';
+        if (tag === 'body' || tag === 'html') break;
+        const prevDirect = curr.prevAll(headingSel).first();
+        if (prevDirect.length > 0) return prevDirect[0] as Element;
+        const prevNested = curr.prevAll().find(headingSel).last();
+        if (prevNested.length > 0) return prevNested[0] as Element;
+        const childHeading = curr.children(headingSel).first();
+        if (childHeading.length > 0 && childHeading[0] !== container) {
+          return childHeading[0] as Element;
+        }
+        const descHeading = curr
+          .find(headingSel)
+          .filter((_, node) => !$.contains(container, node) && node !== container)
+          .first();
+        if (descHeading.length > 0) return descHeading[0] as Element;
+        curr = curr.parent();
+      }
+      return undefined;
+    };
+
+    for (const hTag of headingTags) {
+      const matchedEls: Element[] = [];
+      const vals: string[] = [];
+      for (const container of containers) {
+        const hEl = resolveAncestorHeading(container, hTag);
+        if (!hEl) continue;
+        const txt = extractReadableText($, $(hEl));
+        const cardTitle = extractReadableText($, $(container)).toLowerCase();
+        if (
+          txt.length >= 2 &&
+          txt.length <= 45 &&
+          !isBoilerplateHeadingText(txt) &&
+          txt.toLowerCase() !== pageH1Text &&
+          txt.toLowerCase() !== cardTitle
+        ) {
+          matchedEls.push(hEl);
+          vals.push(txt);
+        }
+      }
+      if (vals.length >= containers.length * 0.8) {
+        usedNames.add('category');
+        fields.push({
+          name: 'category',
+          description: 'Parent section heading category',
+          strategy: 'css',
+          selector: `^ ${hTag}`,
+          fallbackSelectors: [],
+          valueType: 'text',
+          required: false,
+          fingerprint: buildSemanticFingerprint($, matchedEls, vals, {
+            fieldName: 'category',
+            valueType: 'text',
+          }),
+        });
+        break;
       }
     }
   }
@@ -1551,7 +1666,7 @@ export function buildDetailTool(
       }
     } else if (!usedNames.has('description')) {
       const shortBlocks = $root
-        .find('p, li, dd, div[class*="field" i], div[class*="bio" i], div[class*="info" i], div[class*="profile" i]')
+        .find('p, li, dd')
         .toArray()
         .filter((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
@@ -1658,6 +1773,43 @@ export function buildDetailTool(
     }
   }
 
+  if (!usedNames.has('role')) {
+    const titleVal = fields
+      .find((f) => f.name === 'title')
+      ?.fingerprint.sampleValues[0]
+      ?.toLowerCase()
+      .trim();
+    const roleEl = $root
+      .find(
+        '[itemprop="jobTitle"], [class*="job-title" i], [class*="field-title" i], [class*="person-title" i], [class*="member-role" i], [class*="profile-role" i]',
+      )
+      .toArray()
+      .find((el) => {
+        if (isInsideSkippedLandmark($, el)) return false;
+        if ($(el).find('h1').length > 0) return false;
+        const txt = extractReadableText($, $(el));
+        return txt.length >= 3 && txt.length <= 100 && txt.toLowerCase() !== titleVal;
+      });
+    if (roleEl) {
+      const txt = extractReadableText($, $(roleEl));
+      const sel = buildCleanSelector($, roleEl);
+      usedNames.add('role');
+      fields.push({
+        name: 'role',
+        description: 'Person role or title',
+        strategy: 'css',
+        selector: sel,
+        fallbackSelectors: buildFallbackSelectors($, roleEl, sel),
+        valueType: 'text',
+        required: false,
+        fingerprint: buildSemanticFingerprint($, [roleEl], [txt], {
+          fieldName: 'role',
+          valueType: 'text',
+        }),
+      });
+    }
+  }
+
   if (!usedNames.has('email')) {
     const $mailto = $root
       .find('a[href^="mailto:"]')
@@ -1667,14 +1819,19 @@ export function buildDetailTool(
       const rawHref = ($mailto.attr('href') ?? '').trim();
       const cleanEmail = rawHref.replace(/^mailto:/i, '').split('?')[0].trim();
       if (cleanEmail.includes('@')) {
+        const rootTag = getElementTag(rootEl);
+        const emailSel = `${rootTag === 'main' || rootTag === 'article' ? rootTag : 'main'} a[href^="mailto:"]`;
+        const emailFallbacks = ['article a[href^="mailto:"]', 'main a[href^="mailto:"]', 'a[href^="mailto:"]'].filter(
+          (s) => s !== emailSel,
+        );
         usedNames.add('email');
         fields.push({
           name: 'email',
           description: 'Contact email address',
           strategy: 'attribute',
-          selector: 'a[href^="mailto:"]',
+          selector: emailSel,
           attribute: 'href',
-          fallbackSelectors: [],
+          fallbackSelectors: emailFallbacks,
           valueType: 'email',
           required: false,
           fingerprint: buildSemanticFingerprint($, [$mailto[0]], [cleanEmail], {

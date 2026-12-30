@@ -20,9 +20,9 @@ export const STRUCTURAL_CONTAINER_TAGS = new Set(['article', 'li', 'div', 'secti
 export const SKIP_CHROME_TOKEN_RE =
   /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|mobile[-_]?nav|mobile[-_]?menu|menu|toolbar|footer|header)(?:$|[-_\s])/i;
 export const NEGATED_CHROME_TOKEN_RE =
-  /(?:^|[-_\s])(?:no|without|non|hide|hidden|disable|disabled)[-_](?:sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:no|without|non|hide|hidden|disable|disabled|has|with)[-_](?:sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
 export const LAYOUT_COLUMN_CHROME_EXCEPTION_RE =
-  /(?:^|[-_\s])(?:main[-_]?col(?:umn)?|col(?:umn)?s?|content|grid|layout|container|wrapper|wrap|page|shell)(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:main[-_]?col(?:umn)?|col(?:umn)?s?|content|grid|layout|container|wrapper|wrap|page|shell|push|pull|offset|shift)(?:$|[-_\s])/i;
 export const BOILERPLATE_HEADING_RE =
   /^(?:footer|header|navigation|menu|main\s+menu|search|subscribe|newsletter|cookie|cookies|cookie\s+settings|skip\s+to\b.*|privacy|terms|more\s+from\b.*|related(?:\s+(?:posts|articles|stories))?|share|table\s+of\s+contents|apple\s+footer|power\s+user\s+menu|follow\s+us|sign\s+in|log\s+in|sign\s+up)$/i;
 export const CONTENT_CHROME_EXCEPTION_RE =
@@ -497,7 +497,19 @@ export function pruneConstantFillerFields(
 
 export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
   const tag = getElementTag(el);
-  if (['img', 'time', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a'].includes(tag)) {
+  if (tag === 'a') {
+    if (
+      $(el).find('h1, h2, h3, h4, h5, h6, p, article, section').length > 0 ||
+      $(el).children('div').length >= 2
+    ) {
+      return false;
+    }
+    return true;
+  }
+  if (tag === 'p') {
+    return $(el).find('h1, h2, h3, h4, h5, h6, div, ul, ol, table').length === 0;
+  }
+  if (['img', 'time', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
     return true;
   }
   const childBlockTags = $(el)

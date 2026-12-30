@@ -38,7 +38,25 @@ function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
     tag === 'a' || tag === 'button' || role === 'listitem' || role === 'article';
   if (!isInteractive) return false;
   if ($(el).find('h1, h2, h3, h4, h5, p, img, time, article').length > 0) return true;
-  return RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0;
+  if (RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0) return true;
+  if (tag === 'a') {
+    const href = (el.attribs?.href ?? '').trim();
+    if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+      const totalLen = extractReadableText($, $(el)).length;
+      if (totalLen >= 10 && totalLen <= 400) {
+        const leafTextEls = $(el)
+          .find('div, span, p, time')
+          .toArray()
+          .filter(
+            (d) =>
+              $(d).find('div, span, p, time').length === 0 &&
+              extractReadableText($, $(d)).length >= 2,
+          );
+        if (leafTextEls.length >= 2) return true;
+      }
+    }
+  }
+  return false;
 }
 
 function hasNestedRepeatingRichChildren($: CheerioAPI, rootEl: Element): boolean {
@@ -294,6 +312,25 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
       const parentStable = buildStableClassSelector(parentEl);
       if (parentStable) {
         addCandidate(`${parentTag}${parentStable} > ${tag}`);
+      }
+      for (const attrName of [
+        'data-testid',
+        'data-framer-name',
+        'data-section',
+        'data-component',
+        'data-group',
+      ]) {
+        const attrVal = parentEl.attribs?.[attrName]?.trim();
+        if (
+          attrVal &&
+          attrVal.length >= 2 &&
+          attrVal.length <= 40 &&
+          !isHashedClass(attrVal) &&
+          !attrVal.includes('"')
+        ) {
+          addCandidate(`${parentTag}[${attrName}="${attrVal}"] > ${tag}`);
+          break;
+        }
       }
       const parentSel = buildCleanSelector($, parentEl);
       if (parentSel) {
@@ -623,7 +660,16 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         !hasHeading &&
         !hasRichClass;
 
+      const textLens = elems.map((el) => $(el).text().replace(/\s+/g, ' ').trim().length);
+      const maxTextLen = Math.max(...textLens);
+      const minTextLen = Math.min(...textLens);
+
+      const isCollectionWrapperClass =
+        /(?:post|article|card|product|item|news|story)[-_](?:list|grid|feed|group|container|wrap(?:per)?|section|row)(?:$|[-_\s])/i.test(
+          firstCls,
+        );
       const wrapsNestedCardGrid =
+        (!hasRichClass || isCollectionWrapperClass) &&
         (firstTag === 'div' || firstTag === 'section') &&
         elems.length <= 12 &&
         elems.some(
@@ -632,10 +678,13 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
               '.thumbnail, .card, article, .product, [class*="card" i], [class*="product" i]',
             ).length >= 3 ||
             $(el).find('h2, h3, h4').length >= 4 ||
+            (elems.length <= 8 && $(el).find('ul > li, ol > li').length >= 4) ||
             hasNestedRepeatingRichChildren($, el),
         );
       const isGiantLayoutWrapper =
-        (firstTag === 'div' || firstTag === 'section') && elems.length <= 8 && avgTextLen > 1500;
+        (firstTag === 'div' || firstTag === 'section') &&
+        elems.length <= 8 &&
+        (avgTextLen > 1500 || maxTextLen > 3000 || (maxTextLen > 2000 && minTextLen < 120));
       const inRichProseBlock =
         (firstTag === 'li' || firstTag === 'p') &&
         $(first).closest('.rich-text, .prose, .entry-content, .article-body, .post-body').length > 0 &&
@@ -725,32 +774,53 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     });
   });
 
-  const hasStrongSpecificGroup = groups.some(
+  const specificStrongGroups = groups.filter(
     (g) =>
       g.elements.length >= 8 &&
       g.score >= 120 &&
       g.containerSelector !== 'article' &&
       g.containerSelector !== 'main article',
   );
+  const hasStrongSpecificGroup = specificStrongGroups.length > 0;
+  const maxSpecificArticleGroupLen = specificStrongGroups.reduce(
+    (max, g) => Math.max(max, g.elements.length),
+    0,
+  );
   const allArticles = $('article')
     .toArray()
     .filter((el): el is Element => el.type === 'tag' && !isInsideSkippedLandmark($, el));
-  if (allArticles.length >= 4 && !hasStrongSpecificGroup) {
+  if (
+    allArticles.length >= 4 &&
+    (!hasStrongSpecificGroup || allArticles.length >= maxSpecificArticleGroupLen * 1.5)
+  ) {
     const richArticles = allArticles.filter(
       (el) => $(el).find('a[href]').length > 0 && extractReadableText($, $(el)).length >= 12,
     );
     if (richArticles.length >= 4 && richArticles.length >= allArticles.length * 0.85) {
-      const sel = $('main article').length >= richArticles.length * 0.8 ? 'main article' : 'article';
+      const sharedArticleClasses = getElementClasses(richArticles[0]).filter(
+        (c) =>
+          !isUtilityClass(c) &&
+          !isHashedClass(c) &&
+          !DYNAMIC_INSTANCE_CLASS_RE.test(c) &&
+          !BEM_MODIFIER_CLASS_RE.test(c) &&
+          richArticles.every((el) => getElementClasses(el).includes(c)),
+      );
+      const sharedCls =
+        sharedArticleClasses.find((c) => c !== 'card') ?? sharedArticleClasses[0];
+      const baseSel =
+        $('main article').length >= richArticles.length * 0.8 ? 'main article' : 'article';
+      const sel = sharedCls ? `article.${cssEscapeIdent(sharedCls)}` : baseSel;
       const hasImages = richArticles.some((el) => $(el).find('img[src]').length > 0);
       const hasHeadings = richArticles.some((el) => $(el).find('h1, h2, h3, h4').length > 0);
       const score =
         Math.min(richArticles.length, 30) * 3.5 +
-        12 +
+        30 +
         (hasImages ? 12 : 0) +
-        (hasHeadings ? 15 : 0);
+        (hasHeadings ? 15 : 0) +
+        (sharedCls ? 18 : 0);
       groups.push({
         containerSelector: sel,
-        containerFallbackSelectors: ['article', 'main article'].filter((s) => s !== sel),
+        containerFallbackSelectors: ['main article', 'article'].filter((s) => s !== sel),
         elements: richArticles,
         kind: 'list',
         score,

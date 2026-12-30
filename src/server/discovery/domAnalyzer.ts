@@ -373,14 +373,26 @@ export function analyzeDomForTools(
 
     const extraction = extractToolData(rawHtml, probeTool, url, {}, $);
     const validation = validateExtraction(probeTool, extraction, rawHtml);
-    if (validation.valid) {
+    const titlePopulated = extraction.items.filter((item) => {
+      const v = item.title ?? item.name;
+      return typeof v === 'string' && v.trim().length > 0;
+    }).length;
+    const titleCoverageOk =
+      !hasTitleField || extraction.items.length === 0 || titlePopulated / extraction.items.length >= 0.5;
+    if (validation.valid && titleCoverageOk) {
+      const semanticMetaCount = fields.filter(
+        (f) => !['title', 'name', 'url', 'image'].includes(f.name) && !/^field_\d+$/.test(f.name),
+      ).length;
+      const genericFieldCount = fields.filter((f) => /^field_\d+$/.test(f.name)).length;
       const rankScore =
         candidate.score +
         Math.min(extraction.rawItemCount, 25) * 2 +
         validation.requiredCoverage * 35 +
         validation.typeAccuracy * 25 +
         Math.min(fields.length, 6) * 10 +
-        (hasTitleField && hasUrlField ? 20 : 0);
+        (hasTitleField && hasUrlField ? 20 : 0) +
+        (hasUrlField ? Math.min(semanticMetaCount, 2) * 12 : 0) -
+        genericFieldCount * 15;
       if (rankScore > bestValidatedScore) {
         bestValidatedScore = rankScore;
         selectedPrimary = {
@@ -523,6 +535,7 @@ export function analyzeDomForTools(
       let resolvedHref: string | undefined;
       try {
         const parsedBase = new URL(url);
+        const candidates: Array<{ href: string; sameOrigin: boolean }> = [];
         for (const rawHref of sampleHrefs) {
           try {
             const parsedItem = new URL(rawHref, url);
@@ -535,12 +548,16 @@ export function analyzeDomForTools(
             ) {
               continue;
             }
-            resolvedHref = parsedItem.toString();
-            break;
+            candidates.push({
+              href: parsedItem.toString(),
+              sameOrigin: parsedItem.origin === parsedBase.origin,
+            });
           } catch {
             continue;
           }
         }
+        candidates.sort((a, b) => Number(b.sameOrigin) - Number(a.sameOrigin));
+        resolvedHref = candidates[0]?.href;
       } catch {
         resolvedHref = undefined;
       }

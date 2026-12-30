@@ -117,10 +117,13 @@ function hasWeakCollectionDiscovery(tools: ToolSpec[]): boolean {
   const best = collectionTools.reduce((acc, t) =>
     (t.baselineSampleCount ?? 0) > (acc.baselineSampleCount ?? 0) ? t : acc,
   );
-  if ((best.baselineSampleCount ?? 0) <= 2) {
+  if ((best.baselineSampleCount ?? 0) <= 3) {
     return true;
   }
   if (best.fields.length === 1) {
+    return true;
+  }
+  if (!best.fields.some((f) => f.name === 'title' || f.name === 'name')) {
     return true;
   }
   return false;
@@ -310,7 +313,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
           for (const raw of urlField?.fingerprint.sampleValues ?? []) {
             try {
               const abs = new URL(raw, fetched.url).toString();
-              if (!candidateUrls.includes(abs) && candidateUrls.length < 3) {
+              if (!candidateUrls.includes(abs) && candidateUrls.length < 5) {
                 candidateUrls.push(abs);
               }
             } catch {
@@ -318,6 +321,24 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
             }
           }
         }
+        candidateUrls.sort((a, b) => {
+          const aSame = (() => {
+            try {
+              return new URL(a).origin === parsedUrl.origin ? 1 : 0;
+            } catch {
+              return 0;
+            }
+          })();
+          const bSame = (() => {
+            try {
+              return new URL(b).origin === parsedUrl.origin ? 1 : 0;
+            } catch {
+              return 0;
+            }
+          })();
+          return bSame - aSame;
+        });
+        candidateUrls.splice(3);
 
         let bestDetailFetch: typeof fetched | undefined;
         let bestDetail$: cheerio.CheerioAPI | null = null;
