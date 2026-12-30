@@ -168,7 +168,7 @@ function createMainWindow(url: string, portLabel?: string): BrowserWindow {
     height: 880,
     minWidth: 900,
     minHeight: 640,
-    backgroundColor: '#F3F4F5',
+    backgroundColor: '#FFFFFF',
     title: portLabel ? `web2mcp Studio (:${portLabel})` : 'web2mcp Studio',
     webPreferences: {
       preload: preloadPath,

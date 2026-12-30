@@ -506,8 +506,8 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   return (
     <div className="space-y-6">
       <SectionHeader
-        title={`${site.name} — Blueprint`}
-        subtitle={`Version v${site.version} · ${site.tools.length} tools · Updated ${new Date(site.updatedAt).toLocaleString()}`}
+        title={site.name}
+        subtitle={`${site.url} · v${site.version}`}
         actions={
           <>
             <button
@@ -553,17 +553,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-[#1C1D1F]">{site.name}</h2>
               <StatusBadge status={site.status} />
-              <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] text-[#505967]">
-                v{site.version}
-              </span>
               {site.allowLocalhost && (
                 <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-800">
-                  localhost allowed
+                  localhost
                 </span>
               )}
               {(site.useHeadless || site.renderedWithHeadless) && (
@@ -576,23 +572,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   <KeyRound className="h-3 w-3" /> Auth Required
                 </span>
               )}
-              {site.mcpCodeMode && (
-                <span className="inline-flex items-center gap-1 rounded border border-[#386BE5]/35 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#2458B3]">
-                  <Code2 className="h-3 w-3" /> Code Mode
-                </span>
-              )}
-              {site.healPolicy === 'propose' && (
-                <span className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800">
-                  <ShieldAlert className="h-3 w-3" /> Propose Only
-                </span>
-              )}
-              {site.healPolicy === 'off' && (
-                <span className="inline-flex items-center gap-1 rounded border border-zinc-300/90 bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#505967]">
-                  Heal Off
-                </span>
-              )}
             </div>
-            <div className="mt-1 break-all font-mono text-xs text-[#707781]">{site.url}</div>
             {site.description && <p className="mt-1.5 break-words text-xs text-[#707781]">{site.description}</p>}
             {site.lastError && (
               <div className="mt-2 break-words rounded border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-700">
@@ -676,26 +656,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
         <div className="mt-4 flex flex-col gap-3 border-t border-zinc-200/75 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1D1F]">
-                <Code2 className="h-3.5 w-3.5 text-[#386BE5]" />
-                MCP Code Mode
-              </span>
-              <span
-                className={cn(
-                  'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
-                  site.mcpCodeMode
-                    ? 'border-[#386BE5]/35 bg-[#EDF2FF] text-[#2458B3]'
-                    : 'border-[#CAD0D9] bg-[#FFFFFF] text-[#707781]',
-                )}
-              >
-                {site.mcpCodeMode ? 'Enabled' : 'Standard'}
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1D1F]">
+              <Code2 className="h-3.5 w-3.5 text-[#386BE5]" />
+              MCP Code Mode
+            </span>
             <p className="mt-0.5 text-[11px] text-[#707781]">
-              Expose compact <code className="font-mono text-[#505967]">describe_tools</code> +{' '}
-              <code className="font-mono text-[#505967]">execute_code</code> sandbox instead of
-              individual tool schemas.
+              Expose <code className="font-mono text-[#505967]">describe_tools</code> +{' '}
+              <code className="font-mono text-[#505967]">execute_code</code> instead of individual tools.
             </p>
           </div>
           <button
@@ -723,30 +690,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
         <div className="mt-3.5 flex flex-col gap-3 border-t border-zinc-200/75 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1D1F]">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                Heal Policy
-              </span>
-              <span
-                className={cn(
-                  'rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase',
-                  (site.healPolicy ?? 'auto') === 'auto'
-                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700'
-                    : site.healPolicy === 'propose'
-                      ? 'border-amber-500/35 bg-amber-500/15 text-amber-800'
-                      : 'border-zinc-300/90 bg-[#FFFFFF] text-[#505967]',
-                )}
-              >
-                {(site.healPolicy ?? 'auto') === 'auto'
-                  ? 'Auto-Heal'
-                  : site.healPolicy === 'propose'
-                    ? 'Propose Only'
-                    : 'Off'}
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1D1F]">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              Heal Policy
+            </span>
             <p className="mt-0.5 text-[11px] text-[#707781]">
-              Control whether canary-verified repairs apply immediately, wait for approval, or stay disabled.
+              How verified selector repairs are applied.
             </p>
           </div>
           <div

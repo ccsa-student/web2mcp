@@ -15,7 +15,6 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
-  Terminal,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -429,12 +428,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     : `npx web2mcp mcp ${site.url}`;
   const openApiUrl = `${window.location.origin}/api/sites/${encodeURIComponent(site.slug)}/openapi.json`;
   const activeToolHasCache = Boolean(activeTool && (activeTool.cacheTtlSeconds ?? 0) > 0);
-  const healPolicyLabel =
-    site.healPolicy === 'propose'
-      ? 'PROPOSE'
-      : site.healPolicy === 'off'
-        ? 'OFF'
-        : 'AUTO TIER 1–3';
 
   const snippetContent = (() => {
     if (!activeTool) return '';
@@ -468,24 +461,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       <section className="instrument-deck flex min-w-0 flex-col border-b lg:min-h-0 lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] px-4 py-3">
           <span className="eyebrow-mono">
-            Tool Deck · {String(site.tools.length).padStart(2, '0')}
+            Tools · {String(site.tools.length).padStart(2, '0')}
           </span>
-          <select
-            id="playground-tool-select"
-            aria-label="Select tool"
-            value={activeTool?.name ?? ''}
-            onChange={(e) => {
-              setSelectedToolName(e.target.value);
-              if (stageView === 'code') setStageView('table');
-            }}
-            className="max-w-[165px] rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[10.5px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
-          >
-            {site.tools.map((t) => (
-              <option key={t.id} value={t.name}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          <span className="font-mono text-[10px] text-[#707781]">
+            v{site.version}
+          </span>
         </div>
 
         <div className="divide-y divide-[#EEEFF1] border-b border-[#E4E7EC] lg:max-h-[308px] lg:overflow-y-auto">
@@ -495,12 +475,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               <button
                 key={tool.id}
                 type="button"
+                data-tool-name={tool.name}
                 onClick={() => {
                   setSelectedToolName(tool.name);
                   if (stageView === 'code') setStageView('table');
                 }}
                 className={cn(
-                  'relative flex w-full flex-col gap-0.5 px-4 py-2.5 text-left transition',
+                  'relative flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors duration-75',
                   isSelected
                     ? 'bg-[#FFFFFF]'
                     : 'bg-transparent hover:bg-[#FFFFFF]/65',
@@ -512,23 +493,17 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#386BE5]"
                   />
                 )}
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      'truncate font-mono text-[12.5px] tracking-[-0.015em]',
-                      isSelected ? 'font-medium text-[#1C1D1F]' : 'text-[#505967]',
-                    )}
-                  >
-                    {tool.name}
-                  </span>
-                  <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-[#707781]">
-                    {String(idx + 1).padStart(2, '0')} · {shortKindTag(tool)}
-                  </span>
-                </div>
-                <div className="truncate text-[11px] text-[#707781]">
-                  {tool.fields.length} field{tool.fields.length === 1 ? '' : 's'}
-                  {tool.sourceMode === 'json_api' ? ' · direct json' : ` · ${tool.kind}`}
-                </div>
+                <span
+                  className={cn(
+                    'truncate font-mono text-[12.5px] tracking-[-0.015em]',
+                    isSelected ? 'font-medium text-[#1C1D1F]' : 'text-[#505967]',
+                  )}
+                >
+                  {tool.name}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-[#707781]">
+                  {String(idx + 1).padStart(2, '0')} · {shortKindTag(tool)}
+                </span>
               </button>
             );
           })}
@@ -637,12 +612,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           </div>
         </div>
 
-        <div className="shrink-0 space-y-2.5 border-t border-[#E4E7EC] px-4 py-3.5">
+        <div className="shrink-0 border-t border-[#E4E7EC] px-4 py-3.5">
           <button
             type="button"
             disabled={running || !activeTool}
             onClick={() => void handleInvoke()}
-            className="flex h-[38px] w-full items-center justify-between rounded bg-[#1F2125] px-3.5 font-mono text-[11.5px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 disabled:opacity-55"
+            className="flex h-[38px] w-full items-center justify-between rounded bg-[#1F2125] px-3.5 font-mono text-[11.5px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition-colors duration-75 hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 disabled:opacity-55"
           >
             <span className="inline-flex items-center gap-2">
               {running ? (
@@ -654,19 +629,14 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             </span>
             <span aria-hidden="true" className="text-[10px] text-[#949BA5]">⌘↵</span>
           </button>
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.05em] text-[#707781]">
-            <span>HEAL: {healPolicyLabel}</span>
-            <span>CANARY: ON</span>
-          </div>
         </div>
       </section>
 
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#FFFFFF]">
         <div className="flex flex-col gap-4 border-b border-[#E4E7EC] px-4 py-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-7 lg:py-5">
-          <div className="min-w-0 space-y-1.5">
+          <div className="min-w-0 space-y-1">
             <div className="eyebrow-mono truncate">
-              Specimen {String(activeToolIndex + 1).padStart(2, '0')} · {activeTool?.kind ?? 'tool'} ·{' '}
-              {activeTool?.method ?? 'GET'} · {site.name} — Playground
+              {activeTool?.kind ?? 'tool'} · {activeTool?.method ?? 'GET'}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="break-all text-[24px] font-normal leading-tight tracking-[-0.035em] text-[#1C1D1F] sm:text-[28px]">
@@ -1110,26 +1080,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               </div>
             </div>
           ) : stageView === 'snippet' ? (
-            <div className="space-y-4 p-4 sm:p-6 lg:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Terminal className="h-4 w-4 text-[#505967]" />
-                  <span className="text-sm font-medium text-[#1C1D1F]">
-                    Connect &amp; Snippets — {snippetTab}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={openApiUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1 font-mono text-[10.5px] text-[#2458B3] hover:border-[#386BE5]"
-                  >
-                    OpenAPI JSON
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                  <CopyButton text={snippetContent} label="Copy snippet" size="xs" />
-                </div>
+            <div className="space-y-3 p-4 sm:p-6 lg:p-7">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <a
+                  href={openApiUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1 font-mono text-[10.5px] text-[#2458B3] hover:border-[#386BE5]"
+                >
+                  OpenAPI JSON
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <CopyButton text={snippetContent} label="Copy snippet" size="xs" />
               </div>
 
               <pre className="max-h-[420px] overflow-auto rounded border border-[#E4E7EC] bg-[#FAFAFB] p-4 font-mono text-[11.5px] leading-relaxed text-[#1C1D1F]">
@@ -1146,26 +1108,19 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             </div>
           ) : !result && !running ? (
             <div className="flex min-h-[340px] flex-col items-center justify-center p-8 text-center">
-              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded border border-[#E4E7EC] bg-[#FAFAFB] text-[#505967]">
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded border border-[#E4E7EC] bg-[#FAFAFB] text-[#505967]">
                 <Play className="h-4 w-4" />
               </div>
-              <div className="text-sm font-medium text-[#1C1D1F]">
-                Ready to run <code className="font-mono text-[#2458B3]">{activeTool?.name}</code>
-              </div>
-              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#707781]">
-                Press <span className="font-mono text-[#1C1D1F]">Invoke Tool</span> (or{' '}
-                <span className="font-mono text-[#1C1D1F]">⌘↵</span>) to fetch live data, verify the
-                extraction contract, and watch Tier 1–3 self-healing in action if the site drifts.
+              <p className="text-xs text-[#707781]">
+                Press <span className="font-mono text-[#1C1D1F]">Invoke Tool</span> (⌘↵) to run{' '}
+                <code className="font-mono text-[#1C1D1F]">{activeTool?.name}</code>.
               </p>
             </div>
           ) : running ? (
             <div className="flex min-h-[320px] flex-col items-center justify-center p-8">
-              <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#386BE5]" />
-              <div className="font-mono text-xs text-[#1C1D1F]">
-                Executing {activeTool?.name}…
-              </div>
-              <div className="mt-1 text-xs text-[#707781]">
-                Fetching page, validating contract, and verifying selectors
+              <Loader2 className="mb-2.5 h-5 w-5 animate-spin text-[#386BE5]" />
+              <div className="font-mono text-xs text-[#505967]">
+                Running {activeTool?.name}…
               </div>
             </div>
           ) : result && !result.ok && rows.length === 0 ? (
@@ -1233,16 +1188,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             </div>
           )}
         </div>
-
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] bg-[#FAFAFB] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.05em] text-[#707781] sm:px-6 lg:px-7">
-          <span className="truncate">
-            SELECTOR: {activeTool?.containerSelector ?? activeTool?.itemsJsonPath ?? 'page'} ·{' '}
-            {activeTool?.fields.length ?? 0} FIELDS · DEDUPE: ON
-          </span>
-          <span className="shrink-0">
-            MCP /mcp/{site.slug} · v{site.version}
-          </span>
-        </footer>
       </section>
     </div>
   );

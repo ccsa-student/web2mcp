@@ -250,7 +250,7 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
     <div className="space-y-6">
       <SectionHeader
         title="Drift Lab"
-        subtitle="Mutate live demo websites from v1 baseline through hashed CSS, structural rewrites, and outages to watch Tier 1–3 self-healing in real time."
+        subtitle="Switch demo site versions to test Tier 1–3 self-healing."
         actions={
           <a
             href={labUrl}
@@ -393,8 +393,7 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
             Interactive Self-Heal Demo ({selectedSite} @ {activeVersion})
           </div>
           <p className="mt-0.5 text-[11px] text-[#707781]">
-            Run once without healing to prove selectors broke, then invoke with self-healing to
-            watch automatic repair.
+            Compare raw selector failure against automatic repair.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

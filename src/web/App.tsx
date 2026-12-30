@@ -336,7 +336,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="instrument-chassis flex h-full flex-col overflow-hidden text-[#1C1D1F] lg:gap-2.5 lg:px-4 lg:pb-4 lg:pt-3">
+    <div className="flex h-full flex-col overflow-hidden bg-[#FFFFFF] text-[#1C1D1F]">
       <Sidebar
         sites={sites}
         activeSlug={activeSlug}
@@ -355,7 +355,7 @@ export function App() {
         onRefresh={() => void loadSites()}
       />
 
-      <main className="instrument-sheet flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t lg:rounded-[10px] lg:border">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#FFFFFF]">
         {globalError && (
           <div className="shrink-0 border-b border-[#E4E7EC] px-4 py-3 lg:px-6">
             <ErrorBanner

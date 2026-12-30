@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 sm:px-4 lg:h-10 lg:px-0">
+      <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E4E7EC] bg-[#FAFAFB] px-3 sm:px-5 lg:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:gap-4">
           <button
             type="button"
@@ -215,7 +215,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        <nav aria-label="Studio sections" className="hidden items-center gap-1 lg:flex">
+        <nav aria-label="Studio sections" className="hidden h-full items-stretch gap-1 lg:flex">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -224,10 +224,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 className={cn(
-                  'inline-flex h-[30px] items-center gap-1.5 rounded px-3 text-[12.5px] transition-colors duration-75 focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30',
+                  'relative -mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 text-[13px] transition-colors duration-75 focus:outline-none',
                   active
-                    ? 'border border-[#CAD0D9] bg-[#FFFFFF] font-medium text-[#1C1D1F]'
-                    : 'border border-transparent font-normal text-[#707781] hover:text-[#1C1D1F]',
+                    ? 'border-[#386BE5] font-medium text-[#1C1D1F]'
+                    : 'border-transparent font-normal text-[#707781] hover:text-[#1C1D1F]',
                 )}
               >
                 <span>{item.label}</span>

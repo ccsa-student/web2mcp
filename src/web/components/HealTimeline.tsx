@@ -289,8 +289,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Self-Heal Log & Revisions"
-        subtitle="Audit every automatic selector repair, side-by-side diff, failed attempt, and blueprint rollback."
+        title="Self-Heal Log"
         actions={
           <button
             type="button"
@@ -324,8 +323,8 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                 {pendingEvents.length}
               </span>
             </div>
-            <span className="text-[11px] text-amber-200/80">
-              Review selector diffs and sample data before applying.
+            <span className="text-[11px] text-amber-800">
+              Review diffs before applying.
             </span>
           </div>
 
@@ -631,14 +630,9 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
 
                         {(ev.canaryPassed !== undefined ||
                           (ev.canaryNotes && ev.canaryNotes.length > 0)) && (
-                          <div className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
-                                Canary Verification
-                              </div>
-                              {ev.canaryPassed !== undefined && (
-                                <CanaryBadge passed={ev.canaryPassed} />
-                              )}
+                          <div className="rounded border border-[#E4E7EC] bg-[#FFFFFF] p-3">
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
+                              Canary Checks
                             </div>
                             {ev.canaryNotes && ev.canaryNotes.length > 0 && (
                               <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-[#505967]">

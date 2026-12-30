@@ -345,10 +345,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      <SectionHeader
-        title="Settings"
-        subtitle="Configure optional Tier-3 LLM self-healing, watchdog auto-checks, and HTTP fetch defaults. Tiers 1 & 2 work with zero API keys."
-      />
+      <SectionHeader title="Settings" />
 
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
@@ -456,7 +453,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     )}
                   </div>
                   <p className="mt-1 text-[10px] text-[#707781]">
-                    Keys are never returned unmasked. Leave blank to keep the stored key.
+                    Leave blank to keep stored key.
                   </p>
                 </div>
 
@@ -528,44 +525,30 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
                   />
                   <p className="mt-1 text-[10px] text-[#707781]">
-                    Comma-separated OpenRouter provider slugs parsed into a trimmed list on save.
-                    Default <span className="font-mono text-[#707781]">together/spot</span> applies
-                    to DeepSeek only (cleared automatically for Kimi).
+                    Comma-separated provider slugs (e.g. <span className="font-mono">together/spot</span>).
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                  <label className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FFFFFF] px-3 py-2.5">
                     <input
                       type="checkbox"
                       checked={allowFallbacks}
                       onChange={(e) => setAllowFallbacks(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                      className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
                     />
-                    <span className="min-w-0">
-                      <span className="block text-xs font-medium text-[#1C1D1F]">
-                        Allow Fallbacks
-                      </span>
-                      <span className="block text-[10px] text-[#707781]">
-                        Allow OpenRouter to route to backup providers when needed.
-                      </span>
-                    </span>
+                    <span className="text-xs font-medium text-[#1C1D1F]">Allow Fallbacks</span>
                   </label>
 
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                  <label className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FFFFFF] px-3 py-2.5">
                     <input
                       type="checkbox"
                       checked={reasoningEnabled}
                       onChange={(e) => setReasoningEnabled(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                      className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
                     />
-                    <span className="min-w-0">
-                      <span className="block text-xs font-medium text-[#1C1D1F]">
-                        Reasoning Mode (preserve reasoning_details)
-                      </span>
-                      <span className="block text-[10px] text-[#707781]">
-                        Forward reasoning_details across multi-turn Tier-3 repair turns.
-                      </span>
+                    <span className="text-xs font-medium text-[#1C1D1F]">
+                      Reasoning Mode (preserve reasoning_details)
                     </span>
                   </label>
                 </div>
@@ -579,38 +562,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <h2 className="text-sm font-semibold text-[#1C1D1F]">Watchdog & Fetching</h2>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
                 <input
                   type="checkbox"
                   checked={watchdogEnabled}
                   onChange={(e) => setWatchdogEnabled(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-[#FFFFFF] text-emerald-500"
+                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
                 />
-                <span>
-                  <span className="block text-xs font-medium text-[#1C1D1F]">
-                    Enable Auto-Check Watchdog
-                  </span>
-                  <span className="block text-[10px] text-[#707781]">
-                    Periodically probe registered sites and auto-heal drifted selectors.
-                  </span>
+                <span className="text-xs font-medium text-[#1C1D1F]">
+                  Enable Auto-Check Watchdog
                 </span>
               </label>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+              <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
                 <input
                   type="checkbox"
                   checked={allowLocalhost}
                   onChange={(e) => setAllowLocalhost(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-zinc-300/90 bg-[#FFFFFF] text-emerald-500"
+                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
                 />
-                <span>
-                  <span className="block text-xs font-medium text-[#1C1D1F]">
-                    Allow Localhost Targets
-                  </span>
-                  <span className="block text-[10px] text-[#707781]">
-                    Required for Drift Lab & local development servers.
-                  </span>
+                <span className="text-xs font-medium text-[#1C1D1F]">
+                  Allow Localhost Targets
                 </span>
               </label>
             </div>
