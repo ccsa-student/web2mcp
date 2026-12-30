@@ -11,6 +11,8 @@ const UTILITY_CLASS_PATTERNS = [
   /^row-(?:cols|gap|reverse|span|start|end|\d+)(?:-|$)/,
   /^(text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow|cursor|select|flex|grid|outline|ring)-/,
   /^(sm|md|lg|xl|2xl|hover|focus|active|dark):/,
+  /^@/,
+  /!$/,
   /^!/,
   /\[.*\]/,
 ];

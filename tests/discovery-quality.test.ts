@@ -167,4 +167,144 @@ describe('discovery quality regressions', () => {
     expect(isHashedClass('_coName_spux2_485')).toBe(true);
     expect(stripHashedSuffix('_coName_spux2_485')).toBe('_coName_');
   });
+
+  it('sorts JSON-LD entities by specificity and resolves @id author references', () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "Organization", "@id": "https://example.com/#org", "name": "Example Corp" },
+                { "@type": "Person", "@id": "https://example.com/#author", "name": "Ada Lovelace" },
+                {
+                  "@type": "Article",
+                  "headline": "Analytical Engine Notes",
+                  "author": { "@id": "https://example.com/#author" },
+                  "datePublished": "2026-12-01"
+                }
+              ]
+            }
+          </script>
+        </head>
+        <body><main><h1>Analytical Engine Notes</h1><p>Full article body paragraph describing the analytical engine architecture.</p></main></body>
+      </html>
+    `;
+    const url = 'https://example.com/posts/analytical-engine';
+    const $ = cheerio.load(html);
+    const structured = extractStructuredData($, url);
+    expect(structured.jsonLdBlocks[0]['@type']).toBe('Article');
+    const detail = buildDetailTool($, url, 'get_post_detail', [], structured);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.title).toBe('Analytical Engine Notes');
+    expect(rec.author).toBe('Ada Lovelace');
+    expect(rec.date).toBe('2026-12-01');
+  });
+
+  it('prevents Organization JSON-LD from hijacking H1 titles on detail pages', () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            { "@context": "https://schema.org", "@type": "Organization", "name": "Acme Inc", "url": "https://example.com/" }
+          </script>
+        </head>
+        <body>
+          <main>
+            <h1>Grace Hopper</h1>
+            <p>Grace Hopper pioneered compiler construction and modern programming languages across decades of engineering work.</p>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/leadership/grace-hopper';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_leader_detail', []);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.title).toBe('Grace Hopper');
+  });
+
+  it('groups Drupal views-row classes and custom element cards and skips mailto as url', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <div class="view-content">
+              <div class="views-row views-row-1 views-row-odd"><a href="mailto:a@example.com">a@example.com</a><a href="/staff/alice">Alice Smith</a></div>
+              <div class="views-row views-row-2 views-row-even"><a href="mailto:b@example.com">b@example.com</a><a href="/staff/bob">Bob Jones</a></div>
+              <div class="views-row views-row-3 views-row-odd"><a href="mailto:c@example.com">c@example.com</a><a href="/staff/carol">Carol Lee</a></div>
+              <div class="views-row views-row-4 views-row-even"><a href="mailto:d@example.com">d@example.com</a><a href="/staff/dan">Dan Kim</a></div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/staff';
+    const $ = cheerio.load(html);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    expect(listTool).toBeDefined();
+    expect(listTool?.baselineSampleCount).toBe(4);
+    const urlField = listTool?.fields.find((f) => f.name === 'url');
+    expect(urlField).toBeDefined();
+    expect(urlField?.fingerprint.sampleValues.every((v) => !v.startsWith('mailto:'))).toBe(true);
+  });
+
+  it('discovers flat sibling linked headings as a repeating collection', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <h2 class="news"><a href="/news/1">Release One</a></h2>
+            <div class="newsdate">2026-12-01</div>
+            <h2 class="news"><a href="/news/2">Release Two</a></h2>
+            <div class="newsdate">2026-12-02</div>
+            <h2 class="news"><a href="/news/3">Release Three</a></h2>
+            <div class="newsdate">2026-12-03</div>
+            <h2 class="news"><a href="/news/4">Release Four</a></h2>
+            <div class="newsdate">2026-12-04</div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/newsarchive/';
+    const $ = cheerio.load(html);
+    const collections = detectRepeatingCollections($, url);
+    expect(collections.some((c) => c.containerSelector === 'h2.news' && c.elements.length === 4)).toBe(true);
+    const tools = analyzeDomForTools($, url, extractStructuredData($, url));
+    const listTool = tools.find((t) => t.kind === 'collection');
+    const extraction = extractToolData(html, listTool!, url, {}, $);
+    expect(extraction.items[0].date).toBe('2026-12-01');
+  });
+
+  it('extracts author and normalized ISO date from header inside article', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <article>
+              <header>
+                <h1>Post Inside Article Header</h1>
+                <time>Dec 21, 2026</time>
+                <a rel="author" href="/author/ada">Ada Lovelace</a>
+              </header>
+              <p>Substantive body paragraph describing the architecture and validation improvements in detail.</p>
+              <p>Second paragraph verifying multi-paragraph prose extraction remains completely intact.</p>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/blog/header-article';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_post_detail', []);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.title).toBe('Post Inside Article Header');
+    expect(rec.date).toBe('2026-12-21');
+    expect(rec.author).toBe('Ada Lovelace');
+  });
 });

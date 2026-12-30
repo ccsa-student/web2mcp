@@ -21,7 +21,7 @@ import {
   TITLE_SYNONYM_TOKENS,
   toSnakeCase,
 } from './domTextUtils.js';
-import { buildSemanticFingerprint, inferValueType } from './fingerprint.js';
+import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
 import {
   extractStructuredData,
   type ExtractedStructuredData,
@@ -369,7 +369,33 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
             });
             const isConstantFiller =
               !attr && isConstantFillerSeries(values, valueType, containers.length);
-            if (!isConstantFiller) {
+            const avgValLen =
+              values.reduce((sum, v) => sum + v.length, 0) / Math.max(1, values.length);
+            const isTinyNoise =
+              !attr &&
+              valueType === 'text' &&
+              (avgValLen <= 3 || values.every((v) => /^[^a-zA-Z0-9]+$/.test(v)));
+            const isDuplicateOfExisting =
+              !attr &&
+              valueType === 'text' &&
+              fields.some((existing) => {
+                if (existing.valueType !== 'text' || existing.fingerprint.sampleValues.length === 0) {
+                  return false;
+                }
+                const exSamples = existing.fingerprint.sampleValues.map((s) => s.toLowerCase().trim());
+                let overlap = 0;
+                const checkCount = Math.min(values.length, exSamples.length);
+                if (checkCount === 0) return false;
+                for (let k = 0; k < checkCount; k++) {
+                  const v = values[k].toLowerCase().trim();
+                  const e = exSamples[k];
+                  if (v === e || (v.length >= 8 && e.length >= 8 && (v.includes(e) || e.includes(v)))) {
+                    overlap++;
+                  }
+                }
+                return overlap / checkCount >= 0.7;
+              });
+            if (!isConstantFiller && !isTinyNoise && !isDuplicateOfExisting) {
               seenValueSignatures.add(valSig);
               usedSelectors.add(selKey);
               const isRank = !attr && isRankValueSeries(values);
@@ -421,7 +447,12 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
             const $m = $(container).find(selector).first();
             if ($m.length > 0) {
               const href = $m.attr('href')?.trim();
-              if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+              if (
+                href &&
+                !href.startsWith('#') &&
+                !href.startsWith('javascript:') &&
+                !/^(?:mailto|tel|sms):/i.test(href)
+              ) {
                 matchedEls.push($m[0]);
                 values.push(href);
               }
@@ -496,7 +527,73 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     }
   }
 
-  if (!usedNames.has('title') && fields.every((f) => f.valueType === 'url' || f.valueType === 'image')) {
+  if (!usedNames.has('title') && !usedNames.has('name')) {
+    const candidateIdx = fields.findIndex(
+      (f) =>
+        f.valueType === 'text' &&
+        /^field_\d+$/.test(f.name) &&
+        f.fingerprint.lengthAvg >= 3 &&
+        f.fingerprint.lengthAvg <= 160,
+    );
+    if (candidateIdx >= 0) {
+      usedNames.add('title');
+      fields[candidateIdx] = {
+        ...fields[candidateIdx],
+        name: 'title',
+        description: 'Primary item label',
+      };
+    } else {
+      const altTextIdx = fields.findIndex(
+        (f) =>
+          f.valueType === 'text' &&
+          !['description', 'category', 'author', 'location', 'stock', 'sku', 'company'].includes(f.name) &&
+          f.fingerprint.lengthAvg >= 3 &&
+          f.fingerprint.lengthAvg <= 160,
+      );
+      if (altTextIdx >= 0) {
+        usedNames.add('title');
+        fields[altTextIdx] = {
+          ...fields[altTextIdx],
+          name: 'title',
+          description: 'Primary item label',
+        };
+      } else {
+        const $ariaLink = $(firstContainer).find('a[aria-label]').first();
+        if ($ariaLink.length > 0) {
+          const ariaSel = buildCleanSelector($, $ariaLink[0], firstContainer);
+          const ariaVals = containers
+            .map((c) => $(c).find(ariaSel).first().attr('aria-label')?.trim() ?? '')
+            .filter((v) => v.length >= 4);
+          if (ariaVals.length / containers.length >= 0.6) {
+            usedNames.add('title');
+            fields.unshift({
+              name: 'title',
+              description: 'Primary item label',
+              strategy: 'attribute',
+              selector: ariaSel,
+              attribute: 'aria-label',
+              fallbackSelectors: buildFallbackSelectors($, $ariaLink[0], ariaSel, firstContainer),
+              valueType: 'text',
+              required: ariaVals.length / containers.length >= 0.85,
+              fingerprint: buildSemanticFingerprint(
+                $,
+                containers.map((c) => $(c).find(ariaSel).first()[0]).filter((e): e is Element => Boolean(e)),
+                ariaVals,
+                {
+                  rootEl: firstContainer,
+                  attribute: 'aria-label',
+                  fieldName: 'title',
+                  valueType: 'text',
+                },
+              ),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (!usedNames.has('title') && !usedNames.has('name') && fields.every((f) => f.valueType === 'url' || f.valueType === 'image')) {
     const matchedEls: Element[] = [];
     const values: string[] = [];
     for (const container of containers) {
@@ -530,7 +627,14 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     const rankedLinks = candidateLinks
       .map((a) => {
         const href = (a.attribs?.href ?? '').trim();
-        if (!href || href.startsWith('#') || href.startsWith('javascript:')) return null;
+        if (
+          !href ||
+          href.startsWith('#') ||
+          href.startsWith('javascript:') ||
+          /^(?:mailto|tel|sms):/i.test(href)
+        ) {
+          return null;
+        }
         let score = 0;
         if ($(a).find('h1, h2, h3, h4').length > 0 || $(a).closest('h1, h2, h3, h4').length > 0) {
           score += 100;
@@ -546,7 +650,11 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
       .sort((a, b) => b.score - a.score);
 
     for (const { el } of rankedLinks) {
-      const selector = buildCleanSelector($, el, firstContainer);
+      const baseSel = buildCleanSelector($, el, firstContainer);
+      const selector =
+        baseSel === 'a' || baseSel === 'a[href]'
+          ? 'a[href]:not([href^="mailto:"]):not([href^="tel:"])'
+          : baseSel;
       if (!selector) continue;
       const matchedEls: Element[] = [];
       const values: string[] = [];
@@ -554,7 +662,12 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         try {
           const $m = $(container).find(selector).first();
           const href = $m.attr('href')?.trim();
-          if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+          if (
+            href &&
+            !href.startsWith('#') &&
+            !href.startsWith('javascript:') &&
+            !/^(?:mailto|tel|sms):/i.test(href)
+          ) {
             matchedEls.push($m[0]);
             values.push(href);
           }
@@ -592,7 +705,12 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     for (const container of containers) {
       if (getElementTag(container) !== 'a') continue;
       const href = (container.attribs?.href ?? container.attribs?.['xlink:href'] ?? '').trim();
-      if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+      if (
+        href &&
+        !href.startsWith('#') &&
+        !href.startsWith('javascript:') &&
+        !/^(?:mailto|tel|sms):/i.test(href)
+      ) {
         matchedEls.push(container);
         values.push(href);
       }
@@ -616,6 +734,45 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
           valueType: 'url',
         }),
       });
+    }
+  }
+
+  if (!usedNames.has('date') && ['h2', 'h3'].includes(getElementTag(firstContainer))) {
+    const nextEls = containers
+      .map((c) => $(c).next()[0])
+      .filter((e): e is Element => Boolean(e && e.type === 'tag'));
+    if (nextEls.length >= containers.length * 0.7) {
+      const dateLikeNext = nextEls.filter((el) => {
+        const cls = (el.attribs?.class ?? '').toLowerCase();
+        const txt = extractReadableText($, $(el));
+        return (
+          cls.includes('date') ||
+          getElementTag(el) === 'time' ||
+          /\b(?:20\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z.]*\s+\d{1,2})/i.test(txt)
+        );
+      });
+      if (dateLikeNext.length >= containers.length * 0.7) {
+        const firstDateEl = dateLikeNext[0];
+        const nextSel = buildCleanSelector($, firstDateEl);
+        if (nextSel) {
+          usedNames.add('date');
+          const vals = dateLikeNext.map((el) => extractReadableText($, $(el)));
+          fields.push({
+            name: 'date',
+            description: 'Adjacent publication date',
+            strategy: 'css',
+            selector: `+ ${nextSel}`,
+            fallbackSelectors: [],
+            valueType: 'date',
+            required: false,
+            transform: 'date',
+            fingerprint: buildSemanticFingerprint($, dateLikeNext, vals, {
+              fieldName: 'date',
+              valueType: 'date',
+            }),
+          });
+        }
+      }
     }
   }
 
@@ -857,9 +1014,14 @@ function buildJsonLdDetailFields(structured: ExtractedStructuredData): {
   const fields: FieldRecipe[] = [];
   let entity: Record<string, unknown> | undefined;
   let entityPrefix = '';
+  let entityIsOrg = false;
+  let entityIsStandalonePerson = false;
 
   for (const block of structured.jsonLdBlocks) {
     if (!matchesDetailJsonLdType(block['@type'])) continue;
+    const rawTypes = (Array.isArray(block['@type']) ? block['@type'] : [block['@type']])
+      .filter((t): t is string => typeof t === 'string')
+      .map((t) => t.toLowerCase().trim());
     if (
       block.mainEntity &&
       typeof block.mainEntity === 'object' &&
@@ -868,10 +1030,14 @@ function buildJsonLdDetailFields(structured: ExtractedStructuredData): {
     ) {
       entity = block.mainEntity as Record<string, unknown>;
       entityPrefix = 'mainEntity.';
+      entityIsOrg = false;
+      entityIsStandalonePerson = false;
       break;
     }
     entity = block;
     entityPrefix = '';
+    entityIsOrg = rawTypes.every((t) => t === 'organization' || t === 'corporation');
+    entityIsStandalonePerson = rawTypes.every((t) => t === 'person');
     break;
   }
 
@@ -884,14 +1050,18 @@ function buildJsonLdDetailFields(structured: ExtractedStructuredData): {
     required: boolean;
     transform?: 'url' | 'join_text';
   }> = [
-    { name: 'title', keys: ['headline', 'name'], valueType: 'text', required: true },
+    ...(entityIsOrg || entityIsStandalonePerson
+      ? []
+      : [{ name: 'title', keys: ['headline', 'name'], valueType: 'text' as ValueType, required: true }]),
     { name: 'date', keys: ['datePublished', 'dateCreated'], valueType: 'date', required: false },
     { name: 'updated_at', keys: ['dateModified'], valueType: 'date', required: false },
     { name: 'author', keys: ['author'], valueType: 'text', required: false },
     { name: 'category', keys: ['articleSection'], valueType: 'text', required: false },
     { name: 'role', keys: ['jobTitle'], valueType: 'text', required: false },
     { name: 'organization', keys: ['worksFor', 'affiliation'], valueType: 'text', required: false },
-    { name: 'website', keys: ['url'], valueType: 'url', required: false, transform: 'url' },
+    ...(entityIsOrg || entityIsStandalonePerson
+      ? []
+      : [{ name: 'website', keys: ['url'], valueType: 'url' as ValueType, required: false, transform: 'url' as const }]),
     { name: 'image', keys: ['image'], valueType: 'image', required: false, transform: 'url' },
     { name: 'description', keys: ['articleBody'], valueType: 'text', required: false, transform: 'join_text' },
   ];
@@ -958,6 +1128,7 @@ function makeMetaDetailField(
     valueType,
     required,
     ...(valueType === 'url' || valueType === 'image' ? { transform: 'url' as const } : {}),
+    ...(valueType === 'date' ? { transform: 'date' as const } : {}),
     fingerprint: {
       valueType,
       lengthMin: Math.min(value.length, 40),
@@ -994,12 +1165,28 @@ export function buildDetailTool(
     };
   }
 
+  const articles = $('article').toArray();
+  let bestArticle: Element | undefined;
+  let bestArticleProseLen = 0;
+  for (const art of articles) {
+    if (isInsideSkippedLandmark($, art)) continue;
+    const proseLen = $(art)
+      .find('p')
+      .toArray()
+      .reduce((sum, p) => sum + extractReadableText($, $(p)).length, 0);
+    if (proseLen > bestArticleProseLen) {
+      bestArticleProseLen = proseLen;
+      bestArticle = art;
+    }
+  }
   const $root =
-    $('article').first().length > 0
-      ? $('article').first()
+    bestArticle && bestArticleProseLen >= 200
+      ? $(bestArticle)
       : $('main').first().length > 0
         ? $('main').first()
-        : $('body');
+        : bestArticle
+          ? $(bestArticle)
+          : $('body');
   const rootEl = $root[0];
   if (!rootEl) return undefined;
 
@@ -1095,15 +1282,21 @@ export function buildDetailTool(
       usedNames.add('date');
       fields.push(makeMetaDetailField('date', metaDateKey, val, 'date', false));
     } else {
-      const $time = $root
+      const $timeDt = $root
         .find('time[datetime]')
         .filter((_, el) => !isInsideSkippedLandmark($, el))
         .first();
-      if ($time.length > 0) {
-        const dt = ($time.attr('datetime') ?? '').trim();
+      const $mainTimeDt =
+        $timeDt.length > 0
+          ? $timeDt
+          : $('main time[datetime]')
+              .filter((_, el) => !isInsideSkippedLandmark($, el))
+              .first();
+      if ($mainTimeDt.length > 0) {
+        const dt = ($mainTimeDt.attr('datetime') ?? '').trim();
         if (dt) {
           usedNames.add('date');
-          const sel = buildCleanSelector($, $time[0]);
+          const sel = buildCleanSelector($, $mainTimeDt[0]);
           fields.push({
             name: 'date',
             description: 'Published date',
@@ -1113,10 +1306,100 @@ export function buildDetailTool(
             fallbackSelectors: ['time[datetime]'],
             valueType: 'date',
             required: false,
-            fingerprint: buildSemanticFingerprint($, [$time[0]], [dt], {
+            transform: 'date',
+            fingerprint: buildSemanticFingerprint($, [$mainTimeDt[0]], [dt], {
               attribute: 'datetime',
               fieldName: 'date',
               valueType: 'date',
+            }),
+          });
+        }
+      } else {
+        const $timeEl = ($root.find('time').length > 0 ? $root.find('time') : $('article time, main time'))
+          .filter((_, el) => !isInsideSkippedLandmark($, el) && extractReadableText($, $(el)).length >= 4)
+          .first();
+        if ($timeEl.length > 0) {
+          const txt = extractReadableText($, $timeEl);
+          usedNames.add('date');
+          const sel = buildCleanSelector($, $timeEl[0]);
+          fields.push({
+            name: 'date',
+            description: 'Published date',
+            strategy: 'css',
+            selector: sel,
+            fallbackSelectors: ['time'],
+            valueType: 'date',
+            required: false,
+            transform: 'date',
+            fingerprint: buildSemanticFingerprint($, [$timeEl[0]], [txt], {
+              fieldName: 'date',
+              valueType: 'date',
+            }),
+          });
+        } else {
+          const dateEl = $root
+            .find('[class*="date" i], [class*="publish" i]')
+            .toArray()
+            .find((el) => {
+              if (isInsideSkippedLandmark($, el)) return false;
+              const txt = extractReadableText($, $(el));
+              const prefix = txt.split(/\s*[·|•—–]\s*/)[0].trim();
+              return (
+                prefix.length >= 6 &&
+                prefix.length <= 40 &&
+                matchesValueType(prefix, 'date')
+              );
+            });
+          if (dateEl) {
+            const txt = extractReadableText($, $(dateEl));
+            usedNames.add('date');
+            const sel = buildCleanSelector($, dateEl);
+            fields.push({
+              name: 'date',
+              description: 'Published date',
+              strategy: 'css',
+              selector: sel,
+              fallbackSelectors: [],
+              valueType: 'date',
+              required: false,
+              transform: 'date',
+              fingerprint: buildSemanticFingerprint($, [dateEl], [txt], {
+                fieldName: 'date',
+                valueType: 'date',
+              }),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (!usedNames.has('category')) {
+    const metaCat = structured.metaTags['article:section'] ?? structured.openGraph['article:section'];
+    if (metaCat && metaCat.length >= 2 && metaCat.length <= 80) {
+      usedNames.add('category');
+      fields.push(makeMetaDetailField('category', 'article:section', metaCat, 'text', false));
+    } else {
+      const $catEl = $root
+        .find('a[rel="category tag"], [itemprop="articleSection"]')
+        .filter((_, el) => !isInsideSkippedLandmark($, el))
+        .first();
+      if ($catEl.length > 0) {
+        const txt = extractReadableText($, $catEl);
+        if (txt.length >= 2 && txt.length <= 60) {
+          usedNames.add('category');
+          const sel = buildCleanSelector($, $catEl[0]);
+          fields.push({
+            name: 'category',
+            description: 'Article category or section',
+            strategy: 'css',
+            selector: sel,
+            fallbackSelectors: ['a[rel="category tag"]', '[itemprop="articleSection"]'],
+            valueType: 'text',
+            required: false,
+            fingerprint: buildSemanticFingerprint($, [$catEl[0]], [txt], {
+              fieldName: 'category',
+              valueType: 'text',
             }),
           });
         }
@@ -1171,14 +1454,15 @@ export function buildDetailTool(
         const t = extractReadableText($, $(el));
         return t.length >= 30;
       });
-    if (proseParagraphs.length > 0) {
+    const joinedPreviewRaw = proseParagraphs
+      .map((el) => extractReadableText($, $(el)))
+      .join('\n\n')
+      .slice(0, 5000);
+    if (proseParagraphs.length > 0 && joinedPreviewRaw.length >= 40) {
       const rootTag = getElementTag(rootEl);
       const bodySel =
         rootTag === 'article' ? 'article p' : rootTag === 'main' ? 'main p' : 'p';
-      const joinedPreview = proseParagraphs
-        .map((el) => extractReadableText($, $(el)))
-        .join('\n\n')
-        .slice(0, 5000);
+      const joinedPreview = joinedPreviewRaw;
       if (joinedPreview.length >= 40) {
         const existingIdx = fields.findIndex((f) => f.name === 'description');
         if (existingIdx >= 0) fields.splice(existingIdx, 1);
@@ -1207,7 +1491,50 @@ export function buildDetailTool(
         });
       }
     } else if (!usedNames.has('description')) {
-      const proseDiv = $root
+      const shortBlocks = $root
+        .find('p, li, dd, div[class*="field" i], div[class*="bio" i], div[class*="info" i], div[class*="profile" i]')
+        .toArray()
+        .filter((el) => {
+          if (isInsideSkippedLandmark($, el)) return false;
+          if ($(el).children('div, p, ul, ol').length > 2) return false;
+          const t = extractReadableText($, $(el));
+          return t.length >= 15 && t.length <= 1200;
+        });
+      const shortJoined = shortBlocks
+        .map((el) => extractReadableText($, $(el)))
+        .join('\n\n')
+        .slice(0, 5000);
+      if (shortBlocks.length >= 1 && shortJoined.length >= 40 && proseParagraphs.length === 0) {
+        const rootTag = getElementTag(rootEl);
+        const sel =
+          rootTag === 'main' || rootTag === 'article'
+            ? `${rootTag} p, ${rootTag} li, ${rootTag} dd`
+            : 'p, li, dd';
+        usedNames.add('description');
+        fields.push({
+          name: 'description',
+          description: 'Primary profile or page text blocks',
+          strategy: 'css',
+          selector: sel,
+          fallbackSelectors: ['main p', 'p'],
+          valueType: 'text',
+          required: false,
+          multiple: true,
+          transform: 'join_text',
+          fingerprint: {
+            valueType: 'text',
+            lengthMin: 15,
+            lengthMax: 6000,
+            lengthAvg: Math.min(shortJoined.length, 600),
+            semanticTokens: ['description', 'bio', 'summary', 'profile'],
+            preferredTags: ['p', 'li', 'dd', 'div'],
+            attributeHints: [],
+            structuralDepth: 2,
+            sampleValues: [shortJoined.slice(0, 160)],
+          },
+        });
+      } else {
+        const proseDiv = $root
         .find('div[class*="prose" i], div[class*="description" i], div[class*="summary" i], div[class*="bio" i], div[class*="about" i], [itemprop="description"]')
         .toArray()
         .find((el) => {
@@ -1239,6 +1566,7 @@ export function buildDetailTool(
           usedNames.add('description');
           fields.push(makeMetaDetailField('description', key, ogDesc, 'text', false));
         }
+      }
       }
     }
   }

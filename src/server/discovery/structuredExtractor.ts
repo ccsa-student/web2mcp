@@ -39,6 +39,76 @@ function resolveRelativeUrl(href: string, baseUrl: string): string {
   }
 }
 
+const JSONLD_ARTICLE_TYPES = new Set([
+  'newsarticle',
+  'blogposting',
+  'techarticle',
+  'article',
+  'pressrelease',
+  'report',
+]);
+
+const JSONLD_ENTITY_TYPES = new Set([
+  'person',
+  'profilepage',
+  'product',
+  'softwareapplication',
+]);
+
+const JSONLD_GENERIC_TYPES = new Set([
+  'webpage',
+  'collectionpage',
+  'organization',
+  'corporation',
+  'website',
+  'breadcrumblist',
+  'searchaction',
+]);
+
+function getJsonLdPriority(block: Record<string, unknown>): number {
+  const raw = block['@type'];
+  const types = (Array.isArray(raw) ? raw : [raw])
+    .filter((t): t is string => typeof t === 'string')
+    .map((t) => t.toLowerCase().trim());
+  if (types.some((t) => JSONLD_ARTICLE_TYPES.has(t))) return 0;
+  if (types.some((t) => JSONLD_ENTITY_TYPES.has(t))) return 1;
+  if (types.some((t) => JSONLD_GENERIC_TYPES.has(t))) return 3;
+  return 2;
+}
+
+function resolveJsonLdIdRefs(blocks: Record<string, unknown>[]): void {
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const b of blocks) {
+    if (typeof b['@id'] === 'string' && b['@id'].trim()) {
+      byId.set(b['@id'].trim(), b);
+    }
+  }
+  if (byId.size === 0) return;
+
+  const resolveRef = (val: unknown): unknown => {
+    if (Array.isArray(val)) return val.map(resolveRef);
+    if (val && typeof val === 'object') {
+      const rec = val as Record<string, unknown>;
+      const keys = Object.keys(rec);
+      if (keys.length === 1 && keys[0] === '@id' && typeof rec['@id'] === 'string') {
+        const target = byId.get(rec['@id'].trim());
+        if (target && target !== rec) {
+          return target;
+        }
+      }
+    }
+    return val;
+  };
+
+  for (const b of blocks) {
+    for (const field of ['author', 'publisher', 'creator', 'mainEntity', 'image']) {
+      if (b[field] !== undefined) {
+        b[field] = resolveRef(b[field]);
+      }
+    }
+  }
+}
+
 export function extractStructuredData(
   $: CheerioAPI,
   baseUrl: string,
@@ -56,6 +126,26 @@ export function extractStructuredData(
       void 0;
     }
   });
+
+  resolveJsonLdIdRefs(jsonLdBlocks);
+
+  const promoted: Record<string, unknown>[] = [];
+  for (const block of jsonLdBlocks) {
+    if (
+      block.mainEntity &&
+      typeof block.mainEntity === 'object' &&
+      !Array.isArray(block.mainEntity) &&
+      getJsonLdPriority(block.mainEntity as Record<string, unknown>) <= 1
+    ) {
+      promoted.push(block.mainEntity as Record<string, unknown>);
+    }
+  }
+  for (const p of promoted) {
+    if (!jsonLdBlocks.includes(p)) {
+      jsonLdBlocks.unshift(p);
+    }
+  }
+  jsonLdBlocks.sort((a, b) => getJsonLdPriority(a) - getJsonLdPriority(b));
 
   for (const block of jsonLdBlocks) {
     const t = block['@type'];

@@ -114,8 +114,20 @@ function hasWeakCollectionDiscovery(tools: ToolSpec[]): boolean {
   if (collectionTools.length === 0) {
     return true;
   }
-  const maxItems = Math.max(...collectionTools.map((t) => t.baselineSampleCount ?? 0));
-  return maxItems <= 2;
+  const best = collectionTools.reduce((acc, t) =>
+    (t.baselineSampleCount ?? 0) > (acc.baselineSampleCount ?? 0) ? t : acc,
+  );
+  if ((best.baselineSampleCount ?? 0) <= 2) {
+    return true;
+  }
+  if (
+    best.fields.length === 1 &&
+    best.fields[0].valueType === 'text' &&
+    !best.fields.some((f) => f.valueType === 'url')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function scoreDiscoveryPass(
@@ -292,67 +304,101 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         } catch {
           detailSameOrigin = false;
         }
-        const detailTimeout = Math.min(options.timeoutMs ?? 8000, 8000);
-        const detailHeaders = getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, options.headers);
-        let detailFetch = await fetchPage(tool.urlTemplate, {
-          timeoutMs: detailTimeout,
-          maxRetries: 0,
-          headers: detailHeaders,
-          allowLocalhost: options.allowLocalhost,
-          useHeadless: false,
-          ...(detailSameOrigin && options.storageState ? { storageState: options.storageState } : {}),
-          headlessAdapter: options.headlessAdapter,
-          fetchImpl: options.fetchImpl,
-          lookupImpl: options.lookupImpl,
-        });
-        let $detail = detailFetch.ok && detailFetch.html.length > 0 ? cheerio.load(detailFetch.html) : null;
-        let refined = $detail ? buildDetailTool($detail, detailFetch.url, tool.name, tool.params) : undefined;
-        const hasHydrationRecipe = Boolean(
-          refined && refined.fields.length >= 3 && refined.fields.every((f) => f.strategy === 'hydration'),
-        );
-        if (detailSameOrigin && Boolean(fetched.renderedWithHeadless) && !hasHydrationRecipe) {
-          const headlessDetailFetch = await fetchPage(tool.urlTemplate, {
+        const detailTimeout = Math.min(options.timeoutMs ?? 15000, 15000);
+        const sourceCol = tool.sourceCollectionTool
+          ? tools.find((t) => t.name === tool.sourceCollectionTool)
+          : undefined;
+        const candidateUrls: string[] = [tool.urlTemplate];
+        if (sourceCol) {
+          const urlField = sourceCol.fields.find((f) => f.valueType === 'url');
+          for (const raw of urlField?.fingerprint.sampleValues ?? []) {
+            try {
+              const abs = new URL(raw, fetched.url).toString();
+              if (!candidateUrls.includes(abs) && candidateUrls.length < 3) {
+                candidateUrls.push(abs);
+              }
+            } catch {
+              continue;
+            }
+          }
+        }
+
+        let bestDetailFetch: typeof fetched | undefined;
+        let bestDetail$: cheerio.CheerioAPI | null = null;
+        let bestRefined: ToolSpec | undefined;
+
+        for (const candUrl of candidateUrls) {
+          const detailHeaders = getSameOriginHeaders(candUrl, parsedUrl.origin, options.headers);
+          let detailFetch = await fetchPage(candUrl, {
             timeoutMs: detailTimeout,
             maxRetries: 0,
             headers: detailHeaders,
             allowLocalhost: options.allowLocalhost,
-            useHeadless: true,
-            ...(options.storageState ? { storageState: options.storageState } : {}),
+            useHeadless: false,
+            ...(detailSameOrigin && options.storageState ? { storageState: options.storageState } : {}),
             headlessAdapter: options.headlessAdapter,
             fetchImpl: options.fetchImpl,
             lookupImpl: options.lookupImpl,
           });
-          if (headlessDetailFetch.ok && headlessDetailFetch.html.length > 0) {
-            const $headlessDetail = cheerio.load(headlessDetailFetch.html);
-            const headlessRefined = buildDetailTool(
-              $headlessDetail,
-              headlessDetailFetch.url,
-              tool.name,
-              tool.params,
-            );
-            if (
-              headlessRefined &&
-              (!refined || headlessRefined.fields.length > refined.fields.length)
-            ) {
-              detailFetch = headlessDetailFetch;
-              $detail = $headlessDetail;
-              refined = headlessRefined;
+          let $detail = detailFetch.ok && detailFetch.html.length > 0 ? cheerio.load(detailFetch.html) : null;
+          let refined = $detail ? buildDetailTool($detail, detailFetch.url, tool.name, tool.params) : undefined;
+          const hasHydrationRecipe = Boolean(
+            refined && refined.fields.length >= 3 && refined.fields.every((f) => f.strategy === 'hydration'),
+          );
+          if (detailSameOrigin && Boolean(fetched.renderedWithHeadless) && !hasHydrationRecipe) {
+            const headlessDetailFetch = await fetchPage(candUrl, {
+              timeoutMs: detailTimeout,
+              maxRetries: 0,
+              headers: detailHeaders,
+              allowLocalhost: options.allowLocalhost,
+              useHeadless: true,
+              ...(options.storageState ? { storageState: options.storageState } : {}),
+              headlessAdapter: options.headlessAdapter,
+              fetchImpl: options.fetchImpl,
+              lookupImpl: options.lookupImpl,
+            });
+            if (headlessDetailFetch.ok && headlessDetailFetch.html.length > 0) {
+              const $headlessDetail = cheerio.load(headlessDetailFetch.html);
+              const headlessRefined = buildDetailTool(
+                $headlessDetail,
+                headlessDetailFetch.url,
+                tool.name,
+                tool.params,
+              );
+              if (
+                headlessRefined &&
+                (!refined || headlessRefined.fields.length > refined.fields.length)
+              ) {
+                detailFetch = headlessDetailFetch;
+                $detail = $headlessDetail;
+                refined = headlessRefined;
+              }
             }
           }
+          if (refined && (!bestRefined || refined.fields.length > bestRefined.fields.length)) {
+            bestDetailFetch = detailFetch;
+            bestDetail$ = $detail;
+            bestRefined = refined;
+          }
+          const hasDesc = Boolean(refined?.fields.some((f) => f.name === 'description'));
+          if (refined && refined.fields.length >= 2 && hasDesc) {
+            break;
+          }
         }
-        if (detailFetch.ok && detailFetch.html.length > 0 && $detail) {
-          if (refined && refined.fields.length > 0) {
-            tool.fields = refined.fields;
+
+        if (bestDetailFetch && bestDetailFetch.ok && bestDetailFetch.html.length > 0 && bestDetail$) {
+          if (bestRefined && bestRefined.fields.length > 0) {
+            tool.fields = bestRefined.fields;
           }
           const detailExtraction = extractToolData(
-            detailFetch.html,
+            bestDetailFetch.html,
             tool,
-            detailFetch.url,
+            bestDetailFetch.url,
             {},
-            $detail,
+            bestDetail$,
           );
-          const detailValidation = validateExtraction(tool, detailExtraction, detailFetch.html, {
-            httpStatus: detailFetch.statusCode,
+          const detailValidation = validateExtraction(tool, detailExtraction, bestDetailFetch.html, {
+            httpStatus: bestDetailFetch.statusCode,
           });
           tool.baselineSampleCount = detailExtraction.rawItemCount;
           if (detailValidation.valid) {

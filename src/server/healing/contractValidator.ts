@@ -311,12 +311,30 @@ function resolveUrlMaybe(val: string, baseUrl: string): string {
   }
 }
 
+function normalizeIsoDateString(raw: string): string | undefined {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(cleaned);
+  if (isoMatch) return isoMatch[1];
+  const candidate = cleaned.split(/\s*[·|•—–]\s*/)[0].replace(/(\b[A-Za-z]{3})\./g, '$1').trim();
+  if (!/\b\d{4}\b/.test(candidate)) return undefined;
+  const parsed = new Date(candidate);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  const year = parsed.getFullYear();
+  if (year < 1990 || year > 2100) return undefined;
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
 function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unknown {
   const trimmed = raw.replace(/\s+/g, ' ').trim();
   if (!trimmed) return undefined;
 
   if (field.transform === 'url' || field.valueType === 'url' || field.valueType === 'image') {
     return resolveUrlMaybe(trimmed, baseUrl);
+  }
+  if (field.transform === 'date') {
+    return normalizeIsoDateString(trimmed) ?? trimmed;
   }
   if (field.transform === 'lowercase') {
     return trimmed.toLowerCase();
@@ -338,12 +356,15 @@ function extractCssValue(
   selector: string,
   attribute: string | undefined,
   multiple: boolean | undefined,
+  preferDateTimeAttr = false,
 ): string[] {
   if (!selector) return [];
   let $matches: Cheerio<AnyNode>;
   try {
     if (selector === ':scope' || selector === '.') {
       $matches = $scope;
+    } else if (selector.startsWith('+ ')) {
+      $matches = $scope.next(selector.slice(2).trim());
     } else {
       $matches = $scope.find(selector);
       if ($matches.length === 0 && $scope.is(selector)) {
@@ -363,6 +384,8 @@ function extractCssValue(
     let val = '';
     if (attribute) {
       val = $el.attr(attribute) ?? (attribute === 'href' ? ($el.attr('xlink:href') ?? '') : '');
+    } else if (preferDateTimeAttr && $el.prop('tagName')?.toLowerCase() === 'time' && $el.attr('datetime')) {
+      val = $el.attr('datetime') ?? '';
     } else {
       val = extractReadableText($, $el);
     }
@@ -407,17 +430,22 @@ const JOIN_TEXT_NOISE_RE =
   /^(?:cookie|cookies|we use cookies|subscribe|sign up|all rights reserved|privacy policy|terms of service|share this|follow us)\b/i;
 
 function joinExtractedTextParts(parts: string[], maxChars = 5000): string | undefined {
-  const cleaned: string[] = [];
-  let prevLower = '';
-  for (const raw of parts) {
-    const text = raw.replace(/\s+/g, ' ').trim();
-    if (text.length < 25) continue;
-    if (JOIN_TEXT_NOISE_RE.test(text)) continue;
-    const lower = text.toLowerCase();
-    if (lower === prevLower) continue;
-    prevLower = lower;
-    cleaned.push(text);
-  }
+  const collect = (minLen: number): string[] => {
+    const out: string[] = [];
+    let prevLower = '';
+    for (const raw of parts) {
+      const text = raw.replace(/\s+/g, ' ').trim();
+      if (text.length < minLen) continue;
+      if (JOIN_TEXT_NOISE_RE.test(text)) continue;
+      const lower = text.toLowerCase();
+      if (lower === prevLower) continue;
+      prevLower = lower;
+      out.push(text);
+    }
+    return out;
+  };
+  const primary = collect(25);
+  const cleaned = primary.length > 0 ? primary : collect(15);
   if (cleaned.length === 0) return undefined;
   const joined = cleaned.join('\n\n');
   return joined.length > maxChars ? joined.slice(0, maxChars).trimEnd() : joined;
@@ -514,7 +542,14 @@ export function extractFieldFromScope(
     return joinExtractedTextParts(rawValues, 5000);
   }
 
-  const rawValues = extractCssValue($, $scope, field.selector, field.attribute, field.multiple);
+  const rawValues = extractCssValue(
+    $,
+    $scope,
+    field.selector,
+    field.attribute,
+    field.multiple,
+    field.valueType === 'date',
+  );
   if (rawValues.length === 0) return undefined;
 
   if (field.multiple) {

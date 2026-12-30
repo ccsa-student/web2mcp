@@ -18,9 +18,11 @@ export const SKIP_ANCESTOR_TAGS = new Set([
 ]);
 export const STRUCTURAL_CONTAINER_TAGS = new Set(['article', 'li', 'div', 'section', 'tr']);
 export const SKIP_CHROME_TOKEN_RE =
-  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|mobile[-_]?nav|mobile[-_]?menu|menu|toolbar|footer|header)(?:$|[-_\s])/i;
 export const NEGATED_CHROME_TOKEN_RE =
   /(?:^|[-_\s])(?:no|without|non|hide|hidden|disable|disabled)[-_](?:sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
+export const LAYOUT_COLUMN_CHROME_EXCEPTION_RE =
+  /(?:^|[-_\s])(?:main[-_]?col(?:umn)?|col(?:umn)?s?|content|grid|layout|container|wrapper|wrap|page|shell)(?:$|[-_\s])/i;
 export const BOILERPLATE_HEADING_RE =
   /^(?:footer|header|navigation|menu|main\s+menu|search|subscribe|newsletter|cookie|cookies|cookie\s+settings|skip\s+to\b.*|privacy|terms|more\s+from\b.*|related(?:\s+(?:posts|articles|stories))?|share|table\s+of\s+contents|apple\s+footer|power\s+user\s+menu|follow\s+us|sign\s+in|log\s+in|sign\s+up)$/i;
 export const CONTENT_CHROME_EXCEPTION_RE =
@@ -198,6 +200,36 @@ const GENERIC_FIELD_STOPWORDS = new Set([
   'section',
   'block',
   'entry',
+  'all',
+  'auto',
+  'full',
+  'fit',
+  'min',
+  'max',
+  'screen',
+  'inherit',
+  'current',
+  'transparent',
+  'white',
+  'black',
+  'gray',
+  'slate',
+  'zinc',
+  'neutral',
+  'stone',
+  'prose',
+  'group',
+  'peer',
+  'sr',
+  'sep',
+  'visible',
+  'invisible',
+  'first',
+  'last',
+  'odd',
+  'even',
+  'blog',
+  'news',
 ]);
 
 export function isRankValueSeries(values: string[]): boolean {
@@ -269,7 +301,8 @@ export function isSkippedChromeElement(el: Element): boolean {
         SKIP_CHROME_TOKEN_RE.test(tok) &&
         !NEGATED_CHROME_TOKEN_RE.test(tok) &&
         !CONTENT_CHROME_EXCEPTION_RE.test(tok) &&
-        !LAYOUT_WRAPPER_CHROME_RE.test(tok),
+        !LAYOUT_WRAPPER_CHROME_RE.test(tok) &&
+        !LAYOUT_COLUMN_CHROME_EXCEPTION_RE.test(tok),
     );
   };
   return matchesChrome(cls) || matchesChrome(id);
@@ -282,7 +315,14 @@ export function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
     if (curr.type === 'tag') {
       const elem = curr as Element;
       const tag = getElementTag(elem);
-      if (SKIP_ANCESTOR_TAGS.has(tag)) return true;
+      if (tag === 'header') {
+        const insideContent =
+          $(elem).closest('article, main').length > 0 &&
+          !/(?:navigation|menubar)/i.test(elem.attribs?.role ?? '');
+        if (!insideContent) return true;
+      } else if (SKIP_ANCESTOR_TAGS.has(tag)) {
+        return true;
+      }
       if (!crossedMain && isSkippedChromeElement(elem)) {
         if (tag === 'main' || $(elem).find('main').length > 0) {
           crossedMain = true;
