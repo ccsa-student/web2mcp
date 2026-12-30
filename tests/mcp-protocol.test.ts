@@ -770,6 +770,9 @@ describe('Agent growth over MCP', () => {
       );
       expect(exported.capturedApis[0]).not.toHaveProperty('requestHeaders');
       expect(exported.capturedApis[0].sampleItems[0].note).toContain('[hidden header]');
+      expect(bundle.files.map(({ path }) => path)).not.toContain('.env');
+      expect(JSON.parse(file('package.json')).engines.node).toBe('>=20.12.0');
+      expect(file('README.md')).not.toContain('<SET_VALUE>');
       expect(bundle.redactedHeaders).toEqual(Object.keys(variables));
       expect([...bundle.envVars].sort()).toEqual(Object.values(variables).sort());
       for (const [name, variable] of Object.entries(variables)) {
@@ -778,7 +781,7 @@ describe('Agent growth over MCP', () => {
       }
     });
 
-    it('are left out or hidden by an exported server', async () => {
+    async function exportServer(headers: Record<string, string>) {
       const received: http.IncomingHttpHeaders[] = [];
       const shop = http.createServer((req, res) => {
         received.push(req.headers);
@@ -791,21 +794,30 @@ describe('Agent growth over MCP', () => {
       const outDir = await fsp.mkdtemp(path.resolve('dist', 'export-test-'));
       closers.push(() => fsp.rm(outDir, { recursive: true, force: true }));
       const tools = [...site.tools, { ...site.tools[0], name: 'read_json', sourceMode: 'json_api' as const }];
-      await writePortableExportToDir({ ...site, tools, headers: { Cookie: COOKIE, 'X-Shop': CUSTOM } }, outDir);
+      await writePortableExportToDir({ ...site, tools, headers }, outDir);
 
+      const stderr: string[] = [];
+      const protocolErrors = vi.fn();
       const run = async (env: Record<string, string>, tool = home.tools[0].name) => {
         const client = new Client({ name: 'test', version: '1.0.0' });
-        await client.connect(
-          new StdioClientTransport({
-            command: process.execPath,
-            args: [path.join(outDir, 'server.mjs')],
-            env: { ...getDefaultEnvironment(), ...env },
-            stderr: 'ignore',
-          }),
-        );
+        client.onerror = protocolErrors;
+        const transport = new StdioClientTransport({
+          command: process.execPath,
+          args: [path.join(outDir, 'server.mjs')],
+          env: { ...getDefaultEnvironment(), ...env },
+          cwd: dataDir,
+          stderr: 'pipe',
+        });
+        transport.stderr!.on('data', (chunk) => stderr.push(String(chunk)));
+        await client.connect(transport);
         closers.unshift(() => client.close());
         return call(client, tool);
       };
+      return { outDir, received, stderr, protocolErrors, run };
+    }
+
+    it('are left out or hidden by an exported server', async () => {
+      const { received, run } = await exportServer({ Cookie: COOKIE, 'X-Shop': CUSTOM });
       await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
       expect(received).toHaveLength(1);
       expect(received[0]['x-shop']).toBe(CUSTOM);
@@ -819,6 +831,26 @@ describe('Agent growth over MCP', () => {
 
       const quoted = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM }, 'read_json');
       expect(quoted.answer.error).toContain('"[hidden header]" is not valid JSON');
+    });
+
+    it('are read from the .env file beside an exported server', async () => {
+      const saved = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Token': 'FAKE-TOKEN-7f3a' };
+      const { outDir, received, stderr, protocolErrors, run } = await exportServer(saved);
+      expect(await fsp.readdir(outDir)).not.toContain('.env');
+      const filled = (await fsp.readFile(path.join(outDir, '.env.example'), 'utf8'))
+        .replace('HEADER_COOKIE=', 'HEADER_COOKIE=sid=FAKE-FILE-7f3a; theme=dark')
+        .replace('HEADER_X_SHOP=', 'HEADER_X_SHOP=FAKE-FILE-7f3a');
+      await fsp.writeFile(path.join(outDir, '.env'), filled);
+      await fsp.writeFile(path.join(dataDir, '.env'), 'WEB2MCP_HEADER_X_TOKEN=FAKE-ELSEWHERE-7f3a');
+
+      await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
+      expect(received[0]).toMatchObject({ cookie: 'sid=FAKE-FILE-7f3a; theme=dark', 'x-shop': CUSTOM });
+      expect(received[0]).not.toHaveProperty('x-token');
+      await vi.waitFor(() => expect(stderr.join('')).toContain('ready'));
+      const unset = stderr.join('').split('\n').filter((line) => line.includes('WEB2MCP_HEADER_'));
+      expect(unset).toEqual([expect.stringContaining('WEB2MCP_HEADER_X_TOKEN is not set')]);
+      expect(stderr.join('')).not.toContain('7f3a');
+      expect(protocolErrors).not.toHaveBeenCalled();
     });
 
     it('stay in Studio', async () => {

@@ -53,7 +53,7 @@ function buildExportPackageJson(blueprint: SiteBlueprint): string {
     description: `Standalone self-healing MCP server for ${blueprint.name}`,
     type: 'module',
     engines: {
-      node: '>=20.0.0',
+      node: '>=20.12.0',
     },
     scripts: {
       start: 'node server.mjs',
@@ -146,11 +146,6 @@ function buildExportReadme(
         [`web2mcp-${safeSlug}`]: {
           command: 'node',
           args: ['/ABSOLUTE/PATH/TO/server.mjs', '--stdio'],
-          ...(envVars.length > 0
-            ? {
-                env: Object.fromEntries(envVars.map((v) => [v, '<SET_VALUE>'])),
-              }
-            : {}),
         },
       },
     },
@@ -204,6 +199,9 @@ function buildExportReadme(
     'npm run start:http',
     '```',
     '',
+    'Needs Node.js 20.12 or newer. The server reads the `.env` file in its own folder; variables already set in the environment win.',
+    'In that file, put quotes around a value that contains `#`. For `docker --env-file`, leave the quotes out.',
+    '',
     'HTTP mode exposes:',
     '- `GET http://127.0.0.1:4321/health`',
     '- `POST/GET http://127.0.0.1:4321/mcp` (Streamable HTTP MCP transport; optionally guarded by `WEB2MCP_API_TOKEN`)',
@@ -252,6 +250,8 @@ import { z } from 'zod';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BLUEPRINT_PATH = path.join(__dirname, 'blueprint.json');
 const blueprint = JSON.parse(fs.readFileSync(BLUEPRINT_PATH, 'utf8'));
+const ENV_PATH = path.join(__dirname, '.env');
+if (fs.existsSync(ENV_PATH)) process.loadEnvFile(ENV_PATH);
 
 const MAX_REDIRECT_HOPS = 5;
 const DEFAULT_TIMEOUT_MS = 12000;
@@ -1777,7 +1777,15 @@ function parseCliArgs(argv) {
   return { useHttp, port: Number.isFinite(port) && port > 0 ? port : 4321, host };
 }
 
+function warnAboutUnsetHeaders() {
+  for (const [name, value] of Object.entries(blueprint.headers || {})) {
+    const envName = value.slice(2, -1);
+    if (!process.env[envName]) logStderr(\`\${envName} is not set, so the header "\${name}" is left out\`);
+  }
+}
+
 async function main() {
+  warnAboutUnsetHeaders();
   const { useHttp, port, host } = parseCliArgs(process.argv.slice(2));
   if (!useHttp) {
     const server = createMcpInstance();
