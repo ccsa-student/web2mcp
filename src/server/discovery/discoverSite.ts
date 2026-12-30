@@ -120,11 +120,7 @@ function hasWeakCollectionDiscovery(tools: ToolSpec[]): boolean {
   if ((best.baselineSampleCount ?? 0) <= 2) {
     return true;
   }
-  if (
-    best.fields.length === 1 &&
-    best.fields[0].valueType === 'text' &&
-    !best.fields.some((f) => f.valueType === 'url')
-  ) {
+  if (best.fields.length === 1) {
     return true;
   }
   return false;
