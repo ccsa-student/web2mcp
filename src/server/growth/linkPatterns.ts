@@ -19,6 +19,7 @@ const SIBLINGS_TO_COLLAPSE = 5;
 interface Address {
   segments: string[];
   keys: string[];
+  paged: boolean;
 }
 
 export function canonicalUrl(raw: string): string {
@@ -41,12 +42,14 @@ function addressOf(raw: string): Address {
   const url = new URL(canonicalUrl(raw));
   const segments = url.pathname.split('/').filter(Boolean);
   const last = segments.at(-1) ?? '';
+  const depth = segments.length;
   if (/^page-\d+(\.html)?$/i.test(last)) segments.pop();
   else if (/^\d+$/.test(last) && segments.at(-2) === 'page') segments.splice(-2);
-  const keys = [...new Set(url.searchParams.keys())].filter(
+  const allKeys = [...new Set(url.searchParams.keys())];
+  const keys = allKeys.filter(
     (key) => !((key === 'page' || key === 'p') && /^\d+$/.test(url.searchParams.get(key) ?? '')),
   );
-  return { segments, keys };
+  return { segments, keys, paged: segments.length < depth || keys.length < allKeys.length };
 }
 
 function extensionOf(segment: string): string {
@@ -57,19 +60,29 @@ function stemOf(segment: string): string {
   return segment.slice(0, segment.length - extensionOf(segment).length);
 }
 
-function formatPattern({ segments, keys }: Address, isPlaceholder: (position: number) => boolean): string {
+function placeholderFor(segment: string): string {
+  return `{slug}${extensionOf(segment)}`;
+}
+
+function maskIds(segments: string[]): string[] {
+  return segments.map((segment) => (ID.test(stemOf(segment)) ? placeholderFor(segment) : segment));
+}
+
+function formatPattern(masked: string[], keys: string[]): string {
   let count = 0;
-  const path = segments.map((segment, position) => {
-    if (!ID.test(stemOf(segment)) && !isPlaceholder(position)) return segment;
-    count += 1;
-    return `{slug${count > 1 ? count : ''}}${extensionOf(segment)}`;
-  });
+  const path = masked.map((segment) =>
+    segment.replace('{slug}', () => {
+      count += 1;
+      return `{slug${count > 1 ? count : ''}}`;
+    }),
+  );
   const query = keys.length > 0 ? `?${keys.join('&')}` : '';
   return `/${path.join('/')}${query}`;
 }
 
 export function patternOf(url: string): string {
-  return formatPattern(addressOf(url), () => false);
+  const { segments, keys } = addressOf(url);
+  return formatPattern(maskIds(segments), keys);
 }
 
 export function matchesPattern(pattern: string, url: string): boolean {
@@ -88,25 +101,36 @@ export function matchesPattern(pattern: string, url: string): boolean {
 }
 
 export function groupLinks(urls: string[]): Map<string, string[]> {
-  const families = new Map<string, { url: string; address: Address }[]>();
+  const families = new Map<string, (Address & { url: string; masked: string[] })[]>();
   for (const url of urls) {
     const address = addressOf(url);
     const { segments, keys } = address;
-    const family = JSON.stringify([segments.length, extensionOf(segments.at(-1) ?? ''), keys, segments[0]]);
-    families.set(family, [...(families.get(family) ?? []), { url, address }]);
+    const family = JSON.stringify([segments.length, extensionOf(segments.at(-1) ?? ''), keys]);
+    families.set(family, [...(families.get(family) ?? []), { ...address, url, masked: maskIds(segments) }]);
   }
 
   const groups = new Map<string, string[]>();
   for (const members of families.values()) {
-    const collapsed = members[0].address.segments.map(
-      (_, position) =>
-        position > 0 &&
-        new Set(members.map((member) => member.address.segments[position])).size >= SIBLINGS_TO_COLLAPSE,
-    );
-    for (const { url, address } of members) {
-      const pattern = formatPattern(address, (position) => collapsed[position]);
+    for (let position = 1; position < members[0].segments.length; position++) {
+      const siblings = new Map<string, Set<string>>();
+      const parentOf = (masked: string[]) => masked.slice(0, position).join('/');
+      for (const { segments, masked } of members) {
+        const parent = parentOf(masked);
+        siblings.set(parent, (siblings.get(parent) ?? new Set()).add(segments[position]));
+      }
+      for (const { segments, masked } of members) {
+        if (siblings.get(parentOf(masked))!.size >= SIBLINGS_TO_COLLAPSE) {
+          masked[position] = placeholderFor(segments[position]);
+        }
+      }
+    }
+    for (const { url, masked, keys } of members) {
+      const pattern = formatPattern(masked, keys);
       groups.set(pattern, [...(groups.get(pattern) ?? []), url]);
     }
+  }
+  for (const samples of groups.values()) {
+    samples.sort((a, b) => Number(addressOf(a).paged) - Number(addressOf(b).paged));
   }
   return groups;
 }

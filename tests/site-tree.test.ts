@@ -44,6 +44,20 @@ describe('link patterns', () => {
     expect(patternOf(`${B}/b/book_12.html`)).toBe('/b/{slug}.html');
   });
 
+  it('counts siblings under the same parent only', () => {
+    const five = ['a', 'b', 'c', 'd', 'e'];
+    const docs = [...five.map((g) => `${B}/docs/guides/${g}`), `${B}/docs/api/x`];
+    expect([...groupLinks(docs).keys()]).toEqual(['/docs/guides/{slug}', '/docs/api/x']);
+    const shop = five.flatMap((brand) => five.map((item) => `${B}/shop/${brand}/${brand}-${item}`));
+    expect([...groupLinks(shop).keys()]).toEqual(['/shop/{slug}/{slug2}']);
+  });
+
+  it('lists samples without a page number first', () => {
+    const paged = [`${B}/tag/x/page/2/`, `${B}/tag/a?page=2`, `${B}/tag/z/page-3.html`];
+    const plain = ['y', 'b', 'c'].map((t) => `${B}/tag/${t}/`);
+    expect(groupLinks([...paged, ...plain]).get('/tag/{slug}')).toEqual([...plain, ...paged]);
+  });
+
   it('matches known patterns but not other file types', () => {
     expect(matchesPattern('/catalogue/{slug}', `${B}/catalogue/book_1/index.html`)).toBe(true);
     expect(matchesPattern('/catalogue/{slug}', `${B}/catalogue/about.html`)).toBe(false);
