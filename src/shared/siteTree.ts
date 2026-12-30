@@ -11,8 +11,18 @@ export function pageUrlOf(site: SiteBlueprint, tool: ToolSpec): string {
   return branch ? (branch.landedUrl ?? branch.samples[0]) : site.url;
 }
 
+function branchFinder({ tree }: SiteBlueprint): (tool: ToolSpec) => SiteBranch | undefined {
+  const branches = new Map(tree?.map((branch) => [branch.id, branch]));
+  const root = tree?.find((branch) => !branch.parentId);
+  return (tool) => branches.get(tool.branchId ?? '') ?? root;
+}
+
 export function liveTools(site: SiteBlueprint): ToolSpec[] {
-  const branches = new Map(site.tree?.map((branch) => [branch.id, branch]));
-  const root = site.tree?.find((branch) => !branch.parentId);
-  return site.tools.filter((tool) => (branches.get(tool.branchId ?? '') ?? root)?.enabled !== false);
+  const branchOf = branchFinder(site);
+  return site.tools.filter((tool) => branchOf(tool)?.enabled !== false);
+}
+
+export function branchTools(site: SiteBlueprint, { id }: SiteBranch): ToolSpec[] {
+  const branchOf = branchFinder(site);
+  return site.tools.filter((tool) => branchOf(tool)?.id === id);
 }

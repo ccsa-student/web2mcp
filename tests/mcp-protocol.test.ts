@@ -2,13 +2,26 @@ import fsp from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp, createDefaultToolExecutor, type Web2McpApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
-import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { createSiteGrower, type SiteGrower } from '../src/server/growth/siteGrower.js';
+import {
+  createSiteMcpServer,
+  syncSiteTools,
+  type McpServerFactoryOptions,
+} from '../src/server/mcp/mcpServerFactory.js';
+import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
+import { createSessionVault } from '../src/server/store/sessionVault.js';
+import { findBranch, TREE_LIMITS } from '../src/shared/siteTree.js';
+import type { ExecutionResult, SiteBlueprint } from '../src/shared/types.js';
+import { startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 function parseMcpTextResult(result: { content: Array<{ type: string; text?: string }>; isError?: boolean }) {
   const firstText = result.content.find((c) => c.type === 'text' && typeof c.text === 'string');
@@ -186,5 +199,386 @@ describe('Real MCP Protocol Integration (Streamable HTTP + Stdio CLI)', () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+describe('Agent growth over MCP', () => {
+  const SLUG = 'cyclic';
+  let web: CyclicSite;
+  let home: SiteBlueprint;
+  let dataDir: string;
+  let store: BlueprintStore;
+  let grower: SiteGrower;
+  let options: McpServerFactoryOptions;
+  let closers: (() => Promise<unknown>)[];
+
+  beforeAll(async () => {
+    web = await startCyclicSite();
+    const discovered = await discoverSite({ url: `${web.baseUrl}/`, allowLocalhost: true, useHeadless: false });
+    home = { ...discovered, slug: SLUG, useHeadless: false };
+  });
+
+  afterAll(() => web.close());
+
+  beforeEach(async () => {
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-explore-'));
+    store = createBlueprintStore(dataDir);
+    await store.saveSite(home);
+    const executeToolFn = createDefaultToolExecutor(store);
+    grower = createSiteGrower({ store, discoverSiteFn: discoverSite, executeToolFn, pauseMs: 0 });
+    options = { store, executeToolFn, grower };
+    closers = [];
+    web.requests.clear();
+    web.overrides.clear();
+  });
+
+  afterEach(async () => {
+    await Promise.all(closers.map((close) => close()));
+    await fsp.rm(dataDir, { recursive: true, force: true });
+  });
+
+  const load = async () => (await store.getSite(SLUG))!;
+  const edit = (change: (site: SiteBlueprint) => Partial<SiteBlueprint>) =>
+    store.mutateSite(SLUG, (site) => ({ ...site, ...change(site) }), {});
+  const toolNames = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name);
+
+  function countListChanges(client: Client) {
+    const listChanged = vi.fn();
+    client.setNotificationHandler(ToolListChangedNotificationSchema, listChanged);
+    return listChanged;
+  }
+
+  async function connect(overrides: Partial<McpServerFactoryOptions> = {}) {
+    const merged = { ...options, ...overrides };
+    const server = createSiteMcpServer(await load(), merged);
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    const listChanged = countListChanges(client);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    closers.push(() => client.close());
+    return { client, listChanged, sync: async () => syncSiteTools(server, await load(), merged) };
+  }
+
+  async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
+    const result = await client.callTool({ name, arguments: args });
+    const [{ text }] = result.content as { text: string }[];
+    return { isError: result.isError ?? false, text, answer: JSON.parse(text) };
+  }
+
+  const explore = (client: Client, branch?: string) => call(client, 'explore_page', branch ? { branch } : {});
+
+  async function readJson(client: Client, resource: string) {
+    const { contents } = await client.readResource({ uri: `site://${SLUG}/${resource}` });
+    return JSON.parse((contents[0] as { text: string }).text);
+  }
+
+  it('explore_page lists branches with no input', async () => {
+    const { client } = await connect();
+    const { isError, answer } = await explore(client);
+    expect(isError).toBe(false);
+    expect(answer.branches[0]).toEqual({
+      branch: '/',
+      state: 'live',
+      pages: 1,
+      tools: home.tools.map((tool) => tool.name),
+    });
+    expect(answer.branches).toContainEqual({ branch: '/cat/{slug}', state: 'unexplored', pages: 5, tools: [] });
+    expect(JSON.stringify(answer)).not.toContain('/logout');
+    expect(web.total()).toBe(0);
+  });
+
+  it('explore_page lists only what an agent can use', async () => {
+    const { client } = await connect();
+    await explore(client, '/item/{slug}');
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    await grower.approve(SLUG, branch.id);
+    await grower.setEnabled(SLUG, branch.id, false);
+    const listed = (await explore(client)).answer.branches as { branch: string; state: string; tools: string[] }[];
+    expect(listed).toContainEqual(
+      expect.objectContaining({ branch: '/item/{slug}', state: 'pending', tools: ['get_item'] }),
+    );
+    expect(findBranch((await load()).tree!, '/copy')?.state).toBe('unexplored');
+    expect(listed.map((entry) => entry.branch)).not.toContain('/copy');
+    expect(listed.map((entry) => entry.branch)).not.toContain('/cat/{slug}');
+    const { answer } = await explore(client, '/cat/{slug}');
+    expect(answer).toEqual({ branch: '/cat/{slug}', state: 'live', note: expect.stringContaining('switched') });
+  });
+
+  it('explore_page maps a site without a tree once, as an agent', async () => {
+    await edit(() => ({ tree: undefined }));
+    web.overrides.set('/', { status: 404, html: 'Not found' });
+    const { client } = await connect();
+    expect((await explore(client)).isError).toBe(true);
+    const failedRequests = web.total();
+    expect((await explore(client)).answer.error).toContain('within the last hour');
+    expect(web.total()).toBe(failedRequests);
+
+    web.overrides.clear();
+    web.requests.clear();
+    await grower.start(SLUG);
+    await edit(() => ({ tree: undefined }));
+    web.requests.clear();
+    const first = await explore(client);
+    expect(first.answer.branches.length).toBeGreaterThan(5);
+    expect(await explore(client)).toEqual(first);
+    expect(Object.fromEntries(web.requests)).toEqual({ '/': 1 });
+  });
+
+  it('explore_page proposes by default', async () => {
+    const { client } = await connect();
+    const before = await client.listTools();
+    const { isError, text, answer } = await explore(client, `${web.baseUrl}/cat/b`);
+    expect(isError).toBe(false);
+    expect(answer).toMatchObject({ branch: '/cat/{slug}', state: 'pending', tools: ['list_cat'] });
+    expect(answer.sampleItems).toHaveLength(3);
+    expect(answer.note).toContain('approve');
+    expect(text).not.toMatch(/urlTemplate|selector|fingerprint/i);
+    expect(await client.listTools()).toEqual(before);
+    expect(findBranch((await load()).tree!, '/cat/{slug}')?.grownBy).toBe('agent');
+  });
+
+  it('explore_page in auto mode makes the tool callable', async () => {
+    await edit(() => ({ agentGrowth: 'auto' }));
+    const { client, listChanged } = await connect();
+    const { answer } = await explore(client, '/cat/{slug}');
+    expect(answer).toMatchObject({ state: 'live', tools: ['list_cat'] });
+    expect(await toolNames(client)).toContain('list_cat');
+    expect(listChanged).toHaveBeenCalledTimes(1);
+    expect((await call(client, 'list_cat', { slug: 'c' })).answer).toMatchObject({ ok: true, itemCount: 6 });
+    const codeMode = await explore((await connect({ codeMode: true })).client, '/cat/{slug}');
+    expect(codeMode.answer.note).toContain('execute_code');
+  });
+
+  it('explore_page explains every other outcome', async () => {
+    const { client } = await connect();
+    expect((await explore(client, '/old')).answer).toMatchObject({ state: 'duplicate', duplicateOf: '/' });
+    expect((await explore(client, '/blank1')).answer).toMatchObject({ state: 'empty', tools: [] });
+    const failed = (await explore(client, '/members')).answer;
+    expect(failed).toMatchObject({ state: 'failed', error: 'The page needs sign-in' });
+    const split = (await explore(client, '/mix/{slug}')).answer;
+    expect(split.state).toBe('split');
+    expect(split.branches).toHaveLength(5);
+    expect(split.branches[0]).toEqual({ branch: '/mix/a', state: 'unexplored', pages: 1, tools: [] });
+  });
+
+  it('explore_page is absent when agent growth is off or no grower is given', async () => {
+    expect(await toolNames((await connect()).client)).toContain('explore_page');
+    expect(await toolNames((await connect({ codeMode: true })).client)).toEqual([
+      'describe_tools',
+      'execute_code',
+      'explore_page',
+    ]);
+    expect(await toolNames((await connect({ grower: undefined })).client)).not.toContain('explore_page');
+    await edit(() => ({ agentGrowth: 'off' }));
+    expect(await toolNames((await connect()).client)).not.toContain('explore_page');
+    expect(await toolNames((await connect({ codeMode: true })).client)).not.toContain('explore_page');
+  });
+
+  it('a site tool named explore_page keeps its name', async () => {
+    const own = { ...home.tools[0], name: 'explore_page', description: 'The own tool of the site' };
+    const { client, sync } = await connect();
+    await edit(({ tools }) => ({ tools: [...tools, own] }));
+    await sync();
+    const { tools } = await client.listTools();
+    expect(tools.filter(({ name }) => name === 'explore_page').map(({ description }) => description)).toEqual([
+      own.description,
+    ]);
+    expect((await call(client, 'explore_page')).answer).toMatchObject({ ok: true, toolName: 'explore_page' });
+  });
+
+  it('switching agent growth off reaches an open session', async () => {
+    const { client, sync } = await connect();
+    await edit(() => ({ agentGrowth: 'off' }));
+    for (const branch of [undefined, '/', '/cat/{slug}']) {
+      const { isError, answer } = await explore(client, branch);
+      expect(isError).toBe(true);
+      expect(answer.error).toBe('Agent growth is off for this site');
+    }
+    expect(web.total()).toBe(0);
+    await sync();
+    expect(await toolNames(client)).not.toContain('explore_page');
+    await edit(() => ({ agentGrowth: 'propose' }));
+    await sync();
+    expect(await toolNames(client)).toContain('explore_page');
+  });
+
+  it('a limit is a readable tool error', async () => {
+    await edit(({ tree }) => ({
+      tree: [
+        ...tree!,
+        ...Array.from({ length: TREE_LIMITS.agentPerHour }, (_, index) => ({
+          ...tree![1],
+          id: `fake_${index}`,
+          pattern: `/fake/${index}`,
+          state: 'empty' as const,
+          grownBy: 'agent' as const,
+          exploredAt: new Date().toISOString(),
+        })),
+      ],
+    }));
+    const { client } = await connect();
+    const { isError, answer } = await explore(client, '/cat/{slug}');
+    expect(isError).toBe(true);
+    expect(answer.error).toBe('Agents may explore 10 branches an hour per site');
+    expect(web.total()).toBe(0);
+  });
+
+  it('never returns a saved header, even inside an error', async () => {
+    await edit(() => ({ headers: { cookie: 'sid=top\nsecret' } }));
+    const { client } = await connect();
+    const failed = await explore(client, '/cat/{slug}');
+    expect(failed.answer).toMatchObject({ state: 'failed', error: 'A saved header has an invalid value' });
+    await edit(() => ({ tree: undefined }));
+    const unmapped = await explore(client);
+    expect(unmapped.isError).toBe(true);
+    expect(failed.text + unmapped.text).not.toMatch(/top|secret/);
+  });
+
+  it('syncSiteTools follows approvals and switches', async () => {
+    const { client, listChanged, sync } = await connect();
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    const initial = await toolNames(client);
+    await sync();
+    expect(await toolNames(client)).toEqual(initial);
+    expect(listChanged).not.toHaveBeenCalled();
+
+    await grower.approve(SLUG, branch.id);
+    await sync();
+    expect(await toolNames(client)).toEqual([...initial, 'list_cat']);
+    expect(listChanged).toHaveBeenCalledTimes(1);
+
+    await edit(({ tools }) => ({
+      tools: tools.map((tool) =>
+        tool.name === 'list_cat'
+          ? { ...tool, description: 'Edited', params: tool.params.map((param) => ({ ...param, name: 'letter' })) }
+          : tool,
+      ),
+    }));
+    await sync();
+    const edited = (await client.listTools()).tools.find(({ name }) => name === 'list_cat')!;
+    expect(edited.description).toBe('Edited');
+    expect(Object.keys(edited.inputSchema.properties!)).toContain('letter');
+    expect(listChanged).toHaveBeenCalledTimes(2);
+
+    await grower.setEnabled(SLUG, branch.id, false);
+    await sync();
+    expect(await toolNames(client)).toEqual(initial);
+    expect(listChanged).toHaveBeenCalledTimes(3);
+  });
+
+  it('a session keeps its mode when the site changes mode', async () => {
+    const { client, sync } = await connect();
+    const before = await toolNames(client);
+    await edit(() => ({ mcpCodeMode: true }));
+    await sync();
+    expect(await toolNames(client)).toEqual(before);
+  });
+
+  it('refuses a tool switched off or removed in an open session', async () => {
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    await grower.approve(SLUG, branch.id);
+    const { client } = await connect();
+    web.requests.clear();
+    const refused = {
+      isError: true,
+      answer: { ok: false, toolName: 'list_cat', error: 'Tool "list_cat" was switched off or removed' },
+    };
+    await grower.setEnabled(SLUG, branch.id, false);
+    expect(await call(client, 'list_cat', { slug: 'a' })).toMatchObject(refused);
+    await grower.remove(SLUG, branch.id);
+    expect(await call(client, 'list_cat', { slug: 'a' })).toMatchObject(refused);
+    expect(web.total()).toBe(0);
+  });
+
+  it('spec and health show live tools only and no proposals', async () => {
+    const { client } = await connect();
+    await explore(client, '/item/{slug}');
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    await grower.approve(SLUG, branch.id);
+    await grower.setEnabled(SLUG, branch.id, false);
+    const spec = await readJson(client, 'spec');
+    expect(spec.tools).toEqual(home.tools);
+    expect(spec).not.toHaveProperty('tree');
+    expect((await readJson(client, 'health')).toolCount).toBe(home.tools.length);
+  });
+
+  it('leaves out a pending repair that was never stored', async () => {
+    const healEvent = { id: 'heal_1', status: 'pending', diffs: [] };
+    const result = { ok: false, healed: false, data: [], healEvent } as unknown as ExecutionResult;
+    const executeToolFn = vi.fn(async () => result);
+    const { client } = await connect({ executeToolFn });
+    const [{ name }] = home.tools;
+    expect((await call(client, name)).answer).not.toHaveProperty('healEvent');
+    result.pendingHealEvent = result.healEvent;
+    expect((await call(client, name)).answer).toMatchObject({ pendingHealEventId: 'heal_1', healEvent });
+  });
+
+  it('tells HTTP clients with an open stream to list tools again', async () => {
+    const webApp = createApp({ store, allowLocalhost: true, startWatchdog: false, apiToken: '' });
+    const server = http.createServer(webApp.app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    const listChanged = countListChanges(client);
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp/${SLUG}`)));
+    try {
+      expect(await toolNames(client)).toEqual([...home.tools.map((tool) => tool.name), 'explore_page']);
+      await vi.waitFor(() => expect(webApp.notificationHub.getConnectedCount(SLUG)).toBe(1));
+      await webApp.grower.setEnabled(SLUG, home.tree![0].id, false);
+      await vi.waitFor(() => expect(listChanged).toHaveBeenCalledTimes(1));
+      expect(await toolNames(client)).toEqual(['explore_page']);
+    } finally {
+      await client.close();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      await webApp.close();
+    }
+  });
+
+  it('a stdio server picks up a tool approved by another process', async () => {
+    await edit(() => ({ agentGrowth: 'auto' }));
+    await createSessionVault(dataDir).saveSession(home.id, { cookies: [], origins: [] });
+    const moduleUrl = (file: string) => pathToFileURL(path.resolve('dist', 'server', file)).href;
+    const script = `
+      import { runStdioMcp } from ${JSON.stringify(moduleUrl('mcp/stdioRunner.js'))};
+      import { createBlueprintStore } from ${JSON.stringify(moduleUrl('store/blueprintStore.js'))};
+      const store = createBlueprintStore(${JSON.stringify(dataDir)});
+      await runStdioMcp('${SLUG}', store, { syncIntervalMs: 50 });
+    `;
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--input-type=module', '-e', script],
+      stderr: 'pipe',
+    });
+    let stderr = '';
+    transport.stderr!.on('data', (chunk) => (stderr += chunk));
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    const protocolErrors = vi.fn();
+    client.onerror = protocolErrors;
+    const listChanged = countListChanges(client);
+    await client.connect(transport);
+    closers.push(() => client.close());
+
+    const { answer } = await explore(client, '/cat/{slug}');
+    expect(answer).toMatchObject({ state: 'pending', tools: ['list_cat'] });
+    const before = await toolNames(client);
+    expect(before).not.toContain('list_cat');
+
+    const sitesFile = path.join(dataDir, 'sites.json');
+    const saved = await fsp.readFile(sitesFile, 'utf8');
+    await fsp.writeFile(sitesFile, '[]');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fsp.writeFile(sitesFile, 'broken');
+    await vi.waitFor(() => expect(stderr).toContain('could not reload'), 5000);
+    expect(await toolNames(client)).toEqual(before);
+    expect(listChanged).not.toHaveBeenCalled();
+    await fsp.writeFile(sitesFile, saved);
+
+    await grower.approve(SLUG, findBranch((await load()).tree!, '/cat/{slug}')!.id);
+    await vi.waitFor(() => expect(listChanged).toHaveBeenCalled(), 5000);
+    expect(await toolNames(client)).toEqual([...before, 'list_cat']);
+    expect((await call(client, 'list_cat', { slug: 'c' })).answer).toMatchObject({ ok: true, itemCount: 6 });
+    expect(protocolErrors).not.toHaveBeenCalled();
   });
 });

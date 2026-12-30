@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { SiteGrower } from '../growth/siteGrower.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import {
   createSiteMcpServer,
@@ -12,6 +13,7 @@ export interface McpHttpRouterOptions {
   executeToolFn: McpToolExecutor;
   allowLocalhost?: boolean;
   notificationHub?: McpNotificationHub;
+  grower?: SiteGrower;
 }
 
 function asyncHandler(
@@ -69,6 +71,7 @@ export function createMcpHttpRouter(options: McpHttpRouterOptions): Router {
     const server = createSiteMcpServer(blueprint, {
       store: options.store,
       executeToolFn: options.executeToolFn,
+      grower: options.grower,
       allowLocalhost: options.allowLocalhost ?? blueprint.allowLocalhost,
       ...(codeModeOverride !== undefined ? { codeMode: codeModeOverride } : {}),
     });

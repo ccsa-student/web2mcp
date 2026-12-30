@@ -320,7 +320,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       try {
         const listed = await queryClient.listTools();
         const names = listed.tools.map((t) => t.name).sort();
-        expect(names).toEqual(['describe_tools', 'execute_code']);
+        expect(names).toEqual(['describe_tools', 'execute_code', 'explore_page']);
 
         const resources = await queryClient.listResources();
         expect(resources.resources.map((r) => r.uri)).toContain('site://mcp-cm-shop/sdk.d.ts');
@@ -381,7 +381,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       await defaultCodeClient.connect(defaultCodeTransport);
       try {
         const listed = await defaultCodeClient.listTools();
-        expect(listed.tools.map((t) => t.name).sort()).toEqual(['describe_tools', 'execute_code']);
+        expect(listed.tools.map((t) => t.name).sort()).toEqual(['describe_tools', 'execute_code', 'explore_page']);
       } finally {
         await defaultCodeClient.close();
       }

@@ -396,6 +396,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
 
   async function start(slug: string, by: GrownBy = 'user'): Promise<SiteBlueprint> {
     const site = await loadSite(slug);
+    refuseWhenOff(site, by);
     return site.tree ? site : enqueue(site.id, () => mapOnce(site.id, by));
   }
 

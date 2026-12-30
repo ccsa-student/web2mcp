@@ -1,20 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z, type ZodTypeAny } from 'zod';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   ExecutionResult,
   SiteBlueprint,
   ToolParam,
-  ToolSpec,
 } from '../../shared/types.js';
+import type { SiteGrower } from '../growth/siteGrower.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import {
   executeCodeModeScript,
   generateCodeModeSdkTypes,
 } from './codeModeSandbox.js';
+import { agentError, describeBranch, EXPLORE_PAGE, listBranches } from './explorePage.js';
 
 export type McpToolExecutor = (
   site: SiteBlueprint,
@@ -34,6 +36,7 @@ export interface McpServerFactoryOptions {
   executeToolFn: McpToolExecutor;
   allowLocalhost?: boolean;
   codeMode?: boolean;
+  grower?: SiteGrower;
 }
 
 export interface McpClientConfigs {
@@ -170,117 +173,170 @@ export function buildMcpClientConfigs(
   };
 }
 
-function registerBlueprintTool(
+interface AgentTool {
+  description: string;
+  params: ToolParam[];
+  run(args: Record<string, unknown>): Promise<CallToolResult>;
+}
+
+interface ServerTools {
+  codeMode: boolean;
+  registered: Map<string, { handle: RegisteredTool; signature: string }>;
+}
+
+const serverTools = new WeakMap<McpServer, ServerTools>();
+
+function textResult(payload: unknown, isError = false): CallToolResult {
+  return { isError, content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function runExplorePage(
   server: McpServer,
   slug: string,
-  tool: ToolSpec,
+  grower: SiteGrower,
+  options: McpServerFactoryOptions,
+  requested: string | undefined,
+): Promise<CallToolResult> {
+  try {
+    if (!requested) {
+      const site = await grower.start(slug, 'agent');
+      syncSiteTools(server, site, options);
+      return textResult({ branches: listBranches(site) });
+    }
+    const { site, branch } = await grower.grow(slug, requested, 'agent');
+    syncSiteTools(server, site, options);
+    return textResult(describeBranch(site, branch, serverTools.get(server)!.codeMode));
+  } catch (err) {
+    return textResult({ ok: false, error: agentError(messageOf(err)) }, true);
+  }
+}
+
+function agentTools(
+  server: McpServer,
+  site: SiteBlueprint,
+  options: McpServerFactoryOptions,
+): Map<string, AgentTool> {
+  const { slug, agentGrowth } = site;
+  const { grower } = options;
+  const live = liveTools(site);
+  const tools = new Map<string, AgentTool>();
+  if (!serverTools.get(server)!.codeMode) {
+    for (const { name, description, params } of live) {
+      tools.set(name, {
+        description: description || `Self-healing web2mcp tool "${name}" extracted from ${slug}.`,
+        params,
+        run: (args) => runSiteTool(slug, name, args, options),
+      });
+    }
+  }
+  const { name, description, params } = EXPLORE_PAGE;
+  if (grower && agentGrowth !== 'off' && !live.some((tool) => tool.name === name)) {
+    tools.set(name, {
+      description,
+      params,
+      run: ({ branch }) => runExplorePage(server, slug, grower, options, branch as string | undefined),
+    });
+  }
+  return tools;
+}
+
+export function syncSiteTools(
+  server: McpServer,
+  site: SiteBlueprint,
   options: McpServerFactoryOptions,
 ): void {
-  const inputShape = buildZodInputShape(tool.params);
+  const { registered } = serverTools.get(server)!;
+  const tools = agentTools(server, site, options);
+  for (const [name, { handle }] of registered) {
+    if (tools.has(name)) continue;
+    handle.remove();
+    registered.delete(name);
+  }
+  for (const [name, { description, params, run }] of tools) {
+    const signature = JSON.stringify([description, params]);
+    const known = registered.get(name);
+    if (known?.signature === signature) continue;
+    const inputSchema = buildZodInputShape(params);
+    known?.handle.update({ description, paramsSchema: inputSchema, callback: run });
+    const handle = known?.handle ?? server.registerTool(name, { description, inputSchema }, run);
+    registered.set(name, { handle, signature });
+  }
+}
 
-  server.registerTool(
-    tool.name,
-    {
-      description:
-        tool.description || `Self-healing web2mcp tool "${tool.name}" extracted from ${slug}.`,
-      inputSchema: inputShape,
-    },
-    async (rawArgs: Record<string, unknown>) => {
-      const latestSite = await options.store.getSite(slug);
-      if (!latestSite) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  ok: false,
-                  error: `Site "${slug}" no longer exists in store.`,
-                  errorKind: 'not_found',
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      }
+async function runSiteTool(
+  slug: string,
+  toolName: string,
+  args: Record<string, unknown>,
+  options: McpServerFactoryOptions,
+): Promise<CallToolResult> {
+  const latestSite = await options.store.getSite(slug);
+  if (!latestSite) {
+    return textResult(
+      { ok: false, error: `Site "${slug}" no longer exists in store.`, errorKind: 'not_found' },
+      true,
+    );
+  }
+  if (!liveTools(latestSite).some(({ name }) => name === toolName)) {
+    const error = `Tool "${toolName}" was switched off or removed`;
+    return textResult(
+      { ok: false, siteId: latestSite.id, toolName, error, errorKind: 'not_found' },
+      true,
+    );
+  }
 
-      try {
-        const result = await options.executeToolFn(latestSite, tool.name, rawArgs ?? {}, {
-          autoHeal: true,
-          allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
-        });
+  try {
+    const result = await options.executeToolFn(latestSite, toolName, args, {
+      autoHeal: true,
+      allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
+    });
 
-        const payload = {
-          ok: result.ok,
-          siteId: result.siteId,
-          toolName: result.toolName,
-          url: result.url,
-          blueprintVersion: result.blueprintVersion,
-          ...(result.sourceMode ? { sourceMode: result.sourceMode } : {}),
-          itemCount: result.itemCount,
-          ...(result.pagesFetched !== undefined ? { pagesFetched: result.pagesFetched } : {}),
-          ...(result.capturedApis && result.capturedApis.length > 0
-            ? { capturedApis: result.capturedApis }
-            : {}),
-          healed: result.healed,
-          ...(result.cached !== undefined ? { cached: result.cached } : {}),
-          ...(result.cacheAgeMs !== undefined ? { cacheAgeMs: result.cacheAgeMs } : {}),
-          ...(result.pendingHealEvent
-            ? { pendingHealEventId: result.pendingHealEvent.id }
-            : {}),
-          healEvent: result.healEvent
-            ? {
-                id: result.healEvent.id,
-                status: result.healEvent.status,
-                winningTier: result.healEvent.winningTier,
-                confidence: result.healEvent.confidence,
-                fromVersion: result.healEvent.fromVersion,
-                toVersion: result.healEvent.toVersion,
-                triggerReason: result.healEvent.triggerReason,
-                diffs: result.healEvent.diffs,
-              }
-            : undefined,
-          validation: result.validation,
-          durationMs: result.durationMs,
-          executedAt: result.executedAt,
-          ...(result.error ? { error: result.error, errorKind: result.errorKind } : {}),
-          data: result.data,
-        };
+    const isUnsavedProposal =
+      result.healEvent?.status === 'pending' && !result.pendingHealEvent;
+    const payload = {
+      ok: result.ok,
+      siteId: result.siteId,
+      toolName: result.toolName,
+      url: result.url,
+      blueprintVersion: result.blueprintVersion,
+      ...(result.sourceMode ? { sourceMode: result.sourceMode } : {}),
+      itemCount: result.itemCount,
+      ...(result.pagesFetched !== undefined ? { pagesFetched: result.pagesFetched } : {}),
+      ...(result.capturedApis && result.capturedApis.length > 0
+        ? { capturedApis: result.capturedApis }
+        : {}),
+      healed: result.healed,
+      ...(result.cached !== undefined ? { cached: result.cached } : {}),
+      ...(result.cacheAgeMs !== undefined ? { cacheAgeMs: result.cacheAgeMs } : {}),
+      ...(result.pendingHealEvent
+        ? { pendingHealEventId: result.pendingHealEvent.id }
+        : {}),
+      healEvent: result.healEvent && !isUnsavedProposal
+        ? {
+            id: result.healEvent.id,
+            status: result.healEvent.status,
+            winningTier: result.healEvent.winningTier,
+            confidence: result.healEvent.confidence,
+            fromVersion: result.healEvent.fromVersion,
+            toVersion: result.healEvent.toVersion,
+            triggerReason: result.healEvent.triggerReason,
+            diffs: result.healEvent.diffs,
+          }
+        : undefined,
+      validation: result.validation,
+      durationMs: result.durationMs,
+      executedAt: result.executedAt,
+      ...(result.error ? { error: result.error, errorKind: result.errorKind } : {}),
+      data: result.data,
+    };
 
-        return {
-          isError: !result.ok,
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(payload, null, 2),
-            },
-          ],
-        };
-      } catch (err) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(
-                {
-                  ok: false,
-                  siteId: latestSite.id,
-                  toolName: tool.name,
-                  error: err instanceof Error ? err.message : String(err),
-                },
-                null,
-                2,
-              ),
-            },
-          ],
-        };
-      }
-    },
-  );
+    return textResult(payload, !result.ok);
+  } catch (err) {
+    return textResult({ ok: false, siteId: latestSite.id, toolName, error: messageOf(err) }, true);
+  }
 }
 
 export interface McpNotificationHub {
@@ -322,21 +378,12 @@ export function createMcpNotificationHub(): McpNotificationHub {
         `site://${slug}/sdk.d.ts`,
       ];
       const targets = Array.from(set);
-      const tasks: Array<Promise<void>> = [];
-      for (const server of targets) {
-        for (const uri of uris) {
-          tasks.push(
-            (async () => {
-              try {
-                await server.server.sendResourceUpdated({ uri });
-              } catch {
-                void 0;
-              }
-            })(),
-          );
-        }
-      }
-      await Promise.allSettled(tasks);
+      await Promise.allSettled(
+        targets.flatMap(({ server }) => [
+          ...uris.map((uri) => server.sendResourceUpdated({ uri })),
+          server.sendToolListChanged(),
+        ]),
+      );
     },
 
     getConnectedCount(slug?: string): number {
@@ -480,6 +527,7 @@ export function createSiteMcpServer(
     },
     {
       capabilities: {
+        tools: { listChanged: true },
         resources: {
           subscribe: true,
           listChanged: true,
@@ -488,14 +536,10 @@ export function createSiteMcpServer(
     },
   );
 
-  const effectiveCodeMode = options.codeMode ?? Boolean(blueprint.mcpCodeMode);
-  if (effectiveCodeMode) {
-    registerCodeModeTools(server, blueprint, options);
-  } else {
-    for (const tool of liveTools(blueprint)) {
-      registerBlueprintTool(server, blueprint.slug, tool, options);
-    }
-  }
+  const codeMode = options.codeMode ?? Boolean(blueprint.mcpCodeMode);
+  if (codeMode) registerCodeModeTools(server, blueprint, options);
+  serverTools.set(server, { codeMode, registered: new Map() });
+  syncSiteTools(server, blueprint, options);
 
   server.registerResource(
     'spec',
@@ -512,7 +556,7 @@ export function createSiteMcpServer(
           {
             uri: uri.href,
             mimeType: 'application/json',
-            text: JSON.stringify(latest, null, 2),
+            text: JSON.stringify({ ...latest, tools: liveTools(latest), tree: undefined }, null, 2),
           },
         ],
       };
@@ -536,7 +580,7 @@ export function createSiteMcpServer(
         url: latest.url,
         status: latest.status,
         version: latest.version,
-        toolCount: latest.tools.length,
+        toolCount: liveTools(latest).length,
         lastCheckedAt: latest.lastCheckedAt,
         lastHealedAt: latest.lastHealedAt,
         lastError: latest.lastError,
