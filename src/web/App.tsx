@@ -37,6 +37,11 @@ export function App() {
     toolName: string;
     nonce: number;
   } | null>(null);
+  const [contentChangeSignal, setContentChangeSignal] = useState<{
+    siteSlug: string;
+    toolName?: string;
+    nonce: number;
+  } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [authRequired, setAuthRequired] = useState(false);
@@ -173,6 +178,19 @@ export function App() {
                 ? 'error'
                 : 'info';
         pushToast(tone, event.toolName ? `Heal event: ${event.toolName}` : 'Heal event', event.summary);
+      } else if (event.type === 'content_changed') {
+        if (event.siteSlug) {
+          setContentChangeSignal({
+            siteSlug: event.siteSlug,
+            toolName: event.toolName,
+            nonce: Date.now(),
+          });
+        }
+        pushToast(
+          'info',
+          event.toolName ? `Content changed: ${event.toolName}` : 'Content changed',
+          event.summary,
+        );
       } else if (event.type === 'auth_expired') {
         pushToast(
           'warning',
@@ -375,6 +393,7 @@ export function App() {
                   ? { toolName: requestedTool.toolName, nonce: requestedTool.nonce }
                   : null
               }
+              contentChangeSignal={contentChangeSignal}
               onSiteUpdated={upsertSite}
               onOpenDiscover={() => setDiscoverOpen(true)}
               onJumpToHealLog={() => setActiveTab('heal-log')}

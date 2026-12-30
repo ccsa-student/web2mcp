@@ -466,7 +466,8 @@ export type StudioEventType =
   | 'heal_event'
   | 'pending_heal'
   | 'watchdog_result'
-  | 'auth_expired';
+  | 'auth_expired'
+  | 'content_changed';
 
 export interface StudioEvent {
   id: string;

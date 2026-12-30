@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { LlmProviderConfig, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
+import type { LlmProviderConfig, SiteBlueprint, StudioEvent, ToolSpec } from '../src/shared/types.js';
+import { createWatchdogScheduler } from '../src/server/watchdog/scheduler.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { extractStructuredData } from '../src/server/discovery/structuredExtractor.js';
 import { executeTool, healToolOnHtml } from '../src/server/healing/healingEngine.js';
@@ -607,6 +608,63 @@ describe('Multi-Tier Self-Healing Engine', () => {
       });
       expect(outcome.healed).toBe(true);
       expect([2, 3]).toContain(outcome.healEvent.winningTier);
+    });
+
+    it('emits content_changed only when extracted field values change across watchdog checks', async () => {
+      const bp = await discoverSite({ url: `${baseUrl}/lab/shop`, allowLocalhost: true });
+      const saved = await store.saveSite(bp);
+
+      let price = '$199.00';
+      const emitted: StudioEvent[] = [];
+      const scheduler = createWatchdogScheduler({
+        store,
+        allowLocalhost: true,
+        eventBus: {
+          emit(ev) {
+            emitted.push(ev);
+          },
+          attachSseHandler() {},
+          getClientCount() {
+            return 0;
+          },
+          closeAll() {},
+        },
+        executeToolFn: async (site, toolName) => ({
+          ok: true,
+          siteId: site.id,
+          toolName,
+          url: site.url,
+          blueprintVersion: site.version,
+          data: [{ title: 'Widget', price }],
+          itemCount: 1,
+          healed: false,
+          validation: {
+            valid: true,
+            failureKind: 'none',
+            itemCount: 1,
+            requiredCoverage: 1,
+            typeAccuracy: 1,
+            issues: [],
+          },
+          durationMs: 1,
+          executedAt: new Date().toISOString(),
+        }),
+      });
+
+      await scheduler.runCheckNow();
+      expect(emitted.filter((e) => e.type === 'content_changed')).toHaveLength(0);
+
+      await scheduler.runCheckNow();
+      expect(emitted.filter((e) => e.type === 'content_changed')).toHaveLength(0);
+
+      price = '$179.00';
+      await scheduler.runCheckNow();
+      const changed = emitted.filter((e) => e.type === 'content_changed');
+      expect(changed.length).toBeGreaterThanOrEqual(1);
+      expect(changed[0].siteSlug).toBe(saved.slug);
+      expect(changed[0].toolName).toBeDefined();
+      expect(typeof changed[0].data?.contentHash).toBe('string');
+      scheduler.stop();
     });
   });
 });

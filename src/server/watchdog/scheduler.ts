@@ -68,6 +68,26 @@ function isTransientFailure(result: {
   return isTransientErrorMessage(result.error);
 }
 
+function canonicalizeForHash(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => canonicalizeForHash(item));
+  }
+  if (value && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(rec).sort()) {
+      sorted[key] = canonicalizeForHash(rec[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function hashExtractedData(data: unknown): string {
+  const canonical = JSON.stringify(canonicalizeForHash(data)) ?? 'null';
+  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 16);
+}
+
 export function createWatchdogScheduler(options: WatchdogSchedulerOptions): WatchdogScheduler {
   let timer: NodeJS.Timeout | undefined;
   let running = false;
@@ -78,6 +98,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
   let lastResults: HealthCheckResult[] = [];
   let stopped = true;
   const transientFailureCounts = new Map<string, number>();
+  const lastContentHashByTool = new Map<string, string>();
 
   function clearTimer(): void {
     if (timer) {
@@ -135,8 +156,30 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       try {
         const result = await options.executeToolFn(currentSite, tool.name, defaultParams, {
           autoHeal: true,
+          skipCache: true,
           allowLocalhost: options.allowLocalhost ?? currentSite.allowLocalhost,
         });
+        if (result.ok) {
+          const toolKey = `${currentSite.id}::${tool.name}`;
+          const nextHash = hashExtractedData(result.data);
+          const prevHash = lastContentHashByTool.get(toolKey);
+          lastContentHashByTool.set(toolKey, nextHash);
+          if (prevHash !== undefined && prevHash !== nextHash) {
+            options.eventBus?.emit({
+              id: crypto.randomUUID(),
+              type: 'content_changed',
+              siteSlug: currentSite.slug,
+              siteId: currentSite.id,
+              toolName: tool.name,
+              timestamp: checkedAt,
+              summary: `Content changed in "${tool.name}" on ${currentSite.name} (${result.itemCount} items)`,
+              data: {
+                itemCount: result.itemCount,
+                contentHash: nextHash,
+              },
+            });
+          }
+        }
         if (result.healed) {
           healedAny = true;
           options.eventBus?.emit({

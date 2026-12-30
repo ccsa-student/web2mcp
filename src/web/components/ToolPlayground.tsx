@@ -47,6 +47,7 @@ import {
 interface ToolPlaygroundProps {
   site: SiteBlueprint | null;
   requestedTool?: { toolName: string; nonce: number } | null;
+  contentChangeSignal?: { siteSlug: string; toolName?: string; nonce: number } | null;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onOpenDiscover: () => void;
   onJumpToHealLog?: () => void;
@@ -267,6 +268,7 @@ function renderCellValue(
 export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   site,
   requestedTool,
+  contentChangeSignal,
   onSiteUpdated,
   onOpenDiscover,
   onJumpToHealLog,
@@ -502,6 +504,38 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       return next;
     });
   };
+
+  useEffect(() => {
+    if (!contentChangeSignal) return;
+    if (contentChangeSignal.toolName) {
+      playgroundLastResultByKey.delete(
+        buildToolCacheKey(contentChangeSignal.siteSlug, contentChangeSignal.toolName),
+      );
+    } else {
+      invalidateSiteResultsCache(contentChangeSignal.siteSlug);
+    }
+    const currentSite = siteRef.current;
+    const currentTool = activeToolRef.current;
+    if (
+      currentSite &&
+      currentTool &&
+      currentSite.slug === contentChangeSignal.siteSlug &&
+      (!contentChangeSignal.toolName || currentTool.name === contentChangeSignal.toolName) &&
+      currentTool.kind !== 'action' &&
+      autoRunOnOpenRef.current
+    ) {
+      void executeToolRun(
+        currentSite,
+        currentTool,
+        coerceToolParams(currentTool, paramValues),
+        {
+          skipHealing: skipHealingRef.current,
+          skipCache: true,
+          dryRun: true,
+        },
+      );
+    }
+  }, [contentChangeSignal?.nonce]);
 
   useEffect(() => {
     if (stageView !== 'code' || !site || sdkText !== null || loadingSdk) return;
@@ -868,7 +902,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
         <div className="shrink-0 space-y-2 border-t border-[#E4E7EC] px-4 py-3">
           <label
-            title="Runs once on first open, then only when the blueprint version changes"
+            title="Runs once on first open, then only when the blueprint version or Watchdog-monitored content changes"
             className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]"
           >
             <span className="inline-flex items-center gap-1.5">
