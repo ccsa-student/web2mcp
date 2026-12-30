@@ -242,7 +242,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.locator('[data-tool-name="list_products"]').click();
       await page.locator('#param-maxPages').waitFor({ state: 'visible', timeout: 10000 });
       await page.locator('#param-maxPages').fill('2');
-      await page.getByRole('button', { name: 'Invoke Tool' }).click();
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
 
       await page.getByText('16 items').waitFor({ state: 'visible', timeout: 15000 });
       await page.getByText('2 pages fetched').waitFor({ state: 'visible', timeout: 10000 });
@@ -292,8 +292,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.locator('[data-tool-name="fetch_catalog_api"]').click();
       await page.getByText('Direct JSON API').first().waitFor({ state: 'visible', timeout: 10000 });
-      await page.getByRole('button', { name: 'Invoke Tool' }).click();
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
       await saveShot(page, 'ui-v2-desktop-playground-json-api.png');
 
       await page.locator('header nav').getByRole('button', { name: /Blueprint/i }).click();
@@ -631,8 +631,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
     try {
       await mobilePage.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
-      await mobilePage.getByRole('button', { name: 'Invoke Tool' }).waitFor({ state: 'visible', timeout: 15000 });
-      await mobilePage.getByRole('button', { name: 'Invoke Tool' }).click();
+      await mobilePage.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
       await mobilePage.getByText('Success').waitFor({ state: 'visible', timeout: 15000 });
       await mobilePage.waitForTimeout(200);
       await assertNoHorizontalOverflow(mobilePage, 'mobile 390x844 Playground');
@@ -776,15 +775,14 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await bypassCheckbox.waitFor({ state: 'visible', timeout: 10000 });
       expect(await bypassCheckbox.isChecked()).toBe(false);
 
-      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
       expect(await page.getByText(/Cached \(\d+ms old\)/).count()).toBe(0);
 
-      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByText(/Cached \(\d+ms old\)/).first().waitFor({ state: 'visible', timeout: 10000 });
 
       await bypassCheckbox.check();
-      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 15000 });
       await page.waitForTimeout(150);
       expect(await page.getByText(/Cached \(\d+ms old\)/).count()).toBe(0);
@@ -792,7 +790,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       webApp.setLabVersion('shop', 'v2');
 
       expectingIntentional502 = true;
-      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.getByText(/Heal Proposed — Review & Approve/).waitFor({ state: 'visible', timeout: 15000 });
       expectingIntentional502 = false;
 
@@ -845,8 +843,6 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.locator('header nav').getByRole('button', { name: /Playground/i }).click();
       await page.locator('[data-tool-name="list_products"]').waitFor({ state: 'visible', timeout: 10000 });
-      await page.locator('[data-tool-name="list_products"]').click();
-      await page.getByRole('button', { name: 'Invoke Tool', exact: true }).click();
       await page.getByText('Success').first().waitFor({ state: 'visible', timeout: 15000 });
       await page.getByText('10 items').first().waitFor({ state: 'visible', timeout: 10000 });
     } finally {

@@ -12,9 +12,13 @@ import {
   KeyRound,
   Loader2,
   Play,
+  RefreshCw,
   RotateCcw,
+  Search,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -50,6 +54,50 @@ interface ToolPlaygroundProps {
 
 type StageView = 'table' | 'json' | 'code' | 'snippet';
 type SnippetTab = 'curl' | 'claude' | 'cursor' | 'antigravity' | 'openapi';
+
+const playgroundLastToolBySite = new Map<string, string>();
+const playgroundLastResultByKey = new Map<string, ExecutionResult>();
+const playgroundLastParamsByKey = new Map<string, Record<string, string | boolean>>();
+const playgroundDiscoveredItemsBySite = new Map<string, Array<{ title: string; url: string }>>();
+
+function buildToolCacheKey(slug: string, toolName: string): string {
+  return `${slug}::${toolName}`;
+}
+
+function buildDefaultParamValues(tool: ToolSpec): Record<string, string | boolean> {
+  const defaults: Record<string, string | boolean> = {};
+  for (const p of tool.params) {
+    if (p.type === 'boolean') {
+      defaults[p.name] = Boolean(p.defaultValue ?? false);
+    } else if (p.defaultValue !== undefined) {
+      defaults[p.name] = String(p.defaultValue);
+    } else {
+      defaults[p.name] = '';
+    }
+  }
+  return defaults;
+}
+
+function coerceToolParams(
+  tool: ToolSpec,
+  values: Record<string, string | boolean>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const p of tool.params) {
+    const raw = values[p.name];
+    if (p.type === 'boolean') {
+      out[p.name] = Boolean(raw);
+    } else if (p.type === 'number') {
+      if (typeof raw === 'string' && raw.trim() !== '') {
+        const num = Number(raw);
+        if (!Number.isNaN(num)) out[p.name] = num;
+      }
+    } else if (typeof raw === 'string' && raw.trim() !== '') {
+      out[p.name] = raw.trim();
+    }
+  }
+  return out;
+}
 
 function shortKindTag(tool: ToolSpec): string {
   if (tool.sourceMode === 'json_api') return tool.isGraphql ? 'GQL' : 'API';
@@ -168,7 +216,17 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   onJumpToHealLog,
 }) => {
   const [stageView, setStageView] = useState<StageView>('table');
-  const [selectedToolName, setSelectedToolName] = useState<string>('');
+  const [selectedToolName, setSelectedToolName] = useState<string>(() => {
+    if (!site) return '';
+    if (requestedTool && site.tools.some((t) => t.name === requestedTool.toolName)) {
+      return requestedTool.toolName;
+    }
+    const remembered = playgroundLastToolBySite.get(site.slug);
+    if (remembered && site.tools.some((t) => t.name === remembered)) {
+      return remembered;
+    }
+    return site.tools[0]?.name ?? '';
+  });
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
   const [skipCache, setSkipCache] = useState(false);
@@ -189,9 +247,20 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [sdkOpen, setSdkOpen] = useState(false);
   const [sdkText, setSdkText] = useState<string | null>(null);
   const [loadingSdk, setLoadingSdk] = useState(false);
-  const [discoveredItems, setDiscoveredItems] = useState<Array<{ title: string; url: string }>>([]);
+  const [discoveredItems, setDiscoveredItems] = useState<Array<{ title: string; url: string }>>(
+    () => (site ? playgroundDiscoveredItemsBySite.get(site.slug) ?? [] : []),
+  );
   const [loadingDiscoveredItems, setLoadingDiscoveredItems] = useState(false);
-  const skipNextResetRef = useRef(false);
+  const skipNextAutoRunRef = useRef(false);
+  const runSeqRef = useRef(0);
+  const filterDebounceRef = useRef<number | null>(null);
+  const siteRef = useRef(site);
+  siteRef.current = site;
+  const activeToolRef = useRef<ToolSpec | null>(null);
+  const skipHealingRef = useRef(skipHealing);
+  skipHealingRef.current = skipHealing;
+  const skipCacheRef = useRef(skipCache);
+  skipCacheRef.current = skipCache;
 
   const activeToolIndex = useMemo(() => {
     if (!site || site.tools.length === 0) return -1;
@@ -201,6 +270,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
   const activeTool: ToolSpec | null =
     site && activeToolIndex >= 0 ? site.tools[activeToolIndex] : null;
+  activeToolRef.current = activeTool;
 
   const siteDetailTool: ToolSpec | null = useMemo(() => {
     if (!site) return null;
@@ -216,6 +286,95 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     return site.tools.find((t) => t.kind === 'collection') ?? null;
   }, [site, activeTool]);
 
+  const clearPendingFilterDebounce = () => {
+    if (filterDebounceRef.current !== null) {
+      window.clearTimeout(filterDebounceRef.current);
+      filterDebounceRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearPendingFilterDebounce();
+      runSeqRef.current++;
+    };
+  }, []);
+
+  const captureCollectionItems = (slug: string, data: unknown) => {
+    const extracted = extractRows(data);
+    const items: Array<{ title: string; url: string }> = [];
+    const seen = new Set<string>();
+    for (const row of extracted) {
+      const rawUrl =
+        typeof row.url === 'string'
+          ? row.url
+          : Object.values(row).find(
+              (v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v.trim()),
+            );
+      if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) continue;
+      const cleanUrl = rawUrl.trim();
+      if (seen.has(cleanUrl)) continue;
+      seen.add(cleanUrl);
+      const rawTitle =
+        typeof row.title === 'string'
+          ? row.title
+          : typeof row.name === 'string'
+            ? row.name
+            : typeof row.headline === 'string'
+              ? row.headline
+              : cleanUrl;
+      items.push({ title: rawTitle.trim() || cleanUrl, url: cleanUrl });
+    }
+    if (items.length > 0) {
+      playgroundDiscoveredItemsBySite.set(slug, items);
+      setDiscoveredItems(items);
+    }
+  };
+
+  const executeToolRun = async (
+    targetSite: SiteBlueprint,
+    targetTool: ToolSpec,
+    paramsToSend: Record<string, unknown>,
+    opts: { skipHealing: boolean; skipCache: boolean; switchToTable?: boolean },
+  ) => {
+    clearPendingFilterDebounce();
+    const seq = ++runSeqRef.current;
+    setRunning(true);
+    setError(null);
+    if (opts.switchToTable && (stageView === 'snippet' || stageView === 'code')) {
+      setStageView('table');
+    }
+    const hasCache = (targetTool.cacheTtlSeconds ?? 0) > 0;
+    try {
+      const res = await api.invokeTool(targetSite.slug, targetTool.name, {
+        params: paramsToSend,
+        skipHealing: opts.skipHealing,
+        ...(hasCache && opts.skipCache ? { skipCache: true } : {}),
+      });
+      if (seq !== runSeqRef.current) return;
+      playgroundLastResultByKey.set(buildToolCacheKey(targetSite.slug, targetTool.name), res);
+      setResult(res);
+      if (res.ok && (targetTool.kind === 'collection' || targetTool.kind === 'search')) {
+        captureCollectionItems(targetSite.slug, res.data);
+      }
+      try {
+        const refreshed = await api.getSite(targetSite.slug);
+        if (seq === runSeqRef.current) {
+          onSiteUpdated(refreshed);
+        }
+      } catch {
+        void 0;
+      }
+    } catch (err) {
+      if (seq !== runSeqRef.current) return;
+      setError(err instanceof Error ? err.message : 'Tool invocation failed');
+    } finally {
+      if (seq === runSeqRef.current) {
+        setRunning(false);
+      }
+    }
+  };
+
   useEffect(() => {
     if (!site) {
       setSelectedToolName('');
@@ -227,19 +386,21 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       setCodeResult(null);
       setCodeError(null);
       setCodeDirty(false);
+      setDiscoveredItems([]);
       return;
     }
-    if (!site.tools.some((t) => t.name === selectedToolName)) {
-      setSelectedToolName(site.tools[0]?.name ?? '');
-    }
-    setResult(null);
-    setError(null);
+    const remembered = playgroundLastToolBySite.get(site.slug);
+    const nextTool =
+      remembered && site.tools.some((t) => t.name === remembered)
+        ? remembered
+        : site.tools[0]?.name ?? '';
+    setSelectedToolName(nextTool);
     setOpenApiJson(null);
     setSdkText(null);
     setCodeResult(null);
     setCodeError(null);
     setCodeDirty(false);
-    setDiscoveredItems([]);
+    setDiscoveredItems(playgroundDiscoveredItemsBySite.get(site.slug) ?? []);
   }, [site?.slug]);
 
   useEffect(() => {
@@ -256,10 +417,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   useEffect(() => {
     if (!requestedTool || !site) return;
     if (site.tools.some((t) => t.name === requestedTool.toolName)) {
+      playgroundLastToolBySite.set(site.slug, requestedTool.toolName);
       setSelectedToolName(requestedTool.toolName);
       setStageView('table');
     }
-  }, [requestedTool?.nonce, site]);
+  }, [requestedTool?.nonce, site?.slug]);
 
   useEffect(() => {
     if (stageView !== 'code' || !site || sdkText !== null || loadingSdk) return;
@@ -276,33 +438,53 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [stageView, site?.slug, sdkText, loadingSdk]);
 
   useEffect(() => {
-    if (skipNextResetRef.current) {
-      skipNextResetRef.current = false;
-      return;
-    }
-    if (!activeTool) {
+    clearPendingFilterDebounce();
+    const currentSite = siteRef.current;
+    const currentTool = activeToolRef.current;
+    if (!currentSite || !currentTool) {
       setParamValues({});
+      setResult(null);
+      setError(null);
       if (!codeDirty) setCodeScript(buildCodeModeStarter(null));
       return;
     }
-    const defaults: Record<string, string | boolean> = {};
-    for (const p of activeTool.params) {
-      if (p.type === 'boolean') {
-        defaults[p.name] = Boolean(p.defaultValue ?? false);
-      } else if (p.defaultValue !== undefined) {
-        defaults[p.name] = String(p.defaultValue);
-      } else {
-        defaults[p.name] = '';
+
+    playgroundLastToolBySite.set(currentSite.slug, currentTool.name);
+    if (!codeDirty) {
+      setCodeScript(buildCodeModeStarter(currentTool));
+    }
+
+    if (skipNextAutoRunRef.current) {
+      skipNextAutoRunRef.current = false;
+      return;
+    }
+
+    const key = buildToolCacheKey(currentSite.slug, currentTool.name);
+    const defaults = buildDefaultParamValues(currentTool);
+    const savedParams = playgroundLastParamsByKey.get(key);
+    const restoredValues: Record<string, string | boolean> = { ...defaults };
+    if (savedParams) {
+      for (const p of currentTool.params) {
+        if (p.name in savedParams) {
+          restoredValues[p.name] = savedParams[p.name];
+        }
       }
     }
-    setParamValues(defaults);
+
+    setParamValues(restoredValues);
     setSkipCache(false);
-    setResult(null);
     setError(null);
-    if (!codeDirty) {
-      setCodeScript(buildCodeModeStarter(activeTool));
+    const cachedResult = playgroundLastResultByKey.get(key) ?? null;
+    setResult(cachedResult);
+
+    if (currentTool.kind !== 'action') {
+      const coerced = coerceToolParams(currentTool, restoredValues);
+      void executeToolRun(currentSite, currentTool, coerced, {
+        skipHealing: skipHealingRef.current,
+        skipCache: false,
+      });
     }
-  }, [activeTool?.id, codeDirty]);
+  }, [site?.slug, activeTool?.name]);
 
   useEffect(() => {
     if (stageView === 'snippet' && snippetTab === 'openapi' && site && !openApiJson && !loadingOpenApi) {
@@ -316,22 +498,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [stageView, snippetTab, site, openApiJson, loadingOpenApi]);
 
   const typedParams = useMemo(() => {
-    const out: Record<string, unknown> = {};
-    if (!activeTool) return out;
-    for (const p of activeTool.params) {
-      const raw = paramValues[p.name];
-      if (p.type === 'boolean') {
-        out[p.name] = Boolean(raw);
-      } else if (p.type === 'number') {
-        if (typeof raw === 'string' && raw.trim() !== '') {
-          const num = Number(raw);
-          if (!Number.isNaN(num)) out[p.name] = num;
-        }
-      } else if (typeof raw === 'string' && raw.trim() !== '') {
-        out[p.name] = raw.trim();
-      }
-    }
-    return out;
+    if (!activeTool) return {};
+    return coerceToolParams(activeTool, paramValues);
+  }, [activeTool, paramValues]);
+
+  const hasActiveFilters = useMemo(() => {
+    if (!activeTool) return false;
+    const defaults = buildDefaultParamValues(activeTool);
+    return activeTool.params.some((p) => {
+      const curr = paramValues[p.name];
+      const def = defaults[p.name];
+      return String(curr ?? '') !== String(def ?? '');
+    });
   }, [activeTool, paramValues]);
 
   const handleRunCode = async () => {
@@ -364,36 +542,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     }
   };
 
-  const captureCollectionItems = (data: unknown) => {
-    const extracted = extractRows(data);
-    const items: Array<{ title: string; url: string }> = [];
-    const seen = new Set<string>();
-    for (const row of extracted) {
-      const rawUrl =
-        typeof row.url === 'string'
-          ? row.url
-          : Object.values(row).find(
-              (v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v.trim()),
-            );
-      if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) continue;
-      const cleanUrl = rawUrl.trim();
-      if (seen.has(cleanUrl)) continue;
-      seen.add(cleanUrl);
-      const rawTitle =
-        typeof row.title === 'string'
-          ? row.title
-          : typeof row.name === 'string'
-            ? row.name
-            : typeof row.headline === 'string'
-              ? row.headline
-              : cleanUrl;
-      items.push({ title: rawTitle.trim() || cleanUrl, url: cleanUrl });
-    }
-    if (items.length > 0) {
-      setDiscoveredItems(items);
-    }
-  };
-
   const handleLoadCollectionItems = async () => {
     if (!site || !linkedCollectionTool) return;
     setLoadingDiscoveredItems(true);
@@ -404,7 +552,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         skipHealing,
       });
       if (res.ok) {
-        captureCollectionItems(res.data);
+        captureCollectionItems(site.slug, res.data);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load items');
@@ -415,61 +563,77 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
   const handleInspectDetailUrl = async (targetUrl: string) => {
     if (!site || !siteDetailTool) return;
+    const nextValues: Record<string, string | boolean> = {
+      ...buildDefaultParamValues(siteDetailTool),
+      query: '',
+      url: targetUrl,
+    };
+    const key = buildToolCacheKey(site.slug, siteDetailTool.name);
+    playgroundLastParamsByKey.set(key, nextValues);
+    playgroundLastToolBySite.set(site.slug, siteDetailTool.name);
     if (activeTool?.name !== siteDetailTool.name) {
-      skipNextResetRef.current = true;
+      skipNextAutoRunRef.current = true;
       setSelectedToolName(siteDetailTool.name);
     }
     setStageView('table');
-    setParamValues({ query: '', url: targetUrl });
-    setRunning(true);
-    setError(null);
-    try {
-      const res = await api.invokeTool(site.slug, siteDetailTool.name, {
-        params: { url: targetUrl },
-        skipHealing,
-      });
-      setResult(res);
-      try {
-        const refreshed = await api.getSite(site.slug);
-        onSiteUpdated(refreshed);
-      } catch {
-        void 0;
+    setParamValues(nextValues);
+    await executeToolRun(site, siteDetailTool, { url: targetUrl }, {
+      skipHealing,
+      skipCache: false,
+      switchToTable: true,
+    });
+  };
+
+  const handleRefresh = async () => {
+    if (!site || !activeTool) return;
+    playgroundLastParamsByKey.set(
+      buildToolCacheKey(site.slug, activeTool.name),
+      paramValues,
+    );
+    await executeToolRun(site, activeTool, typedParams, {
+      skipHealing,
+      skipCache,
+      switchToTable: true,
+    });
+  };
+
+  const updateFilterValue = (paramName: string, nextVal: string | boolean) => {
+    if (!site || !activeTool) return;
+    const next: Record<string, string | boolean> = { ...paramValues, [paramName]: nextVal };
+    if (activeTool.kind === 'detail' && typeof nextVal === 'string') {
+      if (paramName === 'query' && nextVal.trim().length > 0) {
+        next.url = '';
+      } else if (paramName === 'url' && nextVal.trim().length > 0) {
+        next.query = '';
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Detail invocation failed');
-    } finally {
-      setRunning(false);
+    }
+    setParamValues(next);
+    playgroundLastParamsByKey.set(buildToolCacheKey(site.slug, activeTool.name), next);
+
+    clearPendingFilterDebounce();
+    if (activeTool.kind !== 'action' && (stageView === 'table' || stageView === 'json')) {
+      const targetSite = site;
+      const targetTool = activeTool;
+      filterDebounceRef.current = window.setTimeout(() => {
+        filterDebounceRef.current = null;
+        void executeToolRun(targetSite, targetTool, coerceToolParams(targetTool, next), {
+          skipHealing: skipHealingRef.current,
+          skipCache: skipCacheRef.current,
+        });
+      }, 400);
     }
   };
 
-  const handleInvoke = async () => {
+  const handleClearFilters = () => {
     if (!site || !activeTool) return;
-    setRunning(true);
-    setError(null);
-    if (stageView === 'snippet' || stageView === 'code') {
-      setStageView('table');
-    }
-    const hasCache = (activeTool.cacheTtlSeconds ?? 0) > 0;
-    try {
-      const res = await api.invokeTool(site.slug, activeTool.name, {
-        params: typedParams,
+    const defaults = buildDefaultParamValues(activeTool);
+    setParamValues(defaults);
+    playgroundLastParamsByKey.set(buildToolCacheKey(site.slug, activeTool.name), defaults);
+    if (activeTool.kind !== 'action') {
+      void executeToolRun(site, activeTool, coerceToolParams(activeTool, defaults), {
         skipHealing,
-        ...(hasCache && skipCache ? { skipCache: true } : {}),
+        skipCache,
       });
-      setResult(res);
-      if (res.ok && (activeTool.kind === 'collection' || activeTool.kind === 'search')) {
-        captureCollectionItems(res.data);
-      }
-      try {
-        const refreshed = await api.getSite(site.slug);
-        onSiteUpdated(refreshed);
-      } catch {
-        void 0;
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Tool invocation failed');
-    } finally {
-      setRunning(false);
     }
   };
 
@@ -560,7 +724,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   };
 
   return (
-    <div className="flex min-h-full w-full min-w-0 flex-col lg:grid lg:h-full lg:min-h-0 lg:grid-cols-[316px_1fr]">
+    <div className="flex min-h-full w-full min-w-0 flex-col lg:grid lg:h-full lg:min-h-0 lg:grid-cols-[248px_1fr]">
       <section className="instrument-deck flex min-w-0 flex-col border-b lg:min-h-0 lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] px-4 py-3">
           <span className="eyebrow-mono">
@@ -571,7 +735,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           </span>
         </div>
 
-        <div className="divide-y divide-[#EEEFF1] border-b border-[#E4E7EC] lg:max-h-[308px] lg:overflow-y-auto">
+        <div className="min-h-0 flex-1 divide-y divide-[#EEEFF1] overflow-y-auto">
           {site.tools.map((tool, idx) => {
             const isSelected = activeTool?.name === tool.name;
             return (
@@ -612,185 +776,34 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           })}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <span className="eyebrow-mono">Input Parameters</span>
-            {activeToolHasCache && (
-              <span className="font-mono text-[10px] text-[#2458B3]">
-                TTL {activeTool?.cacheTtlSeconds}s
-              </span>
-            )}
-          </div>
+        <div className="shrink-0 space-y-2 border-t border-[#E4E7EC] px-4 py-3">
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldAlert className="h-3.5 w-3.5 text-[#D97706]" />
+              Skip Self-Healing
+            </span>
+            <input
+              type="checkbox"
+              checked={skipHealing}
+              onChange={(e) => setSkipHealing(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
+            />
+          </label>
 
-          {activeTool?.kind === 'detail' && linkedCollectionTool && (
-            <div className="grid grid-cols-[96px_1fr] items-center gap-2.5">
-              <label
-                htmlFor="detail-item-picker"
-                className="truncate font-mono text-[10.5px] font-medium uppercase tracking-[0.05em] text-[#505967]"
-              >
-                Item
-              </label>
-              {discoveredItems.length > 0 ? (
-                <select
-                  id="detail-item-picker"
-                  aria-label="Pick item from collection"
-                  value={
-                    discoveredItems.some((item) => item.url === String(paramValues.url ?? ''))
-                      ? String(paramValues.url ?? '')
-                      : ''
-                  }
-                  onChange={(e) => {
-                    const nextUrl = e.target.value;
-                    if (nextUrl) {
-                      void handleInspectDetailUrl(nextUrl);
-                    }
-                  }}
-                  className="h-[30px] w-full min-w-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 font-mono text-[11.5px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
-                >
-                  <option value="">Select from {linkedCollectionTool.name} ({discoveredItems.length})…</option>
-                  {discoveredItems.map((item) => (
-                    <option key={item.url} value={item.url}>
-                      {item.title}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <button
-                  type="button"
-                  disabled={loadingDiscoveredItems}
-                  onClick={() => void handleLoadCollectionItems()}
-                  className="inline-flex h-[30px] w-full items-center justify-center gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[10.5px] font-medium text-[#2458B3] transition-colors duration-75 hover:border-[#386BE5] hover:bg-[#EDF2FF] disabled:opacity-50"
-                >
-                  {loadingDiscoveredItems && <Loader2 className="h-3 w-3 animate-spin" />}
-                  Load items from {linkedCollectionTool.name}
-                </button>
-              )}
-            </div>
-          )}
-
-          {!activeTool || activeTool.params.length === 0 ? (
-            <p className="text-xs text-[#707781]">No parameters required.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {activeTool.params.map((p) => (
-                <div
-                  key={p.name}
-                  className="grid grid-cols-[96px_1fr] items-center gap-2.5"
-                >
-                  <label
-                    htmlFor={`param-${p.name}`}
-                    title={p.description}
-                    className="truncate font-mono text-[10.5px] font-medium uppercase tracking-[0.05em] text-[#505967]"
-                  >
-                    {p.name}
-                    {p.required && <span className="ml-0.5 text-[#DC2626]">*</span>}
-                  </label>
-
-                  {p.type === 'boolean' ? (
-                    <label className="inline-flex cursor-pointer items-center gap-2">
-                      <input
-                        id={`param-${p.name}`}
-                        type="checkbox"
-                        checked={Boolean(paramValues[p.name])}
-                        onChange={(e) =>
-                          setParamValues((prev) => ({ ...prev, [p.name]: e.target.checked }))
-                        }
-                        className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
-                      />
-                      <span className="font-mono text-[11px] text-[#505967]">
-                        {Boolean(paramValues[p.name]) ? 'true' : 'false'}
-                      </span>
-                    </label>
-                  ) : (
-                    <input
-                      id={`param-${p.name}`}
-                      type={p.type === 'number' ? 'number' : 'text'}
-                      value={String(paramValues[p.name] ?? '')}
-                      onChange={(e) => {
-                        const nextVal = e.target.value;
-                        setParamValues((prev) => {
-                          const next = { ...prev, [p.name]: nextVal };
-                          if (activeTool.kind === 'detail') {
-                            if (p.name === 'query' && nextVal.trim().length > 0) {
-                              next.url = '';
-                            } else if (p.name === 'url' && nextVal.trim().length > 0) {
-                              next.query = '';
-                            }
-                          }
-                          return next;
-                        });
-                      }}
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                          e.preventDefault();
-                          void handleInvoke();
-                        }
-                      }}
-                      placeholder={
-                        p.defaultValue !== undefined
-                          ? String(p.defaultValue)
-                          : p.name === 'limit'
-                            ? 'All items'
-                            : p.name === 'url' && activeTool.kind === 'detail'
-                              ? activeTool.urlTemplate
-                              : p.description || p.type
-                      }
-                      className="h-[30px] w-full min-w-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[12px] text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="space-y-2 border-t border-[#E4E7EC] pt-3">
+          {activeToolHasCache && (
             <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
               <span className="inline-flex items-center gap-1.5">
-                <ShieldAlert className="h-3.5 w-3.5 text-[#D97706]" />
-                Skip Self-Healing
+                <Clock className="h-3.5 w-3.5 text-[#386BE5]" />
+                Bypass Cache
               </span>
               <input
                 type="checkbox"
-                checked={skipHealing}
-                onChange={(e) => setSkipHealing(e.target.checked)}
+                checked={skipCache}
+                onChange={(e) => setSkipCache(e.target.checked)}
                 className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
               />
             </label>
-
-            {activeToolHasCache && (
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 text-[#386BE5]" />
-                  Bypass Cache
-                </span>
-                <input
-                  type="checkbox"
-                  checked={skipCache}
-                  onChange={(e) => setSkipCache(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
-                />
-              </label>
-            )}
-          </div>
-        </div>
-
-        <div className="shrink-0 border-t border-[#E4E7EC] px-4 py-3.5">
-          <button
-            type="button"
-            disabled={running || !activeTool}
-            onClick={() => void handleInvoke()}
-            className="flex h-[38px] w-full items-center justify-between rounded bg-[#1F2125] px-3.5 font-mono text-[11.5px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition-colors duration-75 hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 disabled:opacity-55"
-          >
-            <span className="inline-flex items-center gap-2">
-              {running ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
-              )}
-              {running ? 'Running…' : 'Invoke Tool'}
-            </span>
-            <span aria-hidden="true" className="text-[10px] text-[#949BA5]">⌘↵</span>
-          </button>
+          )}
         </div>
       </section>
 
@@ -868,6 +881,18 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   <CanaryBadge passed={result.healEvent.canaryPassed} />
                 </div>
               )}
+            </div>
+
+            <div className="flex items-center">
+              <button
+                type="button"
+                disabled={running || !activeTool}
+                onClick={() => void handleRefresh()}
+                className="inline-flex h-[34px] items-center gap-1.5 rounded bg-[#1F2125] px-3 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition-colors duration-75 hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 disabled:opacity-60"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', running && 'animate-spin')} />
+                <span>Refresh</span>
+              </button>
             </div>
           </div>
         </div>
@@ -952,6 +977,163 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             )}
           </div>
         </div>
+
+        {(stageView === 'table' || stageView === 'json') &&
+          activeTool &&
+          (activeTool.params.length > 0 ||
+            (activeTool.kind === 'detail' && Boolean(linkedCollectionTool))) && (
+            <div
+              aria-label="Filters"
+              className="flex flex-wrap items-center gap-2 border-b border-[#E4E7EC] bg-[#FAFAFB] px-4 py-2 sm:px-6 lg:px-7"
+            >
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.07em] text-[#707781]">
+                <SlidersHorizontal className="h-3 w-3" />
+                Filters
+              </span>
+
+              {activeTool.kind === 'detail' && linkedCollectionTool && (
+                <div className="flex min-w-0 items-center">
+                  {discoveredItems.length > 0 ? (
+                    <select
+                      id="detail-item-picker"
+                      aria-label="Pick item from collection"
+                      value={
+                        discoveredItems.some((item) => item.url === String(paramValues.url ?? ''))
+                          ? String(paramValues.url ?? '')
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const nextUrl = e.target.value;
+                        if (nextUrl) {
+                          void handleInspectDetailUrl(nextUrl);
+                        }
+                      }}
+                      className="h-[30px] max-w-[240px] rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 font-mono text-[11.5px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
+                    >
+                      <option value="">
+                        Pick item ({discoveredItems.length})…
+                      </option>
+                      {discoveredItems.map((item) => (
+                        <option key={item.url} value={item.url}>
+                          {item.title}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={loadingDiscoveredItems}
+                      onClick={() => void handleLoadCollectionItems()}
+                      className="inline-flex h-[30px] items-center gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[10.5px] font-medium text-[#2458B3] transition-colors duration-75 hover:border-[#386BE5] hover:bg-[#EDF2FF] disabled:opacity-50"
+                    >
+                      {loadingDiscoveredItems && <Loader2 className="h-3 w-3 animate-spin" />}
+                      Load items
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {activeTool.params.map((p) => {
+                const isSearchLike = p.name === 'query' || p.name === 'q' || p.name === 'search';
+                const isNumber = p.type === 'number';
+                const isUrl = p.name === 'url';
+
+                if (p.type === 'boolean') {
+                  return (
+                    <label
+                      key={p.name}
+                      htmlFor={`param-${p.name}`}
+                      className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[11px] text-[#505967]"
+                    >
+                      <input
+                        id={`param-${p.name}`}
+                        type="checkbox"
+                        checked={Boolean(paramValues[p.name])}
+                        onChange={(e) => updateFilterValue(p.name, e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
+                      />
+                      <span>{p.name}</span>
+                    </label>
+                  );
+                }
+
+                return (
+                  <div
+                    key={p.name}
+                    className={cn(
+                      'flex h-[30px] min-w-0 items-center overflow-hidden rounded border border-[#CAD0D9] bg-[#FFFFFF] focus-within:border-[#386BE5] focus-within:ring-2 focus-within:ring-[#386BE5]/20',
+                      isSearchLike
+                        ? 'min-w-[160px] flex-1 max-w-[260px]'
+                        : isUrl
+                          ? 'min-w-[180px] flex-1 max-w-[320px]'
+                          : isNumber
+                            ? 'w-[126px] shrink-0'
+                            : 'min-w-[140px] max-w-[210px]',
+                    )}
+                  >
+                    <label
+                      htmlFor={`param-${p.name}`}
+                      title={p.description}
+                      className="flex h-full shrink-0 items-center border-r border-[#EEEFF1] bg-[#FAFAFB] px-2 font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[#707781]"
+                    >
+                      {isSearchLike ? (
+                        <Search className="h-3 w-3" />
+                      ) : (
+                        <>
+                          {p.name}
+                          {p.required && <span className="ml-0.5 text-[#DC2626]">*</span>}
+                        </>
+                      )}
+                    </label>
+                    <input
+                      id={`param-${p.name}`}
+                      aria-label={p.name}
+                      type={isNumber ? 'number' : 'text'}
+                      value={String(paramValues[p.name] ?? '')}
+                      onChange={(e) => updateFilterValue(p.name, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleRefresh();
+                        }
+                      }}
+                      placeholder={
+                        isSearchLike
+                          ? activeTool.kind === 'detail'
+                            ? 'Find item by name…'
+                            : 'Filter rows…'
+                          : p.defaultValue !== undefined
+                            ? String(p.defaultValue)
+                            : p.name === 'limit'
+                              ? 'All'
+                              : isUrl && activeTool.kind === 'detail'
+                                ? 'Direct URL…'
+                                : p.type
+                      }
+                      className="h-full w-full min-w-0 bg-transparent px-2 font-mono text-[11.5px] text-[#1C1D1F] placeholder:text-[#949BA5] focus:outline-none"
+                    />
+                  </div>
+                );
+              })}
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="inline-flex h-[30px] items-center gap-1 rounded px-2 font-mono text-[10.5px] text-[#707781] transition-colors duration-75 hover:bg-[#EEEFF1] hover:text-[#1C1D1F]"
+                >
+                  <X className="h-3 w-3" />
+                  Clear
+                </button>
+              )}
+
+              {activeToolHasCache && (
+                <span className="ml-auto hidden font-mono text-[10px] text-[#2458B3] sm:inline">
+                  TTL {activeTool.cacheTtlSeconds}s
+                </span>
+              )}
+            </div>
+          )}
 
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           {error && (
@@ -1274,15 +1456,15 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 <Play className="h-4 w-4" />
               </div>
               <p className="text-xs text-[#707781]">
-                Press <span className="font-mono text-[#1C1D1F]">Invoke Tool</span> (⌘↵) to run{' '}
+                Press <span className="font-mono text-[#1C1D1F]">Refresh</span> to run{' '}
                 <code className="font-mono text-[#1C1D1F]">{activeTool?.name}</code>.
               </p>
             </div>
-          ) : running ? (
+          ) : !result && running ? (
             <div className="flex min-h-[320px] flex-col items-center justify-center p-8">
               <Loader2 className="mb-2.5 h-5 w-5 animate-spin text-[#386BE5]" />
               <div className="font-mono text-xs text-[#505967]">
-                Running {activeTool?.name}…
+                Loading {activeTool?.name}…
               </div>
             </div>
           ) : result && !result.ok && rows.length === 0 ? (
