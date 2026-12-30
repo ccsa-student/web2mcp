@@ -24,6 +24,7 @@ import {
   extractToolData,
   validateExtraction,
 } from '../src/server/healing/contractValidator.js';
+import { executeTool } from '../src/server/healing/healingEngine.js';
 import {
   analyzeDomForTools,
   buildDetailTool,
@@ -560,6 +561,57 @@ describe('Discovery & Fetcher', () => {
         title: 'Confirmation bias',
         description: 'Confirmation bias is the tendency to favor information confirming prior beliefs.',
       });
+
+      expect(detailTool?.sourceCollectionTool).toBe('list_biases');
+      expect(detailTool?.params.some((p) => p.name === 'query')).toBe(true);
+
+      const queryMockFetch = (async (input: string | URL | Request) => {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (urlStr.includes('biases_wikipedia.html')) {
+          return new Response(fragmentHtml, {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          });
+        }
+        if (urlStr.includes('Confirmation_bias')) {
+          return new Response(siblingWikiHtml, {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          });
+        }
+        return new Response(wikiArticleHtml, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      }) as typeof fetch;
+
+      const resolvedByQuery = await executeTool({
+        blueprint: bp,
+        toolName: 'get_bias_detail',
+        params: { query: 'Confirmation bias' },
+        fetchOptions: {
+          fetchImpl: queryMockFetch,
+          lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+      });
+      expect(resolvedByQuery.ok).toBe(true);
+      expect(resolvedByQuery.url).toBe('https://en.wikipedia.org/wiki/Confirmation_bias');
+      expect(resolvedByQuery.data).toEqual({
+        title: 'Confirmation bias',
+        description: 'Confirmation bias is the tendency to favor information confirming prior beliefs.',
+      });
+
+      const missingByQuery = await executeTool({
+        blueprint: bp,
+        toolName: 'get_bias_detail',
+        params: { query: 'nonexistent_bias_xyz' },
+        fetchOptions: {
+          fetchImpl: queryMockFetch,
+          lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+      });
+      expect(missingByQuery.ok).toBe(false);
+      expect(missingByQuery.errorKind).toBe('not_found');
     });
 
     it('rejects Parsoid generated IDs and reference dates in buildDetailTool', () => {

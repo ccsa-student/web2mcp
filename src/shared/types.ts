@@ -101,6 +101,7 @@ export interface ToolSpec {
   urlTemplate: string;
   sourceMode?: ToolSourceMode;
   fallbackToolName?: string;
+  sourceCollectionTool?: string;
   itemsJsonPath?: string;
   requestBodyTemplate?: Record<string, unknown>;
   isGraphql?: boolean;

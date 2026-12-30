@@ -152,6 +152,64 @@ async function tryDomFallback(
   };
 }
 
+function pickBestDetailUrlFromItems(
+  items: Record<string, unknown>[],
+  query: string,
+): { url: string; matchedTitle?: string } | null {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return null;
+
+  let bestScore = 0;
+  let bestMatch: { url: string; matchedTitle?: string } | null = null;
+
+  for (const item of items) {
+    const rawUrl =
+      typeof item.url === 'string'
+        ? item.url
+        : Object.values(item).find(
+            (v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v.trim()),
+          );
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) continue;
+
+    const titleRaw =
+      typeof item.title === 'string'
+        ? item.title
+        : typeof item.name === 'string'
+          ? item.name
+          : typeof item.headline === 'string'
+            ? item.headline
+            : '';
+    const titleLower = titleRaw.replace(/\s+/g, ' ').trim().toLowerCase();
+
+    let score = 0;
+    if (titleLower === needle) {
+      score = 100;
+    } else if (titleLower.startsWith(needle)) {
+      score = 80;
+    } else if (titleLower.includes(needle)) {
+      score = 60;
+    } else if (rawUrl.toLowerCase().includes(needle)) {
+      score = 40;
+    } else {
+      const anyFieldHit = Object.values(item).some(
+        (v) => v !== undefined && v !== null && String(v).toLowerCase().includes(needle),
+      );
+      if (anyFieldHit) score = 25;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMatch = {
+        url: rawUrl.trim(),
+        ...(titleRaw.trim() ? { matchedTitle: titleRaw.trim() } : {}),
+      };
+      if (score === 100) break;
+    }
+  }
+
+  return bestMatch;
+}
+
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   return executeToolInternal(options, true);
 }
@@ -174,7 +232,7 @@ async function executeToolInternal(
 
   const tool = blueprint.tools.find((t) => t.name === toolName);
   const isCustomUrl = tool ? hasCustomUrlOverride(tool, params) : false;
-  const persistStore = options.dryRun || isCustomUrl ? undefined : store;
+  let persistStore = options.dryRun || isCustomUrl ? undefined : store;
   if (!tool) {
     return {
       ok: false,
@@ -200,7 +258,74 @@ async function executeToolInternal(
     };
   }
 
-  const targetUrl = buildToolRequestUrl(tool, params);
+  let effectiveParams = params;
+  let resolvedFromQuery = false;
+
+  if (tool.kind === 'detail') {
+    const rawQuery = typeof params.query === 'string' ? params.query.trim() : '';
+    const rawUrl = typeof params.url === 'string' ? params.url.trim() : '';
+    const shouldResolveByQuery =
+      rawQuery.length > 0 && (rawUrl.length === 0 || rawUrl === tool.urlTemplate);
+
+    if (shouldResolveByQuery) {
+      const sourceTool =
+        (tool.sourceCollectionTool
+          ? blueprint.tools.find((t) => t.name === tool.sourceCollectionTool)
+          : undefined) ??
+        blueprint.tools.find((t) => t.kind === 'collection');
+
+      if (sourceTool) {
+        const collectionRes = await executeToolInternal(
+          {
+            ...options,
+            toolName: sourceTool.name,
+            params: {},
+          },
+          false,
+        );
+        const collectionItems = Array.isArray(collectionRes.data)
+          ? (collectionRes.data.filter(
+              (entry): entry is Record<string, unknown> =>
+                typeof entry === 'object' && entry !== null && !Array.isArray(entry),
+            ) as Record<string, unknown>[])
+          : [];
+        const matched = pickBestDetailUrlFromItems(collectionItems, rawQuery);
+        if (!matched) {
+          return {
+            ok: false,
+            siteId: blueprint.id,
+            toolName,
+            url: tool.urlTemplate,
+            sourceMode: 'html',
+            blueprintVersion: blueprint.version,
+            data: null,
+            itemCount: 0,
+            healed: false,
+            validation: {
+              valid: false,
+              failureKind: 'empty_page',
+              itemCount: 0,
+              requiredCoverage: 0,
+              typeAccuracy: 0,
+              issues: [
+                `No item matching "${rawQuery}" with a detail URL found in ${sourceTool.name}`,
+              ],
+            },
+            error: `No item matching "${rawQuery}" with a detail URL found in ${sourceTool.name}`,
+            errorKind: 'not_found',
+            durationMs: Date.now() - startedAt,
+            executedAt: now,
+          };
+        }
+        effectiveParams = { ...params, url: matched.url };
+        resolvedFromQuery = true;
+      }
+    }
+  }
+
+  const effectiveIsCustomUrl = resolvedFromQuery || isCustomUrl;
+  persistStore = options.dryRun || effectiveIsCustomUrl ? undefined : store;
+  const targetUrl = buildToolRequestUrl(tool, effectiveParams);
   const settings = store ? await store.getSettings() : undefined;
   const allowLocalhost =
     options.allowLocalhost ?? blueprint.allowLocalhost ?? settings?.allowLocalhost ?? false;

@@ -116,6 +116,7 @@ export const toolSpecSchema = z.object({
   urlTemplate: z.string().min(1),
   sourceMode: toolSourceModeSchema.optional(),
   fallbackToolName: z.string().min(1).optional(),
+  sourceCollectionTool: z.string().min(1).optional(),
   itemsJsonPath: z.string().optional(),
   requestBodyTemplate: z.record(z.string(), z.unknown()).optional(),
   isGraphql: z.boolean().optional(),

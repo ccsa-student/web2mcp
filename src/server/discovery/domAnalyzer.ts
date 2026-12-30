@@ -132,6 +132,7 @@ function buildLinkedDetailToolStub(
   entity: string,
   sampleUrl: string,
   collectionFields: FieldRecipe[],
+  sourceCollectionTool: string,
 ): ToolSpec {
   const singular = toSingularEntity(entity);
   const detailFields: FieldRecipe[] = [
@@ -184,17 +185,24 @@ function buildLinkedDetailToolStub(
   return {
     id: `tool_${crypto.randomUUID().slice(0, 8)}`,
     name: `get_${singular}_detail`,
-    description: `Fetch detailed fields for a single ${singular} page URL`,
+    description: `Fetch detailed fields for a single ${singular} by name/query (resolved via ${sourceCollectionTool}) or direct URL`,
     kind: 'detail',
     method: 'GET',
     urlTemplate: sampleUrl,
+    sourceCollectionTool,
     params: [
+      {
+        name: 'query',
+        type: 'string',
+        description: `Item name or keyword to look up via ${sourceCollectionTool} when url is omitted`,
+        required: false,
+        in: 'filter',
+      },
       {
         name: 'url',
         type: 'string',
-        description: `Target ${singular} detail page URL`,
+        description: `Direct ${singular} detail page URL (optional if query is provided)`,
         required: false,
-        defaultValue: sampleUrl,
         in: 'url',
       },
     ],
@@ -485,7 +493,7 @@ export function analyzeDomForTools(
       }
 
       if (resolvedHref) {
-        const detailStub = buildLinkedDetailToolStub(entity, resolvedHref, fields);
+        const detailStub = buildLinkedDetailToolStub(entity, resolvedHref, fields, listName);
         if (!usedToolNames.has(detailStub.name)) {
           usedToolNames.add(detailStub.name);
           tools.push(detailStub);

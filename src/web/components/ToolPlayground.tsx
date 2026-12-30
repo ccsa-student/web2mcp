@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -189,6 +189,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [sdkOpen, setSdkOpen] = useState(false);
   const [sdkText, setSdkText] = useState<string | null>(null);
   const [loadingSdk, setLoadingSdk] = useState(false);
+  const [discoveredItems, setDiscoveredItems] = useState<Array<{ title: string; url: string }>>([]);
+  const [loadingDiscoveredItems, setLoadingDiscoveredItems] = useState(false);
+  const skipNextResetRef = useRef(false);
 
   const activeToolIndex = useMemo(() => {
     if (!site || site.tools.length === 0) return -1;
@@ -198,6 +201,20 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
   const activeTool: ToolSpec | null =
     site && activeToolIndex >= 0 ? site.tools[activeToolIndex] : null;
+
+  const siteDetailTool: ToolSpec | null = useMemo(() => {
+    if (!site) return null;
+    return site.tools.find((t) => t.kind === 'detail') ?? null;
+  }, [site]);
+
+  const linkedCollectionTool: ToolSpec | null = useMemo(() => {
+    if (!site) return null;
+    if (activeTool?.sourceCollectionTool) {
+      const explicit = site.tools.find((t) => t.name === activeTool.sourceCollectionTool);
+      if (explicit) return explicit;
+    }
+    return site.tools.find((t) => t.kind === 'collection') ?? null;
+  }, [site, activeTool]);
 
   useEffect(() => {
     if (!site) {
@@ -222,6 +239,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setCodeResult(null);
     setCodeError(null);
     setCodeDirty(false);
+    setDiscoveredItems([]);
   }, [site?.slug]);
 
   useEffect(() => {
@@ -258,6 +276,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [stageView, site?.slug, sdkText, loadingSdk]);
 
   useEffect(() => {
+    if (skipNextResetRef.current) {
+      skipNextResetRef.current = false;
+      return;
+    }
     if (!activeTool) {
       setParamValues({});
       if (!codeDirty) setCodeScript(buildCodeModeStarter(null));
@@ -342,6 +364,84 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     }
   };
 
+  const captureCollectionItems = (data: unknown) => {
+    const extracted = extractRows(data);
+    const items: Array<{ title: string; url: string }> = [];
+    const seen = new Set<string>();
+    for (const row of extracted) {
+      const rawUrl =
+        typeof row.url === 'string'
+          ? row.url
+          : Object.values(row).find(
+              (v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v.trim()),
+            );
+      if (!rawUrl || !/^https?:\/\//i.test(rawUrl.trim())) continue;
+      const cleanUrl = rawUrl.trim();
+      if (seen.has(cleanUrl)) continue;
+      seen.add(cleanUrl);
+      const rawTitle =
+        typeof row.title === 'string'
+          ? row.title
+          : typeof row.name === 'string'
+            ? row.name
+            : typeof row.headline === 'string'
+              ? row.headline
+              : cleanUrl;
+      items.push({ title: rawTitle.trim() || cleanUrl, url: cleanUrl });
+    }
+    if (items.length > 0) {
+      setDiscoveredItems(items);
+    }
+  };
+
+  const handleLoadCollectionItems = async () => {
+    if (!site || !linkedCollectionTool) return;
+    setLoadingDiscoveredItems(true);
+    setError(null);
+    try {
+      const res = await api.invokeTool(site.slug, linkedCollectionTool.name, {
+        params: {},
+        skipHealing,
+      });
+      if (res.ok) {
+        captureCollectionItems(res.data);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load items');
+    } finally {
+      setLoadingDiscoveredItems(false);
+    }
+  };
+
+  const handleInspectDetailUrl = async (targetUrl: string) => {
+    if (!site || !siteDetailTool) return;
+    if (activeTool?.name !== siteDetailTool.name) {
+      skipNextResetRef.current = true;
+      setSelectedToolName(siteDetailTool.name);
+    }
+    setStageView('table');
+    setParamValues({ query: '', url: targetUrl });
+    setRunning(true);
+    setError(null);
+    try {
+      const res = await api.invokeTool(site.slug, siteDetailTool.name, {
+        params: { url: targetUrl },
+        skipHealing,
+      });
+      setResult(res);
+      try {
+        const refreshed = await api.getSite(site.slug);
+        onSiteUpdated(refreshed);
+      } catch {
+        void 0;
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Detail invocation failed');
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const handleInvoke = async () => {
     if (!site || !activeTool) return;
     setRunning(true);
@@ -357,6 +457,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         ...(hasCache && skipCache ? { skipCache: true } : {}),
       });
       setResult(res);
+      if (res.ok && (activeTool.kind === 'collection' || activeTool.kind === 'search')) {
+        captureCollectionItems(res.data);
+      }
       try {
         const refreshed = await api.getSite(site.slug);
         onSiteUpdated(refreshed);
@@ -519,6 +622,52 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
             )}
           </div>
 
+          {activeTool?.kind === 'detail' && linkedCollectionTool && (
+            <div className="grid grid-cols-[96px_1fr] items-center gap-2.5">
+              <label
+                htmlFor="detail-item-picker"
+                className="truncate font-mono text-[10.5px] font-medium uppercase tracking-[0.05em] text-[#505967]"
+              >
+                Item
+              </label>
+              {discoveredItems.length > 0 ? (
+                <select
+                  id="detail-item-picker"
+                  aria-label="Pick item from collection"
+                  value={
+                    discoveredItems.some((item) => item.url === String(paramValues.url ?? ''))
+                      ? String(paramValues.url ?? '')
+                      : ''
+                  }
+                  onChange={(e) => {
+                    const nextUrl = e.target.value;
+                    if (nextUrl) {
+                      void handleInspectDetailUrl(nextUrl);
+                    }
+                  }}
+                  className="h-[30px] w-full min-w-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 font-mono text-[11.5px] text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
+                >
+                  <option value="">Select from {linkedCollectionTool.name} ({discoveredItems.length})…</option>
+                  {discoveredItems.map((item) => (
+                    <option key={item.url} value={item.url}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <button
+                  type="button"
+                  disabled={loadingDiscoveredItems}
+                  onClick={() => void handleLoadCollectionItems()}
+                  className="inline-flex h-[30px] w-full items-center justify-center gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[10.5px] font-medium text-[#2458B3] transition-colors duration-75 hover:border-[#386BE5] hover:bg-[#EDF2FF] disabled:opacity-50"
+                >
+                  {loadingDiscoveredItems && <Loader2 className="h-3 w-3 animate-spin" />}
+                  Load items from {linkedCollectionTool.name}
+                </button>
+              )}
+            </div>
+          )}
+
           {!activeTool || activeTool.params.length === 0 ? (
             <p className="text-xs text-[#707781]">No parameters required.</p>
           ) : (
@@ -557,9 +706,20 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       id={`param-${p.name}`}
                       type={p.type === 'number' ? 'number' : 'text'}
                       value={String(paramValues[p.name] ?? '')}
-                      onChange={(e) =>
-                        setParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setParamValues((prev) => {
+                          const next = { ...prev, [p.name]: nextVal };
+                          if (activeTool.kind === 'detail') {
+                            if (p.name === 'query' && nextVal.trim().length > 0) {
+                              next.url = '';
+                            } else if (p.name === 'url' && nextVal.trim().length > 0) {
+                              next.query = '';
+                            }
+                          }
+                          return next;
+                        });
+                      }}
                       onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                           e.preventDefault();
@@ -571,7 +731,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           ? String(p.defaultValue)
                           : p.name === 'limit'
                             ? 'All items'
-                            : p.description || p.type
+                            : p.name === 'url' && activeTool.kind === 'detail'
+                              ? activeTool.urlTemplate
+                              : p.description || p.type
                       }
                       className="h-[30px] w-full min-w-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 font-mono text-[12px] text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
                     />
@@ -1167,21 +1329,56 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                           {col}
                         </th>
                       ))}
+                      {siteDetailTool &&
+                        (activeTool?.kind === 'collection' || activeTool?.kind === 'search') && (
+                          <th className="sticky right-0 bg-[#FFFFFF] py-3 pl-3 pr-1 text-right font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#707781]">
+                            Detail
+                          </th>
+                        )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EEEFF1]">
-                    {rows.map((row, idx) => (
-                      <tr key={idx} className="transition hover:bg-[#FAFAFB]">
-                        <td className="py-3.5 pr-3 align-top font-mono text-[11px] text-[#949BA5]">
-                          {String(idx + 1).padStart(2, '0')}
-                        </td>
-                        {columns.map((col) => (
-                          <td key={col} className="py-3.5 pr-4 align-top">
-                            {renderCellValue(row[col])}
+                    {rows.map((row, idx) => {
+                      const rowDetailUrl =
+                        siteDetailTool &&
+                        (activeTool?.kind === 'collection' || activeTool?.kind === 'search')
+                          ? typeof row.url === 'string' && /^https?:\/\//i.test(row.url.trim())
+                            ? row.url.trim()
+                            : Object.values(row).find(
+                                (v): v is string =>
+                                  typeof v === 'string' && /^https?:\/\//i.test(v.trim()),
+                              )
+                          : undefined;
+                      return (
+                        <tr key={idx} className="transition hover:bg-[#FAFAFB]">
+                          <td className="py-3.5 pr-3 align-top font-mono text-[11px] text-[#949BA5]">
+                            {String(idx + 1).padStart(2, '0')}
                           </td>
-                        ))}
-                      </tr>
-                    ))}
+                          {columns.map((col) => (
+                            <td key={col} className="py-3.5 pr-4 align-top">
+                              {renderCellValue(row[col])}
+                            </td>
+                          ))}
+                          {siteDetailTool &&
+                            (activeTool?.kind === 'collection' || activeTool?.kind === 'search') && (
+                              <td className="sticky right-0 bg-[#FFFFFF] py-3.5 pl-3 pr-1 text-right align-top">
+                                {rowDetailUrl ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleInspectDetailUrl(rowDetailUrl)}
+                                    className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-[10.5px] font-medium text-[#1C1D1F] transition-colors duration-75 hover:border-[#386BE5] hover:bg-[#EDF2FF] hover:text-[#2458B3]"
+                                  >
+                                    Inspect
+                                    <ArrowRight className="h-3 w-3" />
+                                  </button>
+                                ) : (
+                                  <span className="font-mono text-[10px] text-[#949BA5]">—</span>
+                                )}
+                              </td>
+                            )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
