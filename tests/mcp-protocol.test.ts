@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -961,6 +962,45 @@ describe('Agent growth over MCP', () => {
       expect(unset).toEqual([expect.stringContaining('WEB2MCP_HEADER_X_TOKEN is not set')]);
       expect(stderr.join('')).not.toContain('7f3a');
       expect(protocolErrors).not.toHaveBeenCalled();
+    });
+
+    it("go only to the site's own host", async () => {
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a', 'X-Shop-Key': CUSTOM };
+      await edit(() => ({ url: 'https://shop.example/', origin: 'https://shop.example', headers: saved }));
+      const { baseUrl } = await connectOverHttp();
+      const realFetch = globalThis.fetch;
+      const post = async (route: string, body: unknown = {}) => {
+        const response = await realFetch(`${baseUrl}/api/sites/${SLUG}/${route}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        expect(response.ok).toBe(true);
+        return response.json();
+      };
+      const sent: [string, boolean, boolean][] = [];
+      const lookup = vi.spyOn(dns.promises, 'lookup');
+      lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+      const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const request = new Headers(init?.headers);
+        const matches = Object.entries(saved).map(([name, value]) => request.get(name) === value);
+        sent.push([String(input), matches[0], matches[1]]);
+        if (!String(input).endsWith('/api')) return new Response('<h1>Lamp</h1>', { headers: { 'content-type': 'text/html' } });
+        return Response.json([{ id: 1, title: 'Lamp' }, { id: 2, title: 'Desk' }]);
+      });
+      try {
+        for (const [host, own] of [['https://shop.example', true], ['https://other.example', false]] as const) {
+          sent.length = 0;
+          const { tool } = await post('tools/from-api', { apiUrl: `${host}/api` });
+          await post(`tools/${tool.name}/invoke`);
+          await post('picker/snapshot', { url: `${host}/a` });
+          await post('picker/preview-selector', { url: `${host}/b`, fieldSelector: 'h1' });
+          expect(sent).toEqual(['/api', '/api', '/a', '/b'].map((page) => [host + page, own, own]));
+        }
+      } finally {
+        fetched.mockRestore();
+        lookup.mockRestore();
+      }
     });
 
     it('stay in Studio', async () => {

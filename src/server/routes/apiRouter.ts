@@ -629,6 +629,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     try {
       const { tool, updatedApi } = await promoteCapturedApiToTool(targetApi, {
         headers: site.headers,
+        siteOrigin: site.origin,
         allowLocalhost,
         timeoutMs: settings.defaultTimeoutMs,
         existingToolNames: site.tools.map((t) => t.name),
@@ -1062,6 +1063,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         useHeadless: parsed.data.useHeadless ?? site.useHeadless,
         allowLocalhost,
         headers: site.headers,
+        siteOrigin: site.origin,
         timeoutMs: settings.defaultTimeoutMs,
         sessionVault: deps.sessionVault,
         siteId: site.id,
@@ -1104,6 +1106,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         useHeadless: parsed.data.useHeadless ?? site.useHeadless,
         allowLocalhost,
         headers: site.headers,
+        siteOrigin: site.origin,
         timeoutMs: settings.defaultTimeoutMs,
         sessionVault: deps.sessionVault,
         siteId: site.id,
