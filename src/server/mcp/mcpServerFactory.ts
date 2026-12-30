@@ -19,7 +19,13 @@ export type McpToolExecutor = (
   site: SiteBlueprint,
   toolName: string,
   params: Record<string, unknown>,
-  options?: { autoHeal?: boolean; allowLocalhost?: boolean; dryRun?: boolean; skipCache?: boolean },
+  options?: {
+    autoHeal?: boolean;
+    allowLocalhost?: boolean;
+    dryRun?: boolean;
+    disableLlm?: boolean;
+    skipCache?: boolean;
+  },
 ) => Promise<ExecutionResult>;
 
 export interface McpServerFactoryOptions {

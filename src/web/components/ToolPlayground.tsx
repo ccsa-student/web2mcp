@@ -409,6 +409,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       const res = await api.invokeTool(targetSite.slug, targetTool.name, {
         params: paramsToSend,
         skipHealing: opts.skipHealing,
+        disableLlm: true,
         ...(opts.dryRun !== undefined ? { dryRun: opts.dryRun } : {}),
         ...(hasCache && opts.skipCache ? { skipCache: true } : {}),
       });
@@ -641,6 +642,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       const res = await api.invokeTool(site.slug, linkedCollectionTool.name, {
         params: {},
         skipHealing,
+        disableLlm: true,
       });
       if (res.ok) {
         captureCollectionItems(site.slug, res.data);

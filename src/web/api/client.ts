@@ -121,6 +121,7 @@ export interface InvokeToolPayload {
   skipCache?: boolean;
   autoHeal?: boolean;
   dryRun?: boolean;
+  disableLlm?: boolean;
 }
 
 export interface CodeModeExecutePayload {
@@ -567,6 +568,7 @@ export const api = {
           ...(payload.skipCache !== undefined ? { skipCache: payload.skipCache } : {}),
           autoHeal: payload.autoHeal ?? (payload.skipHealing !== undefined ? !payload.skipHealing : true),
           dryRun: payload.dryRun,
+          ...(payload.disableLlm !== undefined ? { disableLlm: payload.disableLlm } : {}),
         }),
       },
     );

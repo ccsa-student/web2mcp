@@ -76,6 +76,7 @@ export interface ExecuteToolOptions {
   autoHeal?: boolean;
   skipHealing?: boolean;
   dryRun?: boolean;
+  disableLlm?: boolean;
   allowLocalhost?: boolean;
   skipCache?: boolean;
   responseCache?: ToolResponseCache;
@@ -120,10 +121,11 @@ async function tryDomFallback(
       sessionVault: options.sessionVault,
       autoHeal: options.skipHealing ? false : (options.autoHeal ?? true),
       dryRun: options.dryRun || isCustomUrl,
+      disableLlm: options.disableLlm,
       allowLocalhost,
       skipCache: true,
       responseCache: options.responseCache,
-      llmConfig: options.llmConfig,
+      llmConfig: options.disableLlm ? undefined : options.llmConfig,
       fetchOptions: options.fetchOptions,
       llmFetchImpl: options.llmFetchImpl,
     },
@@ -327,6 +329,7 @@ async function executeToolInternal(
   persistStore = options.dryRun || effectiveIsCustomUrl ? undefined : store;
   const targetUrl = buildToolRequestUrl(tool, effectiveParams);
   const settings = store ? await store.getSettings() : undefined;
+  const effectiveLlmConfig = options.disableLlm ? undefined : (options.llmConfig ?? settings?.llm);
   const allowLocalhost =
     options.allowLocalhost ?? blueprint.allowLocalhost ?? settings?.allowLocalhost ?? false;
   const defaultTimeoutMs = settings?.defaultTimeoutMs ?? 12000;
@@ -374,7 +377,7 @@ async function executeToolInternal(
       responseCache: activeCache,
       persistStore,
       fetchOptions: options.fetchOptions,
-      llmConfig: options.llmConfig ?? settings?.llm,
+      llmConfig: effectiveLlmConfig,
       llmFetchImpl: options.llmFetchImpl,
       sessionCtx,
       startedAt,
@@ -397,7 +400,7 @@ async function executeToolInternal(
       responseCache: activeCache,
       persistStore,
       fetchOptions: options.fetchOptions,
-      llmConfig: options.llmConfig ?? settings?.llm,
+      llmConfig: effectiveLlmConfig,
       llmFetchImpl: options.llmFetchImpl,
       sessionVault: options.sessionVault,
       sessionCtx,
@@ -693,7 +696,7 @@ async function executeToolInternal(
     url: fetched.url,
     triggerReason,
     store: persistStore,
-    llmConfig: options.llmConfig ?? settings?.llm,
+    llmConfig: effectiveLlmConfig,
     llmFetchImpl: options.llmFetchImpl,
     isFilteredSearch: allowEmptySearch,
     beforeData: extraction.data,

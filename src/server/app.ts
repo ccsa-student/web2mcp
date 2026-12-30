@@ -90,9 +90,10 @@ export function createDefaultToolExecutor(
       sessionVault: effectiveVault,
       autoHeal: opts?.autoHeal ?? true,
       dryRun: isDryRun,
+      disableLlm: opts?.disableLlm,
       skipCache: opts?.skipCache,
       allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
-      llmConfig: settings.llm,
+      llmConfig: opts?.disableLlm ? undefined : settings.llm,
       fetchOptions: {
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,

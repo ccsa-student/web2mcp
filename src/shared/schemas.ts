@@ -379,6 +379,7 @@ export const executeToolRequestSchema = z.object({
   allowLocalhost: z.boolean().optional(),
   skipCache: z.boolean().optional(),
   dryRun: z.boolean().optional(),
+  disableLlm: z.boolean().optional(),
 });
 
 export const rollbackRevisionRequestSchema = z.object({

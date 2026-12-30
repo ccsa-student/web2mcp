@@ -9,6 +9,7 @@ import {
   siteBlueprintSchema,
 } from '../src/shared/schemas.js';
 import type { LlmProviderConfig } from '../src/shared/types.js';
+import { executeTool } from '../src/server/healing/healingEngine.js';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
 import { discoverSite, type DiscoverSiteOptions } from '../src/server/discovery/discoverSite.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
@@ -450,5 +451,136 @@ describe('LLM-assisted discovery and API wiring', () => {
     expect(revisions).toHaveLength(1);
     const healEvents = await webApp.store.listHealEvents({ siteId: discBody.site.id });
     expect(healEvents).toHaveLength(0);
+  });
+
+  it('never invokes llmFetchImpl when executeTool or invoke API sets disableLlm: true', async () => {
+    const brokenHtml = `<html><body><div class="completely-changed"><span>no cards here</span></div></body></html>`;
+    let llmCalls = 0;
+    const spyLlmFetch = (async () => {
+      llmCalls++;
+      throw new Error('LLM should not be called when disableLlm is true');
+    }) as typeof fetch;
+    const mockHtmlFetch = (async () =>
+      new Response(brokenHtml, {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      })) as typeof fetch;
+
+    const blueprint = {
+      id: 'site_disable_llm',
+      slug: 'disable-llm-site',
+      name: 'Disable LLM Site',
+      url: 'https://disable-llm.example/items',
+      origin: 'https://disable-llm.example',
+      description: 'Test',
+      status: 'healthy' as const,
+      version: 1,
+      tools: [
+        {
+          id: 'tool_1',
+          name: 'list_items',
+          description: 'List items',
+          kind: 'collection' as const,
+          method: 'GET' as const,
+          urlTemplate: 'https://disable-llm.example/items',
+          containerSelector: '.missing-card',
+          minItems: 1,
+          params: [],
+          fields: [
+            {
+              name: 'title',
+              description: 'Title',
+              strategy: 'css' as const,
+              selector: '.title',
+              fallbackSelectors: [],
+              valueType: 'text' as const,
+              required: true,
+              fingerprint: {
+                valueType: 'text' as const,
+                lengthMin: 3,
+                lengthMax: 30,
+                lengthAvg: 12,
+                semanticTokens: ['title'],
+                preferredTags: ['h2'],
+                attributeHints: [],
+                structuralDepth: 2,
+                sampleValues: ['Alpha item'],
+              },
+            },
+          ],
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const res = await executeTool({
+      blueprint,
+      toolName: 'list_items',
+      autoHeal: true,
+      disableLlm: true,
+      llmConfig: ENABLED_LLM,
+      llmFetchImpl: spyLlmFetch,
+      fetchOptions: {
+        fetchImpl: mockHtmlFetch,
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      },
+    });
+    expect(res.ok).toBe(false);
+    expect(llmCalls).toBe(0);
+
+    const captureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-disable-llm-'));
+    const captureStore = createBlueprintStore(captureDir);
+    let capturedDisableLlm: boolean | undefined;
+    const captureApp = createApp({
+      store: captureStore,
+      allowLocalhost: true,
+      startWatchdog: false,
+      hostGuardEnabled: false,
+      executeToolFn: async (site, toolName, _params, opts) => {
+        capturedDisableLlm = opts?.disableLlm;
+        return {
+          ok: true,
+          siteId: site.id,
+          toolName,
+          url: site.url,
+          blueprintVersion: site.version,
+          data: [],
+          itemCount: 0,
+          healed: false,
+          validation: {
+            valid: true,
+            failureKind: 'none',
+            itemCount: 0,
+            requiredCoverage: 1,
+            typeAccuracy: 1,
+            issues: [],
+          },
+          durationMs: 1,
+          executedAt: new Date().toISOString(),
+        };
+      },
+    });
+    const captureServer = http.createServer(captureApp.app);
+    await new Promise<void>((resolve) => captureServer.listen(0, '127.0.0.1', resolve));
+    const addr = captureServer.address();
+    const captureBaseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+    try {
+      await captureApp.store.saveSite(blueprint, { reason: 'seed', source: 'manual' });
+      const invokeRes = await fetch(
+        `${captureBaseUrl}/api/sites/disable-llm-site/tools/list_items/invoke`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ params: {}, disableLlm: true }),
+        },
+      );
+      expect(invokeRes.status).toBe(200);
+      expect(capturedDisableLlm).toBe(true);
+    } finally {
+      await captureApp.close();
+      await new Promise<void>((resolve) => captureServer.close(() => resolve()));
+      fs.rmSync(captureDir, { recursive: true, force: true });
+    }
   });
 });

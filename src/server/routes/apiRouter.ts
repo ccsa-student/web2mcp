@@ -99,6 +99,7 @@ const invokeBodySchema = z.object({
   skipHealing: z.boolean().optional(),
   skipCache: z.boolean().optional(),
   dryRun: z.boolean().optional(),
+  disableLlm: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
 });
 
@@ -228,6 +229,7 @@ async function handleToolInvocation(
   let params: Record<string, unknown> = {};
   let autoHeal = true;
   let dryRun = false;
+  let disableLlm = false;
   let skipCache = false;
   let allowLocalhostOverride: boolean | undefined;
 
@@ -254,6 +256,7 @@ async function handleToolInvocation(
     }
     params = parsed.data.params ?? {};
     dryRun = parsed.data.dryRun === true;
+    disableLlm = parsed.data.disableLlm === true;
     skipCache = parsed.data.skipCache === true;
     if (parsed.data.skipHealing === true) {
       autoHeal = false;
@@ -273,6 +276,7 @@ async function handleToolInvocation(
     const result: ExecutionResult = await deps.executeToolFn(site, tool.name, params, {
       autoHeal,
       dryRun,
+      disableLlm,
       skipCache,
       allowLocalhost: effectiveAllowLocalhost,
     });
