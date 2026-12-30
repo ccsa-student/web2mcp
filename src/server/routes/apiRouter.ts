@@ -11,6 +11,7 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import {
+  agentGrowthPolicySchema,
   codeModeExecuteRequestSchema,
   healPolicySchema,
   labSiteSchema,
@@ -30,6 +31,7 @@ import {
   previewPickerSelector,
 } from '../discovery/visualPicker.js';
 import { buildPortableExportBundle } from '../export/portableExporter.js';
+import { GrowthError, withFreeNames, type SiteGrower } from '../growth/siteGrower.js';
 import { toolResponseCache } from '../healing/responseCache.js';
 import { hasCustomUrlOverride } from '../healing/toolUrlBuilder.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
@@ -44,7 +46,7 @@ import {
 } from '../mcp/mcpServerFactory.js';
 import type { SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
-import type { BlueprintStore } from '../store/blueprintStore.js';
+import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
 import { sendDriftWebhook } from '../watchdog/webhookNotifier.js';
@@ -58,6 +60,7 @@ export interface ApiRouterDeps {
   executeToolFn: McpToolExecutor;
   driftLab: DriftLabController;
   watchdog: WatchdogScheduler;
+  grower: SiteGrower;
   notificationHub?: McpNotificationHub;
   eventBus?: StudioEventBus;
   sessionVault?: SessionVault;
@@ -92,8 +95,11 @@ const patchSiteSchema = z.object({
   requiresAuth: z.boolean().optional(),
   mcpCodeMode: z.boolean().optional(),
   healPolicy: healPolicySchema.optional(),
+  agentGrowth: agentGrowthPolicySchema.optional(),
   status: z.enum(['healthy', 'healed', 'degraded', 'broken', 'discovering']).optional(),
 });
+
+const patchBranchSchema = z.object({ enabled: z.boolean() }).strict();
 
 const invokeBodySchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
@@ -159,6 +165,41 @@ function asyncHandler(
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
+}
+
+async function editSite(
+  deps: ApiRouterDeps,
+  siteId: string,
+  mutator: (latest: SiteBlueprint) => SiteBlueprint | null,
+  options: SaveSiteOptions,
+): Promise<SiteBlueprint | undefined> {
+  const saved = await deps.store.mutateSite(siteId, mutator, options);
+  if (saved) {
+    toolResponseCache.invalidateSite(saved.id);
+    await deps.notificationHub?.notifySiteUpdated(saved.slug);
+  }
+  return saved;
+}
+
+function growthHandler(
+  deps: ApiRouterDeps,
+  fn: (req: Request, res: Response) => Promise<void>,
+): RequestHandler {
+  return asyncHandler(async (req, res) => {
+    try {
+      const { slug, branchId } = req.params;
+      if (branchId) {
+        const site = await deps.store.getSite(slug);
+        if (!site?.tree?.some(({ id }) => id === branchId)) {
+          throw new GrowthError(404, `Branch "${branchId}" not found on site "${slug}"`);
+        }
+      }
+      await fn(req, res);
+    } catch (err) {
+      if (!(err instanceof GrowthError || err instanceof UnsafeUrlError)) throw err;
+      res.status(err instanceof GrowthError ? err.statusCode : 403).json({ error: err.message });
+    }
+  });
 }
 
 function isAllowedInvokeContentType(req: Request): boolean {
@@ -479,18 +520,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(400).json({ error: 'Invalid site update payload', details: parsed.error.flatten() });
       return;
     }
-    const updated: SiteBlueprint = {
-      ...site,
-      ...parsed.data,
-      version: site.version + 1,
-      updatedAt: new Date().toISOString(),
-    };
-    const saved = await deps.store.saveSite(updated, {
+    const saved = await editSite(deps, site.id, (latest) => ({ ...latest, ...parsed.data }), {
       reason: 'Site metadata updated',
       source: 'manual',
     });
-    toolResponseCache.invalidateSite(saved.id);
-    await deps.notificationHub?.notifySiteUpdated(saved.slug);
+    if (!saved) {
+      res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+      return;
+    }
     res.json({ site: saved });
   }));
 
@@ -533,29 +570,28 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       tool = direct.data;
     }
 
-    const nextTools = [...site.tools];
-    const existingIdx = nextTools.findIndex((t) => t.name === tool.name || t.id === tool.id);
-    if (existingIdx >= 0) {
-      nextTools[existingIdx] = tool;
-    } else {
-      nextTools.push(tool);
+    const options: SaveSiteOptions = { source: 'manual' };
+    let existed = false;
+    const saved = await editSite(
+      deps,
+      site.id,
+      (latest) => {
+        const tools = [...latest.tools];
+        const index = tools.findIndex((t) => t.name === tool.name || t.id === tool.id);
+        existed = index >= 0;
+        if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
+        tools[existed ? index : tools.length] = tool;
+        options.reason =
+          reason ?? (existed ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`);
+        return { ...latest, tools };
+      },
+      options,
+    );
+    if (!saved) {
+      res.status(409).json({ error: `Tool "${tool.name}" no longer exists on site "${site.slug}".` });
+      return;
     }
-
-    const updated: SiteBlueprint = {
-      ...site,
-      tools: nextTools,
-      version: site.version + 1,
-      updatedAt: new Date().toISOString(),
-    };
-    const saved = await deps.store.saveSite(updated, {
-      reason:
-        reason ??
-        (existingIdx >= 0 ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`),
-      source: 'manual',
-    });
-    toolResponseCache.invalidateSite(saved.id);
-    await deps.notificationHub?.notifySiteUpdated(saved.slug);
-    res.status(existingIdx >= 0 ? 200 : 201).json({ site: saved, tool });
+    res.status(existed ? 200 : 201).json({ site: saved, tool });
   }));
 
   router.post('/sites/:slug/tools/from-api', asyncHandler(async (req: Request, res: Response) => {
@@ -597,37 +633,26 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         toolName,
       });
 
-      const nextCapturedApis = [...(site.capturedApis ?? [])];
-      const existingApiIdx = nextCapturedApis.findIndex((entry) => entry.url === apiUrl);
-      if (existingApiIdx >= 0) {
-        nextCapturedApis[existingApiIdx] = updatedApi;
-      } else {
-        nextCapturedApis.push(updatedApi);
+      const options: SaveSiteOptions = { source: 'manual' };
+      let added = tool;
+      const saved = await editSite(
+        deps,
+        site.id,
+        (latest) => {
+          const capturedApis = [...(latest.capturedApis ?? [])];
+          const index = capturedApis.findIndex((entry) => entry.url === apiUrl);
+          capturedApis[index >= 0 ? index : capturedApis.length] = updatedApi;
+          [added] = withFreeNames([tool], latest.tools);
+          options.reason = `Promoted captured JSON API "${apiUrl}" to tool "${added.name}"`;
+          return { ...latest, tools: [...latest.tools, added], capturedApis };
+        },
+        options,
+      );
+      if (!saved) {
+        res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
+        return;
       }
-
-      const nextTools = [...site.tools];
-      const existingToolIdx = nextTools.findIndex((t) => t.name === tool.name || t.id === tool.id);
-      if (existingToolIdx >= 0) {
-        nextTools[existingToolIdx] = tool;
-      } else {
-        nextTools.push(tool);
-      }
-
-      const updated: SiteBlueprint = {
-        ...site,
-        tools: nextTools,
-        capturedApis: nextCapturedApis,
-        version: site.version + 1,
-        updatedAt: new Date().toISOString(),
-      };
-
-      const saved = await deps.store.saveSite(updated, {
-        reason: `Promoted captured JSON API "${apiUrl}" to tool "${tool.name}"`,
-        source: 'manual',
-      });
-      toolResponseCache.invalidateSite(saved.id);
-      await deps.notificationHub?.notifySiteUpdated(saved.slug);
-      res.status(201).json({ site: saved, tool, promotedApi: updatedApi });
+      res.status(201).json({ site: saved, tool: added, promotedApi: updatedApi });
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
         res.status(403).json({ error: err.message });
@@ -656,24 +681,45 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const { toolName } = req.params;
-    const nextTools = site.tools.filter((t) => t.name !== toolName);
-    if (nextTools.length === site.tools.length) {
+    const saved = await editSite(
+      deps,
+      site.id,
+      (latest) => {
+        const tools = latest.tools.filter((t) => t.name !== toolName);
+        return tools.length === latest.tools.length ? null : { ...latest, tools };
+      },
+      { reason: `Deleted tool "${toolName}"`, source: 'manual' },
+    );
+    if (!saved) {
       res.status(404).json({ error: `Tool "${toolName}" not found on site "${site.slug}".` });
       return;
     }
-    const updated: SiteBlueprint = {
-      ...site,
-      tools: nextTools,
-      version: site.version + 1,
-      updatedAt: new Date().toISOString(),
-    };
-    const saved = await deps.store.saveSite(updated, {
-      reason: `Deleted tool "${toolName}"`,
-      source: 'manual',
-    });
-    toolResponseCache.invalidateSite(saved.id);
-    await deps.notificationHub?.notifySiteUpdated(saved.slug);
     res.json({ ok: true, deleted: toolName, site: saved });
+  }));
+
+  router.post('/sites/:slug/tree/start', growthHandler(deps, async (req, res) => {
+    res.json({ site: await deps.grower.start(req.params.slug) });
+  }));
+
+  router.post('/sites/:slug/tree/:branchId/grow', growthHandler(deps, async (req, res) => {
+    res.json(await deps.grower.grow(req.params.slug, req.params.branchId, 'user'));
+  }));
+
+  router.post('/sites/:slug/tree/:branchId/approve', growthHandler(deps, async (req, res) => {
+    res.json(await deps.grower.approve(req.params.slug, req.params.branchId));
+  }));
+
+  router.patch('/sites/:slug/tree/:branchId', growthHandler(deps, async (req, res) => {
+    const parsed = patchBranchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid branch update payload', details: parsed.error.flatten() });
+      return;
+    }
+    res.json(await deps.grower.setEnabled(req.params.slug, req.params.branchId, parsed.data.enabled));
+  }));
+
+  router.delete('/sites/:slug/tree/:branchId', growthHandler(deps, async (req, res) => {
+    res.json({ site: await deps.grower.remove(req.params.slug, req.params.branchId) });
   }));
 
   router.get('/sites/:slug/tools/:toolName/invoke', handleMethodNotAllowedInvoke);

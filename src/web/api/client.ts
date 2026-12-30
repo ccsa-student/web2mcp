@@ -17,6 +17,7 @@ import type {
   PublicAppSettings,
   SessionStatus,
   SiteBlueprint,
+  SiteBranch,
   StudioEvent,
   ToolSpec,
   WebhookConfig,
@@ -210,6 +211,18 @@ export interface LabStateMap {
   spa: LabSiteState;
 }
 
+export type SitePatch = Partial<
+  Pick<
+    SiteBlueprint,
+    'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode' | 'healPolicy' | 'agentGrowth'
+  >
+>;
+
+export interface BranchResponse {
+  site: SiteBlueprint;
+  branch: SiteBranch;
+}
+
 export class ApiError extends Error {
   status: number;
   details?: unknown;
@@ -357,6 +370,10 @@ export function buildCurlSnippet(
   return `curl -sS -X POST "${origin}/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(tool.name)}/invoke" \\\n  -H "Content-Type: application/json" \\\n  -d '${body.replace(/'/g, "'\\''")}'`;
 }
 
+function treePath(slug: string, branchId: string): string {
+  return `/api/sites/${encodeURIComponent(slug)}/tree/${encodeURIComponent(branchId)}`;
+}
+
 function normalizeLabSiteState(site: LabSiteKey, raw: unknown): LabSiteState {
   const fallback: LabSiteState = {
     activeVersion: 'v1',
@@ -443,12 +460,7 @@ export const api = {
 
   async updateSite(
     slug: string,
-    patch: Partial<
-      Pick<
-        SiteBlueprint,
-        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode' | 'healPolicy'
-      >
-    >,
+    patch: SitePatch,
   ): Promise<SiteBlueprint> {
     const res = await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}`, {
       method: 'PATCH',
@@ -459,12 +471,7 @@ export const api = {
 
   async patchSite(
     slug: string,
-    patch: Partial<
-      Pick<
-        SiteBlueprint,
-        'name' | 'description' | 'url' | 'allowLocalhost' | 'headers' | 'mcpCodeMode' | 'healPolicy'
-      >
-    >,
+    patch: SitePatch,
   ): Promise<SiteBlueprint> {
     return this.updateSite(slug, patch);
   },
@@ -473,6 +480,36 @@ export const api = {
     await requestJson<unknown>(`/api/sites/${encodeURIComponent(slug)}`, {
       method: 'DELETE',
     });
+  },
+
+  async startTree(slug: string): Promise<SiteBlueprint> {
+    const { site } = await requestJson<{ site: SiteBlueprint }>(
+      `/api/sites/${encodeURIComponent(slug)}/tree/start`,
+      { method: 'POST' },
+    );
+    return site;
+  },
+
+  async growBranch(slug: string, branchId: string): Promise<BranchResponse> {
+    return requestJson<BranchResponse>(`${treePath(slug, branchId)}/grow`, { method: 'POST' });
+  },
+
+  async approveBranch(slug: string, branchId: string): Promise<BranchResponse> {
+    return requestJson<BranchResponse>(`${treePath(slug, branchId)}/approve`, { method: 'POST' });
+  },
+
+  async setBranchEnabled(slug: string, branchId: string, enabled: boolean): Promise<BranchResponse> {
+    return requestJson<BranchResponse>(treePath(slug, branchId), {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    });
+  },
+
+  async removeBranch(slug: string, branchId: string): Promise<SiteBlueprint> {
+    const { site } = await requestJson<{ site: SiteBlueprint }>(treePath(slug, branchId), {
+      method: 'DELETE',
+    });
+    return site;
   },
 
   async getSiteSession(slug: string): Promise<SessionStatus> {

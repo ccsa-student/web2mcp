@@ -8,6 +8,7 @@ import {
   closeHeadlessBrowser,
   getHeadlessEnvironmentStatus,
 } from './discovery/fetcher.js';
+import { createSiteGrower, type SiteGrower } from './growth/siteGrower.js';
 import { executeTool } from './healing/healingEngine.js';
 import {
   createDriftLabController,
@@ -68,6 +69,7 @@ export interface Web2McpApp {
   eventBus: StudioEventBus;
   watchdog: WatchdogScheduler;
   driftLab: DriftLabController;
+  grower: SiteGrower;
   getLabState(): Record<LabSite, LabSiteState>;
   setLabVersion(site: LabSite, version: LabVersion): LabSiteState;
   close(): Promise<void>;
@@ -144,6 +146,16 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     webhookFetchImpl: options.webhookFetchImpl,
   });
 
+  const grower = createSiteGrower({
+    store,
+    discoverSiteFn,
+    executeToolFn,
+    sessionVault,
+    notificationHub,
+    eventBus,
+    allowLocalhost: options.allowLocalhost,
+  });
+
   if (options.startWatchdog) {
     void watchdog.start();
   }
@@ -183,6 +195,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     executeToolFn,
     driftLab,
     watchdog,
+    grower,
     notificationHub,
     eventBus,
     sessionVault,
@@ -256,6 +269,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     eventBus,
     watchdog,
     driftLab,
+    grower,
     getLabState: () => driftLab.getLabState(),
     setLabVersion: (site, version) => driftLab.setLabVersion(site, version),
     close: async () => {

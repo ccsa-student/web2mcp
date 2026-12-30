@@ -174,7 +174,7 @@ function nounOf(pattern: string): string {
   return snake || 'page';
 }
 
-function withFreeNames(tools: ToolSpec[], existing: ToolSpec[]): ToolSpec[] {
+export function withFreeNames(tools: ToolSpec[], existing: ToolSpec[]): ToolSpec[] {
   const taken = new Set(existing.map((tool) => tool.name));
   const renamed = new Map<string, string>();
   for (const { name } of tools) {

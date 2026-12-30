@@ -2,8 +2,9 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
+import { createApp, createDefaultToolExecutor, type CreateAppOptions, type Web2McpApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { UnsafeUrlError } from '../src/server/discovery/fetcher.js';
 import { createSiteGrower, type SiteGrowerOptions } from '../src/server/growth/siteGrower.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
@@ -1451,6 +1452,213 @@ describe('site growth', () => {
         await round(all, { full: true });
         expect(attempts).toHaveLength(100);
       });
+    });
+  });
+
+  describe('over HTTP', () => {
+    let app: Web2McpApp;
+    let close: (() => Promise<unknown>) | undefined;
+    let base: string;
+
+    const open = async (options: CreateAppOptions = {}) => {
+      await close?.();
+      app = createApp({ store, allowLocalhost: true, ...options });
+      const server = app.app.listen(0, '127.0.0.1');
+      await new Promise((resolve) => server.once('listening', resolve));
+      base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/sites`;
+      close = async () => {
+        await new Promise((resolve) => server.close(resolve));
+        await app.close();
+      };
+    };
+
+    afterEach(async () => {
+      await close?.();
+      close = undefined;
+    });
+
+    const send = async (method: string, address: string, body?: unknown) => {
+      const response = await fetch(`${base}/${address}`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const failure = (status: number) => ({ status, body: { error: expect.any(String) } });
+    const growLive = async () => {
+      const grower = createGrower();
+      const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+      await grower.approve(SLUG, branch.id);
+      return branch;
+    };
+
+    it('starts, grows, approves, switches and removes branches', async () => {
+      await edit(() => ({ tree: undefined, agentGrowth: 'auto' }));
+      await open();
+      const heard: StudioEvent[] = [];
+      app.eventBus.emit = (event) => void heard.push(event);
+
+      const started = await send('POST', `${SLUG}/tree/start`);
+      expect(started.status).toBe(200);
+      const { id } = findBranch(started.body.site.tree, '/cat/{slug}')!;
+      const address = `${SLUG}/tree/${id}`;
+
+      const grown = await send('POST', `${address}/grow`);
+      expect(grown).toMatchObject({ status: 200, body: { branch: { id, state: 'pending', grownBy: 'user' } } });
+      expect(names(grown.body.site.tools)).not.toContain('list_cat');
+
+      const approved = await send('POST', `${address}/approve`);
+      expect(approved).toMatchObject({ status: 200, body: { branch: { state: 'live' } } });
+      expect(names(approved.body.site.tools)).toContain('list_cat');
+
+      expect(await send('PATCH', address, { enabled: false })).toMatchObject({
+        status: 200,
+        body: { branch: { enabled: false } },
+      });
+      expect((await branchOf(id)).enabled).toBe(false);
+
+      const removal = await send('DELETE', address);
+      expect(removal.status).toBe(200);
+      expect(findBranch(removal.body.site.tree, id)!.state).toBe('unexplored');
+      expect(names(removal.body.site.tools)).not.toContain('list_cat');
+      expect(heard.map((event) => event.data?.branchId)).toEqual([undefined, id, id, id, id]);
+    });
+
+    it('answers growth errors with their status', async () => {
+      await open();
+      const { tree } = await load();
+      const root = `${SLUG}/tree/${tree![0].id}`;
+      const branch = `${SLUG}/tree/${findBranch(tree!, '/cat/{slug}')!.id}`;
+
+      expect(await send('POST', 'nope/tree/start')).toEqual(failure(404));
+      for (const unknown of ['nope', encodeURIComponent('/cat/{slug}')]) {
+        const address = `${SLUG}/tree/${unknown}`;
+        expect(await send('POST', `${address}/grow`)).toEqual(failure(404));
+        expect(await send('POST', `${address}/approve`)).toEqual(failure(404));
+        expect(await send('PATCH', address, { enabled: false })).toEqual(failure(404));
+        expect(await send('DELETE', address)).toEqual(failure(404));
+      }
+      for (const body of [{}, { enabled: 'no' }, { enabled: false, state: 'live' }]) {
+        expect(await send('PATCH', branch, body)).toMatchObject({ status: 400 });
+      }
+      expect(await send('POST', `${branch}/approve`)).toEqual(failure(409));
+      expect(await send('DELETE', root)).toEqual(failure(409));
+      await fakeBranches(TREE_LIMITS.explored, {});
+      expect(await send('POST', `${branch}/grow`)).toEqual(failure(429));
+      expect(web.total()).toBe(0);
+    });
+
+    it('answers 403 for an unsafe address and leaves other errors to the app', async () => {
+      const { tree } = await load();
+      for (const [error, status] of [
+        [new UnsafeUrlError('Blocked address'), 403],
+        [new Error('Disk full'), 500],
+      ] as const) {
+        await open({ store: { ...store, mutateSite: () => Promise.reject(error) } });
+        expect(await send('PATCH', `${SLUG}/tree/${tree![1].id}`, { enabled: false })).toEqual({
+          status,
+          body: { error: error.message },
+        });
+      }
+    });
+
+    it('saves the agent growth setting but never a tree', async () => {
+      await open();
+      const { tree } = await load();
+      expect(await send('PATCH', SLUG, { agentGrowth: 'auto', tree: [] })).toMatchObject({ status: 200 });
+      expect(await load()).toMatchObject({ agentGrowth: 'auto', tree });
+      expect(await send('PATCH', SLUG, { agentGrowth: 'always' })).toMatchObject({ status: 400 });
+      expect((await load()).agentGrowth).toBe('auto');
+    });
+
+    const openDuring = (meanwhile: () => Promise<unknown>) => {
+      let pending = true;
+      return open({
+        store: {
+          ...store,
+          getSite: async (idOrSlug) => {
+            const site = await store.getSite(idOrSlug);
+            if (pending) {
+              pending = false;
+              await meanwhile();
+            }
+            return site;
+          },
+        },
+      });
+    };
+    const spare = (): ToolSpec => ({ ...home.tools[0], id: 'tool_spare', name: 'spare' });
+
+    it.each([
+      {
+        edit: 'a site update',
+        request: () => ['PATCH', SLUG, { name: 'Renamed' }] as const,
+        status: 200,
+        reason: 'Site metadata updated',
+        applied: (site: SiteBlueprint) => expect(site.name).toBe('Renamed'),
+      },
+      {
+        edit: 'a new tool',
+        request: () => ['POST', `${SLUG}/tools`, { ...spare(), id: 'tool_extra', name: 'extra' }] as const,
+        status: 201,
+        reason: 'Added custom tool "extra"',
+        applied: (site: SiteBlueprint) => expect(names(site.tools)).toContain('extra'),
+      },
+      {
+        edit: 'a changed tool',
+        request: () => ['POST', `${SLUG}/tools`, { tool: { ...spare(), description: 'Changed' } }] as const,
+        status: 200,
+        reason: 'Updated tool "spare"',
+        applied: (site: SiteBlueprint) =>
+          expect(site.tools.find((tool) => tool.name === 'spare')!.description).toBe('Changed'),
+      },
+      {
+        edit: 'a deleted tool',
+        request: () => ['DELETE', `${SLUG}/tools/spare`] as const,
+        status: 200,
+        reason: 'Deleted tool "spare"',
+        applied: (site: SiteBlueprint) => expect(names(site.tools)).not.toContain('spare'),
+      },
+    ])('keeps a branch grown during $edit', async ({ request, status, reason, applied }) => {
+      await edit(({ tools }) => ({ tools: [...tools, spare()] }));
+      await openDuring(growLive);
+      const [method, address, body] = request();
+      expect((await send(method, address, body)).status).toBe(status);
+      const site = await load();
+      expect(findBranch(site.tree!, '/cat/{slug}')!.state).toBe('live');
+      expect(names(site.tools)).toContain('list_cat');
+      applied(site);
+      expect(await store.listRevisions(site.id)).toContainEqual(expect.objectContaining({ reason, source: 'manual' }));
+    });
+
+    it('keeps a branch grown during an API promotion and its tool name', async () => {
+      web.overrides.set('/api/items', {
+        type: 'application/json',
+        html: JSON.stringify({ items: [{ title: 'One' }, { title: 'Two' }, { title: 'Three' }] }),
+      });
+      const apiUrl = `${web.baseUrl}/api/items`;
+      await openDuring(growLive);
+      const promoted = await send('POST', `${SLUG}/tools/from-api`, { apiUrl, toolName: 'list_cat' });
+      expect(promoted).toMatchObject({ status: 201, body: { tool: { name: 'list_cat_2', urlTemplate: apiUrl } } });
+      const site = await load();
+      expect(findBranch(site.tree!, '/cat/{slug}')!.state).toBe('live');
+      expect(names(site.tools)).toEqual(expect.arrayContaining(['list_cat', 'list_cat_2']));
+      expect(site.capturedApis).toContainEqual(expect.objectContaining({ url: apiUrl }));
+      expect(await store.listRevisions(site.id)).toContainEqual(expect.objectContaining({
+        reason: `Promoted captured JSON API "${apiUrl}" to tool "list_cat_2"`,
+        source: 'manual',
+      }));
+    });
+
+    it('does not bring back the tool of a removed branch', async () => {
+      const branch = await growLive();
+      const tool = (await load()).tools.find(({ branchId }) => branchId === branch.id)!;
+      await open();
+      expect(await send('POST', `${SLUG}/tools`, { tool })).toMatchObject({ status: 200 });
+      await openDuring(() => createGrower().remove(SLUG, branch.id));
+      expect(await send('POST', `${SLUG}/tools`, { tool })).toEqual(failure(409));
+      expect(names((await load()).tools)).not.toContain(tool.name);
     });
   });
 });
