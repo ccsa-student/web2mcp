@@ -268,11 +268,12 @@ function readOperation(
 
   const { params, pattern } = read;
   const operationId = plainText(operation.operationId, LIMITS.text);
+  const isRead = isPlainRead(operationId);
   const texts = [textOf(operation.summary), textOf(operation.description)];
   if (
     hasWriteWord(operationId) ||
-    texts.some(startsWithWriteVerb) ||
-    isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }), isPlainRead(operationId))
+    texts.some((text) => startsWithWriteVerb(text, isRead)) ||
+    isWriteLike(buildToolRequestUrl({ urlTemplate: base + pattern, params }), isRead ? base + pattern : undefined)
   ) {
     return undefined;
   }

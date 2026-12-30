@@ -28,7 +28,7 @@ export function robotsCheck(origin: string, rules: RobotsRule[] | undefined): Ur
   };
 }
 
-function isDisallowedByDefault(rules: RobotsRule[], tool: ToolSpec | undefined): boolean {
+function isDisallowedByDefault(rules: RobotsRule[] | undefined, tool: ToolSpec | undefined): boolean {
   try {
     return tool !== undefined && isDisallowed(rules, buildToolRequestUrl(tool));
   } catch {
@@ -42,7 +42,7 @@ export function respectingRobots(executeToolFn: McpToolExecutor, store: Blueprin
   return async (site, toolName, params, options) => {
     const rules = await respectedRules(store, site);
     const tool = site.tools.find(({ name }) => name === toolName);
-    const checkUrl = rules && !isDisallowedByDefault(rules, tool) ? robotsCheck(site.origin, rules) : undefined;
+    const checkUrl = rules && !isDisallowedByDefault(site.published?.rules, tool) ? robotsCheck(site.origin, rules) : undefined;
     return executeToolFn(site, toolName, params, { ...options, checkUrl });
   };
 }

@@ -148,12 +148,19 @@ describe('reading an API spec', () => {
         '/regenerate-token /transfer /confirm/order /ban/4 /emptyTrash /logoutAll /api/item?action=delete ' +
         '/api/run?cmd=clear-cache /a?purge=true /a?reset=1 /a?action=item.delete /a?actions=purge /a?_action=purge ' +
         '/a?mode=delete /a?query=mutation%20{%20deleteAll%20} /a?q=mutation{deleteAll} /data-set /jobRun ' +
-        '/workflows/{id}/run /getAndDelete /getAndSet /mark-as-read /setView /get/run /list-runs/delete',
+        '/workflows/{id}/run /getAndDelete /getAndSet /mark-as-read /setView /get/run /list-runs/delete ' +
+        '/deleteuser /deleteall /removeitem /resetpassword /emptytrash /bulkdelete /userdelete /clearcache /createuser ' +
+        '/updateprofile /sendmail /resend /deletedata /createdevice /findanddelete /block/4 /lock /pause /resume /close ' +
+        '/reopen /move /merge /install /grant /deny /charge /reserve /release /migrate /expire /invalidate /dismiss ' +
+        '/void /deposit /patch /write /overwrite /getAndLock',
     );
     const reading = list(
       '/orders /updates /posts/{id} /products /settings /addresses /transfers /cancellations /created /undeleted ' +
         '/{update_id} /users?sort=updated /items?set=2 /list?start=0&action=list /a?q=delete /a?search=how%20to%20remove ' +
-        '/a?query=mutation /getRun/4 /list-import /view_archive /findTransfer',
+        '/a?query=mutation /getRun/4 /list-import /view_archive /findTransfer ' +
+        '/updates /updated /updater /created /creates /creator /deleted /removed /sender /senders /sending /cleared ' +
+        '/clearing /clearance /nuclear /unclear /resets /preset /presets /emptying /createdat /updatedby /createdate ' +
+        '/updatetime /blocks/4 /releases /charges /getBlock /list-release /view-patch /closed /a?sort=createdat',
     );
     const query = (name: string, rest: object = {}) => ({ name, in: 'query', required: true, schema: { type: 'string' }, ...rest });
     const using = (...parameters: object[]) => ({ parameters });
@@ -206,10 +213,26 @@ describe('reading an API spec', () => {
       ['/workflows/{id}/delete', 'getWorkflowRun', true],
       ['/workflows/{id}/run-delete', 'getWorkflowRun', true],
       ['/run/{id}/log', 'getRunLog', true],
+      ['/release/latest/block', 'getBlock', true],
+      ['/chain/block', 'getBlock', false],
     ])('in the path %s of the operation %s', async (path, operationId, expected) => {
       const parameters = path.includes('{') ? [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' }, example: 4 }] : [];
       const { apis } = parse(spec({ [path]: { get: { ...json(), operationId, parameters } } }));
       expect(apis).toHaveLength(expected ? 0 : 1);
+    });
+
+    it('in a summary, unless the operation is a plain read', () => {
+      const unusedFor = (operationId: string, summary: string) =>
+        parse(spec({ '/a': { get: { ...json(), operationId, summary } } })).unused;
+      expect(unusedFor('getRelease', 'Release notes')).toBe(0);
+      expect(unusedFor('getRelease', 'Deletes the release')).toBe(1);
+      expect(unusedFor('release', 'Release notes')).toBe(1);
+    });
+
+    it('in a last path segment that is free', () => {
+      const [id, step] = ['id', 'step'].map((name) => ({ name, in: 'path', required: true, schema: { type: 'string' }, example: 'run' }));
+      const paths = { '/jobs/{id}/{step}': { get: { ...json(), operationId: 'getJob', parameters: [{ ...id, example: '4' }, step] } } };
+      expect(parse(spec(paths)).unused).toBe(1);
     });
 
     it('in a free path value', () => {
@@ -678,7 +701,13 @@ describe('published APIs of a site', () => {
 
     await forbid('/api/pets');
     expect(await call(9)).toMatchObject({ ok: true });
+    const cut = (rulesCut?: boolean) =>
+      store.mutateSite('pets', (site) => ({ ...site, published: { ...site.published!, rulesCut } }), {});
+    await cut(true);
+    expect(await call(9)).toMatchObject({ ok: true });
     await forbid('/api/pets/9');
+    expect((await call(1)).error).toContain(refusal);
+    await cut();
     await respect(false);
     expect(await call(9)).toMatchObject({ ok: true });
 
@@ -731,6 +760,32 @@ describe('published APIs of a site', () => {
     expect(found!.apis).toHaveLength(1);
     await store.mutateSite('pets', (site) => ({ ...site, capturedApis: found!.apis }), {});
     expect((await add(`${web.baseUrl}/api/job/run`)).status).toBe(201);
+  });
+
+  it('never fills a free path segment with a changing word', async () => {
+    const url = `${web.baseUrl}/api/jobs/{step}`;
+    const step = { name: 'step', type: 'string' as const, description: '', required: true, in: 'path' as const };
+    const entry = { url, method: 'GET', statusCode: 0, contentType: 'application/json', params: [step], source: 'published' as const };
+    await store.mutateSite('pets', (site) => ({ ...site, capturedApis: [entry] }), {});
+    for (const word of ['log', 'mark-4', 'run', 'delete']) web.overrides.set(`/api/jobs/${word}`, reply(PETS));
+    web.requests.clear();
+    for (const word of ['run', 'refund', 'delete']) expect((await add(url, { step: word })).status).toBe(422);
+    expect(web.total()).toBe(0);
+
+    const added = await add(url, { step: 'log' });
+    expect(added.status).toBe(201);
+    const { name } = added.body.tool;
+    web.requests.clear();
+    for (const word of ['run', 'delete', 'deleteAll', 'deleteall']) {
+      expect(await run(name, { step: word })).toMatchObject({ status: 403, body: { ok: false } });
+    }
+    expect(web.total()).toBe(0);
+    expect((await run(name, { step: 'mark-4' })).body.ok).toBe(true);
+    await store.mutateSite('pets', (site) => ({
+      ...site,
+      tools: site.tools.map((tool) => ({ ...tool, params: tool.params.map((param) => ({ ...param, defaultValue: 'run' })) })),
+    }), {});
+    expect((await run(name, { step: 'delete' })).body.ok).toBe(true);
   });
 
   it('does not damage a tool called with an unknown ID', async () => {

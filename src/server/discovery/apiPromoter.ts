@@ -1115,7 +1115,7 @@ export async function promoteCapturedApiToTool(
     throw new ApiPromotionError(`Give an example value for: ${names}`, 0, api);
   }
   const url = api.params ? buildToolRequestUrl({ urlTemplate: api.url, params: api.params }) : api.url;
-  if (api.source && isWriteLike(url, api.source === 'published')) {
+  if (api.source && isWriteLike(url, api.source === 'published' ? api.url : undefined)) {
     throw new ApiPromotionError('This address looks like it changes data, so it was not called', 0, api);
   }
   const probe = await probeCapturedApiDirectHttp({ ...api, url }, opts);
