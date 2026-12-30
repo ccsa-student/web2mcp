@@ -360,4 +360,24 @@ describe('discovery quality regressions', () => {
     expect(rec.date).toBe('2026-12-21');
     expect(rec.category).toBe('Research');
   });
+
+  it('falls back to DOM time selectors when opengraph article:published_time is absent on sibling pages', () => {
+    const html = `
+      <html>
+        <head><meta property="article:published_time" content="2026-12-21T00:00:00.000Z" /></head>
+        <body><main><h1>First Post</h1><p>First post body paragraph with substantive details for readers.</p></main></body>
+      </html>
+    `;
+    const siblingHtml = `
+      <html>
+        <body><main><h1>Second Post</h1><time>Dec 25, 2026</time><p>Second post body paragraph with substantive details for readers.</p></main></body>
+      </html>
+    `;
+    const url = 'https://example.com/news/first';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_article_detail', []);
+    const $sib = cheerio.load(siblingHtml);
+    const sibEx = extractToolData(siblingHtml, detail!, 'https://example.com/news/second', {}, $sib);
+    expect((sibEx.data as Record<string, unknown>).date).toBe('2026-12-25');
+  });
 });

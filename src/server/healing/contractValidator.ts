@@ -483,7 +483,23 @@ export function extractFieldFromScope(
   if (field.strategy === 'opengraph') {
     const key = field.jsonPath || field.selector;
     const val = structured.openGraph[key] ?? structured.metaTags[key];
-    return val ? applyTransform(val, field, baseUrl) : undefined;
+    if (val) {
+      return applyTransform(val, field, baseUrl);
+    }
+    for (const fb of field.fallbackSelectors) {
+      const fbVals = extractCssValue(
+        $,
+        $scope,
+        fb,
+        field.attribute,
+        false,
+        field.valueType === 'date',
+      );
+      if (fbVals.length > 0) {
+        return applyTransform(fbVals[0], field, baseUrl);
+      }
+    }
+    return undefined;
   }
 
   if (field.strategy === 'hydration') {

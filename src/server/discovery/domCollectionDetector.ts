@@ -104,11 +104,12 @@ function buildListParentSelectors(listEl: Element, itemTag: string): string[] {
 
 const DYNAMIC_INSTANCE_CLASS_RE =
   /^(?:(?:post|node|item|row|entry|article|card|views-row|page|comment|product|member|person|speaker|staff)[-_](?:\d+|odd|even|first|last)|(?:category|tag|format|status|type|topic|section)[-_][a-z0-9-]+)$/i;
+const BEM_MODIFIER_CLASS_RE = /^[a-zA-Z][a-zA-Z0-9_-]*--[a-zA-Z0-9_-]+$/;
 
 function getGroupKey(el: Element): string {
   const tag = getElementTag(el);
   const classes = getElementClasses(el)
-    .filter((c) => !isUtilityClass(c) && !DYNAMIC_INSTANCE_CLASS_RE.test(c))
+    .filter((c) => !isUtilityClass(c) && !DYNAMIC_INSTANCE_CLASS_RE.test(c) && !BEM_MODIFIER_CLASS_RE.test(c))
     .map((c) => stripHashedSuffix(c) ?? '')
     .filter(Boolean)
     .sort()

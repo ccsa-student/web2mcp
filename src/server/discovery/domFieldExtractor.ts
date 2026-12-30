@@ -10,12 +10,14 @@ import {
 } from '../healing/selectorUtils.js';
 import {
   chooseFieldName,
+  DOMAIN_STATUS_TOKENS,
   extractReadableText,
   isBoilerplateHeadingText,
   isConstantFillerSeries,
   isInsideSkippedLandmark,
   isLeafOrTextElement,
   isRankValueSeries,
+  KNOWN_FIELD_PATTERNS,
   pruneConstantFillerFields,
   RANK_VALUE_RE,
   TITLE_SYNONYM_TOKENS,
@@ -395,6 +397,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                     v.length >= 16 &&
                     e.length >= 16 &&
                     Math.abs(v.length - e.length) <= 40 &&
+                    Math.min(v.length, e.length) / Math.max(v.length, e.length) >= 0.6 &&
                     (v.startsWith(e) || e.startsWith(v))
                   ) {
                     overlap++;
@@ -416,16 +419,41 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
               const tokens = isRank
                 ? rawTokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t))
                 : rawTokens;
+              const avgLenForHint =
+                values.reduce((s, v) => s + v.length, 0) / Math.max(1, values.length);
+              const uniqueLowerCount = new Set(values.map((v) => v.toLowerCase())).size;
+              const matchesKnownPattern = KNOWN_FIELD_PATTERNS.some((p) =>
+                rawTokens.some((tok) => p.tokens.includes(tok)),
+              );
+              const isDomainStatus = values.some((v) =>
+                DOMAIN_STATUS_TOKENS.has(v.toLowerCase()),
+              );
+              const isShortTaxonomyLabel =
+                !usedNames.has('category') &&
+                usedNames.has('title') &&
+                valueType === 'text' &&
+                !matchesKnownPattern &&
+                !isDomainStatus &&
+                !el.attribs?.itemprop &&
+                values.length >= 3 &&
+                avgLenForHint >= 3 &&
+                avgLenForHint <= 28 &&
+                values.every((v) => v.split(/\s+/).length <= 4 && !/[.!?]/.test(v)) &&
+                (uniqueLowerCount / values.length <= 0.75 ||
+                  /eyebrow|kicker|subject|pill|badge|topic|cat|tag/i.test(el.attribs?.class ?? '') ||
+                  (tag === 'a' && /\/(?:tag|tags|category|categories|topic|topics)\//i.test(el.attribs?.href ?? '')));
               const explicitHint = isRank
                 ? 'rank'
                 : el.attribs?.itemprop ||
                   el.attribs?.['data-field'] ||
-                  ((tag === 'p' || tag === 'div' || tag === 'span') &&
-                  valueType === 'text' &&
-                  !usedNames.has('description') &&
-                  values.some((v) => v.length >= 35)
-                    ? 'description'
-                    : undefined);
+                  (isShortTaxonomyLabel
+                    ? 'category'
+                    : (tag === 'p' || tag === 'div' || tag === 'span') &&
+                        valueType === 'text' &&
+                        !usedNames.has('description') &&
+                        values.some((v) => v.length >= 35)
+                      ? 'description'
+                      : undefined);
               const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
               const fallbacks = buildFallbackSelectors($, el, selector, firstContainer);
 
@@ -1132,13 +1160,21 @@ function makeMetaDetailField(
   valueType: ValueType,
   required = false,
 ): FieldRecipe {
+  const metaFallbacks =
+    name === 'date'
+      ? ['time[datetime]', 'time']
+      : name === 'author'
+        ? ['a[rel="author"]', '[itemprop="author"]']
+        : name === 'category'
+          ? ['a[rel="category tag"]', '[itemprop="articleSection"]']
+          : [];
   return {
     name,
     description: `Structured metadata (${key})`,
     strategy: 'opengraph',
     selector: key,
     jsonPath: key,
-    fallbackSelectors: [],
+    fallbackSelectors: metaFallbacks,
     valueType,
     required,
     ...(valueType === 'url' || valueType === 'image' ? { transform: 'url' as const } : {}),
