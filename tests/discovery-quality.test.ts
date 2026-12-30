@@ -129,7 +129,7 @@ describe('discovery quality regressions', () => {
     expect(validation.valid).toBe(true);
     const rec = extraction.data as Record<string, unknown>;
     expect(rec.title).toBe('Deep Dive Into Reliable Extraction');
-    expect(rec.date).toBe('2026-11-12T10:00:00Z');
+    expect(rec.date).toBe('2026-11-12');
     expect(rec.author).toBe('Jane Doe');
     expect(rec.category).toBe('Engineering');
     expect(String(rec.description)).toContain('First substantive paragraph');
@@ -379,5 +379,31 @@ describe('discovery quality regressions', () => {
     const $sib = cheerio.load(siblingHtml);
     const sibEx = extractToolData(siblingHtml, detail!, 'https://example.com/news/second', {}, $sib);
     expect((sibEx.data as Record<string, unknown>).date).toBe('2026-12-25');
+  });
+
+  it('falls back to DOM selectors when JSON-LD is missing on sibling detail pages', () => {
+    const htmlWithLd = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            { "@context": "https://schema.org", "@type": "Article", "headline": "Article One", "datePublished": "2026-12-20", "author": { "@type": "Person", "name": "Alice" } }
+          </script>
+        </head>
+        <body><main><h1>Article One</h1><p>First article body paragraph with plenty of detail for readers.</p></main></body>
+      </html>
+    `;
+    const siblingWithoutLd = `
+      <html>
+        <body><main><h1>Article Two</h1><time datetime="2026-12-22">Dec 22, 2026</time><a rel="author" href="/bob">Bob</a><p>Second article body paragraph with plenty of detail for readers.</p></main></body>
+      </html>
+    `;
+    const $ = cheerio.load(htmlWithLd);
+    const detail = buildDetailTool($, 'https://example.com/news/one', 'get_article_detail', []);
+    const $sib = cheerio.load(siblingWithoutLd);
+    const sibEx = extractToolData(siblingWithoutLd, detail!, 'https://example.com/news/two', {}, $sib);
+    const rec = sibEx.data as Record<string, unknown>;
+    expect(rec.title).toBe('Article Two');
+    expect(rec.date).toBe('2026-12-22');
+    expect(rec.author).toBe('Bob');
   });
 });

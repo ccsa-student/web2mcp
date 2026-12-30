@@ -477,6 +477,19 @@ export function extractFieldFromScope(
       }
       return formatted;
     }
+    for (const fb of field.fallbackSelectors) {
+      const fbVals = extractCssValue(
+        $,
+        $scope,
+        fb,
+        field.attribute,
+        false,
+        field.valueType === 'date',
+      );
+      if (fbVals.length > 0) {
+        return applyTransform(fbVals[0], field, baseUrl);
+      }
+    }
     return undefined;
   }
 

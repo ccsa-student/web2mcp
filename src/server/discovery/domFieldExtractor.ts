@@ -1126,16 +1126,26 @@ function buildJsonLdDetailFields(structured: ExtractedStructuredData): {
       hasLongBody = true;
     }
     const jsonPath = `${entityPrefix}${matchedKey}`;
+    const jsonLdFallbacks =
+      spec.name === 'title'
+        ? ['article h1', 'main h1', 'h1']
+        : spec.name === 'date'
+          ? ['time[datetime]', 'time']
+          : spec.name === 'author'
+            ? ['a[rel="author"]', '[itemprop="author"]']
+            : spec.name === 'category'
+              ? ['a[rel="category tag"]', '[itemprop="articleSection"]']
+              : [];
     fields.push({
       name: spec.name,
       description: `JSON-LD ${spec.name} field`,
       strategy: 'jsonld',
       selector: jsonPath,
       jsonPath,
-      fallbackSelectors: [],
+      fallbackSelectors: jsonLdFallbacks,
       valueType: spec.valueType,
       required: spec.required,
-      ...(spec.transform ? { transform: spec.transform } : {}),
+      ...(spec.transform ? { transform: spec.transform } : spec.valueType === 'date' ? { transform: 'date' } : {}),
       fingerprint: {
         valueType: spec.valueType,
         lengthMin: Math.min(preview.length, 40),
