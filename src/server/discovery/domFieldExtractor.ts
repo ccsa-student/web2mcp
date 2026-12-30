@@ -389,7 +389,14 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                 for (let k = 0; k < checkCount; k++) {
                   const v = values[k].toLowerCase().trim();
                   const e = exSamples[k];
-                  if (v === e || (v.length >= 8 && e.length >= 8 && (v.includes(e) || e.includes(v)))) {
+                  if (v === e) {
+                    overlap++;
+                  } else if (
+                    v.length >= 8 &&
+                    e.length >= 8 &&
+                    Math.min(v.length, e.length) / Math.max(v.length, e.length) >= 0.85 &&
+                    (v.includes(e) || e.includes(v))
+                  ) {
                     overlap++;
                   }
                 }
@@ -1301,9 +1308,9 @@ export function buildDetailTool(
             name: 'date',
             description: 'Published date',
             strategy: 'attribute',
-            selector: sel,
+            selector: 'time[datetime]',
             attribute: 'datetime',
-            fallbackSelectors: ['time[datetime]'],
+            fallbackSelectors: ['main time[datetime]', 'article time[datetime]', 'time'],
             valueType: 'date',
             required: false,
             transform: 'date',
@@ -1321,13 +1328,12 @@ export function buildDetailTool(
         if ($timeEl.length > 0) {
           const txt = extractReadableText($, $timeEl);
           usedNames.add('date');
-          const sel = buildCleanSelector($, $timeEl[0]);
           fields.push({
             name: 'date',
             description: 'Published date',
             strategy: 'css',
-            selector: sel,
-            fallbackSelectors: ['time'],
+            selector: 'time',
+            fallbackSelectors: ['main time', 'article time'],
             valueType: 'date',
             required: false,
             transform: 'date',
@@ -1504,7 +1510,7 @@ export function buildDetailTool(
         .map((el) => extractReadableText($, $(el)))
         .join('\n\n')
         .slice(0, 5000);
-      if (shortBlocks.length >= 1 && shortJoined.length >= 40 && proseParagraphs.length === 0) {
+      if (shortBlocks.length >= 1 && shortJoined.length >= 40) {
         const rootTag = getElementTag(rootEl);
         const sel =
           rootTag === 'main' || rootTag === 'article'

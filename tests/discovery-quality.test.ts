@@ -307,4 +307,30 @@ describe('discovery quality regressions', () => {
     expect(rec.date).toBe('2026-12-21');
     expect(rec.author).toBe('Ada Lovelace');
   });
+
+  it('allows BEM double-underscore single-post header metadata while skipping page header', () => {
+    const html = `
+      <html>
+        <body>
+          <header class="site-header"><a rel="author" href="/site">Site Brand</a></header>
+          <main>
+            <article class="ft-c-single-post">
+              <div class="ft-c-single-post__header">
+                <h1>BEM Header Article</h1>
+                <a class="author url fn" rel="author" href="/author/linda">Linda Griffin</a>
+              </div>
+              <p>Substantive body paragraph describing policy and security recommendations in depth.</p>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/blog/bem-header';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_post_detail', []);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.title).toBe('BEM Header Article');
+    expect(rec.author).toBe('Linda Griffin');
+  });
 });

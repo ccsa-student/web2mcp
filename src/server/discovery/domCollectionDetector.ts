@@ -176,11 +176,10 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
       }
     }
 
-    const rowsWithLinks = elements.filter((el) => $(el).find('a[href]').length > 0);
     const hasDividerRows =
       elements.length >= 4 &&
-      rowsWithLinks.length >= elements.length * 0.7 &&
-      rowsWithLinks.length < elements.length;
+      $(best).length > elements.length &&
+      $(`${best}:has(a[href])`).length === elements.length;
     const trPrimary = hasDividerRows ? `${best}:has(a[href])` : best;
 
     for (const cand of trCandidates) {
@@ -726,7 +725,11 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
   });
 
   const hasStrongSpecificGroup = groups.some(
-    (g) => g.elements.length >= 8 && g.score >= 120 && !g.containerSelector.includes('article'),
+    (g) =>
+      g.elements.length >= 8 &&
+      g.score >= 120 &&
+      g.containerSelector !== 'article' &&
+      g.containerSelector !== 'main article',
   );
   const allArticles = $('article')
     .toArray()
@@ -796,6 +799,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     const href = (el.attribs?.href ?? '').trim();
     if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
     if ($(el).find('img, h2, h3, h4, time').length === 0) return;
+    if (extractReadableText($, $(el)).length < 12) return;
     const semanticCls = getElementClasses(el).find(
       (c) => !isUtilityClass(c) && !isHashedClass(c) && /(?:tile|card|story|post|article|item|news)/i.test(c),
     );

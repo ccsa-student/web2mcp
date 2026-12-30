@@ -26,7 +26,7 @@ export const LAYOUT_COLUMN_CHROME_EXCEPTION_RE =
 export const BOILERPLATE_HEADING_RE =
   /^(?:footer|header|navigation|menu|main\s+menu|search|subscribe|newsletter|cookie|cookies|cookie\s+settings|skip\s+to\b.*|privacy|terms|more\s+from\b.*|related(?:\s+(?:posts|articles|stories))?|share|table\s+of\s+contents|apple\s+footer|power\s+user\s+menu|follow\s+us|sign\s+in|log\s+in|sign\s+up)$/i;
 export const CONTENT_CHROME_EXCEPTION_RE =
-  /(?:^|[-_\s])(?:card|item|article|post|product|panel|modal|entry|story|job|repo)-(?:header|footer)(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:card|item|article|post|single-post|product|panel|modal|entry|story|job|repo)[-_]+(?:header|footer)(?:$|[-_\s])/i;
 export const LAYOUT_WRAPPER_CHROME_RE =
   /(?:^|[-_\s])(?:wrap(?:per)?|layout|shell)-(?:footer|header)|(?:footer|header)-(?:wrap(?:per)?|layout|shell)(?:$|[-_\s])/i;
 export const RICH_CARD_TOKEN_RE =

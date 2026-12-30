@@ -466,6 +466,7 @@ async function executeToolInternal(
       ? { storageState: sessionCtx.storageState }
       : {}),
     ...(scrollPasses ? { scrollPasses } : {}),
+    ...(useHeadless && tool.containerSelector ? { waitForSelector: tool.containerSelector } : {}),
     headlessAdapter: options.fetchOptions?.headlessAdapter,
     fetchImpl: options.fetchOptions?.fetchImpl,
     lookupImpl: options.fetchOptions?.lookupImpl,
