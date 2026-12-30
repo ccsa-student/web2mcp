@@ -72,6 +72,38 @@ const STATUS_META: Record<
   },
 };
 
+const ValidationSummaryBlock: React.FC<{
+  validationSummary?: HealEvent['validationSummary'];
+}> = ({ validationSummary }) => {
+  if (!validationSummary) return null;
+  const reqPct = Math.round(validationSummary.requiredCoverage * 100);
+  const missingGapPct = Math.max(0, 100 - reqPct);
+  const typePct = Math.round(validationSummary.typeAccuracy * 100);
+  return (
+    <div className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
+        Validation Summary
+      </div>
+      <div className="flex flex-wrap gap-4 font-mono text-xs text-[#505967]">
+        <span>items: {validationSummary.itemCount}</span>
+        <span>
+          required: {reqPct}%
+          {missingGapPct > 0 ? ` (${missingGapPct}% missing)` : ' (0% missing)'}
+        </span>
+        <span>type acc: {typePct}%</span>
+        <span>kind: {validationSummary.failureKind}</span>
+      </div>
+      {validationSummary.issues.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-rose-700">
+          {validationSummary.issues.map((issue, idx) => (
+            <li key={idx}>{issue}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
+
 const SampleComparisonPanels: React.FC<{
   beforeSamples?: Record<string, unknown>[];
   afterSamples?: Record<string, unknown>[];
@@ -81,8 +113,13 @@ const SampleComparisonPanels: React.FC<{
   if (!hasBefore && !hasAfter) return null;
   return (
     <div className="min-w-0">
-      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
-        Before vs. After Sample Data
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
+          Before vs. After Sample Data
+        </span>
+        <span className="font-mono text-[10px] text-[#707781]">
+          Sample preview (first 2 rows, truncated)
+        </span>
       </div>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         <div className="min-w-0 overflow-hidden rounded-lg border border-rose-500/25 bg-[#FFFFFF]">
@@ -349,6 +386,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                             {site.name}
                           </span>
                         )}
+                        {site?.url.includes('/lab/') && (
+                          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-800">
+                            Sandbox
+                          </span>
+                        )}
                         {ev.winningTier && <TierBadge tier={ev.winningTier} short />}
                         {ev.canaryPassed !== undefined && <CanaryBadge passed={ev.canaryPassed} />}
                         <span className="rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-900">
@@ -361,7 +403,12 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           <Clock className="h-3 w-3" /> {formatRelativeTime(ev.timestamp)}
                         </span>
                         <span>v{ev.fromVersion}</span>
-                        <span className="text-[#505967]">{confidencePct}% conf</span>
+                        <span
+                          className="text-[#505967]"
+                          title="Deterministic heuristic rank, not a calibrated probability"
+                        >
+                          Heuristic · {confidencePct}%
+                        </span>
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -376,7 +423,9 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                         ) : (
                           <Check className="h-3.5 w-3.5" />
                         )}
-                        Approve &amp; Apply
+                        {ev.diffs.length > 0
+                          ? `Approve & Apply (${ev.diffs.length} ${ev.diffs.length === 1 ? 'diff' : 'diffs'})`
+                          : 'Approve & Apply'}
                       </button>
                       <button
                         type="button"
@@ -426,6 +475,8 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                       ))}
                     </div>
                   )}
+
+                  <ValidationSummaryBlock validationSummary={ev.validationSummary} />
 
                   <SampleComparisonPanels
                     beforeSamples={ev.beforeSamples}
@@ -542,6 +593,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               {site.name}
                             </span>
                           )}
+                          {site?.url.includes('/lab/') && (
+                            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-800">
+                              Sandbox
+                            </span>
+                          )}
                           {ev.winningTier && <TierBadge tier={ev.winningTier} short />}
                           {ev.canaryPassed !== undefined && (
                             <CanaryBadge passed={ev.canaryPassed} />
@@ -570,8 +626,11 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               resolved {formatRelativeTime(ev.resolvedAt)}
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1.5">
-                            <span>conf</span>
+                          <span
+                            className="inline-flex items-center gap-1.5"
+                            title="Deterministic heuristic rank, not a calibrated probability"
+                          >
+                            <span>Heuristic</span>
                             <span className="h-1.5 w-16 overflow-hidden rounded-full bg-[#FFFFFF]">
                               <span
                                 className={cn(
@@ -585,7 +644,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                                 style={{ width: `${confidencePct}%` }}
                               />
                             </span>
-                            <span className="font-mono text-[#505967]">{confidencePct}%</span>
+                            <span className="font-mono text-[#505967]">Heuristic · {confidencePct}%</span>
                           </span>
                         </div>
                       </div>
@@ -614,7 +673,9 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                               ) : (
                                 <Check className="h-3.5 w-3.5" />
                               )}
-                              Approve &amp; Apply
+                              {ev.diffs.length > 0
+                                ? `Approve & Apply (${ev.diffs.length} ${ev.diffs.length === 1 ? 'diff' : 'diffs'})`
+                                : 'Approve & Apply'}
                             </button>
                             <button
                               type="button"
@@ -685,35 +746,12 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
                           </div>
                         )}
 
+                        <ValidationSummaryBlock validationSummary={ev.validationSummary} />
+
                         <SampleComparisonPanels
                           beforeSamples={ev.beforeSamples}
                           afterSamples={ev.afterSamples}
                         />
-
-                        {ev.validationSummary && (
-                          <div className="rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
-                            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#707781]">
-                              Validation Summary
-                            </div>
-                            <div className="flex flex-wrap gap-4 font-mono text-xs text-[#505967]">
-                              <span>items: {ev.validationSummary.itemCount}</span>
-                              <span>
-                                required: {Math.round(ev.validationSummary.requiredCoverage * 100)}%
-                              </span>
-                              <span>
-                                type acc: {Math.round(ev.validationSummary.typeAccuracy * 100)}%
-                              </span>
-                              <span>kind: {ev.validationSummary.failureKind}</span>
-                            </div>
-                            {ev.validationSummary.issues.length > 0 && (
-                              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-rose-300/90">
-                                {ev.validationSummary.issues.map((issue, idx) => (
-                                  <li key={idx}>{issue}</li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        )}
 
                         {ev.attempts.length > 0 && (
                           <div>

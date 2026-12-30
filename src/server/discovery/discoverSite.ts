@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
-import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from '../../shared/types.js';
+import type {
+  CapturedApiEndpoint,
+  LlmProviderConfig,
+  SiteBlueprint,
+  ToolSpec,
+} from '../../shared/types.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
   compactSampleItems,
@@ -16,6 +21,12 @@ import {
   getSameOriginHeaders,
   type FetchOptions,
 } from './fetcher.js';
+import {
+  isWeakDeterministicDiscovery,
+  mergeLlmDiscoveryTools,
+  proposeDiscoveryWithLlm,
+  shouldUpgradeWithLlmProposal,
+} from './llmDiscovery.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
@@ -23,6 +34,9 @@ export interface DiscoverSiteOptions extends FetchOptions {
   name?: string;
   slug?: string;
   renderJs?: boolean;
+  llmConfig?: LlmProviderConfig;
+  aiAssist?: boolean | 'auto';
+  llmFetchImpl?: typeof fetch;
 }
 
 function slugifySiteName(name: string, parsedUrl: URL): string {
@@ -240,6 +254,30 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         adoptedTools.push(mainStructuredTool);
       }
       tools = adoptedTools;
+    }
+  }
+
+  if (options.llmConfig?.enabled && options.llmConfig.provider !== 'none') {
+    const explicitAiAssist = options.aiAssist === true;
+    const shouldTriggerLlm =
+      explicitAiAssist ||
+      (options.aiAssist !== false && isWeakDeterministicDiscovery(tools));
+
+    if (shouldTriggerLlm) {
+      const primaryTool = tools.find((t) => t.kind === 'collection' && t.sourceMode !== 'json_api');
+      const activeFragment = primaryTool ? fragmentHtmlByUrl.get(primaryTool.urlTemplate) : undefined;
+      const llmProposal = await proposeDiscoveryWithLlm({
+        $: activeFragment ? activeFragment.$ : $,
+        html: activeFragment ? activeFragment.html : fetched.html,
+        url: activeFragment && primaryTool ? primaryTool.urlTemplate : fetched.url,
+        llmConfig: options.llmConfig,
+        existingTools: tools,
+        fetchImpl: options.llmFetchImpl,
+      });
+
+      if (llmProposal && shouldUpgradeWithLlmProposal(tools, llmProposal, explicitAiAssist)) {
+        tools = mergeLlmDiscoveryTools(tools, llmProposal);
+      }
     }
   }
 

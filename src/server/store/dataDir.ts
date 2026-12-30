@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-export function getDefaultDataDir(
+export function resolveDefaultDataDir(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
   homeDir: string = os.homedir(),
@@ -20,3 +20,5 @@ export function getDefaultDataDir(
   const xdgDataHome = env.XDG_DATA_HOME?.trim() || path.join(homeDir, '.local', 'share');
   return path.join(xdgDataHome, 'web2mcp');
 }
+
+export const getDefaultDataDir = resolveDefaultDataDir;

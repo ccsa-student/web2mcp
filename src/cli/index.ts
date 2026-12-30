@@ -10,6 +10,7 @@ import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
+import { resolveDefaultDataDir } from '../server/store/dataDir.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
 import {
   createSessionVault,
@@ -107,7 +108,7 @@ interface LoginPlaywrightModule {
   };
 }
 
-function resolveDataDir(args: string[]): string | undefined {
+function resolveExplicitDataDir(args: string[]): string | undefined {
   const fromFlag = getFlagValue(args, '--data-dir');
   if (fromFlag) return path.resolve(fromFlag);
   const fromEnv = process.env.WEB2MCP_DATA_DIR;
@@ -164,8 +165,8 @@ async function main(): Promise<void> {
 
   const valueFlags = COMMAND_VALUE_FLAGS[command] ?? GLOBAL_VALUE_FLAGS;
   const positionals = getPositionalArgs(cmdArgs, valueFlags);
-  const dataDir = resolveDataDir(argv);
-  const store = createBlueprintStore(dataDir);
+  const dataDir = resolveExplicitDataDir(argv);
+  const store = createBlueprintStore(dataDir ?? resolveDefaultDataDir());
 
   switch (command) {
     case 'serve': {

@@ -370,6 +370,7 @@ export const discoverSiteRequestSchema = z.object({
   allowLocalhost: z.boolean().optional(),
   headers: z.record(z.string(), z.string()).optional(),
   useHeadless: z.boolean().optional(),
+  aiAssist: z.boolean().optional(),
 });
 
 export const executeToolRequestSchema = z.object({
@@ -377,6 +378,7 @@ export const executeToolRequestSchema = z.object({
   autoHeal: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
   skipCache: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
 });
 
 export const rollbackRevisionRequestSchema = z.object({

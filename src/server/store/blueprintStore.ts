@@ -17,7 +17,12 @@ import type {
 } from '../../shared/types.js';
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
 import { toolResponseCache } from '../healing/responseCache.js';
-import { getDefaultDataDir } from './dataDir.js';
+import { resolveDefaultDataDir } from './dataDir.js';
+import {
+  createSecretCrypto,
+  isEncryptedSecret,
+  isSensitiveHeaderName,
+} from './secretCrypto.js';
 
 export class StoreHttpError extends Error {
   statusCode: number;
@@ -235,7 +240,7 @@ async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
 }
 
 export function createBlueprintStore(
-  dataDir: string = getDefaultDataDir(),
+  dataDir: string = resolveDefaultDataDir(),
 ): BlueprintStore {
   const resolvedDir = path.resolve(dataDir);
   const sitesFile = path.join(resolvedDir, 'sites.json');
@@ -243,6 +248,7 @@ export function createBlueprintStore(
   const locksDir = path.join(resolvedDir, '.locks');
   const eventsFile = path.join(resolvedDir, 'heal-events.json');
   const settingsFile = path.join(resolvedDir, 'settings.json');
+  const secretCrypto = createSecretCrypto(resolvedDir);
 
   async function acquireFileLock(key: string): Promise<() => Promise<void>> {
     await ensureDir(locksDir);
@@ -324,16 +330,125 @@ export function createBlueprintStore(
     return path.join(revisionsDir, `${safeId}.json`);
   }
 
+  async function encryptBlueprintHeaders(blueprint: SiteBlueprint): Promise<SiteBlueprint> {
+    const cloned = deepClone(blueprint);
+    if (!cloned.headers) {
+      return cloned;
+    }
+    const encryptedHeaders: Record<string, string> = {};
+    for (const [key, value] of Object.entries(cloned.headers)) {
+      if (isSensitiveHeaderName(key) && typeof value === 'string' && value.length > 0) {
+        encryptedHeaders[key] = await secretCrypto.encryptSecret(value);
+      } else {
+        encryptedHeaders[key] = value;
+      }
+    }
+    cloned.headers = encryptedHeaders;
+    return cloned;
+  }
+
+  async function decryptBlueprintHeaders(blueprint: SiteBlueprint): Promise<SiteBlueprint> {
+    const cloned = deepClone(blueprint);
+    if (!cloned.headers) {
+      return cloned;
+    }
+    const decryptedHeaders: Record<string, string> = {};
+    for (const [key, value] of Object.entries(cloned.headers)) {
+      if (typeof value === 'string' && isEncryptedSecret(value)) {
+        decryptedHeaders[key] = await secretCrypto.decryptSecret(value);
+      } else {
+        decryptedHeaders[key] = value;
+      }
+    }
+    cloned.headers = decryptedHeaders;
+    return cloned;
+  }
+
   async function readSitesRaw(): Promise<SiteBlueprint[]> {
-    return readJsonFile<SiteBlueprint[]>(sitesFile, []);
+    const rawSites = await readJsonFile<SiteBlueprint[]>(sitesFile, []);
+    return Promise.all(rawSites.map((site) => decryptBlueprintHeaders(site)));
+  }
+
+  async function writeSitesEncrypted(sites: SiteBlueprint[]): Promise<void> {
+    const encrypted = await Promise.all(sites.map((site) => encryptBlueprintHeaders(site)));
+    await atomicWriteJson(sitesFile, encrypted);
   }
 
   async function readRevisionsRaw(siteId: string): Promise<BlueprintRevision[]> {
-    return readJsonFile<BlueprintRevision[]>(revisionFileFor(siteId), []);
+    const rawRevisions = await readJsonFile<BlueprintRevision[]>(revisionFileFor(siteId), []);
+    return Promise.all(
+      rawRevisions.map(async (rev) => ({
+        ...rev,
+        blueprint: await decryptBlueprintHeaders(rev.blueprint),
+      })),
+    );
+  }
+
+  async function writeRevisionsEncrypted(
+    siteId: string,
+    revisions: BlueprintRevision[],
+  ): Promise<void> {
+    const encrypted = await Promise.all(
+      revisions.map(async (rev) => ({
+        ...rev,
+        blueprint: await encryptBlueprintHeaders(rev.blueprint),
+      })),
+    );
+    await atomicWriteJson(revisionFileFor(siteId), encrypted);
   }
 
   async function readEventsRaw(): Promise<HealEvent[]> {
     return readJsonFile<HealEvent[]>(eventsFile, []);
+  }
+
+  async function encryptSettingsForDisk(settings: AppSettings): Promise<AppSettings> {
+    const disk = deepClone(settings);
+    if (disk.llm.apiKey && disk.llm.apiKey.trim().length > 0) {
+      disk.llm.apiKey = await secretCrypto.encryptSecret(disk.llm.apiKey.trim());
+    }
+    if (disk.webhook?.secret && disk.webhook.secret.trim().length > 0) {
+      disk.webhook.secret = await secretCrypto.encryptSecret(disk.webhook.secret.trim());
+    }
+    return disk;
+  }
+
+  async function readSettingsDecrypted(): Promise<{
+    settings: AppSettings;
+    hadLegacyPlaintext: boolean;
+  }> {
+    const stored = await readJsonFile<Partial<AppSettings>>(settingsFile, {});
+    const merged: AppSettings = {
+      ...deepClone(DEFAULT_SETTINGS),
+      ...stored,
+      llm: {
+        ...deepClone(DEFAULT_SETTINGS.llm),
+        ...(stored.llm ?? {}),
+      },
+      webhook: {
+        ...deepClone(DEFAULT_WEBHOOK_CONFIG),
+        ...(stored.webhook ?? {}),
+      },
+    };
+
+    let hadLegacyPlaintext = false;
+
+    if (merged.llm.apiKey && merged.llm.apiKey.trim().length > 0) {
+      if (isEncryptedSecret(merged.llm.apiKey)) {
+        merged.llm.apiKey = await secretCrypto.decryptSecret(merged.llm.apiKey);
+      } else {
+        hadLegacyPlaintext = true;
+      }
+    }
+
+    if (merged.webhook?.secret && merged.webhook.secret.trim().length > 0) {
+      if (isEncryptedSecret(merged.webhook.secret)) {
+        merged.webhook.secret = await secretCrypto.decryptSecret(merged.webhook.secret);
+      } else {
+        hadLegacyPlaintext = true;
+      }
+    }
+
+    return { settings: merged, hadLegacyPlaintext };
   }
 
   async function saveRevisionInternal(
@@ -358,7 +473,7 @@ export function createBlueprintStore(
     };
     revisions.push(revision);
     revisions.sort((a, b) => a.version - b.version);
-    await atomicWriteJson(revisionFileFor(siteId), revisions);
+    await writeRevisionsEncrypted(siteId, revisions);
     return deepClone(revision);
   }
 
@@ -396,7 +511,7 @@ export function createBlueprintStore(
         } else {
           sites.push(saved);
         }
-        await atomicWriteJson(sitesFile, sites);
+        await writeSitesEncrypted(sites);
 
         const shouldCreateRevision = options.createRevision ?? true;
         if (shouldCreateRevision) {
@@ -472,7 +587,7 @@ export function createBlueprintStore(
         updated.updatedAt = now;
 
         sites[idx] = updated;
-        await atomicWriteJson(sitesFile, sites);
+        await writeSitesEncrypted(sites);
 
         await withLock(`rev:${updated.id}`, async () => {
           await saveRevisionInternal(updated.id, updated, {
@@ -507,7 +622,7 @@ export function createBlueprintStore(
           delete updated.lastError;
         }
         sites[idx] = updated;
-        await atomicWriteJson(sitesFile, sites);
+        await writeSitesEncrypted(sites);
         return deepClone(updated);
       });
     },
@@ -518,7 +633,7 @@ export function createBlueprintStore(
         const idx = sites.findIndex((s) => s.id === siteId || s.slug === siteId);
         if (idx < 0) return false;
         const [removed] = sites.splice(idx, 1);
-        await atomicWriteJson(sitesFile, sites);
+        await writeSitesEncrypted(sites);
 
         const revPath = revisionFileFor(removed.id);
         try {
@@ -579,7 +694,7 @@ export function createBlueprintStore(
           updatedAt: now,
         };
         sites[idx] = restored;
-        await atomicWriteJson(sitesFile, sites);
+        await writeSitesEncrypted(sites);
 
         const revision = await withLock(`rev:${current.id}`, async () =>
           saveRevisionInternal(current.id, restored, {
@@ -783,19 +898,21 @@ export function createBlueprintStore(
     },
 
     async getSettings(): Promise<AppSettings> {
-      const stored = await readJsonFile<Partial<AppSettings>>(settingsFile, {});
-      return {
-        ...deepClone(DEFAULT_SETTINGS),
-        ...stored,
-        llm: {
-          ...deepClone(DEFAULT_SETTINGS.llm),
-          ...(stored.llm ?? {}),
-        },
-        webhook: {
-          ...deepClone(DEFAULT_WEBHOOK_CONFIG),
-          ...(stored.webhook ?? {}),
-        },
-      };
+      const { settings, hadLegacyPlaintext } = await readSettingsDecrypted();
+      if (hadLegacyPlaintext) {
+        try {
+          await withLock('settings', async () => {
+            const latest = await readSettingsDecrypted();
+            if (latest.hadLegacyPlaintext) {
+              const encrypted = await encryptSettingsForDisk(latest.settings);
+              await atomicWriteJson(settingsFile, encrypted);
+            }
+          });
+        } catch {
+          void 0;
+        }
+      }
+      return settings;
     },
 
     async getPublicSettings(): Promise<PublicAppSettings> {
@@ -805,7 +922,7 @@ export function createBlueprintStore(
 
     async updateSettings(patch: UpdateSettingsPatch): Promise<AppSettings> {
       return withLock('settings', async () => {
-        const current = await this.getSettings();
+        const { settings: current } = await readSettingsDecrypted();
         const nextLlm: LlmProviderConfig = {
           ...current.llm,
           ...(patch.llm ?? {}),
@@ -884,7 +1001,8 @@ export function createBlueprintStore(
           webhook: nextWebhook,
           updatedAt: new Date().toISOString(),
         };
-        await atomicWriteJson(settingsFile, updated);
+        const encryptedForDisk = await encryptSettingsForDisk(updated);
+        await atomicWriteJson(settingsFile, encryptedForDisk);
         return deepClone(updated);
       });
     },

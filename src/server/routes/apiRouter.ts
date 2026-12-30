@@ -79,6 +79,7 @@ const discoverBodySchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   useHeadless: z.boolean().optional(),
   renderJs: z.boolean().optional(),
+  aiAssist: z.boolean().optional(),
 });
 
 const patchSiteSchema = z.object({
@@ -276,7 +277,7 @@ async function handleToolInvocation(
       allowLocalhost: effectiveAllowLocalhost,
     });
 
-    if (result.healed) {
+    if (!dryRun && result.healed) {
       await deps.notificationHub?.notifySiteUpdated(site.slug);
       deps.eventBus?.emit({
         id: crypto.randomUUID(),
@@ -300,7 +301,7 @@ async function handleToolInvocation(
       });
     }
 
-    if (result.pendingHealEvent) {
+    if (!dryRun && result.pendingHealEvent) {
       deps.eventBus?.emit({
         id: crypto.randomUUID(),
         type: 'pending_heal',
@@ -410,6 +411,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         headers: parsed.data.headers,
         allowLocalhost,
         useHeadless: parsed.data.useHeadless ?? parsed.data.renderJs,
+        llmConfig: settings.llm,
+        aiAssist: parsed.data.aiAssist,
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
       });

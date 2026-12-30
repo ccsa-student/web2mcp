@@ -112,6 +112,7 @@ export interface DiscoverSitePayload {
   allowLocalhost?: boolean;
   renderJs?: boolean;
   useHeadless?: boolean;
+  aiAssist?: boolean;
 }
 
 export interface InvokeToolPayload {

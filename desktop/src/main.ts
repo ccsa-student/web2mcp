@@ -45,6 +45,11 @@ interface BlueprintStoreModule {
   createBlueprintStore(dataDir: string): unknown;
 }
 
+interface DataDirModule {
+  resolveDefaultDataDir?: () => string;
+  getDefaultDataDir?: () => string;
+}
+
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
 let mainWindow: BrowserWindow | null = null;
@@ -102,8 +107,18 @@ async function startBackend(): Promise<RunningBackend> {
   const storeModuleUrl = pathToFileURL(
     path.join(bundleRoot, 'server', 'store', 'blueprintStore.js'),
   ).href;
+  const dataDirModuleUrl = pathToFileURL(
+    path.join(bundleRoot, 'server', 'store', 'dataDir.js'),
+  ).href;
   const webDistDir = path.join(bundleRoot, 'web');
-  const dataDir = process.env.WEB2MCP_DATA_DIR?.trim() || app.getPath('userData');
+  const dataDirModule = (await import(dataDirModuleUrl)) as DataDirModule;
+  const resolveUnifiedDataDir =
+    dataDirModule.resolveDefaultDataDir ?? dataDirModule.getDefaultDataDir;
+  const dataDir = resolveUnifiedDataDir
+    ? resolveUnifiedDataDir()
+    : process.env.WEB2MCP_DATA_DIR?.trim()
+      ? path.resolve(process.env.WEB2MCP_DATA_DIR.trim())
+      : path.join(app.getPath('appData'), 'web2mcp');
   await fs.promises.mkdir(dataDir, { recursive: true });
 
   const serverModule = (await import(appModuleUrl)) as ServerAppModule;

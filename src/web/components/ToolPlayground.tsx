@@ -59,9 +59,31 @@ const playgroundLastToolBySite = new Map<string, string>();
 const playgroundLastResultByKey = new Map<string, ExecutionResult>();
 const playgroundLastParamsByKey = new Map<string, Record<string, string | boolean>>();
 const playgroundDiscoveredItemsBySite = new Map<string, Array<{ title: string; url: string }>>();
+const playgroundLastVersionBySite = new Map<string, number>();
 
 function buildToolCacheKey(slug: string, toolName: string): string {
   return `${slug}::${toolName}`;
+}
+
+function invalidateSiteResultsCache(slug: string): void {
+  const prefix = `${slug}::`;
+  for (const key of Array.from(playgroundLastResultByKey.keys())) {
+    if (key.startsWith(prefix)) {
+      playgroundLastResultByKey.delete(key);
+    }
+  }
+}
+
+function formatFetchedTime(iso?: string): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleTimeString([], {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 }
 
 function buildDefaultParamValues(tool: ToolSpec): Record<string, string | boolean> {
@@ -230,6 +252,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
   const [skipCache, setSkipCache] = useState(false);
+  const [autoRunOnOpen, setAutoRunOnOpen] = useState(true);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -261,6 +284,8 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   skipHealingRef.current = skipHealing;
   const skipCacheRef = useRef(skipCache);
   skipCacheRef.current = skipCache;
+  const autoRunOnOpenRef = useRef(autoRunOnOpen);
+  autoRunOnOpenRef.current = autoRunOnOpen;
 
   const activeToolIndex = useMemo(() => {
     if (!site || site.tools.length === 0) return -1;
@@ -335,7 +360,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     targetSite: SiteBlueprint,
     targetTool: ToolSpec,
     paramsToSend: Record<string, unknown>,
-    opts: { skipHealing: boolean; skipCache: boolean; switchToTable?: boolean },
+    opts: { skipHealing: boolean; skipCache: boolean; dryRun?: boolean; switchToTable?: boolean },
   ) => {
     clearPendingFilterDebounce();
     const seq = ++runSeqRef.current;
@@ -349,6 +374,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       const res = await api.invokeTool(targetSite.slug, targetTool.name, {
         params: paramsToSend,
         skipHealing: opts.skipHealing,
+        ...(opts.dryRun !== undefined ? { dryRun: opts.dryRun } : {}),
         ...(hasCache && opts.skipCache ? { skipCache: true } : {}),
       });
       if (seq !== runSeqRef.current) return;
@@ -357,13 +383,15 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       if (res.ok && (targetTool.kind === 'collection' || targetTool.kind === 'search')) {
         captureCollectionItems(targetSite.slug, res.data);
       }
-      try {
-        const refreshed = await api.getSite(targetSite.slug);
-        if (seq === runSeqRef.current) {
-          onSiteUpdated(refreshed);
+      if (!opts.dryRun) {
+        try {
+          const refreshed = await api.getSite(targetSite.slug);
+          if (seq === runSeqRef.current) {
+            onSiteUpdated(refreshed);
+          }
+        } catch {
+          void 0;
         }
-      } catch {
-        void 0;
       }
     } catch (err) {
       if (seq !== runSeqRef.current) return;
@@ -424,6 +452,16 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [requestedTool?.nonce, site?.slug]);
 
   useEffect(() => {
+    if (!site) return;
+    const prevVersion = playgroundLastVersionBySite.get(site.slug);
+    if (prevVersion !== undefined && prevVersion !== site.version) {
+      invalidateSiteResultsCache(site.slug);
+      setResult((curr) => (curr && curr.siteId === site.id ? null : curr));
+    }
+    playgroundLastVersionBySite.set(site.slug, site.version);
+  }, [site?.slug, site?.version, site?.id]);
+
+  useEffect(() => {
     if (stageView !== 'code' || !site || sdkText !== null || loadingSdk) return;
     setLoadingSdk(true);
     void api
@@ -477,11 +515,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     const cachedResult = playgroundLastResultByKey.get(key) ?? null;
     setResult(cachedResult);
 
-    if (currentTool.kind !== 'action') {
+    if (currentTool.kind !== 'action' && autoRunOnOpenRef.current) {
       const coerced = coerceToolParams(currentTool, restoredValues);
       void executeToolRun(currentSite, currentTool, coerced, {
         skipHealing: skipHealingRef.current,
         skipCache: false,
+        dryRun: true,
       });
     }
   }, [site?.slug, activeTool?.name]);
@@ -593,6 +632,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     await executeToolRun(site, activeTool, typedParams, {
       skipHealing,
       skipCache,
+      dryRun: false,
       switchToTable: true,
     });
   };
@@ -779,6 +819,19 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         <div className="shrink-0 space-y-2 border-t border-[#E4E7EC] px-4 py-3">
           <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
             <span className="inline-flex items-center gap-1.5">
+              <Play className="h-3.5 w-3.5 text-[#505967]" />
+              Auto-run on open
+            </span>
+            <input
+              type="checkbox"
+              checked={autoRunOnOpen}
+              onChange={(e) => setAutoRunOnOpen(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-[#CAD0D9] accent-[#1F2125]"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
+            <span className="inline-flex items-center gap-1.5">
               <ShieldAlert className="h-3.5 w-3.5 text-[#D97706]" />
               Skip Self-Healing
             </span>
@@ -836,21 +889,30 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   className={cn(
                     'h-1.5 w-1.5 rounded-full',
                     result
-                      ? result.ok
-                        ? 'bg-[#16A34A]'
-                        : 'bg-[#DC2626]'
+                      ? result.cached
+                        ? 'bg-[#949BA5]'
+                        : result.ok
+                          ? 'bg-[#16A34A]'
+                          : 'bg-[#DC2626]'
                       : 'bg-[#386BE5]',
                   )}
                 />
                 {result
-                  ? result.ok
-                    ? `Success · ${formatDuration(result.durationMs)}`
-                    : `Failed · ${result.statusCode ? `HTTP ${result.statusCode}` : 'err'}`
+                  ? result.cached
+                    ? `Cached Snapshot · ${formatDuration(result.durationMs)}`
+                    : result.ok
+                      ? `Success · ${formatDuration(result.durationMs)}`
+                      : `Failed · ${result.statusCode ? `HTTP ${result.statusCode}` : 'err'}`
                   : 'Ready'}
               </span>
               {result?.cached && (
-                <span className="font-mono text-[10px] text-[#2458B3]">
+                <span className="font-mono text-[10px] text-[#505967]">
                   Cached ({Math.max(0, Math.round(result.cacheAgeMs ?? 0))}ms old)
+                </span>
+              )}
+              {result?.executedAt && formatFetchedTime(result.executedAt) && (
+                <span className="font-mono text-[10px] text-[#707781]">
+                  Fetched {formatFetchedTime(result.executedAt)}
                 </span>
               )}
             </div>
@@ -862,6 +924,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   ? `${Math.round(result.validation.requiredCoverage * 100)}% · ${result.itemCount} items`
                   : `— · ${activeTool?.fields.length ?? 0} fields`}
               </span>
+              {result && result.itemCount > 0 && result.itemCount < 8 && (
+                <span className="font-mono text-[10px] text-[#B45309]">
+                  Small sample (&lt; 8)
+                </span>
+              )}
               {result && result.pagesFetched && result.pagesFetched > 1 && (
                 <span className="font-mono text-[10px] text-[#2458B3]">
                   {result.pagesFetched} pages fetched
@@ -1139,6 +1206,24 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           {error && (
             <div className="border-b border-[#E4E7EC] px-4 py-3 sm:px-6 lg:px-7">
               <ErrorBanner message={error} onDismiss={() => setError(null)} />
+            </div>
+          )}
+
+          {result?.fallbackUsed && (
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber-500/35 bg-amber-500/10 px-4 py-3 sm:px-6 lg:px-7">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-amber-900">
+                    Source Fallback Active
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-amber-800">
+                    Primary JSON API tool{' '}
+                    <code className="font-mono">{result.fallbackFromTool ?? activeTool?.name}</code>{' '}
+                    fell back to DOM HTML extraction. Output came from HTML fallback, not direct JSON.
+                  </p>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1485,13 +1570,23 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               )}
             </div>
           ) : stageView === 'json' ? (
-            <div className="p-4 sm:p-6 lg:p-7">
+            <div
+              className={cn(
+                'p-4 transition-opacity sm:p-6 lg:p-7',
+                running && 'opacity-60',
+              )}
+            >
               <pre className="max-h-[560px] overflow-auto rounded border border-[#E4E7EC] bg-[#FAFAFB] p-4 font-mono text-[11.5px] leading-relaxed text-[#1C1D1F]">
                 {JSON.stringify(result?.data, null, 2)}
               </pre>
             </div>
           ) : (
-            <div className="w-full overflow-x-auto px-4 sm:px-6 lg:px-7">
+            <div
+              className={cn(
+                'w-full overflow-x-auto px-4 transition-opacity sm:px-6 lg:px-7',
+                running && 'opacity-60',
+              )}
+            >
               {rows.length === 0 ? (
                 <div className="py-12 text-center font-mono text-xs text-[#707781]">
                   0 rows returned.

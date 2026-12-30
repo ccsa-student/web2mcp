@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import type { SessionStatus } from '../../shared/types.js';
+import { resolveDefaultDataDir } from './dataDir.js';
 
 export interface PlaywrightCookie {
   name: string;
@@ -234,7 +235,7 @@ async function atomicWriteFile(
 }
 
 export function createSessionVault(
-  dataDir: string = path.resolve(process.cwd(), 'data'),
+  dataDir: string = resolveDefaultDataDir(),
 ): SessionVault {
   const resolvedDir = path.resolve(dataDir);
   const sessionsDir = path.join(resolvedDir, 'sessions');

@@ -413,8 +413,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                           : ''}
                       </span>
                     ) : settings?.llm.hasApiKey && !clearApiKey ? (
-                      <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
-                        Configured
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-700">
+                          Encrypted locally
+                        </span>
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
+                          Configured
+                        </span>
                       </span>
                     ) : null}
                   </label>
@@ -482,7 +487,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <div className="mt-4 space-y-4 rounded-lg border border-[#E4E7EC] bg-[#FAFAFB] p-3.5">
                 <div className="min-w-0">
                   <span className="mb-1.5 block text-xs font-medium text-[#707781]">
-                    Quick-pick Models
+                    Quick-pick Presets (convenience defaults)
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {OPENROUTER_MODEL_PRESETS.map((preset) => {
@@ -901,6 +906,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </dd>
               </div>
             </dl>
+
+            {!runtime?.security?.authRequired && (
+              <p className="mt-3 rounded border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">
+                Set <span className="font-mono font-medium">WEB2MCP_API_TOKEN</span> before exposing this server beyond localhost.
+              </p>
+            )}
 
             {authTokenPresent && onTokenCleared && (
               <button

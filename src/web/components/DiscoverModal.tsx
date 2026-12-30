@@ -29,7 +29,9 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [allowLocalhost, setAllowLocalhost] = useState(true);
+  const [allowLocalhostTouched, setAllowLocalhostTouched] = useState(false);
   const [renderJs, setRenderJs] = useState(false);
+  const [aiAssist, setAiAssist] = useState(false);
   const [headers, setHeaders] = useState<HeaderRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,9 +55,29 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
     setName('');
     setSlug('');
     setAllowLocalhost(true);
+    setAllowLocalhostTouched(false);
     setRenderJs(false);
+    setAiAssist(false);
     setHeaders([]);
     setError(null);
+  };
+
+  const handleUrlChange = (nextUrl: string) => {
+    setUrl(nextUrl);
+    if (!allowLocalhostTouched) {
+      const trimmed = nextUrl.trim();
+      if (/^https?:\/\//i.test(trimmed)) {
+        try {
+          const parsed = new URL(trimmed);
+          const host = parsed.hostname.toLowerCase();
+          const isLoopback =
+            host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+          setAllowLocalhost(isLoopback);
+        } catch {
+          void 0;
+        }
+      }
+    }
   };
 
   const runDiscover = async (payload: DiscoverSitePayload) => {
@@ -92,6 +114,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
       slug: slug.trim() || undefined,
       allowLocalhost,
       renderJs,
+      aiAssist: aiAssist || undefined,
       headers: Object.keys(headerRecord).length > 0 ? headerRecord : undefined,
     });
   };
@@ -189,7 +212,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               required
               autoFocus
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => handleUrlChange(e.target.value)}
               placeholder="https://example.com/catalog"
               className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] py-2 pl-9 pr-3 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/25"
             />
@@ -285,7 +308,10 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
             <input
               type="checkbox"
               checked={allowLocalhost}
-              onChange={(e) => setAllowLocalhost(e.target.checked)}
+              onChange={(e) => {
+                setAllowLocalhostTouched(true);
+                setAllowLocalhost(e.target.checked);
+              }}
               className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-300/90 bg-[#FFFFFF] text-emerald-500 focus:ring-[#386BE5]/25"
             />
             <span>
@@ -328,6 +354,22 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
               </span>
               <span className="block text-[10px] text-[#707781]">
                 Uses Playwright to render SPAs and capture XHR/JSON APIs
+              </span>
+            </span>
+          </label>
+          <label className="flex min-w-0 cursor-pointer items-start gap-2.5 sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={aiAssist}
+              onChange={(e) => setAiAssist(e.target.checked)}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-[#386BE5] focus:ring-[#386BE5]/25"
+            />
+            <span className="min-w-0">
+              <span className="block text-xs font-medium text-[#1C1D1F]">
+                AI-Assisted Discovery
+              </span>
+              <span className="block text-[10px] text-[#707781]">
+                Uses your configured Settings LLM to help infer tool schemas and selectors when deterministic heuristics miss structure
               </span>
             </span>
           </label>
