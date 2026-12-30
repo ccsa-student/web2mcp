@@ -85,8 +85,13 @@ export function patternOf(url: string): string {
   return formatPattern(maskIds(segments), keys);
 }
 
+function splitPattern(pattern: string): [string, string | undefined] {
+  const at = pattern.indexOf('?');
+  return at < 0 ? [pattern, undefined] : [pattern.slice(0, at), pattern.slice(at + 1)];
+}
+
 export function matchesPattern(pattern: string, url: string): boolean {
-  const [path, query = ''] = pattern.split('?');
+  const [path, query = ''] = splitPattern(pattern);
   const expected = path.split('/').filter(Boolean);
   const { segments, keys } = addressOf(url);
   return (
@@ -171,7 +176,7 @@ export function buildPatternTemplate(
   pattern: string,
   sampleUrl: string,
 ): { urlTemplate: string; params: ToolParam[] } {
-  const [path, query] = pattern.split('?');
+  const [path, query] = splitPattern(pattern);
   const expected = path.split('/').filter(Boolean);
   const sample = new URL(sampleUrl);
   const params: ToolParam[] = [];

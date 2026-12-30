@@ -160,6 +160,29 @@ const links = (...paths: string[]) => paths.map((p) => ({ url: new URL(p, HOME).
 
 const patterns = (tree: SiteBranch[]) => tree.map((branch) => branch.pattern);
 
+const AWKWARD = [
+  '/s??q=1',
+  '/a?b%3Fc=1',
+  '/enc?q=%3F%26%3D%23',
+  '/k?a%26b=1',
+  '/k2?a%3Db=1',
+  '/k3?a%23b=1',
+  '/sp%20ace/x y?a b=c d',
+  '/r?t=1&t=2',
+  '/e?q=',
+  '/e2?=1',
+  '/e3?q',
+  '/caf\u00e9/\u65e5\u672c?\u00fc=\u00e4',
+  '/UPPER/Path?Key=V',
+  '/v1.2/john.doe',
+  '/dots/a..b.',
+  '/end,/it!;',
+  '/paren(1)/[x]',
+  '/pct/%3F%23%2F',
+  '/{slug}',
+  '/n/7.html?page=2',
+].map((path) => new URL(path, HOME).href);
+
 function tool(name: string, extra: Partial<ToolSpec> = {}): ToolSpec {
   return {
     id: `tool_${name}`,
@@ -250,6 +273,26 @@ describe('site tree', () => {
     expect(resolveBranch(grown, 'nope')).toBeUndefined();
   });
 
+  it('matches every awkward address to its own pattern', () => {
+    for (const url of AWKWARD) {
+      expect(matchesPattern(patternOf(url), url), url).toBe(true);
+    }
+  });
+
+  it('adds nothing when a branch is grown with the same links again', () => {
+    const found = AWKWARD.map((url) => ({ url, text: 'Link' }));
+    const tree = createTree(HOME, found);
+    expect(new Set(patterns(tree)).size).toBe(tree.length);
+    for (const branch of tree) {
+      expect(addLinks(tree, branch.id, found), branch.pattern).toEqual(tree);
+    }
+  });
+
+  it('fills a query key that holds a question mark', () => {
+    const sample = 'https://shop.test/s??q=1';
+    expect(paramsForSample(patternOf(sample), sample)).toEqual({ '?q': '1' });
+  });
+
   it('stops at the depth and branch limits', () => {
     let tree = createTree(HOME, links('/a'));
     tree = addLinks(tree, findBranch(tree, '/a')!.id, links('/b'));
@@ -326,6 +369,12 @@ describe('site tree', () => {
     expect(patterns(removed.tree!)).toEqual(['/', '/a', '/z']);
     expect(removed.tree![1]).toStrictEqual(tree.find((branch) => branch.id === a));
     expect(names(removed.tools)).toEqual(['root']);
+  });
+
+  it('keeps a removed action branch skipped', () => {
+    const tree = createTree(HOME, links('/login'));
+    const removed = removeBranch(site({ tree }), tree[1].id);
+    expect(removed.tree![1]).toStrictEqual(tree[1]);
   });
 
   it('hides switched-off branches', () => {

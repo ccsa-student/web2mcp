@@ -31,6 +31,7 @@ export function addLinks(tree: SiteBranch[], parentId: string, links: PageLink[]
     .filter((link) => !isPagerLink(link) && !resolveBranch(tree, link.url))
     .map((link) => link.url);
   const added = [...groupLinks(urls)]
+    .filter(([pattern]) => !tree.some((branch) => branch.pattern === pattern))
     .map(([pattern, grouped]): SiteBranch => {
       const safe = grouped.filter((url) => !isActionLink(url));
       const samples = safe.length > 0 ? safe : grouped;
@@ -75,7 +76,8 @@ export function removeBranch(site: SiteBlueprint, branchId: string): SiteBluepri
       .map((branch) => {
         if (branch.id !== branchId) return branch;
         const { id, parentId, pattern, depth, samples, linkCount, enabled } = branch;
-        return { id, parentId, pattern, depth, samples, linkCount, enabled, state: 'unexplored' };
+        const state = branch.state === 'skipped' ? 'skipped' : 'unexplored';
+        return { id, parentId, pattern, depth, samples, linkCount, enabled, state };
       }),
     tools: site.tools.filter((tool) => !tool.branchId || !removed.has(tool.branchId)),
   };
