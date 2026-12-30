@@ -143,6 +143,10 @@ function shortKindTag(tool: ToolSpec): string {
   return 'META';
 }
 
+function opensPages(tool: ToolSpec): boolean {
+  return tool.kind === 'detail' && tool.params.some(({ name }) => name === 'url');
+}
+
 function buildCodeModeStarter(tool: ToolSpec | null): string {
   if (!tool) {
     return `console.log('No tools available on this site');\nreturn { ok: true };`;
@@ -349,12 +353,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
   const siteDetailTool: ToolSpec | null = useMemo(() => {
     if (!site) return null;
-    return site.tools.find((t) => t.kind === 'detail') ?? null;
+    return site.tools.find(opensPages) ?? null;
   }, [site]);
 
   const linkedCollectionTool: ToolSpec | null = useMemo(() => {
-    if (!site) return null;
-    if (activeTool?.sourceCollectionTool) {
+    if (!site || !activeTool || !opensPages(activeTool)) return null;
+    if (activeTool.sourceCollectionTool) {
       const explicit = site.tools.find((t) => t.name === activeTool.sourceCollectionTool);
       if (explicit) return explicit;
     }
@@ -1159,8 +1163,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
         {(stageView === 'table' || stageView === 'json') &&
           activeTool &&
-          (activeTool.params.length > 0 ||
-            (activeTool.kind === 'detail' && Boolean(linkedCollectionTool))) && (
+          activeTool.params.length > 0 && (
             <div
               aria-label="Filters"
               className="flex flex-wrap items-center gap-2 border-b border-[#E4E7EC] bg-[#FAFAFB] px-4 py-2 sm:px-6 lg:px-7"
@@ -1170,7 +1173,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 Filters
               </span>
 
-              {activeTool.kind === 'detail' && linkedCollectionTool && (
+              {linkedCollectionTool && (
                 <div className="flex min-w-0 items-center">
                   {discoveredItems.length > 0 ? (
                     <select

@@ -1302,6 +1302,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await pet.getByRole('button', { name: 'Open' }).click();
       await visible(page.getByRole('heading', { name: 'get_pets_api', exact: true }));
       await visible(page.getByText('Tom the cat', { exact: true }).first());
+      expect(await page.getByLabel('Pick item from collection').count()).toBe(0);
+      expect(await page.getByRole('button', { name: 'Load items' }).count()).toBe(0);
       await page.locator('header nav').getByRole('button', { name: /^Blueprint/ }).click();
       await visible(page.getByText('get_pets_api', { exact: true }).first());
       expect(await page.getByText('Captured XHR / JSON APIs').count()).toBe(0);
