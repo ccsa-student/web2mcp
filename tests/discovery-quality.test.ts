@@ -406,4 +406,27 @@ describe('discovery quality regressions', () => {
     expect(rec.date).toBe('2026-12-22');
     expect(rec.author).toBe('Bob');
   });
+
+  it('extracts mailto email and compact summary on minimal profile detail pages', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <h1>Jane Researcher</h1>
+            <div>Research Affiliate</div>
+            <div>Email <a href="mailto:jane@example.edu">jane@example.edu</a></div>
+            <div>Last updated Jun 22</div>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.edu/person/jane-researcher';
+    const $ = cheerio.load(html);
+    const detail = buildDetailTool($, url, 'get_person_detail', []);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.title).toBe('Jane Researcher');
+    expect(rec.email).toBe('jane@example.edu');
+    expect(String(rec.description || '')).toContain('Research Affiliate');
+  });
 });

@@ -653,7 +653,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
 
       const { primary, fallbacks } = buildGroupSelector($, elems);
       const score =
-        Math.min(elems.length, 30) * 3 +
+        Math.min(elems.length, 30) * 3.5 +
         Math.min(subElCount, 12) * 5 +
         (hasHeading ? 15 : 0) +
         (avgTextLen >= 25 && avgTextLen <= 1200 ? 12 : 0) +
@@ -815,8 +815,8 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     const hasImages = elems.some((el) => $(el).find('img').length > 0);
     const hasDates = elems.some((el) => $(el).find('time, [class*="date" i]').length > 0);
     const score =
-      Math.min(elems.length, 30) * 3.5 +
-      28 +
+      Math.min(elems.length, 30) * 4.5 +
+      32 +
       (hasImages ? 12 : 0) +
       (hasDates ? 10 : 0);
     groups.push({

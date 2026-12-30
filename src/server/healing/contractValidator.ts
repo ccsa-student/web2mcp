@@ -333,6 +333,9 @@ function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unkno
   if (field.transform === 'url' || field.valueType === 'url' || field.valueType === 'image') {
     return resolveUrlMaybe(trimmed, baseUrl);
   }
+  if (field.valueType === 'email') {
+    return trimmed.replace(/^mailto:/i, '').split('?')[0].trim();
+  }
   if (field.transform === 'date') {
     return normalizeIsoDateString(trimmed) ?? trimmed;
   }

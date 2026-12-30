@@ -622,6 +622,53 @@ async function executeToolInternal(
     allowEmptySearch,
   });
 
+  const hasQueryParamSearch =
+    tool.kind === 'search' &&
+    tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'query') &&
+    typeof (params.query ?? params.q) === 'string' &&
+    String(params.query ?? params.q).trim().length > 0;
+  if (hasQueryParamSearch && (!validation.valid || extraction.rawItemCount === 0)) {
+    try {
+      const listFetch = await fetchPage(blueprint.url, baseFetchOptions);
+      if (listFetch.ok && listFetch.html.length > 0) {
+        const $list = cheerio.load(listFetch.html);
+        const listTool: ToolSpec = {
+          ...tool,
+          params: tool.params.map((p) =>
+            p.name === 'query' || p.name === 'q' ? { ...p, in: 'filter' as const } : p,
+          ),
+        };
+        const listExtraction = extractToolData(listFetch.html, listTool, listFetch.url, params, $list);
+        const listItems = Array.isArray(listExtraction.data) ? listExtraction.data : [];
+        if (listExtraction.rawItemCount > 0 && listItems.length > 0) {
+          return {
+            ok: true,
+            siteId: blueprint.id,
+            toolName,
+            url: listFetch.url,
+            sourceMode: 'html',
+            blueprintVersion: blueprint.version,
+            data: listItems,
+            itemCount: listItems.length,
+            healed: false,
+            validation: {
+              valid: true,
+              failureKind: 'none',
+              itemCount: listItems.length,
+              requiredCoverage: 1,
+              typeAccuracy: 1,
+              issues: [],
+            },
+            durationMs: Date.now() - startedAt,
+            executedAt: now,
+          };
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
+
   const scrollPassesUsed = fetched.renderedWithHeadless ? scrollPasses : undefined;
 
   if (validation.valid) {

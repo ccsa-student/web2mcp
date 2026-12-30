@@ -364,11 +364,17 @@ export function analyzeDomForTools(
     const extraction = extractToolData(rawHtml, probeTool, url, {}, $);
     const validation = validateExtraction(probeTool, extraction, rawHtml);
     if (validation.valid) {
+      const hasTitleField = fields.some((f) => f.name === 'title' || f.name === 'name');
+      const hasUrlField = fields.some((f) => f.valueType === 'url');
+      const isUrlOnly = fields.length === 1 && hasUrlField;
       const rankScore =
         candidate.score +
+        Math.min(extraction.rawItemCount, 25) * 2 +
         validation.requiredCoverage * 35 +
         validation.typeAccuracy * 25 +
-        Math.min(fields.length, 6) * 5;
+        Math.min(fields.length, 6) * 10 +
+        (hasTitleField && hasUrlField ? 20 : 0) -
+        (isUrlOnly ? 120 : 0);
       if (rankScore > bestValidatedScore) {
         bestValidatedScore = rankScore;
         selectedPrimary = {

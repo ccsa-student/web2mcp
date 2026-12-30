@@ -1624,8 +1624,65 @@ export function buildDetailTool(
           const key = structured.openGraph['og:description'] ? 'og:description' : 'description';
           usedNames.add('description');
           fields.push(makeMetaDetailField('description', key, ogDesc, 'text', false));
+        } else {
+          const $rootClone = $root.clone();
+          $rootClone.find('style, script, noscript, nav, header, footer, h1').remove();
+          const rootText = extractReadableText($, $rootClone);
+          if (rootText.length >= 20 && rootText.length <= 1200) {
+            const rootTag = getElementTag(rootEl);
+            usedNames.add('description');
+            fields.push({
+              name: 'description',
+              description: 'Compact profile or page summary',
+              strategy: 'css',
+              selector: rootTag === 'main' || rootTag === 'article' ? rootTag : 'body',
+              fallbackSelectors: ['main', 'article'],
+              valueType: 'text',
+              required: false,
+              fingerprint: {
+                valueType: 'text',
+                lengthMin: 20,
+                lengthMax: 1500,
+                lengthAvg: rootText.length,
+                semanticTokens: ['description', 'bio', 'summary', 'profile'],
+                preferredTags: [rootTag],
+                attributeHints: [],
+                structuralDepth: 1,
+                sampleValues: [rootText.slice(0, 160)],
+              },
+            });
+          }
         }
       }
+      }
+    }
+  }
+
+  if (!usedNames.has('email')) {
+    const $mailto = $root
+      .find('a[href^="mailto:"]')
+      .filter((_, el) => !isInsideSkippedLandmark($, el))
+      .first();
+    if ($mailto.length > 0) {
+      const rawHref = ($mailto.attr('href') ?? '').trim();
+      const cleanEmail = rawHref.replace(/^mailto:/i, '').split('?')[0].trim();
+      if (cleanEmail.includes('@')) {
+        usedNames.add('email');
+        fields.push({
+          name: 'email',
+          description: 'Contact email address',
+          strategy: 'attribute',
+          selector: 'a[href^="mailto:"]',
+          attribute: 'href',
+          fallbackSelectors: [],
+          valueType: 'email',
+          required: false,
+          fingerprint: buildSemanticFingerprint($, [$mailto[0]], [cleanEmail], {
+            attribute: 'href',
+            fieldName: 'email',
+            valueType: 'email',
+          }),
+        });
       }
     }
   }
