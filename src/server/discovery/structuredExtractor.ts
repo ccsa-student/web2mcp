@@ -8,6 +8,7 @@ export interface ExtractedStructuredData {
   metaTags: Record<string, string>;
   nextData?: unknown;
   nuxtData?: unknown;
+  inertiaData?: unknown;
   feeds: StructuredFeedLink[];
 }
 
@@ -121,6 +122,16 @@ export function extractStructuredData(
     });
   }
 
+  let inertiaData: unknown;
+  const inertiaAttr = $('[data-page]').first().attr('data-page')?.trim();
+  if (inertiaAttr) {
+    try {
+      inertiaData = JSON.parse(inertiaAttr) as unknown;
+    } catch {
+      void 0;
+    }
+  }
+
   const feeds: StructuredFeedLink[] = [];
   $('link[rel="alternate"]').each((_, el) => {
     const $el = $(el);
@@ -158,6 +169,7 @@ export function extractStructuredData(
     metaTags,
     ...(nextData !== undefined ? { nextData } : {}),
     ...(nuxtData !== undefined ? { nuxtData } : {}),
+    ...(inertiaData !== undefined ? { inertiaData } : {}),
     feeds,
   };
 }

@@ -21,6 +21,10 @@ import {
   toSnakeCase,
 } from './domTextUtils.js';
 import { buildSemanticFingerprint, inferValueType } from './fingerprint.js';
+import {
+  extractStructuredData,
+  type ExtractedStructuredData,
+} from './structuredExtractor.js';
 
 export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const firstRow = rows[0];
@@ -542,12 +546,212 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   return fields;
 }
 
+function formatHydrationSampleValue(val: unknown): string | undefined {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === 'string') {
+    const clean = val.replace(/\s+/g, ' ').trim();
+    return clean.length > 0 ? clean : undefined;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  if (Array.isArray(val)) {
+    const parts = val
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (typeof item === 'number' || typeof item === 'boolean') return String(item);
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const rec = item as Record<string, unknown>;
+          const nameVal = rec.full_name ?? rec.name ?? rec.title ?? rec.label;
+          const roleVal =
+            typeof rec.title === 'string' && nameVal !== rec.title ? rec.title.trim() : '';
+          if (typeof nameVal === 'string' && nameVal.trim()) {
+            return roleVal ? `${nameVal.trim()} (${roleVal})` : nameVal.trim();
+          }
+        }
+        return '';
+      })
+      .filter((s) => s.length > 0);
+    return parts.length > 0 ? parts.join(', ') : undefined;
+  }
+  if (typeof val === 'object') {
+    const rec = val as Record<string, unknown>;
+    const label = rec.full_name ?? rec.name ?? rec.title ?? rec.label;
+    if (typeof label === 'string' && label.trim()) {
+      return label.trim();
+    }
+  }
+  return undefined;
+}
+
+function buildHydrationDetailFields(
+  structured: ExtractedStructuredData,
+): FieldRecipe[] {
+  const roots: Array<{ prefix: string; obj: Record<string, unknown> }> = [];
+  const asRecord = (v: unknown): Record<string, unknown> | null =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+  const inertiaRoot = asRecord(structured.inertiaData);
+  const inertiaProps = asRecord(inertiaRoot?.props);
+  if (inertiaProps) {
+    roots.push({ prefix: 'props', obj: inertiaProps });
+  }
+  const nextRoot = asRecord(structured.nextData);
+  const nextProps = asRecord(nextRoot?.props);
+  const pageProps = asRecord(nextProps?.pageProps);
+  if (pageProps) {
+    roots.push({ prefix: 'props.pageProps', obj: pageProps });
+  }
+  const nuxtRoot = asRecord(structured.nuxtData);
+  if (nuxtRoot) {
+    roots.push({ prefix: '', obj: nuxtRoot });
+  }
+
+  let bestEntity: { path: string; obj: Record<string, unknown>; score: number } | null = null;
+  const titleKeys = new Set(['name', 'title', 'headline']);
+  const descKeys = new Set([
+    'long_description',
+    'description',
+    'one_liner',
+    'summary',
+    'bio',
+    'about',
+  ]);
+
+  for (const root of roots) {
+    for (const [key, value] of Object.entries(root.obj)) {
+      const entity = asRecord(value);
+      if (!entity) continue;
+      const entityKeys = Object.keys(entity);
+      const hasTitle = entityKeys.some((k) => titleKeys.has(k) && formatHydrationSampleValue(entity[k]));
+      const hasDesc = entityKeys.some((k) => descKeys.has(k) && formatHydrationSampleValue(entity[k]));
+      if (!hasTitle || !hasDesc) continue;
+      let scalarCount = 0;
+      for (const v of Object.values(entity)) {
+        if (typeof v === 'string' && v.trim().length > 0) scalarCount++;
+        else if (typeof v === 'number' || typeof v === 'boolean') scalarCount++;
+      }
+      if (scalarCount < 4) continue;
+      const fullPath = root.prefix ? `${root.prefix}.${key}` : key;
+      const score = scalarCount + entityKeys.length;
+      if (!bestEntity || score > bestEntity.score) {
+        bestEntity = { path: fullPath, obj: entity, score };
+      }
+    }
+  }
+
+  if (!bestEntity) return [];
+
+  const fieldDefs: Array<{
+    name: string;
+    keys: string[];
+    valueType: ValueType;
+    required: boolean;
+    transform?: 'url';
+  }> = [
+    { name: 'title', keys: ['name', 'title', 'headline'], valueType: 'text', required: true },
+    { name: 'tagline', keys: ['one_liner', 'tagline', 'subtitle'], valueType: 'text', required: false },
+    {
+      name: 'description',
+      keys: ['long_description', 'description', 'summary', 'bio', 'about'],
+      valueType: 'text',
+      required: false,
+    },
+    {
+      name: 'website',
+      keys: ['website', 'homepage', 'url'],
+      valueType: 'url',
+      required: false,
+      transform: 'url',
+    },
+    { name: 'batch', keys: ['batch_name', 'batch'], valueType: 'text', required: false },
+    { name: 'founded', keys: ['year_founded', 'founded'], valueType: 'number', required: false },
+    { name: 'team_size', keys: ['team_size', 'employees'], valueType: 'number', required: false },
+    { name: 'status', keys: ['ycdc_status', 'status'], valueType: 'text', required: false },
+    { name: 'location', keys: ['location', 'city'], valueType: 'text', required: false },
+    { name: 'primary_partner', keys: ['primary_group_partner', 'partner'], valueType: 'text', required: false },
+    { name: 'tags', keys: ['tags', 'categories'], valueType: 'text', required: false },
+    { name: 'founders', keys: ['founders', 'authors'], valueType: 'text', required: false },
+  ];
+
+  const fields: FieldRecipe[] = [];
+  for (const def of fieldDefs) {
+    if (fields.length >= 12) break;
+    let matchedKey: string | undefined;
+    let formatted: string | undefined;
+    for (const k of def.keys) {
+      const sample = formatHydrationSampleValue(bestEntity.obj[k]);
+      if (sample) {
+        matchedKey = k;
+        formatted = sample;
+        break;
+      }
+    }
+    if (!matchedKey || !formatted) continue;
+    const dotPath = `${bestEntity.path}.${matchedKey}`;
+    fields.push({
+      name: def.name,
+      description: `Hydrated ${def.name} field`,
+      strategy: 'hydration',
+      selector: dotPath,
+      jsonPath: dotPath,
+      fallbackSelectors: [],
+      valueType: def.valueType,
+      required: def.required,
+      ...(def.transform ? { transform: def.transform } : {}),
+      fingerprint: {
+        valueType: def.valueType,
+        lengthMin: formatted.length,
+        lengthMax: formatted.length,
+        lengthAvg: formatted.length,
+        semanticTokens: [def.name, matchedKey],
+        preferredTags: ['script'],
+        attributeHints: ['data-page'],
+        structuralDepth: 2,
+        sampleValues: [formatted.slice(0, 160)],
+      },
+    });
+  }
+
+  return fields;
+}
+
+const KNOWN_DETAIL_LABELS = new Map<string, string>([
+  ['founded', 'founded'],
+  ['batch', 'batch'],
+  ['team size', 'team_size'],
+  ['employees', 'team_size'],
+  ['status', 'status'],
+  ['location', 'location'],
+  ['primary partner', 'primary_partner'],
+  ['category', 'category'],
+  ['price', 'price'],
+  ['author', 'author'],
+  ['company', 'company'],
+]);
+
 export function buildDetailTool(
   $: CheerioAPI,
   url: string,
   toolName = 'get_page_detail',
   params: ToolParam[] = [],
+  structuredInput?: ExtractedStructuredData,
 ): ToolSpec | undefined {
+  const structured = structuredInput ?? extractStructuredData($, url);
+  const hydrationFields = buildHydrationDetailFields(structured);
+  if (hydrationFields.length >= 3) {
+    return {
+      id: `tool_${crypto.randomUUID().slice(0, 8)}`,
+      name: toolName,
+      description: 'Extract primary details from the page',
+      kind: 'detail',
+      method: 'GET',
+      urlTemplate: url,
+      params,
+      fields: hydrationFields,
+    };
+  }
+
   const $root =
     $('main').first().length > 0
       ? $('main').first()
@@ -580,12 +784,57 @@ export function buildDetailTool(
         }),
       });
     }
+  } else {
+    const $h2 = $root.find('h2').first();
+    const h2Text = $h2.text().replace(/\s+/g, ' ').trim();
+    if ($h2.length > 0 && h2Text.length >= 2) {
+      usedNames.add('title');
+      const sel = buildCleanSelector($, $h2[0]);
+      fields.push({
+        name: 'title',
+        description: 'Page primary heading',
+        strategy: 'css',
+        selector: sel,
+        fallbackSelectors: buildFallbackSelectors($, $h2[0], sel),
+        valueType: 'text',
+        required: true,
+        fingerprint: buildSemanticFingerprint($, [$h2[0]], [h2Text], {
+          fieldName: 'title',
+          valueType: 'text',
+        }),
+      });
+    } else if (structured.openGraph['og:title']) {
+      const ogTitle = structured.openGraph['og:title'];
+      usedNames.add('title');
+      fields.push({
+        name: 'title',
+        description: 'Page primary heading',
+        strategy: 'opengraph',
+        selector: 'og:title',
+        jsonPath: 'og:title',
+        fallbackSelectors: [],
+        valueType: 'text',
+        required: true,
+        fingerprint: {
+          valueType: 'text',
+          lengthMin: ogTitle.length,
+          lengthMax: ogTitle.length,
+          lengthAvg: ogTitle.length,
+          semanticTokens: ['title', 'og:title'],
+          preferredTags: ['meta'],
+          attributeHints: ['content'],
+          structuralDepth: 2,
+          sampleValues: [ogTitle.slice(0, 120)],
+        },
+      });
+    }
   }
 
+  let dateCount = 0;
   const candidates = $root.find('[itemprop], [data-testid], p, time, span[class], div[class]').toArray();
   const rootTag = getElementTag(rootEl);
   for (const el of candidates) {
-    if (fields.length >= 6) break;
+    if (fields.length >= 8) break;
     if (!isLeafOrTextElement($, el)) continue;
     if (isInsideSkippedLandmark($, el)) continue;
     if (
@@ -594,18 +843,28 @@ export function buildDetailTool(
       continue;
     }
     const text = $(el).text().replace(/\s+/g, ' ').trim();
-    if (text.length < 3 || text.length > 1600) continue;
+    if (text.length < 3 || text.length > 2500) continue;
 
     const tag = getElementTag(el);
+    const cls = el.attribs?.class ?? '';
     const tokens = extractElementTokens($, el);
     const valueType = inferValueType([text], { tagName: tag, tokens });
+    if (valueType === 'date' && dateCount >= 1) continue;
+
+    const isProseDiv =
+      tag === 'div' &&
+      (/prose|description|summary|about|bio/i.test(cls) ||
+        (text.length >= 80 && text.length <= 2500));
     const isInteresting =
       valueType !== 'text' ||
       Boolean(el.attribs?.itemprop || el.attribs?.['data-testid']) ||
-      (tag === 'p' && text.length >= 50 && !usedNames.has('description'));
+      ((tag === 'p' || isProseDiv) && text.length >= 50 && !usedNames.has('description'));
     if (!isInteresting) continue;
 
-    const hint = tag === 'p' && !usedNames.has('description') ? 'description' : el.attribs?.itemprop;
+    const hint =
+      (tag === 'p' || isProseDiv) && !usedNames.has('description')
+        ? 'description'
+        : el.attribs?.itemprop;
     const name = chooseFieldName(tokens, valueType, tag, usedNames, hint);
     let sel = buildCleanSelector($, el);
     if (tag === 'p' && sel.startsWith('#')) {
@@ -618,6 +877,7 @@ export function buildDetailTool(
     if (tag === 'p' && !fallbacks.includes('p') && sel !== 'p') {
       fallbacks.push('p');
     }
+    if (valueType === 'date') dateCount++;
     fields.push({
       name,
       description: `Page ${name} field`,
@@ -630,6 +890,38 @@ export function buildDetailTool(
         fieldName: name,
         valueType,
       }),
+    });
+  }
+
+  if (fields.length < 8) {
+    $root.find('div').each((_, el) => {
+      if (fields.length >= 8) return;
+      if (isInsideSkippedLandmark($, el)) return;
+      const children = $(el).children().toArray().filter((c): c is Element => c.type === 'tag');
+      if (children.length !== 2) return;
+      const rawLabel = $(children[0]).text().replace(/\s+/g, ' ').trim();
+      const rawValue = $(children[1]).text().replace(/\s+/g, ' ').trim();
+      if (!rawLabel.endsWith(':') || !rawValue || rawValue.length > 120) return;
+      const normLabel = rawLabel.slice(0, -1).trim().toLowerCase();
+      const mappedName = KNOWN_DETAIL_LABELS.get(normLabel);
+      if (!mappedName || usedNames.has(mappedName)) return;
+      usedNames.add(mappedName);
+      const valEl = children[1];
+      const sel = buildCleanSelector($, valEl);
+      const valType = inferValueType([rawValue], { tagName: getElementTag(valEl), tokens: [mappedName] });
+      fields.push({
+        name: mappedName,
+        description: `Page ${mappedName} field`,
+        strategy: 'css',
+        selector: sel,
+        fallbackSelectors: buildFallbackSelectors($, valEl, sel),
+        valueType: valType,
+        required: false,
+        fingerprint: buildSemanticFingerprint($, [valEl], [rawValue], {
+          fieldName: mappedName,
+          valueType: valType,
+        }),
+      });
     });
   }
 

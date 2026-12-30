@@ -635,5 +635,136 @@ describe('Discovery & Fetcher', () => {
       expect(descSel).not.toMatch(/^#mw/);
       expect(['p', 'main p']).toContain(descSel);
     });
+
+    it('extracts structured entity fields from Inertia data-page payloads in buildDetailTool and generalizes to sibling pages', () => {
+      const makeYcHtml = (company: Record<string, unknown>) => {
+        const payload = JSON.stringify({
+          component: 'Companies/ShowPage',
+          props: { company },
+        }).replace(/"/g, '&quot;');
+        return `<html><head><title>${String(company.name)}</title></head><body><div id="app" data-page="${payload}"></div></body></html>`;
+      };
+
+      const airbnbHtml = makeYcHtml({
+        name: 'Airbnb',
+        one_liner: 'Book accommodations around the world.',
+        long_description: 'Founded in August of 2008 and based in San Francisco, California, Airbnb is a trusted community marketplace.',
+        website: 'http://airbnb.com',
+        batch_name: 'Winter 2009',
+        year_founded: 2008,
+        team_size: 6132,
+        ycdc_status: 'Public',
+        location: 'San Francisco',
+        primary_group_partner: { full_name: 'Garry Tan' },
+        tags: ['Marketplace', 'Travel'],
+        founders: [
+          { full_name: 'Brian Chesky', title: 'Founder/CEO' },
+          { full_name: 'Nathan Blecharczyk', title: 'Founder/CTO' },
+        ],
+      });
+
+      const stripeHtml = makeYcHtml({
+        name: 'Stripe',
+        one_liner: 'Economic infrastructure for the internet.',
+        long_description: 'Stripe builds payment processing software and APIs for internet businesses of every size.',
+        website: 'https://stripe.com',
+        batch_name: 'Summer 2009',
+        year_founded: 2010,
+        team_size: 8000,
+        ycdc_status: 'Active',
+        location: 'South San Francisco',
+        primary_group_partner: { full_name: 'Paul Graham' },
+        tags: ['Fintech', 'API'],
+        founders: [
+          { full_name: 'Patrick Collison', title: 'CEO' },
+          { full_name: 'John Collison', title: 'President' },
+        ],
+      });
+
+      const $airbnb = cheerio.load(airbnbHtml);
+      const detail = buildDetailTool($airbnb, 'https://www.ycombinator.com/companies/airbnb', 'get_company_detail');
+      expect(detail).toBeDefined();
+      expect(detail?.fields.map((f) => f.name)).toEqual([
+        'title',
+        'tagline',
+        'description',
+        'website',
+        'batch',
+        'founded',
+        'team_size',
+        'status',
+        'location',
+        'primary_partner',
+        'tags',
+        'founders',
+      ]);
+
+      const airbnbExt = extractToolData(airbnbHtml, detail!, 'https://www.ycombinator.com/companies/airbnb');
+      expect(validateExtraction(detail!, airbnbExt, airbnbHtml).valid).toBe(true);
+      expect(airbnbExt.data).toMatchObject({
+        title: 'Airbnb',
+        tagline: 'Book accommodations around the world.',
+        website: 'http://airbnb.com',
+        batch: 'Winter 2009',
+        founded: 2008,
+        team_size: 6132,
+        status: 'Public',
+        location: 'San Francisco',
+        primary_partner: 'Garry Tan',
+        tags: 'Marketplace, Travel',
+        founders: 'Brian Chesky (Founder/CEO), Nathan Blecharczyk (Founder/CTO)',
+      });
+
+      const stripeExt = extractToolData(stripeHtml, detail!, 'https://www.ycombinator.com/companies/stripe');
+      expect(validateExtraction(detail!, stripeExt, stripeHtml).valid).toBe(true);
+      expect(stripeExt.data).toMatchObject({
+        title: 'Stripe',
+        tagline: 'Economic infrastructure for the internet.',
+        website: 'https://stripe.com',
+        batch: 'Summer 2009',
+        founded: 2010,
+        team_size: 8000,
+        location: 'South San Francisco',
+        primary_partner: 'Paul Graham',
+      });
+    });
+
+    it('extracts prose div description, og:title fallback, and caps date fields on DOM-only detail pages', () => {
+      const html = `
+        <html>
+          <head><meta property="og:title" content="Acme Labs" /></head>
+          <body>
+            <main>
+              <div class="prose max-w-full">Acme Labs builds reliable robotics software for automated warehouse logistics and fleet coordination across continents.</div>
+              <div class="facts">
+                <div><span>Founded:</span><span>2021</span></div>
+                <div><span>Location:</span><span>London</span></div>
+              </div>
+              <div class="news">
+                <div class="d1">Oct 23, 2026</div>
+                <div class="d2">May 09, 2023</div>
+                <div class="d3">May 03, 2023</div>
+                <div class="d4">Mar 16, 2023</div>
+                <div class="d5">Feb 02, 2023</div>
+              </div>
+            </main>
+          </body>
+        </html>
+      `;
+      const $ = cheerio.load(html);
+      const detail = buildDetailTool($, 'https://acme.example/company', 'get_company_detail');
+      expect(detail).toBeDefined();
+      const names = detail?.fields.map((f) => f.name) ?? [];
+      expect(names).toContain('title');
+      expect(names).toContain('description');
+      const dateFields = (detail?.fields ?? []).filter((f) => f.valueType === 'date');
+      expect(dateFields.length).toBeLessThanOrEqual(1);
+
+      const ext = extractToolData(html, detail!, 'https://acme.example/company');
+      expect(validateExtraction(detail!, ext, html).valid).toBe(true);
+      const rec = ext.data as Record<string, unknown>;
+      expect(rec.title).toBe('Acme Labs');
+      expect(String(rec.description)).toContain('Acme Labs builds reliable robotics software');
+    });
   });
 });

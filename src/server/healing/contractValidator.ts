@@ -403,10 +403,41 @@ export function extractFieldFromScope(
 
   if (field.strategy === 'hydration') {
     const pathExpr = field.jsonPath || field.selector;
-    const source = structured.nextData ?? structured.nuxtData;
+    const source = structured.inertiaData ?? structured.nextData ?? structured.nuxtData;
     const val = resolveJsonPath(source, pathExpr);
     if (val === undefined || val === null) return undefined;
-    return typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
+    if (typeof val === 'string') {
+      return applyTransform(val, field, baseUrl);
+    }
+    if (typeof val === 'number' || typeof val === 'boolean') {
+      return val;
+    }
+    if (Array.isArray(val)) {
+      const formatted = val
+        .map((item) => {
+          if (typeof item === 'string') return item.trim();
+          if (typeof item === 'number' || typeof item === 'boolean') return String(item);
+          if (isPlainJsonObject(item)) {
+            const nameVal = item.full_name ?? item.name ?? item.title ?? item.label;
+            const roleVal =
+              typeof item.title === 'string' && nameVal !== item.title ? item.title.trim() : '';
+            if (typeof nameVal === 'string' && nameVal.trim()) {
+              return roleVal ? `${nameVal.trim()} (${roleVal})` : nameVal.trim();
+            }
+          }
+          return '';
+        })
+        .filter((s) => s.length > 0);
+      if (formatted.length === 0) return undefined;
+      return field.multiple ? formatted : formatted.join(', ');
+    }
+    if (isPlainJsonObject(val)) {
+      const label = val.full_name ?? val.name ?? val.title ?? val.label;
+      if (typeof label === 'string' && label.trim()) {
+        return applyTransform(label, field, baseUrl);
+      }
+    }
+    return undefined;
   }
 
   if (field.strategy === 'regex') {
