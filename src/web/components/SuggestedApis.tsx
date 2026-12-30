@@ -1,0 +1,171 @@
+import React, { useState } from 'react';
+import { findApiTool, suggestedApis } from '../../shared/capturedApis';
+import { isDisallowed } from '../../shared/robots';
+import type { ApiSource, CapturedApiEndpoint, SiteBlueprint, ToolParam } from '../../shared/types';
+import { api as client } from '../api/client';
+import { ActionButton } from './BranchDetails';
+import { ErrorBanner, type ToastMessage } from './ui';
+
+const FIRST = 10;
+
+const SOURCE_LABELS: Record<ApiSource, string> = {
+  published: 'Published',
+  recorded: 'Recorded',
+  script: 'Found in scripts',
+};
+
+interface SuggestedApisProps {
+  site: SiteBlueprint;
+  onSiteUpdated: (site: SiteBlueprint) => void;
+  onToast: (tone: ToastMessage['tone'], title: string, desc?: string) => void;
+  onOpenTool: (toolName: string) => void;
+}
+
+function typedValue(type: ToolParam['type'], value: string): string | number | boolean {
+  if (value === '' || type === 'string') return value;
+  return type === 'number' ? Number(value) : value === 'true';
+}
+
+const ParamInput: React.FC<{ param: ToolParam; value: string; onChange: (value: string) => void }> = ({
+  param,
+  value,
+  onChange,
+}) => {
+  const field = {
+    value,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange(event.target.value),
+    className:
+      'w-32 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20',
+  };
+  return (
+    <label title={param.description} className="flex items-center gap-2 font-mono text-[11px] text-[#505967]">
+      {param.name}
+      {param.type === 'boolean' ? (
+        <select {...field}>
+          <option value="" />
+          <option value="true">true</option>
+          <option value="false">false</option>
+        </select>
+      ) : (
+        <input {...field} type={param.type === 'number' ? 'number' : 'text'} step="any" />
+      )}
+    </label>
+  );
+};
+
+const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: ApiSource }> = ({
+  site,
+  api,
+  source,
+  onSiteUpdated,
+  onToast,
+  onOpenTool,
+}) => {
+  const required = (api.params ?? []).filter((param) => param.required);
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(required.map(({ name, defaultValue = '' }) => [name, String(defaultValue)])),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { origin, host } = new URL(api.url);
+  const isOwnHost = origin === site.origin;
+  const tool = findApiTool(site, api);
+
+  const add = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await client.promoteCapturedApi(site.slug, {
+        apiUrl: api.url,
+        method: api.method,
+        params: Object.fromEntries(required.map(({ name, type }) => [name, typedValue(type, values[name])])),
+      });
+      onSiteUpdated(updated);
+      onToast('success', `Added ${findApiTool(updated, api)?.name ?? 'the tool'}`, api.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unexpected error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li data-api={`${api.method} ${api.url}`} className="min-w-0 space-y-2 py-3">
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-[#707781] [overflow-wrap:anywhere]">
+          <p className="font-mono text-[12.5px] text-[#1C1D1F]">
+            {api.method} {api.url.slice(origin.length)}
+          </p>
+          <p>
+            <span className="mr-2 rounded border border-[#CAD0D9] px-1.5 py-0.5 text-[10px] text-[#505967]">
+              {SOURCE_LABELS[source]}
+            </span>
+            {api.description}
+          </p>
+          {!isOwnHost && <p>on {host}</p>}
+          {isOwnHost && isDisallowed(site.published?.rules, api.url) && (
+            <p className="text-[#92400E]">The site asks robots not to use this address</p>
+          )}
+          {tool && <p className="font-mono text-[#15803D]">{tool.name}</p>}
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void add();
+          }}
+          className="flex min-w-0 flex-wrap items-center gap-3 sm:max-w-[50%] sm:justify-end"
+        >
+          {tool ? (
+            <ActionButton label="Open" onClick={() => onOpenTool(tool.name)} />
+          ) : (
+            <>
+              {required.map((param) => (
+                <ParamInput
+                  key={param.name}
+                  param={param}
+                  value={values[param.name]}
+                  onChange={(value) => setValues((current) => ({ ...current, [param.name]: value }))}
+                />
+              ))}
+              <ActionButton type="submit" label={busy ? 'Testing…' : 'Add as tool'} busy={busy ? 'Testing…' : undefined} />
+            </>
+          )}
+        </form>
+      </div>
+      {error && <ErrorBanner title="Not added" message={error} onDismiss={() => setError(null)} />}
+    </li>
+  );
+};
+
+export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
+  const { site } = props;
+  const [showAll, setShowAll] = useState(false);
+  const apis = suggestedApis(site);
+  const unused = site.published?.unusedApis ?? 0;
+  if (apis.length === 0) return null;
+
+  return (
+    <section aria-label="Suggested APIs" className="min-w-0 border-t border-[#E4E7EC] pt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-sm font-medium text-[#1C1D1F]">Suggested APIs ({apis.length})</h2>
+        {unused > 0 && (
+          <p className="text-[11px] leading-relaxed text-[#707781]">
+            {unused} more {unused === 1 ? 'is' : 'are'} not used: they change data or need something we cannot send
+          </p>
+        )}
+      </div>
+      <ul className="divide-y divide-[#E4E7EC]">
+        {(showAll ? apis : apis.slice(0, FIRST)).map((api) => (
+          <ApiRow
+            key={`${site.id} ${api.method} ${api.url} ${api.graphqlOperationName ?? ''}`}
+            {...props}
+            api={api}
+            source={api.source!}
+          />
+        ))}
+      </ul>
+      {!showAll && apis.length > FIRST && <ActionButton label="Show all" onClick={() => setShowAll(true)} />}
+    </section>
+  );
+};

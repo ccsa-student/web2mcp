@@ -24,6 +24,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
+import { findApiTool } from '../../shared/capturedApis';
 import type {
   CapturedApiEndpoint,
   ExtractionStrategy,
@@ -317,22 +318,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     }
   };
 
-  const isEndpointPromoted = (endpoint: CapturedApiEndpoint): boolean =>
-    site.tools.some((t) => {
-      if (t.sourceMode !== 'json_api' || t.urlTemplate !== endpoint.url) return false;
-      if (endpoint.isGraphql) {
-        if (!t.isGraphql) return false;
-        if (endpoint.graphqlOperationName) {
-          const tplOp =
-            t.requestBodyTemplate && typeof t.requestBodyTemplate.operationName === 'string'
-              ? t.requestBodyTemplate.operationName
-              : undefined;
-          if (tplOp) return tplOp === endpoint.graphqlOperationName;
-        }
-        return true;
-      }
-      return t.method.toUpperCase() === endpoint.method.toUpperCase();
-    });
+  const seenApis = (site.capturedApis ?? []).filter(({ source }) => !source);
 
   const handlePromoteApi = async (endpoint: CapturedApiEndpoint) => {
     const apiUrl = endpoint.url;
@@ -342,12 +328,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
     try {
       const updated = await api.promoteCapturedApi(site.slug, { apiUrl });
       onSiteUpdated(updated);
-      const promotedTool = updated.tools.find(
-        (t) =>
-          t.sourceMode === 'json_api' &&
-          t.urlTemplate === apiUrl &&
-          (endpoint.isGraphql ? Boolean(t.isGraphql) : t.method.toUpperCase() === endpoint.method.toUpperCase()),
-      );
+      const promotedTool = findApiTool(updated, endpoint);
       if (promotedTool) {
         setExpandedTools((prev) => new Set([...prev, promotedTool.id]));
       }
@@ -879,7 +860,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
         </div>
       </div>
 
-      {site.capturedApis && site.capturedApis.length > 0 && (
+      {seenApis.length > 0 && (
         <div className="min-w-0 rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -889,7 +870,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
               </h2>
             </div>
             <span className="rounded bg-[#FFFFFF] px-2 py-0.5 font-mono text-[10px] text-[#505967]">
-              {site.capturedApis.length} {site.capturedApis.length === 1 ? 'endpoint' : 'endpoints'}
+              {seenApis.length} {seenApis.length === 1 ? 'endpoint' : 'endpoints'}
             </span>
           </div>
           {promoteError && (
@@ -902,14 +883,14 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             </div>
           )}
           <div className="space-y-2">
-            {site.capturedApis.map((endpoint, idx) => {
+            {seenApis.map((endpoint, idx) => {
               const isVerified = endpoint.directHttpVerified === true;
               const isPost = endpoint.method.toUpperCase() === 'POST';
               const isGraphql = Boolean(endpoint.isGraphql);
               const needsSession =
                 endpoint.directHttpVerified === false &&
                 (endpoint.directHttpStatus === 401 || endpoint.directHttpStatus === 403);
-              const isPromoted = isEndpointPromoted(endpoint);
+              const isPromoted = Boolean(findApiTool(site, endpoint));
               const promoteKey = `${endpoint.method.toUpperCase()}:${endpoint.url}:${endpoint.graphqlOperationName ?? ''}`;
               const isPromoting = promotingUrl === promoteKey;
 

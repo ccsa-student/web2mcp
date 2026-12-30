@@ -1,5 +1,9 @@
 import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from './types.js';
 
+export function suggestedApis({ capturedApis = [] }: SiteBlueprint): CapturedApiEndpoint[] {
+  return capturedApis.filter(({ source }) => source);
+}
+
 export function findApiTool(
   { tools }: Pick<SiteBlueprint, 'tools'>,
   { url, method, isGraphql, graphqlOperationName }: CapturedApiEndpoint,

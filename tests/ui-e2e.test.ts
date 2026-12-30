@@ -1256,6 +1256,103 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect(await page.getByRole('heading', { name: other, exact: true }).count()).toBe(1);
     }, 60000);
 
+    const publishFiles = (longPath = '/api/toys') => {
+      const reply = (body: unknown) => ({ type: 'application/json', html: JSON.stringify(body) });
+      const answer = { responses: { 200: { content: { 'application/json': { schema: { type: 'array' } } } } } };
+      const petId = { name: 'petId', in: 'path', required: true, schema: { type: 'integer' } };
+      const pages = [1, 2, 3, 4, 5, 6].map((at) => `<loc>${web.baseUrl}/product/x${at}</loc>`);
+      web.overrides.set('/robots.txt', { html: 'User-agent: *\nDisallow: /cat/\nDisallow: /api/toys', type: 'text/plain' });
+      web.overrides.set('/sitemap.xml', { html: pages.join(''), type: 'text/xml' });
+      web.overrides.set(longPath, reply([{ name: 'Ball' }, { name: 'Rope' }]));
+      web.overrides.set('/api/pets/2', reply({ id: 2, name: 'Tom the cat' }));
+      web.overrides.set(
+        '/openapi.json',
+        reply({
+          openapi: '3.0.0',
+          paths: {
+            [longPath]: { get: { summary: 'All toys', ...answer }, post: answer },
+            '/api/pets/{petId}': { get: { summary: 'One pet', parameters: [petId], responses: { 200: {} } } },
+          },
+        }),
+      );
+    };
+    const suggestion = (address: string) => page.locator(`[data-api="GET ${web.baseUrl}${address}"]`);
+    const checkFiles = async () => {
+      await page.getByRole('button', { name: 'Check published files' }).click();
+      await visible(page.getByText('robots.txt · sitemap 6 pages · /openapi.json').first());
+    };
+
+    it('suggests published APIs', async () => {
+      publishFiles();
+      await addSite('map-apis');
+      await openMap('map-apis');
+      expect(await page.getByRole('region', { name: 'Suggested APIs' }).count()).toBe(0);
+      await checkFiles();
+      await visible(row('/product/{slug}'));
+      await visible(page.getByText('Suggested APIs (2)'));
+      await visible(page.getByText(/^1 more is not used/));
+      await visible(suggestion('/api/toys').getByText('The site asks robots not to use this address'));
+
+      const pet = suggestion('/api/pets/{pet_id}');
+      await visible(pet.getByText('Published', { exact: true }));
+      await visible(pet.getByText('One pet'));
+      await pet.locator('input').fill('2');
+      await pet.getByRole('button', { name: 'Add as tool' }).click();
+      await visible(pet.getByText('get_pets_api', { exact: true }));
+      await pet.getByRole('button', { name: 'Open' }).click();
+      await visible(page.getByRole('heading', { name: 'get_pets_api', exact: true }));
+      await visible(page.getByText('Tom the cat', { exact: true }).first());
+      await page.locator('header nav').getByRole('button', { name: /^Blueprint/ }).click();
+      await visible(page.getByText('get_pets_api', { exact: true }).first());
+      expect(await page.getByText('Captured XHR / JSON APIs').count()).toBe(0);
+    }, 60000);
+
+    it('explains a failed test', async () => {
+      publishFiles();
+      await addSite('map-api-fails');
+      await openMap('map-api-fails');
+      await checkFiles();
+      const pet = suggestion('/api/pets/{pet_id}');
+      await pet.getByRole('button', { name: 'Add as tool' }).click();
+      await visible(pet.getByRole('alert').getByText(/Give an example value for: pet_id/));
+      await pet.locator('input').fill('9');
+      await pet.getByRole('button', { name: 'Add as tool' }).click();
+      await visible(pet.getByRole('alert').getByText(/404/));
+      expect(await pet.locator('input').inputValue()).toBe('9');
+      expect(errors.splice(0)).toEqual([expect.stringContaining('422'), expect.stringContaining('422')]);
+    }, 60000);
+
+    it('marks pages robots should avoid', async () => {
+      publishFiles();
+      await addSite('map-robots');
+      await openMap('map-robots');
+      await visible(row('/cat/{slug}').getByText('Not explored'));
+      await checkFiles();
+      await visible(row('/cat/{slug}').getByText('Robots asked to stay out'));
+      await visible(row('/docs').getByText('Not explored'));
+      await row('/cat/{slug}').click();
+      await visible(details().getByText(/agents cannot explore/));
+      await action('Grow').click();
+      await visible(row('/cat/{slug}').getByText('1 tool to review'));
+      expect(await details().getByText(/agents cannot explore/).count()).toBe(0);
+    }, 60000);
+
+    it('fits 390x844 with a long API address', async () => {
+      const long = `/api/${'x'.repeat(115)}`;
+      publishFiles(long);
+      await addSite('map-api-mobile');
+      await webApp.grower.readPublished('map-api-mobile');
+      await openSite('map-api-mobile', { width: 390, height: 844 });
+      await page.getByLabel('Open navigation').click();
+      await page.locator('aside nav').getByRole('button', { name: 'Map', exact: true }).click();
+      await visible(suggestion(long));
+      await assertNoHorizontalOverflow(page, 'mobile 390x844 Suggested APIs');
+      await suggestion('/api/pets/{pet_id}').getByRole('button', { name: 'Add as tool' }).click();
+      await visible(suggestion('/api/pets/{pet_id}').getByRole('alert'));
+      await assertNoHorizontalOverflow(page, 'mobile 390x844 Suggested APIs with an error');
+      expect(errors.splice(0)).toHaveLength(1);
+    }, 60000);
+
     it('says that a site with a saved session still needs approval', async () => {
       const { id } = await addSite('map-session', { agentGrowth: 'auto' });
       await webApp.sessionVault.saveSession(id, { cookies: [], origins: [] });

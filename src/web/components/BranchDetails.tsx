@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
-import { branchName, branchTools, findBranch, TREE_LIMITS } from '../../shared/siteTree';
+import { isBranchDisallowed } from '../../shared/robots';
+import { branchName, branchTools, findBranch, isGrowable, TREE_LIMITS } from '../../shared/siteTree';
 import type { BranchState, SiteBlueprint, SiteBranch, ToolSpec } from '../../shared/types';
 import { stateText } from './BranchTree';
 import { cn, ErrorBanner, formatRelativeTime } from './ui';
@@ -37,14 +38,15 @@ function growBlocker(tree: SiteBranch[], branch: SiteBranch): string | undefined
   return parent?.state === 'pending' ? `Approve ${branchName(parent)} before growing this branch.` : undefined;
 }
 
-const ActionButton: React.FC<{
+export const ActionButton: React.FC<{
   label: string;
   busy?: string;
   tone?: 'primary' | 'plain' | 'danger';
-  onClick: () => void;
-}> = ({ label, busy, tone = 'plain', onClick }) => (
+  type?: 'button' | 'submit';
+  onClick?: () => void;
+}> = ({ label, busy, tone = 'plain', type = 'button', onClick }) => (
   <button
-    type="button"
+    type={type}
     aria-disabled={busy !== undefined}
     onClick={onClick}
     className={cn(
@@ -187,7 +189,7 @@ export const BranchDetails: React.FC<BranchDetailsProps> = ({
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const { state, parentId, depth, linkCount, samples, landedUrl, sampleItems, error, exploredAt, grownBy } = branch;
   const tools = branchTools(site, branch);
-  const growable = state === 'unexplored' || state === 'failed';
+  const growable = isGrowable(branch);
   const blocker = growable ? growBlocker(site.tree!, branch) : undefined;
   const note = state === 'failed' ? blocker : (blocker ?? error);
 
@@ -216,6 +218,11 @@ export const BranchDetails: React.FC<BranchDetailsProps> = ({
         {depth >= TREE_LIMITS.depth && state !== 'skipped' && (
           <p className="mt-2 text-xs leading-relaxed text-[#505967]">
             This branch is {TREE_LIMITS.depth} levels below Home, so links found on it are not added to the map.
+          </p>
+        )}
+        {growable && isBranchDisallowed(site, branch) && (
+          <p className="mt-2 text-xs leading-relaxed text-[#92400E]">
+            The site&apos;s robots.txt asks robots to stay out, so agents cannot explore this branch. You still can.
           </p>
         )}
         {note && <p className="mt-2 text-xs leading-relaxed text-[#92400E] [overflow-wrap:anywhere]">{note}</p>}

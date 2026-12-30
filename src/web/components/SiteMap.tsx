@@ -10,8 +10,9 @@ import {
 } from '../../shared/siteTree';
 import type { AgentGrowthPolicy, SiteBlueprint, SiteBranch } from '../../shared/types';
 import { api, type BranchResponse } from '../api/client';
-import { BranchDetails, exploredBranches } from './BranchDetails';
+import { ActionButton, BranchDetails, exploredBranches } from './BranchDetails';
 import { BranchTree, countOf, foundText, stateText } from './BranchTree';
+import { SuggestedApis } from './SuggestedApis';
 import { ConfirmDialog, EmptyState, ErrorBanner, SectionHeader, type ToastMessage } from './ui';
 
 const MANY_TOOLS = 30;
@@ -125,6 +126,17 @@ function removalText(site: SiteBlueprint, branch: SiteBranch): string {
   const tools = countOf(removedTools(site, branch), 'tool');
   const goes = below > 0 ? `${tools} and ${countOf(below, 'branch', 'branches')} below it` : tools;
   return `${goes} will be removed. The branch itself stays on the map as not explored, so you can grow it again.`;
+}
+
+function publishedText({ published }: SiteBlueprint): string {
+  if (!published?.readAt) return 'Published files not checked yet';
+  const { rules, sitemapPages = 0, specUrl } = published;
+  const found = [
+    rules.length > 0 && 'robots.txt',
+    sitemapPages > 0 && `sitemap ${countOf(sitemapPages, 'page')}`,
+    specUrl && new URL(specUrl).pathname,
+  ];
+  return found.filter(Boolean).join(' · ') || 'No robots rules, sitemap or API description found';
 }
 
 interface SiteMapProps {
@@ -265,6 +277,13 @@ export const SiteMap: React.FC<SiteMapProps> = ({
     });
   };
 
+  const publishedKey = `${site.id}/published`;
+  const checkPublished = () =>
+    void run(publishedKey, 'Checking…', 'Published files could not be read', async () => {
+      const updated = await api.readPublished(site.slug);
+      return { site: updated, notice: ['success', 'Checked published files', publishedText(updated)] };
+    });
+
   const enableCodeMode = () =>
     void run(site.id, 'Saving…', 'Saving failed', async () => ({
       site: await api.updateSite(site.slug, { mcpCodeMode: true }),
@@ -330,6 +349,14 @@ export const SiteMap: React.FC<SiteMapProps> = ({
             <GrowthChoice site={site} saving={busy[growthKey]} onChange={chooseGrowth} />
           }
         />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere]">{publishedText(site)}</p>
+          <ActionButton
+            label={busy[publishedKey] ?? 'Check published files'}
+            busy={busy[publishedKey]}
+            onClick={checkPublished}
+          />
+        </div>
         {failureBanner}
         {live > MANY_TOOLS && !site.mcpCodeMode && (
           <CodeModeHint
@@ -349,6 +376,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
           />
           {wide && details}
         </div>
+        <SuggestedApis site={site} onSiteUpdated={onSiteUpdated} onToast={onToast} onOpenTool={onOpenTool} />
       </div>
       <ConfirmDialog
         open={Boolean(removing)}

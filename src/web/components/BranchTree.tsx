@@ -11,12 +11,13 @@ import {
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
+import { isBranchDisallowed } from '../../shared/robots';
 import { branchName, branchTools, findBranch } from '../../shared/siteTree';
 import type { BranchState, SiteBlueprint, SiteBranch } from '../../shared/types';
 import { cn } from './ui';
 
 export function countOf(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString('en')} ${count === 1 ? one : many}`;
 }
 
 export function foundText(tree: SiteBranch[] = []): string {
@@ -46,7 +47,7 @@ export function stateText(site: SiteBlueprint, branch: SiteBranch): string {
     case 'skipped':
       return 'Never opened';
     case 'unexplored':
-      return 'Not explored';
+      return isBranchDisallowed(site, branch) ? 'Robots asked to stay out' : 'Not explored';
   }
 }
 

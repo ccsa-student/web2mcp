@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
+import { suggestedApis } from '../shared/capturedApis';
 import { branchName, findBranch } from '../shared/siteTree';
 import type { SiteBlueprint, StudioEvent } from '../shared/types';
 import {
@@ -12,7 +13,7 @@ import {
   subscribeStudioEvents,
 } from './api/client';
 import { BlueprintInspector } from './components/BlueprintInspector';
-import { foundText } from './components/BranchTree';
+import { countOf, foundText } from './components/BranchTree';
 import { CommandPalette } from './components/CommandPalette';
 import { DiscoverModal } from './components/DiscoverModal';
 import { DriftLabPanel } from './components/DriftLabPanel';
@@ -319,13 +320,14 @@ export function App() {
 
   const handleSiteDiscovered = useCallback(
     (site: SiteBlueprint) => {
+      const suggested = suggestedApis(site).length;
       upsertSite(site);
       setActiveSlug(site.slug);
       setActiveTab('playground');
       pushToast(
         'success',
         `Discovered ${site.name}`,
-        `Synthesized ${site.tools.length} tool(s) at blueprint v${site.version}. ${foundText(site.tree)}`,
+        `Synthesized ${site.tools.length} tool(s) at blueprint v${site.version}. ${foundText(site.tree)}${suggested > 0 ? ` ${countOf(suggested, 'API')} suggested.` : ''}`,
       );
     },
     [upsertSite, pushToast],
