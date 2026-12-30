@@ -323,10 +323,10 @@ describe('site tree', () => {
     expect(tree[1]).toMatchObject({ state: 'unexplored', samples: ['https://shop.test/item?id=2&do=view'] });
   });
 
-  it('keeps at most five samples', () => {
-    const tree = createTree(HOME, links(...[1, 2, 3, 4, 5, 6, 7].map((n) => `/item/${n}`)));
-    expect(tree[1].samples).toHaveLength(5);
-    expect(tree[1].linkCount).toBe(7);
+  it('keeps at most ten samples', () => {
+    const tree = createTree(HOME, links(...Array.from({ length: 12 }, (_, n) => `/item/${n}`)));
+    expect(tree[1].samples).toHaveLength(10);
+    expect(tree[1].linkCount).toBe(12);
   });
 
   it('compares lists by items', () => {

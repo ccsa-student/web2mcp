@@ -39,6 +39,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   llmConfig?: LlmProviderConfig;
   aiAssist?: boolean | 'auto';
   llmFetchImpl?: typeof fetch;
+  skipLinkedDetail?: boolean;
   onPage?: (page: { url: string; links: PageLink[] }) => void;
 }
 
@@ -289,6 +290,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     const tool = tools[i];
 
     if (tool.kind === 'detail' && tool.urlTemplate !== fetched.url) {
+      if (options.skipLinkedDetail) continue;
       try {
         let detailSameOrigin = false;
         try {

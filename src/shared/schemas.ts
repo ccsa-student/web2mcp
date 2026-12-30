@@ -135,6 +135,7 @@ export const toolSpecSchema = z.object({
   baselineSampleCount: z.number().int().nonnegative().optional(),
   lastVerifiedAt: z.string().optional(),
   branchId: z.string().optional(),
+  useHeadless: z.boolean().optional(),
 });
 
 export const branchStateSchema = z.enum([

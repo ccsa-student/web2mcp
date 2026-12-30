@@ -9,12 +9,12 @@ import {
   type PageLink,
 } from './linkPatterns.js';
 
-const SAMPLES = 5;
+const SAMPLES = 10;
 const CONTENT_KEYS = 50;
 const SAME_CONTENT = 0.8;
 
-function newBranchId(): string {
-  return `branch_${crypto.randomUUID().slice(0, 8)}`;
+function newBranch(fields: Omit<SiteBranch, 'id' | 'enabled'>): SiteBranch {
+  return { id: `branch_${crypto.randomUUID().slice(0, 8)}`, enabled: true, ...fields };
 }
 
 export function resolveBranch(tree: SiteBranch[], idPatternOrUrl: string): SiteBranch | undefined {
@@ -35,32 +35,46 @@ export function addLinks(tree: SiteBranch[], parentId: string, links: PageLink[]
     .map(([pattern, grouped]): SiteBranch => {
       const safe = grouped.filter((url) => !isActionLink(url));
       const samples = safe.length > 0 ? safe : grouped;
-      return {
-        id: newBranchId(),
+      return newBranch({
         parentId,
         pattern,
         depth: parent.depth + 1,
         samples: samples.slice(0, SAMPLES),
         linkCount: samples.length,
         state: safe.length > 0 ? 'unexplored' : 'skipped',
-        enabled: true,
-      };
+      });
     })
     .sort((a, b) => Number(a.state === 'skipped') - Number(b.state === 'skipped'));
   return [...tree, ...added.slice(0, TREE_LIMITS.branches - tree.length)];
 }
 
 export function createTree(homeUrl: string, links: PageLink[]): SiteBranch[] {
-  const root: SiteBranch = {
-    id: newBranchId(),
+  const root = newBranch({
     pattern: patternOf(homeUrl),
     depth: 0,
     samples: [homeUrl],
     linkCount: 1,
     state: 'live',
-    enabled: true,
-  };
+  });
   return addLinks([root], root.id, links);
+}
+
+export function splitBranch(tree: SiteBranch[], branch: SiteBranch): SiteBranch[] {
+  const pages = new Map(branch.samples.map((url) => [patternOf(url), url]));
+  if ([...pages.keys()].some((pattern) => pattern === branch.pattern || pattern.includes('{slug'))) return [];
+  return [...pages]
+    .filter(([pattern]) => !tree.some((other) => other.pattern === pattern))
+    .slice(0, TREE_LIMITS.branches - tree.length)
+    .map(([pattern, url]) =>
+      newBranch({
+        parentId: branch.id,
+        pattern,
+        depth: branch.depth,
+        samples: [url],
+        linkCount: 1,
+        state: 'unexplored',
+      }),
+    );
 }
 
 export function removeBranch(site: SiteBlueprint, branchId: string): SiteBlueprint {

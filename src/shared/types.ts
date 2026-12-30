@@ -120,6 +120,7 @@ export interface ToolSpec {
   baselineSampleCount?: number;
   lastVerifiedAt?: string;
   branchId?: string;
+  useHeadless?: boolean;
 }
 
 export type BranchState =

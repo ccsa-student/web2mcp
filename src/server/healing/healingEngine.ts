@@ -435,7 +435,9 @@ async function executeToolInternal(
   }
   const useHeadless =
     options.fetchOptions?.useHeadless ??
-    (tool.kind === 'detail' && !isSameOriginTarget ? false : blueprint.useHeadless);
+    (tool.kind === 'detail' && !isSameOriginTarget
+      ? false
+      : (tool.useHeadless ?? blueprint.useHeadless));
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
   const sessionCookie = await buildSameOriginSessionCookie(
     options.sessionVault,

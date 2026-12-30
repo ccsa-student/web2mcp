@@ -56,7 +56,7 @@ function extensionOf(segment: string): string {
   return EXTENSION.exec(segment)?.[0] ?? '';
 }
 
-function stemOf(segment: string): string {
+export function stemOf(segment: string): string {
   return segment.slice(0, segment.length - extensionOf(segment).length);
 }
 
