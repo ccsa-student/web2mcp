@@ -32,6 +32,7 @@ import {
 } from './jsonHealer.js';
 import { deepClone } from './jsonPathMapper.js';
 import { mergeCapturedApis, preserveOrHealPagination } from './paginationRunner.js';
+import { hasCustomUrlOverride } from './toolUrlBuilder.js';
 import { runTier1Fallback } from './tier1Fallback.js';
 import { runTier2Synthesizer } from './tier2Synthesizer.js';
 import { runTier3LlmHealer } from './tier3LlmHealer.js';
@@ -157,6 +158,59 @@ function tierToRevisionSource(tier: HealTier): RevisionSource {
   return 'heal_tier3';
 }
 
+export async function toolExists(
+  store: BlueprintStore,
+  siteId: string,
+  { id, name }: ToolSpec,
+): Promise<boolean> {
+  const site = await store.getSite(siteId);
+  return Boolean(site?.tools.some((tool) => tool.id === id && tool.name === name));
+}
+
+export function describeProposal(
+  tool: ToolSpec,
+  params: Record<string, unknown>,
+  healEvent: HealEvent | undefined,
+  queued: boolean,
+): { healEvent?: HealEvent; pendingHealEvent?: HealEvent; error: string } {
+  if (queued) {
+    return {
+      healEvent,
+      pendingHealEvent: healEvent,
+      error: 'Drift detected — heal proposal queued for approval',
+    };
+  }
+  const advice =
+    tool.branchId && hasCustomUrlOverride(tool, params)
+      ? '. Running the tool with its default values queues it for approval'
+      : '';
+  return { healEvent, error: `Drift detected — repair not saved${advice}` };
+}
+
+function discardHeal(
+  blueprint: SiteBlueprint,
+  tool: ToolSpec,
+  attempts: HealAttempt[],
+  startedAt: number,
+): HealToolDirectResult {
+  return {
+    healed: false,
+    healEvent: {
+      id: `heal_${crypto.randomUUID().slice(0, 12)}`,
+      siteId: blueprint.id,
+      toolName: tool.name,
+      timestamp: new Date().toISOString(),
+      status: 'failed',
+      confidence: 0,
+      fromVersion: blueprint.version,
+      triggerReason: 'The tool was removed while it was being repaired',
+      diffs: [],
+      attempts,
+      durationMs: Date.now() - startedAt,
+    },
+  };
+}
+
 export async function healToolOnHtml(
   options: HealToolDirectOptions,
 ): Promise<HealToolDirectResult> {
@@ -236,6 +290,10 @@ export async function healToolOnHtml(
     }
   }
 
+  if (store && !(await toolExists(store, blueprint.id, tool))) {
+    return discardHeal(blueprint, tool, attempts, startedAt);
+  }
+
   const now = new Date().toISOString();
   const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
   const effectivePolicy: HealPolicy = options.healPolicy ?? blueprint.healPolicy ?? 'auto';
@@ -311,11 +369,10 @@ export async function healToolOnHtml(
         source: tierToRevisionSource(winningTier!),
         healEventId: eventId,
       }));
-      if (atomicRes) {
-        updatedBlueprint = atomicRes.blueprint;
-        fromVersion = atomicRes.fromVersion;
-        toVersion = atomicRes.toVersion;
-      }
+      if (!atomicRes) return discardHeal(blueprint, tool, attempts, startedAt);
+      updatedBlueprint = atomicRes.blueprint;
+      fromVersion = atomicRes.fromVersion;
+      toVersion = atomicRes.toVersion;
     }
 
     const healEvent: HealEvent = {
@@ -497,6 +554,10 @@ export async function healToolOnJson(
     }
   }
 
+  if (store && !(await toolExists(store, blueprint.id, tool))) {
+    return discardHeal(blueprint, tool, attempts, startedAt);
+  }
+
   const now = new Date().toISOString();
   const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
   const effectivePolicy: HealPolicy = options.healPolicy ?? blueprint.healPolicy ?? 'auto';
@@ -581,11 +642,10 @@ export async function healToolOnJson(
         source: tierToRevisionSource(winningTier!),
         healEventId: eventId,
       }));
-      if (atomicRes) {
-        updatedBlueprint = atomicRes.blueprint;
-        fromVersion = atomicRes.fromVersion;
-        toVersion = atomicRes.toVersion;
-      }
+      if (!atomicRes) return discardHeal(blueprint, tool, attempts, startedAt);
+      updatedBlueprint = atomicRes.blueprint;
+      fromVersion = atomicRes.fromVersion;
+      toVersion = atomicRes.toVersion;
     }
 
     const healEvent: HealEvent = {

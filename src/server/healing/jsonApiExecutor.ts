@@ -30,6 +30,7 @@ import {
   isExplicitMaintenanceJson,
   validateExtraction,
 } from './contractValidator.js';
+import { describeProposal } from './healOrchestrator.js';
 import { runJsonPagination } from './paginationRunner.js';
 import type { ToolResponseCache } from './responseCache.js';
 import {
@@ -255,8 +256,7 @@ export async function executeJsonApiTool(
           data: null,
           itemCount: 0,
           healed: false,
-          healEvent: healOutcome.healEvent,
-          pendingHealEvent: healOutcome.healEvent,
+          ...describeProposal(tool, params, healOutcome.healEvent, Boolean(persistStore)),
           validation: {
             valid: false,
             failureKind: 'empty_collection',
@@ -265,7 +265,6 @@ export async function executeJsonApiTool(
             typeAccuracy: 0,
             issues: [triggerReason],
           },
-          error: 'Drift detected — heal proposal queued for approval',
           errorKind: 'dom_drift',
           durationMs: Date.now() - startedAt,
           executedAt: now,
@@ -583,10 +582,8 @@ export async function executeJsonApiTool(
       itemCount: extraction.rawItemCount,
       pagesFetched: 1,
       healed: false,
-      healEvent: healOutcome.healEvent,
-      pendingHealEvent: healOutcome.healEvent,
+      ...describeProposal(tool, params, healOutcome.healEvent, Boolean(persistStore)),
       validation,
-      error: 'Drift detected — heal proposal queued for approval',
       errorKind: 'dom_drift',
       durationMs: Date.now() - startedAt,
       executedAt: now,
@@ -663,7 +660,7 @@ export async function executeJsonApiTool(
     healed: false,
     healEvent: healOutcome.healEvent,
     validation,
-    error: `JSON API extraction failed and self-healing could not recover: ${triggerReason}`,
+    error: `JSON API extraction failed and self-healing could not recover: ${healOutcome.healEvent?.triggerReason ?? triggerReason}`,
     errorKind: 'dom_drift',
     durationMs: Date.now() - startedAt,
     executedAt: now,

@@ -309,7 +309,7 @@ async function handleToolInvocation(
       });
     }
 
-    if (!unsaved && result.pendingHealEvent) {
+    if (!dryRun && result.pendingHealEvent) {
       deps.eventBus?.emit({
         id: crypto.randomUUID(),
         type: 'pending_heal',

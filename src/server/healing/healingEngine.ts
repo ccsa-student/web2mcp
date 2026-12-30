@@ -31,7 +31,7 @@ import {
   resolveSessionContext,
 } from './authGuard.js';
 import { extractToolData, validateExtraction } from './contractValidator.js';
-import { healToolOnHtml, healToolOnJson } from './healOrchestrator.js';
+import { describeProposal, healToolOnHtml, healToolOnJson } from './healOrchestrator.js';
 import { executeJsonApiTool } from './jsonApiExecutor.js';
 import {
   mergeCapturedApis,
@@ -720,10 +720,8 @@ async function executeToolInternal(
       pagesFetched: 1,
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: false,
-      healEvent: healOutcome.healEvent,
-      pendingHealEvent: healOutcome.healEvent,
+      ...describeProposal(tool, params, healOutcome.healEvent, Boolean(persistStore)),
       validation,
-      error: 'Drift detected — heal proposal queued for approval',
       errorKind: 'dom_drift',
       durationMs: Date.now() - startedAt,
       executedAt: now,
@@ -795,7 +793,7 @@ async function executeToolInternal(
     healed: false,
     healEvent: healOutcome.healEvent,
     validation,
-    error: `Extraction failed and self-healing could not recover: ${triggerReason}`,
+    error: `Extraction failed and self-healing could not recover: ${healOutcome.healEvent.triggerReason}`,
     errorKind: 'dom_drift',
     durationMs: Date.now() - startedAt,
     executedAt: now,

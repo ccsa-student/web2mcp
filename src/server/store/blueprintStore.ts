@@ -550,18 +550,13 @@ export function createBlueprintStore(
         const toolIdx = current.tools.findIndex((t) => t.name === toolName);
         const latestTool = toolIdx >= 0 ? deepClone(current.tools[toolIdx]) : undefined;
         const mutation = mutator(deepClone(current), latestTool);
-        if (!mutation) return undefined;
+        if (!mutation || latestTool?.id !== mutation.tool.id) return undefined;
 
         const fromVersion = current.version;
         const toVersion = fromVersion + 1;
         const now = new Date().toISOString();
         const updated = deepClone(current);
-        const nextTool = deepClone(mutation.tool);
-        if (toolIdx >= 0) {
-          updated.tools[toolIdx] = nextTool;
-        } else {
-          updated.tools.push(nextTool);
-        }
+        updated.tools[toolIdx] = deepClone(mutation.tool);
 
         if (mutation.capturedApis && mutation.capturedApis.length > 0) {
           const mergedApis = [...(updated.capturedApis ?? [])];
@@ -855,7 +850,7 @@ export function createBlueprintStore(
           healEventId: existing.id,
         }));
         if (!atomicRes) {
-          throw new StoreHttpError(404, `Site "${siteIdOrSlug}" not found`);
+          throw new StoreHttpError(404, `Tool "${existing.toolName}" no longer exists`);
         }
 
         toolResponseCache.invalidateSite(site.id);

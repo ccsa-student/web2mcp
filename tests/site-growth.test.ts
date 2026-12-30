@@ -839,6 +839,104 @@ describe('site growth', () => {
     });
   });
 
+  it('does not bring back a tool removed while it is being repaired', async () => {
+    const { grower, branch } = await growCategories();
+    const { updateSiteToolAtomic } = store;
+    const broken = { html: '<html><body><p>Nothing here</p></body></html>' };
+    for (const { healPolicy, late, page } of [
+      { healPolicy: 'auto', late: true },
+      { healPolicy: 'auto', late: false },
+      { healPolicy: 'propose', late: false },
+      { healPolicy: 'auto', late: false, page: broken },
+    ] as const) {
+      const site = (await edit(() => ({ healPolicy })))!;
+      redesignCategory('a', 11);
+      if (page) web.overrides.set('/cat/a', page);
+      const remove = () => grower.remove(SLUG, branch.id);
+      if (late) {
+        store.updateSiteToolAtomic = async (...args) => {
+          await remove();
+          return updateSiteToolAtomic(...args);
+        };
+      } else {
+        await remove();
+      }
+      const result = await createDefaultToolExecutor(store)(site, 'list_cat', {});
+      store.updateSiteToolAtomic = updateSiteToolAtomic;
+      expect(result).toMatchObject({ ok: false, healed: false, blueprintVersion: site.version });
+      expect(result.error).toContain('removed while it was being repaired');
+      expect(result.pendingHealEvent).toBeUndefined();
+      const after = await load();
+      expect(after.version).toBe(site.version + 1);
+      expect(after.status).toBe(site.status);
+      expect(names(after.tools)).toEqual(names(home.tools));
+      expect(await store.listHealEvents()).toEqual([]);
+
+      web.overrides.clear();
+      await grower.grow(SLUG, '/cat/{slug}', 'user');
+      expect(names((await grower.approve(SLUG, branch.id)).site.tools)).toEqual([...names(home.tools), 'list_cat']);
+    }
+  });
+
+  it('does not put an old repair on a tool grown again', async () => {
+    const { grower, branch } = await growCategories();
+    const stale = await load();
+    await grower.remove(SLUG, branch.id);
+    await grower.grow(SLUG, '/cat/{slug}', 'user');
+    const { site } = await grower.approve(SLUG, branch.id);
+    redesignCategory('a', 11);
+    await createDefaultToolExecutor(store)(stale, 'list_cat', {});
+    expect(await load()).toEqual(site);
+  });
+
+  it('refuses to approve a proposal for a removed tool', async () => {
+    const { grower, branch } = await growCategories();
+    await edit(() => ({ healPolicy: 'propose' }));
+    redesignCategory('a', 11);
+    const { pendingHealEvent } = await call({});
+    const { version } = await grower.remove(SLUG, branch.id);
+    await expect(store.approvePendingHeal(SLUG, pendingHealEvent!.id)).rejects.toMatchObject({
+      statusCode: 404,
+      message: 'Tool "list_cat" no longer exists',
+    });
+    expect((await load()).version).toBe(version);
+    expect(await store.getHealEvent(pendingHealEvent!.id)).toMatchObject({ status: 'pending' });
+  });
+
+  it('says a proposal is queued only when it is', async () => {
+    await growCategories();
+    await edit(() => ({ healPolicy: 'propose' }));
+    for (const [letter, first] of [['a', 11], ['c', 23]] as const) redesignCategory(letter, first);
+    const other = await call({ slug: 'c' });
+    expect(other.error).toBe(
+      'Drift detected — repair not saved. Running the tool with its default values queues it for approval',
+    );
+    expect(other.pendingHealEvent).toBeUndefined();
+    expect(await store.listHealEvents()).toEqual([]);
+    const queued = await call({});
+    expect(queued.error).toBe('Drift detected — heal proposal queued for approval');
+    expect(queued.pendingHealEvent).toBeDefined();
+    expect(await store.listHealEvents()).toHaveLength(1);
+
+    await edit(({ tools }) => ({
+      tools: [
+        ...tools,
+        {
+          ...tools.find((tool) => tool.name === 'list_cat')!,
+          id: 'by_url',
+          name: 'by_url',
+          branchId: undefined,
+          urlTemplate: `${web.baseUrl}/cat/b`,
+          params: [{ name: 'url', type: 'string', description: '', required: false, in: 'url' }],
+        },
+      ],
+    }));
+    const custom = await call({ url: `${web.baseUrl}/cat/c` }, 'by_url');
+    expect(custom.error).toBe('Drift detected — repair not saved');
+    expect(custom.pendingHealEvent).toBeUndefined();
+    expect(await store.listHealEvents()).toHaveLength(1);
+  });
+
   describe('with a JSON tool', () => {
     const items = (first: number) =>
       [0, 1, 2].map((offset) => ({ title: `Entry ${first + offset}`, url: `${web.baseUrl}/item/${first + offset}` }));
@@ -879,9 +977,9 @@ describe('site growth', () => {
       }));
     };
     const opened: { url: string; cookie?: string }[] = [];
-    const run = async (params: Record<string, unknown> = {}) =>
+    const run = async (params: Record<string, unknown> = {}, site?: SiteBlueprint) =>
       executeTool({
-        blueprint: await load(),
+        blueprint: site ?? (await load()),
         toolName: 'list_news_api',
         params,
         store,
@@ -939,6 +1037,29 @@ describe('site growth', () => {
         expect(healed.urlTemplate).toBe(web.baseUrl + api);
         expect(healed.branchId).toBe('branchId' in tool ? undefined : 'api');
       }
+    });
+
+    it('discards the repair of a removed tool', async () => {
+      await addApiTool({});
+      const site = await load();
+      const after = await createGrower().remove(SLUG, 'api');
+      for (const reply of [undefined, { type: 'application/json', html: JSON.stringify({ list: items(5) }) }]) {
+        if (reply) web.overrides.set('/api/news', reply);
+        expect(await run({}, site)).toMatchObject({ ok: false, healed: false });
+        expect(await load()).toEqual(after);
+        expect(await store.listHealEvents()).toEqual([]);
+      }
+    });
+
+    it('says a proposal is queued only when it is', async () => {
+      await edit(() => ({ healPolicy: 'propose' }));
+      await addApiTool({});
+      for (const reply of [undefined, { type: 'application/json', html: JSON.stringify({ list: items(5) }) }]) {
+        if (reply) web.overrides.set('/api/news', reply);
+        expect((await run({ limit: 2 })).error).toContain('repair not saved');
+        expect((await run()).error).toContain('queued for approval');
+      }
+      expect(await store.listHealEvents()).toHaveLength(2);
     });
 
     it('leaves the site alone for other values', async () => {

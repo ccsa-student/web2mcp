@@ -31,7 +31,7 @@ import {
   extractToolData,
   validateExtraction,
 } from './contractValidator.js';
-import { compactHealSamples } from './healOrchestrator.js';
+import { compactHealSamples, describeProposal, toolExists } from './healOrchestrator.js';
 import { deepClone } from './jsonPathMapper.js';
 import type { ToolResponseCache } from './responseCache.js';
 import { hasActiveSearchFilter } from './toolUrlBuilder.js';
@@ -239,7 +239,11 @@ export async function executeActionTool(
     });
   }
 
-  if (actionRes.healedSteps.length > 0 && args.healPolicy !== 'off') {
+  if (
+    actionRes.healedSteps.length > 0 &&
+    args.healPolicy !== 'off' &&
+    (!persistStore || (await toolExists(persistStore, blueprint.id, tool)))
+  ) {
     const proposedStepTool = deepClone(activeTool);
     proposedStepTool.actionSteps = actionRes.updatedSteps;
     const stepDiffs: SelectorDiff[] = actionRes.healedSteps.map((hs) => ({
@@ -303,8 +307,7 @@ export async function executeActionTool(
         pagesFetched: 1,
         ...(actionRes.capturedApis.length > 0 ? { capturedApis: actionRes.capturedApis } : {}),
         healed: false,
-        healEvent: pendingStepEvent,
-        pendingHealEvent: pendingStepEvent,
+        ...describeProposal(tool, params, pendingStepEvent, Boolean(persistStore)),
         validation: {
           valid: false,
           failureKind: 'empty_collection',
@@ -313,7 +316,6 @@ export async function executeActionTool(
           typeAccuracy: 0,
           issues: [pendingStepEvent.triggerReason],
         },
-        error: 'Drift detected — heal proposal queued for approval',
         errorKind: 'dom_drift',
         durationMs: Date.now() - startedAt,
         executedAt: now,
@@ -324,6 +326,7 @@ export async function executeActionTool(
     activeTool.lastVerifiedAt = now;
     let fromVersion = blueprint.version;
     let toVersion = blueprint.version + 1;
+    healed = true;
 
     if (persistStore) {
       const atomicRes = await persistStore.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
@@ -337,6 +340,7 @@ export async function executeActionTool(
         source: revisionSource,
         healEventId: eventId,
       }));
+      healed = atomicRes !== undefined;
       if (atomicRes) {
         activeBlueprint = atomicRes.blueprint;
         fromVersion = atomicRes.fromVersion;
@@ -346,7 +350,7 @@ export async function executeActionTool(
 
     args.responseCache?.invalidateSite(blueprint.id);
 
-    stepHealEvent = {
+    const repairEvent: HealEvent = {
       id: eventId,
       siteId: blueprint.id,
       toolName: tool.name,
@@ -376,10 +380,10 @@ export async function executeActionTool(
       durationMs: Date.now() - startedAt,
     };
 
-    if (persistStore) {
-      await persistStore.appendHealEvent(stepHealEvent);
+    if (healed) {
+      stepHealEvent = repairEvent;
+      await persistStore?.appendHealEvent(repairEvent);
     }
-    healed = true;
   }
 
   if (!hasFields) {
@@ -486,10 +490,8 @@ export async function executeActionTool(
         pagesFetched: 1,
         ...(actionRes.capturedApis.length > 0 ? { capturedApis: actionRes.capturedApis } : {}),
         healed: false,
-        healEvent: htmlHeal.healEvent,
-        pendingHealEvent: htmlHeal.healEvent,
+        ...describeProposal(tool, params, htmlHeal.healEvent, Boolean(persistStore)),
         validation,
-        error: 'Drift detected — heal proposal queued for approval',
         errorKind: 'dom_drift',
         durationMs: Date.now() - startedAt,
         executedAt: now,
@@ -547,7 +549,7 @@ export async function executeActionTool(
       healed,
       healEvent: htmlHeal.healEvent,
       validation,
-      error: `Action extraction failed and self-healing could not recover: ${triggerReason}`,
+      error: `Action extraction failed and self-healing could not recover: ${htmlHeal.healEvent.triggerReason}`,
       errorKind: 'dom_drift',
       durationMs: Date.now() - startedAt,
       executedAt: now,

@@ -504,6 +504,60 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
         'button[data-action="removed-featured-trigger"]',
       );
     }, 60000);
+
+    it('discards the repair of an action tool removed meanwhile', async () => {
+      const { store } = webApp;
+      const { updateSiteToolAtomic } = store;
+      for (const { healPolicy, late } of [
+        { healPolicy: 'auto', late: true },
+        { healPolicy: 'auto', late: false },
+        { healPolicy: 'propose', late: false },
+      ] as const) {
+        const blueprint = {
+          ...buildSpaActionBlueprint(baseUrl, 'button[data-action="stale-nonexistent-btn"]', ['button.spa-action-btn']),
+          healPolicy,
+        };
+        await store.saveSite(blueprint);
+        const remove = () => store.mutateSite(blueprint.id, (site) => ({ ...site, tools: [] }), {});
+        if (late) {
+          store.updateSiteToolAtomic = async (...args) => {
+            await remove();
+            return updateSiteToolAtomic(...args);
+          };
+        } else {
+          await remove();
+        }
+        const result = await executeTool({
+          blueprint,
+          toolName: 'load_featured_gadgets',
+          store,
+          allowLocalhost: true,
+        });
+        store.updateSiteToolAtomic = updateSiteToolAtomic;
+        expect(result).toMatchObject({ ok: true, healed: false, blueprintVersion: 1 });
+        expect(result.healEvent).toBeUndefined();
+        expect((await store.getSite(blueprint.id))!.tools).toEqual([]);
+        expect(await store.listHealEvents({ siteId: blueprint.id })).toEqual([]);
+      }
+    }, 60000);
+
+    it('says when an action repair was not queued', async () => {
+      const blueprint = {
+        ...buildSpaActionBlueprint(baseUrl, 'button[data-action="stale-nonexistent-btn"]', ['button.spa-action-btn']),
+        healPolicy: 'propose' as const,
+      };
+      await webApp.store.saveSite(blueprint);
+      const run = (dryRun: boolean) =>
+        executeTool({
+          blueprint,
+          toolName: 'load_featured_gadgets',
+          store: webApp.store,
+          dryRun,
+          allowLocalhost: true,
+        });
+      expect((await run(true)).error).toBe('Drift detected — repair not saved');
+      expect((await run(false)).error).toBe('Drift detected — heal proposal queued for approval');
+    }, 60000);
   });
 
   describe('3. Encrypted Session Vault, RFC 6265 Cookie Scoping, & auth_expired Handling', () => {
