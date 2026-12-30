@@ -49,6 +49,7 @@ import {
 interface ToolPlaygroundProps {
   site: SiteBlueprint | null;
   requestedTool?: { toolName: string; nonce: number } | null;
+  onRequestedToolShown: () => void;
   contentChangeSignal?: { siteSlug: string; toolName?: string; nonce: number } | null;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onOpenDiscover: () => void;
@@ -279,6 +280,7 @@ function renderCellValue(
 export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   site,
   requestedTool,
+  onRequestedToolShown,
   contentChangeSignal,
   onSiteUpdated,
   onOpenDiscover,
@@ -498,6 +500,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       setSelectedToolName(requestedTool.toolName);
       setStageView('table');
     }
+    onRequestedToolShown();
   }, [requestedTool?.nonce, site?.slug]);
 
   useEffect(() => {

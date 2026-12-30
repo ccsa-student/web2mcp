@@ -259,6 +259,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
       do {
         agentGrowth = busyLabels[growthKey] as AgentGrowthPolicy;
         updated = await api.updateSite(site.slug, { agentGrowth });
+        onSiteUpdated(updated);
       } while (busyLabels[growthKey] !== agentGrowth);
       return { site: updated };
     });

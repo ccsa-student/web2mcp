@@ -50,7 +50,7 @@ interface PlaywrightDownload {
 
 interface PlaywrightRoute {
   fetch(): Promise<unknown>;
-  fulfill(options: { response: unknown }): Promise<void>;
+  fulfill(options: { response?: unknown; status?: number; json?: unknown }): Promise<void>;
 }
 
 interface PlaywrightPage {
@@ -1217,6 +1217,43 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await visible(page.getByText('Agents cannot explore pages.'));
       expect(await choice.inputValue()).toBe('off');
       expect((await load('map-quick')).agentGrowth).toBe('off');
+    }, 60000);
+
+    it('shows the stored growth setting after a failed save', async () => {
+      await addSite('map-half');
+      await openMap('map-half');
+      let saves = 0;
+      await page.route('**/api/sites/map-half', async (route) => {
+        saves += 1;
+        if (saves > 1) return route.fulfill({ status: 409, json: { error: 'Made-up failure' } });
+        const response = await route.fetch();
+        await page.waitForTimeout(500);
+        await route.fulfill({ response });
+      });
+      const choice = page.getByLabel('Agent growth');
+      await choice.selectOption('auto');
+      await choice.selectOption('off');
+      await visible(page.getByRole('alert').getByText('Made-up failure'));
+      expect(errors.splice(0)).toEqual([expect.stringContaining('409')]);
+      expect(await choice.inputValue()).toBe('auto');
+      expect((await load('map-half')).agentGrowth).toBe('auto');
+    }, 60000);
+
+    it('keeps the tool chosen in the Playground over one opened earlier', async () => {
+      await addSite('map-chosen');
+      await growLive('map-chosen', '/cat/{slug}');
+      await openMap('map-chosen');
+      await row('/cat/{slug}').click();
+      await action('list_cat').click();
+      const other = home.tools[0].name;
+      await visible(page.getByRole('heading', { name: 'list_cat', exact: true }));
+      await page.locator(`[data-tool-name="${other}"]`).click();
+      await visible(page.getByRole('heading', { name: other, exact: true }));
+      await openTab('Map');
+      await openTab('Playground');
+      await visible(page.locator('[data-tool-name="list_cat"]'));
+      await page.waitForTimeout(300);
+      expect(await page.getByRole('heading', { name: other, exact: true }).count()).toBe(1);
     }, 60000);
 
     it('says that a site with a saved session still needs approval', async () => {

@@ -439,6 +439,7 @@ export function App() {
                   ? { toolName: requestedTool.toolName, nonce: requestedTool.nonce }
                   : null
               }
+              onRequestedToolShown={() => setRequestedTool(null)}
               contentChangeSignal={contentChangeSignal}
               onSiteUpdated={upsertSite}
               onOpenDiscover={() => setDiscoverOpen(true)}
