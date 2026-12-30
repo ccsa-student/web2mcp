@@ -56,6 +56,11 @@ interface PlaywrightRoute {
 interface PlaywrightPage {
   on(event: 'console', listener: (msg: { type(): string; text(): string }) => void): void;
   on(event: 'pageerror', listener: (err: Error) => void): void;
+  on(event: 'request', listener: (request: { url(): string }) => void): void;
+  on(
+    event: 'response',
+    listener: (response: { status(): number; url(): string; text(): Promise<string> }) => void,
+  ): void;
   goto(url: string, options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   reload(options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   locator(selector: string): PlaywrightLocator;
@@ -70,7 +75,7 @@ interface PlaywrightPage {
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
   waitForTimeout(timeout: number): Promise<void>;
   route(url: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
-  evaluate<T>(fn: () => T): Promise<T>;
+  evaluate<T>(fn: () => T): Promise<Awaited<T>>;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<Buffer>;
   close(): Promise<void>;
 }
@@ -96,6 +101,11 @@ async function saveShot(page: PlaywrightPage, name: string, fullPage = false): P
   if (!dir) return;
   await fsp.mkdir(dir, { recursive: true });
   await page.screenshot({ path: path.join(dir, name), fullPage });
+}
+
+function branchesFound({ tree }: SiteBlueprint): string {
+  const count = tree!.filter(({ parentId, state }) => parentId && state !== 'skipped').length;
+  return `${count} ${count === 1 ? 'branch' : 'branches'} found.`;
 }
 
 async function assertNoHorizontalOverflow(page: PlaywrightPage, label: string): Promise<void> {
@@ -248,7 +258,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.getByRole('button', { name: /Drift Lab Shop/i }).click();
       await page.locator('header').getByText(/\/lab-shop/i).waitFor({ state: 'visible', timeout: 20000 });
-      await page.getByRole('status').getByText(/\d+ branch(es)? found\./).waitFor({ state: 'visible', timeout: 5000 });
+      const found = branchesFound((await webApp.store.getSite('lab-shop'))!);
+      await page.getByRole('status').getByText(new RegExp(` ${found}`)).waitFor({ state: 'visible', timeout: 5000 });
 
       await page.locator('[data-tool-name="list_products"]').click();
       await page.locator('#param-maxPages').waitFor({ state: 'visible', timeout: 10000 });
@@ -937,6 +948,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     let ctx: PlaywrightContext;
     let page: PlaywrightPage;
     let errors: string[];
+    let brokenAnswers: Promise<string>[];
 
     beforeAll(async () => {
       web = await startCyclicSite();
@@ -949,11 +961,13 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       web.requests.clear();
       web.overrides.clear();
       errors = [];
+      brokenAnswers = [];
     });
 
     afterEach(async () => {
+      const answers = await Promise.all(brokenAnswers);
       await ctx.close();
-      expect(errors).toEqual([]);
+      expect([...errors, ...answers]).toEqual([]);
     });
 
     const visible = (locator: PlaywrightLocator) => locator.waitFor({ state: 'visible', timeout: 15000 });
@@ -979,6 +993,10 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         if (message.type() === 'error') errors.push(message.text());
       });
       page.on('pageerror', (error) => errors.push(error.message));
+      page.on('response', (response) => {
+        if (response.status() < 500) return;
+        brokenAnswers.push(response.text().then((body) => `${response.status()} ${response.url()} ${body}`));
+      });
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
       await selectSite(slug);
     }
@@ -1009,9 +1027,39 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await openTab('Playground');
       await visible(page.getByRole('heading', { name: '/cat/{slug}', exact: true }));
       await page.locator('[data-tool-name="list_cat"]').click();
+      await expect.poll(() => page.locator('#param-slug').inputValue()).toBe('a');
       await page.locator('#param-slug').fill('b');
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await visible(page.getByText('Item number 17', { exact: true }).first());
+    }, 60000);
+
+    it('fills in the inputs of a tool before anyone can type', async () => {
+      await addSite('map-inputs');
+      await growLive('map-inputs', '/cat/{slug}');
+      await openSite('map-inputs');
+      await visible(page.locator('[data-tool-name="list_cat"]'));
+      const shown = await page.evaluate(async () => {
+        document.querySelector<HTMLElement>('[data-tool-name="list_cat"]')!.click();
+        await Promise.resolve();
+        return document.querySelector<HTMLInputElement>('#param-slug')?.value;
+      });
+      expect(shown).toBe('a');
+    }, 60000);
+
+    it('grows a branch at the deepest level', async () => {
+      const deepest = home.tree!.map((branch) =>
+        branch.pattern === '/cat/{slug}' ? { ...branch, depth: TREE_LIMITS.depth } : branch,
+      );
+      await addSite('map-deep', { tree: deepest });
+      await openMap('map-deep');
+      await row('/docs').click();
+      await visible(action('Grow'));
+      expect(await details().getByText(/not added to the map/).count()).toBe(0);
+      await row('/cat/{slug}').click();
+      await visible(details().getByText(/not added to the map/));
+      await action('Grow').click();
+      await visible(row('/cat/{slug}').getByText('1 tool to review'));
+      expect((await load('map-deep')).tree).toHaveLength(deepest.length);
     }, 60000);
 
     it('shows loops instead of following them', async () => {
@@ -1039,6 +1087,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.keyboard.press('Enter');
       await page.getByRole('button', { name: 'Map this site' }).click();
       await visible(row('/cat/{slug}'));
+      await visible(page.getByRole('status').getByText(branchesFound(home), { exact: true }));
       expect((await load('map-old')).tools).toEqual(home.tools);
     }, 60000);
 
@@ -1111,6 +1160,16 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await visible(action('Grow'));
     }, 60000);
 
+    it('says that approving does not switch a branch on', async () => {
+      await addSite('map-pending-off');
+      const { branch } = await webApp.grower.grow('map-pending-off', '/cat/{slug}', 'user');
+      await webApp.grower.setEnabled('map-pending-off', branch.id, false);
+      await openMap('map-pending-off');
+      await row('/cat/{slug}').click();
+      await visible(details().getByText(/cannot call its tools, even after you approve them/));
+      expect(await details().getByText(/can call the tools once/).count()).toBe(0);
+    }, 60000);
+
     it('switches a branch off for agents but not in the Playground', async () => {
       await addSite('map-off');
       await growLive('map-off', '/cat/{slug}');
@@ -1143,6 +1202,30 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect((await load('map-policy')).agentGrowth).toBe('off');
     }, 60000);
 
+    it('keeps the last growth choice when two are made quickly', async () => {
+      await addSite('map-quick');
+      await openMap('map-quick');
+      await page.route('**/api/sites/map-quick', async (route) => {
+        const response = await route.fetch();
+        await page.waitForTimeout(500);
+        await route.fulfill({ response });
+      });
+      const choice = page.getByLabel('Agent growth');
+      await choice.selectOption('auto');
+      await choice.selectOption('off');
+      expect(await choice.inputValue()).toBe('off');
+      await visible(page.getByText('Agents cannot explore pages.'));
+      expect(await choice.inputValue()).toBe('off');
+      expect((await load('map-quick')).agentGrowth).toBe('off');
+    }, 60000);
+
+    it('says that a site with a saved session still needs approval', async () => {
+      const { id } = await addSite('map-session', { agentGrowth: 'auto' });
+      await webApp.sessionVault.saveSession(id, { cookies: [], origins: [] });
+      await openMap('map-session');
+      await visible(page.getByText(/still need your approval/));
+    }, 60000);
+
     it('shows why a branch failed and lets the user try again', async () => {
       await addSite('map-failed');
       await openMap('map-failed');
@@ -1165,15 +1248,24 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await notice.getByRole('button', { name: 'Open Map' }).click();
       await visible(details().getByRole('heading', { name: '/cat/{slug}' }));
       await visible(action('Approve'));
+      await openTab('Settings');
+      await openTab('Map');
+      await page.waitForTimeout(300);
+      expect(await details().getByRole('heading', { name: 'Home' }).count()).toBe(1);
     }, 60000);
 
     it('keeps the rest usable while a branch grows', async () => {
       await addSite('map-busy');
       await addSite('map-elsewhere');
       await openMap('map-busy');
+      let growRequests = 0;
+      page.on('request', (request) => {
+        if (request.url().endsWith('/grow')) growRequests += 1;
+      });
       await row('/cat/{slug}').click();
       await action('Grow').click();
       await visible(row('/cat/{slug}').getByText('Exploring…'));
+      await page.keyboard.press('Enter');
       expect(await action('Exploring…').isDisabled()).toBe(true);
       await row('/docs').click();
       expect(await action('Grow').isDisabled()).toBe(false);
@@ -1184,7 +1276,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await visible(page.getByRole('status').getByText('/cat/{slug}: 1 tool to review'));
       await visible(page.getByLabel('Select site').getByText('Site map-elsewhere'));
       await visible(row('/cat/{slug}').getByText('Not explored'));
-      expect(web.requests.get('/cat/a')).toBe(2);
+      expect(growRequests).toBe(1);
     }, 60000);
 
     it('keeps a newer site when an older answer arrives late', async () => {
@@ -1214,16 +1306,12 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         exploredAt: new Date().toISOString(),
         sampleItems: [{ title: '<b>Bold</b>', link: 'javascript:alert(1)', page: 'https://example.com/a' }],
       }));
-      const deep = { ...home.tree![1], id: 'deep', parentId: 'fake_0', pattern: '/deep', depth: TREE_LIMITS.depth };
       const tools = Array.from({ length: 31 }, (_, index) => ({ ...home.tools[0], id: `t${index}`, name: `tool_${index}` }));
-      await addSite('map-limits', { tree: [...home.tree!, ...explored, deep], tools });
+      await addSite('map-limits', { tree: [...home.tree!, ...explored], tools });
       await openMap('map-limits');
       await visible(page.getByText(`Explored ${TREE_LIMITS.explored} of ${TREE_LIMITS.explored}`));
       await row('/cat/{slug}').click();
       await visible(details().getByText(new RegExp(`${TREE_LIMITS.explored} explored branches`)));
-      expect(await action('Grow').count()).toBe(0);
-      await row('/deep').click();
-      await visible(details().getByText(new RegExp(`${TREE_LIMITS.depth} links from Home`)));
       expect(await action('Grow').count()).toBe(0);
 
       await row('/fake/0').click();

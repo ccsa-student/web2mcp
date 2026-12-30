@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -101,6 +101,15 @@ function buildDefaultParamValues(tool: ToolSpec): Record<string, string | boolea
     }
   }
   return defaults;
+}
+
+function restoreParamValues(slug: string, tool: ToolSpec): Record<string, string | boolean> {
+  const values = buildDefaultParamValues(tool);
+  const saved = playgroundLastParamsByKey.get(buildToolCacheKey(slug, tool.name)) ?? {};
+  for (const { name } of tool.params) {
+    if (name in saved) values[name] = saved[name];
+  }
+  return values;
 }
 
 function coerceToolParams(
@@ -553,12 +562,15 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       .finally(() => setLoadingSdk(false));
   }, [stageView, site?.slug, sdkText, loadingSdk]);
 
+  useLayoutEffect(() => {
+    setParamValues(site && activeTool ? restoreParamValues(site.slug, activeTool) : {});
+  }, [site?.slug, activeTool?.name, site?.version]);
+
   useEffect(() => {
     clearPendingFilterDebounce();
     const currentSite = siteRef.current;
     const currentTool = activeToolRef.current;
     if (!currentSite || !currentTool) {
-      setParamValues({});
       setResult(null);
       setError(null);
       if (!codeDirty) setCodeScript(buildCodeModeStarter(null));
@@ -582,18 +594,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     }
 
     const key = buildToolCacheKey(currentSite.slug, currentTool.name);
-    const defaults = buildDefaultParamValues(currentTool);
-    const savedParams = playgroundLastParamsByKey.get(key);
-    const restoredValues: Record<string, string | boolean> = { ...defaults };
-    if (savedParams) {
-      for (const p of currentTool.params) {
-        if (p.name in savedParams) {
-          restoredValues[p.name] = savedParams[p.name];
-        }
-      }
-    }
-
-    setParamValues(restoredValues);
     setSkipCache(false);
     setError(null);
     setExpandedCells(new Set());
@@ -601,7 +601,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     setResult(cachedResult);
 
     if (currentTool.kind !== 'action' && autoRunOnOpenRef.current && cachedResult === null) {
-      const coerced = coerceToolParams(currentTool, restoredValues);
+      const coerced = coerceToolParams(currentTool, restoreParamValues(currentSite.slug, currentTool));
       void executeToolRun(currentSite, currentTool, coerced, {
         skipHealing: skipHealingRef.current,
         skipCache: false,
@@ -892,7 +892,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                       if (stageView === 'code') setStageView('table');
                     }}
                     className={cn(
-                      'relative flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors duration-75',
+                      'relative flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#386BE5]/60',
                       isSelected
                         ? 'bg-[#FFFFFF]'
                         : 'bg-transparent hover:bg-[#FFFFFF]/65',

@@ -19,6 +19,11 @@ export function countOf(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+export function foundText(tree: SiteBranch[] = []): string {
+  const found = tree.filter(({ parentId, state }) => parentId && state !== 'skipped');
+  return `${countOf(found.length, 'branch', 'branches')} found.`;
+}
+
 export function stateText(site: SiteBlueprint, branch: SiteBranch): string {
   const tree = site.tree ?? [];
   switch (branch.state) {

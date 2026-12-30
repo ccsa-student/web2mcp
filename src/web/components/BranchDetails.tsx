@@ -16,6 +16,12 @@ const STATE_HELP: Record<BranchState, string> = {
   split: 'These pages differ too much for one tool, so each has its own branch below this one.',
 };
 
+const SWITCHED_OFF_HELP: Partial<Record<BranchState, string>> = {
+  live: 'Switched off, so agents cannot call the tools of this branch.',
+  pending:
+    'Check the tools and sample items. This branch is switched off, so agents cannot call its tools, even after you approve them.',
+};
+
 const SWITCHABLE: BranchState[] = ['live', 'pending', 'unexplored', 'failed'];
 const RESETTABLE: BranchState[] = ['live', 'duplicate', 'empty', 'failed', 'split'];
 
@@ -24,9 +30,6 @@ export function exploredBranches(tree: SiteBranch[]): SiteBranch[] {
 }
 
 function growBlocker(tree: SiteBranch[], branch: SiteBranch): string | undefined {
-  if (branch.depth >= TREE_LIMITS.depth) {
-    return `This branch is ${TREE_LIMITS.depth} links from Home, which is as deep as the map goes.`;
-  }
   if (exploredBranches(tree).filter((other) => other !== branch).length >= TREE_LIMITS.explored) {
     return `This site has ${TREE_LIMITS.explored} explored branches, the most it can have. Remove one to grow another.`;
   }
@@ -182,7 +185,7 @@ export const BranchDetails: React.FC<BranchDetailsProps> = ({
   onOpenTool,
 }) => {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
-  const { state, parentId, linkCount, samples, landedUrl, sampleItems, error, exploredAt, grownBy } = branch;
+  const { state, parentId, depth, linkCount, samples, landedUrl, sampleItems, error, exploredAt, grownBy } = branch;
   const tools = branchTools(site, branch);
   const growable = state === 'unexplored' || state === 'failed';
   const blocker = growable ? growBlocker(site.tree!, branch) : undefined;
@@ -208,10 +211,13 @@ export const BranchDetails: React.FC<BranchDetailsProps> = ({
           {exploredAt && ` · explored ${formatRelativeTime(exploredAt)} by ${grownBy === 'agent' ? 'an agent' : 'you'}`}
         </p>
         <p className="mt-2 text-xs leading-relaxed text-[#505967]">
-          {state === 'live' && !branch.enabled
-            ? 'Switched off, so agents cannot call the tools of this branch.'
-            : STATE_HELP[state]}
+          {(!branch.enabled && SWITCHED_OFF_HELP[state]) || STATE_HELP[state]}
         </p>
+        {depth >= TREE_LIMITS.depth && state !== 'skipped' && (
+          <p className="mt-2 text-xs leading-relaxed text-[#505967]">
+            This branch is {TREE_LIMITS.depth} levels below Home, so links found on it are not added to the map.
+          </p>
+        )}
         {note && <p className="mt-2 text-xs leading-relaxed text-[#92400E] [overflow-wrap:anywhere]">{note}</p>}
       </div>
 

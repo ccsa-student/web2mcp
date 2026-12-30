@@ -11,7 +11,7 @@ import {
 import type { AgentGrowthPolicy, SiteBlueprint, SiteBranch } from '../../shared/types';
 import { api, type BranchResponse } from '../api/client';
 import { BranchDetails, exploredBranches } from './BranchDetails';
-import { BranchTree, countOf, stateText } from './BranchTree';
+import { BranchTree, countOf, foundText, stateText } from './BranchTree';
 import { ConfirmDialog, EmptyState, ErrorBanner, SectionHeader, type ToastMessage } from './ui';
 
 const MANY_TOOLS = 30;
@@ -69,8 +69,9 @@ function useSavedLogin(site: SiteBlueprint): boolean {
 
 const GrowthChoice: React.FC<{
   site: SiteBlueprint;
+  saving?: string;
   onChange: (policy: AgentGrowthPolicy) => void;
-}> = ({ site, onChange }) => {
+}> = ({ site, saving, onChange }) => {
   const policy = site.agentGrowth ?? 'propose';
   const savedLogin = useSavedLogin(site);
   return (
@@ -78,7 +79,7 @@ const GrowthChoice: React.FC<{
       <label className="flex items-center gap-2 text-xs font-medium text-[#1C1D1F] sm:justify-end">
         Agent growth
         <select
-          value={policy}
+          value={saving ?? policy}
           onChange={(event) => onChange(event.target.value as AgentGrowthPolicy)}
           className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1.5 text-xs font-normal text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
         >
@@ -88,9 +89,11 @@ const GrowthChoice: React.FC<{
         </select>
       </label>
       <p className="mt-1 text-[11px] leading-relaxed text-[#707781] sm:text-right">
-        {policy === 'auto' && savedLogin
-          ? 'This site has a saved login, so proposals still need your approval.'
-          : GROWTH_HELP[policy]}
+        {saving
+          ? 'Saving…'
+          : policy === 'auto' && savedLogin
+            ? 'This site has a saved login, so proposals still need your approval.'
+            : GROWTH_HELP[policy]}
       </p>
     </div>
   );
@@ -126,7 +129,8 @@ function removalText(site: SiteBlueprint, branch: SiteBranch): string {
 
 interface SiteMapProps {
   site: SiteBlueprint | null;
-  requestedBranch?: { branchId: string; nonce: number } | null;
+  requestedBranchId: string | null;
+  onRequestedBranchShown: () => void;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onToast: (tone: ToastMessage['tone'], title: string, desc?: string) => void;
   onOpenDiscover: () => void;
@@ -135,7 +139,8 @@ interface SiteMapProps {
 
 export const SiteMap: React.FC<SiteMapProps> = ({
   site,
-  requestedBranch,
+  requestedBranchId,
+  onRequestedBranchShown,
   onSiteUpdated,
   onToast,
   onOpenDiscover,
@@ -148,10 +153,11 @@ export const SiteMap: React.FC<SiteMapProps> = ({
   const [failure, setFailure] = useState<{ siteId: string; title: string; message: string } | null>(null);
 
   useEffect(() => {
-    if (!requestedBranch) return;
-    setSelectedId(requestedBranch.branchId);
-    document.getElementById(`row-${requestedBranch.branchId}`)?.scrollIntoView({ block: 'center' });
-  }, [requestedBranch?.nonce]);
+    if (!requestedBranchId) return;
+    setSelectedId(requestedBranchId);
+    document.getElementById(`row-${requestedBranchId}`)?.scrollIntoView({ block: 'center' });
+    onRequestedBranchShown();
+  }, [requestedBranchId]);
 
   if (!site) {
     return (
@@ -210,8 +216,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
               onClick={() =>
                 void run(site.id, 'Mapping…', 'Mapping failed', async () => {
                   const mapped = await api.startTree(site.slug);
-                  const found = countOf(mapped.tree!.length - 1, 'branch', 'branches');
-                  return { site: mapped, notice: ['success', `Mapped ${site.name}`, `${found} found.`] };
+                  return { site: mapped, notice: ['success', `Mapped ${site.name}`, foundText(mapped.tree)] };
                 })
               }
               className={PRIMARY_BUTTON}
@@ -242,9 +247,26 @@ export const SiteMap: React.FC<SiteMapProps> = ({
       return { site: response.site, notice: noticeOf?.(response) };
     });
 
-  const patchSite = (patch: { agentGrowth: AgentGrowthPolicy } | { mcpCodeMode: true }) =>
+  const growthKey = `${site.id}/growth`;
+  const chooseGrowth = (choice: AgentGrowthPolicy) => {
+    if (busyLabels[growthKey]) {
+      setBusy(growthKey, choice);
+      return;
+    }
+    void run(growthKey, choice, 'Saving failed', async () => {
+      let updated: SiteBlueprint;
+      let agentGrowth: AgentGrowthPolicy;
+      do {
+        agentGrowth = busyLabels[growthKey] as AgentGrowthPolicy;
+        updated = await api.updateSite(site.slug, { agentGrowth });
+      } while (busyLabels[growthKey] !== agentGrowth);
+      return { site: updated };
+    });
+  };
+
+  const enableCodeMode = () =>
     void run(site.id, 'Saving…', 'Saving failed', async () => ({
-      site: await api.updateSite(site.slug, patch),
+      site: await api.updateSite(site.slug, { mcpCodeMode: true }),
     }));
 
   const grow = (branch: SiteBranch) =>
@@ -304,7 +326,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
           subtitle={`Explored ${exploredBranches(tree).length} of ${TREE_LIMITS.explored}`}
           eyebrow="Map"
           actions={
-            <GrowthChoice site={site} onChange={(agentGrowth) => patchSite({ agentGrowth })} />
+            <GrowthChoice site={site} saving={busy[growthKey]} onChange={chooseGrowth} />
           }
         />
         {failureBanner}
@@ -312,7 +334,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
           <CodeModeHint
             count={live}
             busy={Boolean(busy[site.id])}
-            onEnable={() => patchSite({ mcpCodeMode: true })}
+            onEnable={enableCodeMode}
           />
         )}
         <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">

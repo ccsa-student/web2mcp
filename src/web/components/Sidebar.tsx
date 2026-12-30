@@ -225,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 className={cn(
-                  'relative -mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 xl:px-3.5 text-[13px] transition-colors duration-75 focus:outline-none',
+                  'relative -mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 xl:px-3.5 text-[13px] transition-colors duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#386BE5]/60',
                   active
                     ? 'border-[#386BE5] font-medium text-[#1C1D1F]'
                     : 'border-transparent font-normal text-[#707781] hover:text-[#1C1D1F]',

@@ -12,6 +12,7 @@ import {
   subscribeStudioEvents,
 } from './api/client';
 import { BlueprintInspector } from './components/BlueprintInspector';
+import { foundText } from './components/BranchTree';
 import { CommandPalette } from './components/CommandPalette';
 import { DiscoverModal } from './components/DiscoverModal';
 import { DriftLabPanel } from './components/DriftLabPanel';
@@ -43,10 +44,7 @@ export function App() {
     toolName: string;
     nonce: number;
   } | null>(null);
-  const [requestedBranch, setRequestedBranch] = useState<{
-    branchId: string;
-    nonce: number;
-  } | null>(null);
+  const [requestedBranchId, setRequestedBranchId] = useState<string | null>(null);
   const [contentChangeSignal, setContentChangeSignal] = useState<{
     siteSlug: string;
     toolName?: string;
@@ -132,7 +130,7 @@ export function App() {
           onClick: () => {
             setActiveSlug(site.slug);
             setActiveTab('map');
-            if (branch) setRequestedBranch({ branchId: branch.id, nonce: Date.now() });
+            if (branch) setRequestedBranchId(branch.id);
           },
         },
       );
@@ -324,11 +322,10 @@ export function App() {
       upsertSite(site);
       setActiveSlug(site.slug);
       setActiveTab('playground');
-      const branches = (site.tree?.length ?? 1) - 1;
       pushToast(
         'success',
         `Discovered ${site.name}`,
-        `Synthesized ${site.tools.length} tool(s) at blueprint v${site.version}. ${branches} ${branches === 1 ? 'branch' : 'branches'} found.`,
+        `Synthesized ${site.tools.length} tool(s) at blueprint v${site.version}. ${foundText(site.tree)}`,
       );
     },
     [upsertSite, pushToast],
@@ -454,7 +451,8 @@ export function App() {
               {activeTab === 'map' && (
                 <SiteMap
                   site={activeSite}
-                  requestedBranch={requestedBranch}
+                  requestedBranchId={requestedBranchId}
+                  onRequestedBranchShown={() => setRequestedBranchId(null)}
                   onSiteUpdated={upsertSite}
                   onToast={pushToast}
                   onOpenDiscover={() => setDiscoverOpen(true)}
