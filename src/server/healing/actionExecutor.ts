@@ -109,6 +109,7 @@ export async function executeActionTool(
       allowLocalhost,
       storageState: sessionCtx.storageState,
       lookupImpl: args.fetchOptions?.lookupImpl,
+      checkUrl: args.fetchOptions?.checkUrl,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

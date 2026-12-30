@@ -47,7 +47,7 @@ export function stateText(site: SiteBlueprint, branch: SiteBranch): string {
     case 'skipped':
       return 'Never opened';
     case 'unexplored':
-      return isBranchDisallowed(site, branch) ? 'Robots asked to stay out' : 'Not explored';
+      return isBranchDisallowed(site.published?.rules, branch) ? 'Robots asked to stay out' : 'Not explored';
   }
 }
 

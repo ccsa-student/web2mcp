@@ -110,6 +110,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [allowLocalhost, setAllowLocalhost] = useState(true);
   const [defaultTimeoutMs, setDefaultTimeoutMs] = useState(12000);
   const [maxRetries, setMaxRetries] = useState(2);
+  const [respectRobots, setRespectRobots] = useState(false);
 
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -146,6 +147,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setAllowLocalhost(s.allowLocalhost);
     setDefaultTimeoutMs(s.defaultTimeoutMs);
     setMaxRetries(s.maxRetries);
+    setRespectRobots(Boolean(s.respectRobots));
     setWebhookEnabled(Boolean(s.webhook?.enabled));
     setWebhookUrl(s.webhook?.url ?? '');
     setWebhookSecretInput('');
@@ -272,6 +274,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         allowLocalhost,
         defaultTimeoutMs: Math.max(1000, Number(defaultTimeoutMs) || 12000),
         maxRetries: Math.min(5, Math.max(0, Number(maxRetries) || 0)),
+        respectRobots,
       });
       hydrate(updated);
       const w = await api.getWatchdogStatus().catch(() => null);
@@ -589,6 +592,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 />
                 <span className="text-xs font-medium text-[#1C1D1F]">
                   Allow Localhost Targets
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={respectRobots}
+                  onChange={(e) => setRespectRobots(e.target.checked)}
+                  className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                />
+                <span className="text-xs font-medium text-[#1C1D1F]">
+                  Respect robots.txt
+                  <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
+                    Agents and automatic steps stay off pages a site asks robots to avoid. You can still open them.
+                  </span>
                 </span>
               </label>
             </div>

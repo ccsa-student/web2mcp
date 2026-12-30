@@ -1,7 +1,10 @@
-import type { RobotsRule, SiteBlueprint, SiteBranch } from './types.js';
+import type { RobotsRule, SiteBranch } from './types.js';
 
 function normalize(path: string): string {
-  return encodeURI(path).replace(/%25([\da-f]{2})/gi, (_, hex: string) => `%${hex.toUpperCase()}`);
+  return encodeURI(path).replace(/%25([\da-f]{2})/gi, (_, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /[\w.~-]/.test(char) ? char : `%${hex.toUpperCase()}`;
+  });
 }
 
 function matches(rule: string, address: string): boolean {
@@ -39,6 +42,6 @@ export function isDisallowed(rules: RobotsRule[] | undefined, url: string): bool
   return sortRules(rules).find(({ path }) => matches(path, address))?.allow === false;
 }
 
-export function isBranchDisallowed({ published }: SiteBlueprint, { samples }: SiteBranch): boolean {
-  return samples.every((url) => isDisallowed(published?.rules, url));
+export function isBranchDisallowed(rules: RobotsRule[] | undefined, { samples }: SiteBranch): boolean {
+  return samples.every((url) => isDisallowed(rules, url));
 }

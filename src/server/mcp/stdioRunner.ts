@@ -48,6 +48,7 @@ export function createStdioToolExecutor(
       fetchOptions: {
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
+        checkUrl: opts?.checkUrl,
       },
     });
   };

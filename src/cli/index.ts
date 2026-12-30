@@ -225,6 +225,7 @@ async function main(): Promise<void> {
         maxRetries: settings.maxRetries,
         llmConfig: settings.llm,
         readPublished: true,
+        respectRobots: settings.respectRobots,
         ...(aiAssist ? { aiAssist: true } : {}),
       });
       if (slug) {
@@ -383,6 +384,7 @@ async function main(): Promise<void> {
           maxRetries: settings.maxRetries,
           llmConfig: settings.llm,
           readPublished: true,
+          respectRobots: settings.respectRobots,
           ...(aiAssist ? { aiAssist: true } : {}),
         });
         if (slugFlag) {

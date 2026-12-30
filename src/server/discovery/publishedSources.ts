@@ -3,6 +3,7 @@ import { findApiTool } from '../../shared/capturedApis.js';
 import { isDisallowed } from '../../shared/robots.js';
 import type { CapturedApiEndpoint, RobotsRule, SiteBlueprint } from '../../shared/types.js';
 import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
+import { robotsCheck } from '../growth/robotsPolicy.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
 import { parseApiSpec } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
@@ -15,6 +16,8 @@ const LIMITS = {
   rulesMs: 1_000,
   robotsBytes: 500 * 1024,
   rules: 1_000,
+  ruleLength: 500,
+  ruleStars: 10,
   sitemaps: 6,
   indexEntries: 5_000,
   sitemapEntries: 50_000,
@@ -36,7 +39,9 @@ const SPEC_PATHS = [
   '/openapi/v1.json',
 ];
 
-export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'>;
+export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'> & {
+  respectRobots?: boolean;
+};
 
 export interface Robots {
   rules: RobotsRule[];
@@ -44,7 +49,7 @@ export interface Robots {
 }
 
 export interface PublishedFindings {
-  rules: RobotsRule[];
+  rules?: RobotsRule[];
   pages: string[];
   spec?: { url: string; apis: CapturedApiEndpoint[]; unused: number };
 }
@@ -73,7 +78,11 @@ export function parseRobots(text: string, isCut = false): Robots {
     }
     if (key === 'allow' || key === 'disallow') {
       namingAgents = false;
-      const rule = { allow: key === 'allow', path: value.trim() };
+      const path = value.trim();
+      const fits = path.length <= LIMITS.ruleLength && path.split('*').length <= LIMITS.ruleStars + 1;
+      if (key === 'allow' && !fits) continue;
+      const shortened = path.split('*', LIMITS.ruleStars + 1).join('*').slice(0, LIMITS.ruleLength);
+      const rule = { allow: key === 'allow', path: fits ? path : shortened.replace(/\$$/, '') };
       for (const agent of agents) {
         const group = groups.get(agent)!;
         if (group.size <= LIMITS.rules) group.set(`${key} ${rule.path}`, rule);
@@ -124,7 +133,11 @@ function oneOfEachKindFirst(urls: string[]): string[] {
   return [...kinds.values(), ...urls];
 }
 
-async function readSitemaps(origin: string, { rules, sitemaps }: Robots, download: Download): Promise<string[]> {
+async function readSitemaps(
+  origin: string,
+  { rules, sitemaps }: Robots,
+  download: Download,
+): Promise<string[]> {
   const ownAddresses = (urls: string[]) =>
     urls.map((url) => onSite(url, origin)).filter((url): url is string => url !== undefined);
   let rulesMs = 0;
@@ -197,7 +210,7 @@ export async function readRobots(origin: string, options: ReadOptions): Promise<
 
 export async function readPublished(
   origin: string,
-  { fetchImpl = fetch, ...rest }: ReadOptions,
+  { fetchImpl = fetch, respectRobots, ...rest }: ReadOptions,
 ): Promise<PublishedFindings | undefined> {
   let requests = 0;
   const options: ReadOptions = {
@@ -210,21 +223,28 @@ export async function readPublished(
   };
   const deadline = Date.now() + LIMITS.totalMs;
   const robots = await readRobots(origin, options);
-  if (!robots) return undefined;
+  if (!robots && respectRobots) return undefined;
+  const respected = { sitemaps: robots?.sitemaps ?? [], rules: (respectRobots && robots?.rules) || [] };
+  const checkUrl = robotsCheck(origin, respected.rules);
 
   const download: Download = async (url, maxBytes) => {
     const timeoutMs = Math.min(options.timeoutMs ?? LIMITS.requestMs, LIMITS.requestMs, deadline - Date.now());
     if (timeoutMs <= 0) return undefined;
     try {
-      const file = await fetchBytes(url, { ...options, timeoutMs, maxBytes });
+      const file = await fetchBytes(url, {
+        ...options,
+        timeoutMs,
+        maxBytes,
+        checkUrl: (address) => address === url || checkUrl(address),
+      });
       return file.statusCode < 300 && onSite(file.url, origin) ? file.bytes : undefined;
     } catch {
       return undefined;
     }
   };
-  const pages = await readSitemaps(origin, robots, download);
-  const spec = await readSpec(origin, robots, download);
-  return { rules: robots.rules, pages, ...(spec ? { spec } : {}) };
+  const pages = await readSitemaps(origin, respected, download);
+  const spec = await readSpec(origin, respected, download);
+  return { rules: robots?.rules, pages, ...(spec ? { spec } : {}) };
 }
 
 function mergeApis(site: SiteBlueprint, published: CapturedApiEndpoint[]): CapturedApiEndpoint[] {
@@ -245,9 +265,9 @@ export function addPublished(
     ...(spec ? { capturedApis: mergeApis(site, spec.apis) } : {}),
     published: {
       ...site.published,
-      robotsReadAt: readAt,
+      robotsReadAt: rules ? readAt : (site.published?.robotsReadAt ?? new Date(0).toISOString()),
       readAt,
-      rules,
+      rules: rules ?? site.published?.rules ?? [],
       sitemapPages: pages.length,
       ...(spec ? { specUrl: spec.url, unusedApis: spec.unused } : {}),
     },

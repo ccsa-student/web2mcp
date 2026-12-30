@@ -382,9 +382,9 @@ describe('published APIs of a site', () => {
   const add = (apiUrl: string, params?: Record<string, unknown>) =>
     post('sites/pets/tools/from-api', { apiUrl, method: 'GET', params });
   const run = (tool: string, params: Record<string, unknown> = {}) => post(`v1/pets/${tool}`, params);
-  const connect = async () => {
+  const connect = async (query = '') => {
     const client = new Client({ name: 'test', version: '1.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/pets`)));
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/pets${query}`)));
     return client;
   };
 
@@ -412,7 +412,7 @@ describe('published APIs of a site', () => {
   it('leaves disallowed specs alone', async () => {
     web.overrides.set('/robots.txt', { html: 'User-agent: *\nDisallow: /openapi.json' });
     web.overrides.set('/openapi.json', reply(petSpec(1)));
-    expect((await readPublished(web.baseUrl, { allowLocalhost: true }))!.spec).toBeUndefined();
+    expect((await readPublished(web.baseUrl, { allowLocalhost: true, respectRobots: true }))!.spec).toBeUndefined();
     expect(web.requests.has('/openapi.json')).toBe(false);
   });
 
@@ -479,6 +479,55 @@ describe('published APIs of a site', () => {
     const answer = await client.callTool({ name: 'get_pets_api', arguments: { pet_id: 2 } });
     expect(JSON.parse((answer.content as [{ text: string }])[0].text)).toMatchObject({ ok: true, data: PETS[1] });
     await client.close();
+  });
+
+  it('keeps live tools of agents off disallowed addresses', async () => {
+    await publish(1);
+    await add(itemUrl());
+    web.overrides.set('/api/pets/2', { status: 302, location: '/private/2' });
+    web.overrides.set('/private/2', reply(PETS[1]));
+    web.overrides.set('/api/pets/9', reply(PETS[2]));
+    const forbid = (...paths: string[]) =>
+      store.mutateSite('pets', (site) => ({
+        ...site,
+        published: { ...site.published!, rules: paths.map((path) => ({ allow: false, path })) },
+      }), {});
+    const respect = (respectRobots: boolean) => store.updateSettings({ respectRobots });
+    await forbid('/api/pets/9', '/private');
+
+    const client = await connect();
+    const coder = await connect('?mode=code');
+    const parsed = (answer: unknown) => JSON.parse((answer as { content: [{ text: string }] }).content[0].text);
+    const call = async (pet_id: number) =>
+      parsed(await client.callTool({ name: 'get_pets_api', arguments: { pet_id } }));
+    const script = async (pet_id: number) =>
+      parsed(
+        await coder.callTool({
+          name: 'execute_code',
+          arguments: { code: `return await site.get_pets_api({ pet_id: ${pet_id} })` },
+        }),
+      );
+
+    expect(await call(9)).toMatchObject({ ok: true });
+    await respect(true);
+    web.requests.clear();
+    const before = await load();
+    const refusal = "The site's robots.txt asks robots not to open";
+    expect(await call(9)).toMatchObject({ ok: false, error: `${refusal} "${web.baseUrl}/api/pets/9"` });
+    expect(JSON.stringify(await script(9))).toContain(refusal);
+    expect(web.total()).toBe(0);
+    expect((await call(2)).error).toContain(refusal);
+    expect(web.requests.has('/private/2')).toBe(false);
+    expect(await call(1)).toMatchObject({ ok: true });
+    expect(await load()).toEqual(before);
+    expect((await run('get_pets_api', { pet_id: 9 })).body).toMatchObject({ ok: true });
+
+    await forbid('/api/pets');
+    expect(await call(9)).toMatchObject({ ok: true });
+    await forbid('/api/pets/9');
+    await respect(false);
+    expect(await call(9)).toMatchObject({ ok: true });
+    await Promise.all([client.close(), coder.close()]);
   });
 
   it('asks for a missing example', async () => {

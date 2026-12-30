@@ -43,6 +43,10 @@ describe('robots rules', () => {
     ['Disallow: /*?sort=', '/list?sort=up', true],
     ['Disallow: /caf%c3%a9', '/caf%C3%A9', true],
     ['Disallow: /café', '/caf%c3%a9', true],
+    ['Disallow: /private', '/%70rivate/a', true],
+    ['Disallow: /%7Eme', '/~me', true],
+    ['Disallow: /a%2Fb', '/a/b', false],
+    ['Disallow: /a%2fb', '/a%2Fb', true],
     ['Disallow:', '/a', false],
     ['Disallow: /a # note', '/a', true],
     ['User-agent: web2mcp\nDisallow: /b', '/a', false],
@@ -63,6 +67,16 @@ describe('robots rules', () => {
   it('reads 48,000 repeated lines quickly', async () => {
     const lines = 'user-agent:*\n'.repeat(24_000) + 'allow:/\n'.repeat(24_000);
     expect((await quickly(() => parseRobots(lines))).rules).toEqual([{ allow: true, path: '/' }]);
+  });
+
+  it('shortens rules with many stars towards closed', () => {
+    const stars = '/*a'.repeat(11);
+    expect(parseRobots(`User-agent: *\nAllow: ${stars}\nDisallow: ${stars}$`).rules).toEqual([
+      { allow: false, path: '/*a'.repeat(10) + '/' },
+    ]);
+    expect(parseRobots(`User-agent: *\nAllow: /${'a'.repeat(500)}\nDisallow: /${'b'.repeat(500)}$`).rules).toEqual([
+      { allow: false, path: `/${'b'.repeat(499)}` },
+    ]);
   });
 
   it('closes a site to robots when its rules are cut off', () => {
@@ -114,7 +128,7 @@ describe('pages from sitemaps', () => {
 
 describe('published files', () => {
   let web: CyclicSite;
-  const options = { allowLocalhost: true };
+  const options = { allowLocalhost: true, respectRobots: true };
 
   beforeAll(async () => {
     web = await startCyclicSite();
@@ -232,6 +246,60 @@ describe('published files', () => {
     expect(await readRobots('http://127.0.0.1:1', options)).toBeUndefined();
   });
 
+  it('does not follow a published file to a disallowed address', async () => {
+    publish('/robots.txt', `User-agent: *\nDisallow: /private\nSitemap: ${web.baseUrl}/private/named.xml`, 'text/plain');
+    web.overrides.set('/private/named.xml', { status: 302, location: '/private/other.xml' });
+    web.overrides.set('/openapi.json', { status: 302, location: '/private/spec.json' });
+    await read();
+    expect(web.requests.get('/private/named.xml')).toBe(1);
+    expect(web.requests.has('/private/other.xml')).toBe(false);
+    expect(web.requests.has('/private/spec.json')).toBe(false);
+    await readPublished(web.baseUrl, { allowLocalhost: true });
+    expect(web.requests.get('/private/spec.json')).toBe(1);
+  });
+
+  it('only notes the rules unless the setting is on', async () => {
+    publish('/robots.txt', 'User-agent: *\nDisallow: /', 'text/plain');
+    publish('/sitemap.xml', sitemap(own(['/private/a'])));
+    expect(await readPublished(web.baseUrl, { allowLocalhost: true })).toEqual({
+      rules: [{ allow: false, path: '/' }],
+      pages: own(['/private/a']),
+    });
+    expect(web.requests.get('/robots.txt')).toBe(1);
+    expect(web.requests.get('/openapi.json')).toBe(1);
+  });
+
+  it('goes on without robots.txt unless the setting is on', async () => {
+    web.overrides.set('/robots.txt', { status: 503 });
+    publish('/sitemap.xml', sitemap(own(['/a'])));
+    const findings = (await readPublished(web.baseUrl, { allowLocalhost: true }))!;
+    expect(findings).toEqual({ rules: undefined, pages: own(['/a']) });
+
+    const site = await discoverSite({ url: `${web.baseUrl}/`, allowLocalhost: true, useHeadless: false });
+    const fresh = addPublished(site, findings, '2026-12-30T12:00:00.000Z');
+    expect(fresh.published).toMatchObject({ robotsReadAt: new Date(0).toISOString(), rules: [] });
+    expect(siteBlueprintSchema.parse(fresh).published).toEqual(fresh.published);
+    const known = { robotsReadAt: '2026-12-29T12:00:00.000Z', rules: [{ allow: false, path: '/b' }] };
+    expect(addPublished({ ...site, published: known }, findings, '2026-12-30T12:00:00.000Z').published).toMatchObject(known);
+  });
+
+  it('opens a linked item page only where robots may go', async () => {
+    publish('/robots.txt', 'User-agent: *\nDisallow: /hidden', 'text/plain');
+    for (const item of many('/item/', 11)) web.overrides.set(item, { status: 302, location: '/hidden' });
+    const discover = (respectRobots?: boolean) =>
+      discoverSite({
+        url: `${web.baseUrl}/`,
+        allowLocalhost: true,
+        useHeadless: false,
+        readPublished: true,
+        respectRobots,
+      });
+    await discover(true);
+    expect(web.requests.has('/hidden')).toBe(false);
+    await discover();
+    expect(web.requests.get('/hidden')).toBe(1);
+  });
+
   it('gives up on addresses with hundreds of parts', async () => {
     const deep = '/a'.repeat(400);
     web.overrides.set('/robots.txt', { html: many(`Sitemap: ${web.baseUrl}/s`, 6).join('\n') });
@@ -280,6 +348,7 @@ describe('published files', () => {
       useHeadless: false,
       headers: { Cookie: 'sid=1' },
       readPublished: true,
+      respectRobots: true,
       fetchImpl: (url, init) => {
         sent.set(new URL(String(url)).pathname, new Headers(init?.headers).get('cookie'));
         return fetch(url, init);

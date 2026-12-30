@@ -42,6 +42,7 @@ describe('Real Playwright + Edge Headless SPA Discovery, Self-Healing, MCP & SSR
   let baseUrl = '';
   let ssrfServer: http.Server;
   let ssrfBaseUrl = '';
+  let privateHits = 0;
 
   beforeAll(async () => {
     const env = getHeadlessEnvironmentStatus();
@@ -66,6 +67,17 @@ describe('Real Playwright + Edge Headless SPA Discovery, Self-Healing, MCP & SSR
       if (url.pathname === '/redirect-meta') {
         res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' });
         res.end();
+        return;
+      }
+      if (url.pathname === '/to-private' || url.pathname === '/private') {
+        privateHits += Number(url.pathname === '/private');
+        res.writeHead(url.pathname === '/private' ? 200 : 302, { location: '/private', 'content-type': 'text/html' });
+        res.end('<h1>Private</h1>');
+        return;
+      }
+      if (url.pathname === '/moves') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<h1>Moves</h1><script>location.href = "/private"</script>');
         return;
       }
       if (url.pathname === '/script-ssrf') {
@@ -115,6 +127,20 @@ describe('Real Playwright + Edge Headless SPA Discovery, Self-Healing, MCP & SSR
     await new Promise<void>((resolve) => ssrfServer.close(() => resolve()));
     await fsp.rm(tmpDir, { recursive: true, force: true });
   }, 20000);
+
+  it('checks every address a rendered page moves to', async () => {
+    const checkUrl = (url: string) => {
+      if (url.endsWith('/private')) throw new UnsafeUrlError('Not allowed');
+    };
+    const open = (path: string, check?: typeof checkUrl) =>
+      fetchPage(ssrfBaseUrl + path, { allowLocalhost: true, useHeadless: true, checkUrl: check });
+    await expect(open('/private', checkUrl)).rejects.toThrow('Not allowed');
+    await expect(open('/to-private', checkUrl)).rejects.toThrow('Not allowed');
+    await open('/moves', checkUrl).catch(() => undefined);
+    expect(privateHits).toBe(0);
+    expect((await open('/to-private')).ok).toBe(true);
+    expect(privateHits).toBeGreaterThan(0);
+  }, 60000);
 
   it('static HTTP fetch sees zero gadget items on /lab/spa while auto-SPA discovery switches to Playwright+Edge and captures /lab/spa/api/catalog', async () => {
     webApp.setLabVersion('spa', 'v1');

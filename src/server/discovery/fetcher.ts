@@ -39,6 +39,8 @@ export interface HeadlessAdapter {
   }>;
 }
 
+export type UrlCheck = (url: string) => void;
+
 export interface FetchOptions {
   method?: 'GET' | 'POST';
   body?: string;
@@ -54,6 +56,7 @@ export interface FetchOptions {
   headlessAdapter?: HeadlessAdapter;
   fetchImpl?: typeof fetch;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
 }
 
 export interface FetchResult {
@@ -369,6 +372,7 @@ async function tryHeadlessFallback(
       storageState: options.storageState,
       scrollPasses: options.scrollPasses,
       lookupImpl: options.lookupImpl,
+      checkUrl: options.checkUrl,
     });
     return { result };
   } catch (err) {
@@ -462,6 +466,7 @@ async function fetchFollowingSafeRedirects(
   allowLocalhost: boolean | undefined,
   lookupImpl: DnsLookupFn | undefined,
   fetchFn: typeof fetch,
+  checkUrl: UrlCheck | undefined,
 ): Promise<{ response: Response; finalUrl: string }> {
   const initialOrigin = new URL(initialUrl).origin;
   let currentUrl = initialUrl;
@@ -470,6 +475,7 @@ async function fetchFollowingSafeRedirects(
   let currentHeaders = { ...requestHeaders };
 
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    checkUrl?.(currentUrl);
     await assertSafeResolvedUrl(currentUrl, { allowLocalhost, lookupImpl });
     if (new URL(currentUrl).origin !== initialOrigin) {
       currentHeaders = stripHeadersForCrossOrigin(currentHeaders, customHeaderKeys);
@@ -521,7 +527,9 @@ async function fetchFollowingSafeRedirects(
 
 export async function fetchBytes(
   url: string,
-  options: Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'> & { maxBytes: number },
+  options: Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl' | 'checkUrl'> & {
+    maxBytes: number;
+  },
 ): Promise<{ url: string; statusCode: number; bytes: Buffer; truncated: boolean }> {
   const { response, finalUrl } = await fetchFollowingSafeRedirects(
     url,
@@ -533,6 +541,7 @@ export async function fetchBytes(
     options.allowLocalhost,
     options.lookupImpl,
     options.fetchImpl ?? globalThis.fetch,
+    options.checkUrl,
   );
   return { url: finalUrl, statusCode: response.status, ...(await readUpTo(response, options.maxBytes)) };
 }
@@ -542,6 +551,7 @@ export async function fetchPage(
   options: FetchOptions = {},
 ): Promise<FetchResult> {
   const startedAt = Date.now();
+  options.checkUrl?.(rawUrl);
   const parsedUrl = await assertSafeResolvedUrl(rawUrl, {
     allowLocalhost: options.allowLocalhost,
     lookupImpl: options.lookupImpl,
@@ -618,6 +628,7 @@ export async function fetchPage(
         options.allowLocalhost,
         options.lookupImpl,
         fetchFn,
+        options.checkUrl,
       );
 
       const statusCode = response.status;

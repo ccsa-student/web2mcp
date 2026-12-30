@@ -644,6 +644,8 @@ describe('site growth', () => {
   });
 
   describe('with robots rules', () => {
+    beforeEach(() => store.updateSettings({ respectRobots: true }));
+
     const forbid = (path: string, hoursAgo = 0) =>
       edit(() => ({
         published: {
@@ -660,10 +662,37 @@ describe('site growth', () => {
       expect(refusal).toEqual(rejection(409));
       expect(refusal.message).toBe("The site's robots.txt asks robots not to open \"/cat/{slug}\"");
       expect(web.total()).toBe(0);
-      expect(listBranches(site).map(({ branch }) => branch)).not.toContain('/cat/{slug}');
-      expect(listBranches(site).map(({ branch }) => branch)).toContain('/item/{slug}');
+      const listed = (one: SiteBlueprint, rules = one.published!.rules) => listBranches(one, rules).map(({ branch }) => branch);
+      expect(listed(site)).not.toContain('/cat/{slug}');
+      expect(listed(site)).toContain('/item/{slug}');
+      expect(listed(site, [])).toContain('/cat/{slug}');
       expect((await grower.grow(SLUG, '/cat/{slug}', 'user')).branch.state).toBe('pending');
-      expect(listBranches(await load()).map(({ branch }) => branch)).toContain('/cat/{slug}');
+      expect(listed(await load())).toContain('/cat/{slug}');
+    });
+
+    it('follows the setting at once', async () => {
+      const grower = createGrower();
+      await forbid('/cat/', 25);
+      robots('User-agent: *\nDisallow: /cat/');
+      await expect(grower.grow(SLUG, '/cat/{slug}', 'agent')).rejects.toEqual(rejection(409));
+      await store.updateSettings({ respectRobots: false });
+      web.requests.clear();
+      clock += 25 * 3_600_000;
+      expect((await grower.grow(SLUG, '/cat/{slug}', 'agent')).branch.state).toBe('pending');
+      expect(web.requests.has('/robots.txt')).toBe(false);
+    });
+
+    it('does not follow an agent page to a disallowed address', async () => {
+      const grower = createGrower();
+      await edit(() => ({ agentGrowth: 'auto' }));
+      await forbid('/private');
+      web.overrides.set('/docs', { status: 302, location: '/private' });
+      web.overrides.set('/private', { html: redesignedList('Private', [1, 2, 3, 4, 5]) });
+      const { branch, site } = await grower.grow(SLUG, '/docs', 'agent');
+      expect(branch).toMatchObject({ state: 'failed', error: expect.stringContaining('asks robots not to open') });
+      expect(names(site.tools)).toEqual(names(home.tools));
+      expect(web.requests.has('/private')).toBe(false);
+      expect((await grower.grow(SLUG, '/docs', 'user')).branch.state).toBe('pending');
     });
 
     it('uses the allowed examples of a mixed branch', async () => {
@@ -685,7 +714,7 @@ describe('site growth', () => {
       const site = (await forbid('/cat/'))!;
       expect((await createDefaultToolExecutor(store)(site, 'list_cat', { slug: 'c' })).ok).toBe(true);
       expect((await grower.grow(SLUG, '/cat/{slug}', 'agent')).branch.state).toBe('live');
-      expect(listBranches(site)).toContainEqual(expect.objectContaining({ branch: '/cat/{slug}', state: 'live' }));
+      expect(listBranches(site, site.published!.rules)).toContainEqual(expect.objectContaining({ branch: '/cat/{slug}', state: 'live' }));
     });
 
     it('refreshes old rules for agents', async () => {
@@ -1693,6 +1722,9 @@ describe('site growth', () => {
       expect(await load()).toEqual(body.site);
 
       web.overrides.set('/robots.txt', { status: 503 });
+      expect((await send('POST', `${SLUG}/published`)).body.site.published).toMatchObject({ rules: [], sitemapPages: 6 });
+      body.site = await load();
+      await store.updateSettings({ respectRobots: true });
       expect(await send('POST', `${SLUG}/published`)).toEqual({
         status: 409,
         body: { error: 'robots.txt could not be read, so nothing else was tried' },

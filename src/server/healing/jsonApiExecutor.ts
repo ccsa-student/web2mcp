@@ -155,6 +155,7 @@ export async function executeJsonApiTool(
     useHeadless: false,
     fetchImpl: args.fetchOptions?.fetchImpl,
     lookupImpl: args.fetchOptions?.lookupImpl,
+    checkUrl: args.fetchOptions?.checkUrl,
   };
 
   let fetched;

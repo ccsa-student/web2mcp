@@ -10,6 +10,8 @@ import type {
   SiteBlueprint,
   ToolParam,
 } from '../../shared/types.js';
+import type { UrlCheck } from '../discovery/fetcher.js';
+import { respectedRules, respectingRobots } from '../growth/robotsPolicy.js';
 import type { SiteGrower } from '../growth/siteGrower.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import { hideHeaders, hidingHeaders, shareableApis } from '../store/headerPrivacy.js';
@@ -29,6 +31,7 @@ export type McpToolExecutor = (
     dryRun?: boolean;
     disableLlm?: boolean;
     skipCache?: boolean;
+    checkUrl?: UrlCheck;
   },
 ) => Promise<ExecutionResult>;
 
@@ -208,12 +211,13 @@ async function runExplorePage(
     if (!requested) {
       const site = await grower.start(slug, 'agent');
       syncSiteTools(server, site, options);
-      return textResult(hideHeaders(site, { branches: listBranches(site) }));
+      return textResult(hideHeaders(site, { branches: listBranches(site, await respectedRules(options.store, site)) }));
     }
     const { site, branch } = await grower.grow(slug, requested, 'agent');
     syncSiteTools(server, site, options);
+    const rules = await respectedRules(options.store, site);
     return textResult(
-      hideHeaders(site, describeBranch(site, branch, serverTools.get(server)!.codeMode)),
+      hideHeaders(site, describeBranch(site, branch, rules, serverTools.get(server)!.codeMode)),
     );
   } catch (err) {
     return textResult(hideHeaders(stored, { ok: false, error: messageOf(err) }), true);
@@ -272,6 +276,10 @@ export function syncSiteTools(
   }
 }
 
+function agentExecutor({ executeToolFn, store }: McpServerFactoryOptions): McpToolExecutor {
+  return hidingHeaders(respectingRobots(executeToolFn, store));
+}
+
 async function runSiteTool(
   slug: string,
   toolName: string,
@@ -294,7 +302,7 @@ async function runSiteTool(
   }
 
   try {
-    const result = await hidingHeaders(options.executeToolFn)(latestSite, toolName, args, {
+    const result = await agentExecutor(options)(latestSite, toolName, args, {
       autoHeal: true,
       allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
     });
@@ -503,7 +511,7 @@ function registerCodeModeTools(
       const result = await executeCodeModeScript({
         blueprint: latestSite,
         code: rawArgs.code,
-        executeToolFn: hidingHeaders(options.executeToolFn),
+        executeToolFn: agentExecutor(options),
         timeoutMs: rawArgs.timeoutMs,
         allowLocalhost: options.allowLocalhost ?? latestSite.allowLocalhost,
       });

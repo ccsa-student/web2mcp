@@ -99,6 +99,7 @@ export function createDefaultToolExecutor(
       fetchOptions: {
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
+        checkUrl: opts?.checkUrl,
       },
     });
   };

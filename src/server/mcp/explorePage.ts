@@ -1,6 +1,6 @@
 import { isBranchDisallowed } from '../../shared/robots.js';
 import { branchTools, findBranch, isGrowable } from '../../shared/siteTree.js';
-import type { BranchState, SiteBlueprint, SiteBranch, ToolParam } from '../../shared/types.js';
+import type { BranchState, RobotsRule, SiteBlueprint, SiteBranch, ToolParam } from '../../shared/types.js';
 
 export const EXPLORE_PAGE = {
   name: 'explore_page',
@@ -27,10 +27,10 @@ const NOTES: Partial<Record<BranchState, string>> = {
 
 const CODE_MODE_NOTE = 'These tools can be called now as site.<tool>(params) in execute_code.';
 
-function isUsable(site: SiteBlueprint, branch: SiteBranch): boolean {
+function isUsable(site: SiteBlueprint, branch: SiteBranch, rules: RobotsRule[] | undefined): boolean {
   const { state, enabled, parentId } = branch;
   if (!enabled || state === 'skipped') return false;
-  if (isGrowable(branch) && isBranchDisallowed(site, branch)) return false;
+  if (isGrowable(branch) && isBranchDisallowed(rules, branch)) return false;
   const parent = site.tree!.find(({ id }) => id === parentId);
   return state !== 'unexplored' || parent?.state === 'live' || parent?.state === 'split';
 }
@@ -39,9 +39,13 @@ function toolNames(site: SiteBlueprint, branch: SiteBranch): string[] {
   return (branch.proposedTools ?? branchTools(site, branch)).map(({ name }) => name);
 }
 
-export function listBranches(site: SiteBlueprint, branches: SiteBranch[] = site.tree!) {
+export function listBranches(
+  site: SiteBlueprint,
+  rules: RobotsRule[] | undefined,
+  branches: SiteBranch[] = site.tree!,
+) {
   return branches
-    .filter((branch) => isUsable(site, branch))
+    .filter((branch) => isUsable(site, branch, rules))
     .map((branch) => ({
       branch: branch.pattern,
       state: branch.state,
@@ -50,7 +54,12 @@ export function listBranches(site: SiteBlueprint, branches: SiteBranch[] = site.
     }));
 }
 
-export function describeBranch(site: SiteBlueprint, branch: SiteBranch, codeMode: boolean) {
+export function describeBranch(
+  site: SiteBlueprint,
+  branch: SiteBranch,
+  rules: RobotsRule[] | undefined,
+  codeMode: boolean,
+) {
   const { id, pattern, state, duplicateOf, error, sampleItems } = branch;
   if (!branch.enabled) {
     return { branch: pattern, state, note: 'The user switched this branch off in web2mcp Studio.' };
@@ -65,7 +74,7 @@ export function describeBranch(site: SiteBlueprint, branch: SiteBranch, codeMode
     error,
     branches:
       state === 'split'
-        ? listBranches(site, tree.filter(({ parentId }) => parentId === id))
+        ? listBranches(site, rules, tree.filter(({ parentId }) => parentId === id))
         : undefined,
     sampleItems,
   };

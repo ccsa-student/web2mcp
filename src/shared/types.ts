@@ -441,6 +441,7 @@ export interface AppSettings {
   allowLocalhost: boolean;
   defaultTimeoutMs: number;
   maxRetries: number;
+  respectRobots?: boolean;
   updatedAt: string;
 }
 

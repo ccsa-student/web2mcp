@@ -316,6 +316,28 @@ describe('Agent growth over MCP', () => {
     expect(answer).toEqual({ branch: '/cat/{slug}', state: 'live', note: expect.stringContaining('switched') });
   });
 
+  it('explore_page and live tools follow the robots setting at once', async () => {
+    const rules = [{ allow: false, path: '/cat/' }];
+    await edit(({ published }) => ({ published: { ...published!, rules } }));
+    const { client } = await connect();
+    const listed = async () => (await explore(client)).answer.branches.map(({ branch }: { branch: string }) => branch);
+    const { name } = home.tools.find(({ params }) => params.some((param) => param.in === 'url'))!;
+    const open = (path: string) => call(client, name, { url: web.baseUrl + path });
+    expect(await listed()).toContain('/cat/{slug}');
+    expect((await open('/cat/a')).answer.error ?? '').not.toContain('robots.txt');
+    expect(web.requests.get('/cat/a')).toBe(1);
+
+    await store.updateSettings({ respectRobots: true });
+    expect(await listed()).not.toContain('/cat/{slug}');
+    expect(await explore(client, '/cat/{slug}')).toMatchObject({ isError: true });
+    expect((await open('/cat/b')).answer).toMatchObject({ ok: false, error: expect.stringContaining('robots.txt') });
+    expect(web.requests.has('/cat/b')).toBe(false);
+
+    await store.updateSettings({ respectRobots: false });
+    expect(await listed()).toContain('/cat/{slug}');
+    expect((await explore(client, '/cat/{slug}')).answer).toMatchObject({ state: 'pending' });
+  });
+
   it('explore_page maps a site without a tree once, as an agent', async () => {
     await edit(() => ({ tree: undefined }));
     web.overrides.set('/', { status: 404, html: 'Not found' });

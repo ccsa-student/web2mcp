@@ -469,6 +469,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
         readPublished: true,
+        respectRobots: settings.respectRobots,
       });
 
       if (parsed.data.slug) {

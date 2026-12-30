@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
-import { isDisallowed } from '../../shared/robots.js';
 import type {
   CapturedApiEndpoint,
   LlmProviderConfig,
@@ -8,6 +7,7 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import { collectPageLinks, type PageLink } from '../growth/linkPatterns.js';
+import { robotsCheck } from '../growth/robotsPolicy.js';
 import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
@@ -44,6 +44,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   llmFetchImpl?: typeof fetch;
   skipLinkedDetail?: boolean;
   readPublished?: boolean;
+  respectRobots?: boolean;
   onPage?: (page: { url: string; links: PageLink[] }) => void;
 }
 
@@ -167,6 +168,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
     headlessAdapter: options.headlessAdapter,
     fetchImpl: options.fetchImpl,
     lookupImpl: options.lookupImpl,
+    checkUrl: options.checkUrl,
   });
 
   if (!fetched.ok) {
@@ -200,6 +202,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         headlessAdapter: options.headlessAdapter,
         fetchImpl: options.fetchImpl,
         lookupImpl: options.lookupImpl,
+        checkUrl: options.checkUrl,
       });
       if (headlessFetched.ok && headlessFetched.renderedWithHeadless) {
         const $headless = cheerio.load(headlessFetched.html);
@@ -294,6 +297,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
   }
 
   const findings = await reading;
+  const checkUrl = robotsCheck(parsedUrl.origin, options.respectRobots ? findings?.rules : undefined);
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i];
 
@@ -306,7 +310,6 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
         } catch {
           detailSameOrigin = false;
         }
-        if (detailSameOrigin && isDisallowed(findings?.rules, tool.urlTemplate)) continue;
         const detailFetch = await fetchPage(tool.urlTemplate, {
           timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
           maxRetries: 0,
@@ -317,6 +320,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
           headlessAdapter: options.headlessAdapter,
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
+          checkUrl,
         });
         if (detailFetch.ok && detailFetch.html.length > 0) {
           const $detail = cheerio.load(detailFetch.html);

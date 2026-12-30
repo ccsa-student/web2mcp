@@ -78,6 +78,7 @@ export interface UpdateSettingsPatch {
   allowLocalhost?: boolean;
   defaultTimeoutMs?: number;
   maxRetries?: number;
+  respectRobots?: boolean;
 }
 
 export interface BlueprintStore {
@@ -1035,6 +1036,7 @@ export function createBlueprintStore(
             ? { defaultTimeoutMs: patch.defaultTimeoutMs }
             : {}),
           ...(patch.maxRetries !== undefined ? { maxRetries: patch.maxRetries } : {}),
+          ...(patch.respectRobots !== undefined ? { respectRobots: patch.respectRobots } : {}),
           llm: nextLlm,
           webhook: nextWebhook,
           updatedAt: new Date().toISOString(),

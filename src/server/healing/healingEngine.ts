@@ -468,6 +468,7 @@ async function executeToolInternal(
     headlessAdapter: options.fetchOptions?.headlessAdapter,
     fetchImpl: options.fetchOptions?.fetchImpl,
     lookupImpl: options.fetchOptions?.lookupImpl,
+    checkUrl: options.fetchOptions?.checkUrl,
   };
 
   let fetched;

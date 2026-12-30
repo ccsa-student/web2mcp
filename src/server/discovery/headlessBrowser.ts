@@ -9,6 +9,7 @@ import {
   stripHeadersForCrossOrigin,
   UnsafeUrlError,
   type DnsLookupFn,
+  type UrlCheck,
 } from './fetcher.js';
 
 export const DEFAULT_EDGE_EXECUTABLE_PATH =
@@ -205,6 +206,7 @@ export interface HeadlessFetchOptions {
   scrollPasses?: number;
   maxCapture?: number;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
 }
 
 export interface CapturedHtmlFragment {
@@ -239,6 +241,7 @@ export interface PooledPageOptions {
   storageState?: PlaywrightStorageState;
   maxCapture?: number;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
 }
 
 let pooledBrowser: PlaywrightBrowser | null = null;
@@ -781,6 +784,7 @@ export async function withPooledPlaywrightPage<T>(
         return;
       }
       try {
+        if (isMainNavigation) opts.checkUrl?.(reqUrl);
         await assertSafeResolvedUrl(reqUrl, {
           allowLocalhost: opts.allowLocalhost,
           lookupImpl: opts.lookupImpl,
@@ -1114,6 +1118,7 @@ export async function fetchWithHeadlessBrowser(
       storageState: opts.storageState,
       maxCapture: opts.maxCapture,
       lookupImpl: opts.lookupImpl,
+      checkUrl: opts.checkUrl,
     },
     async (session) => {
       const { page } = session;

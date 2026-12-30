@@ -492,12 +492,17 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect(await reasoningCheckbox.isChecked()).toBe(true);
       await saveShot(page, 'ui-v2-desktop-settings-openrouter-security.png');
 
+      const respectRobots = page.getByRole('checkbox', { name: 'Respect robots.txt' });
+      expect(await respectRobots.isChecked()).toBe(false);
+      await respectRobots.check();
       await page.getByRole('button', { name: /Save Settings/i }).click();
       await page.waitForTimeout(300);
       const savedOr = (await (await fetch(`${baseUrl}/api/settings`)).json()) as {
+        respectRobots?: boolean;
         llm: { provider: string; baseUrl?: string };
       };
       expect(savedOr.llm.provider).toBe('openrouter');
+      expect(savedOr.respectRobots).toBe(true);
       expect(savedOr.llm.baseUrl).toBe('https://openrouter.ai/api/v1');
 
       await providerSelect.selectOption('openai');
@@ -511,6 +516,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect(savedOpenai.llm.provider).toBe('openai');
       expect(savedOpenai.llm.baseUrl).toBeUndefined();
 
+      await respectRobots.uncheck();
       await providerSelect.selectOption('none');
       await page.getByRole('button', { name: /Save Settings/i }).click();
       await page.waitForTimeout(200);
@@ -1333,10 +1339,10 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await visible(row('/cat/{slug}').getByText('Robots asked to stay out'));
       await visible(row('/docs').getByText('Not explored'));
       await row('/cat/{slug}').click();
-      await visible(details().getByText(/agents cannot explore/));
+      await visible(details().getByText(/asks robots to stay out/));
       await action('Grow').click();
       await visible(row('/cat/{slug}').getByText('1 tool to review'));
-      expect(await details().getByText(/agents cannot explore/).count()).toBe(0);
+      expect(await details().getByText(/asks robots to stay out/).count()).toBe(0);
     }, 60000);
 
     it('fits 390x844 with a long API address', async () => {

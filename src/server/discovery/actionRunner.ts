@@ -3,7 +3,7 @@ import type { Element } from 'domhandler';
 import type { ActionStep, CapturedApiEndpoint } from '../../shared/types.js';
 import { buildCleanSelector, splitIdentifierTokens } from '../healing/selectorUtils.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
-import { assertSafeResolvedUrl, UnsafeUrlError, type DnsLookupFn } from './fetcher.js';
+import { assertSafeResolvedUrl, UnsafeUrlError, type DnsLookupFn, type UrlCheck } from './fetcher.js';
 import { withPooledPlaywrightPage, type PlaywrightPage } from './headlessBrowser.js';
 
 export interface RunActionToolOptions {
@@ -16,6 +16,7 @@ export interface RunActionToolOptions {
   storageState?: PlaywrightStorageState;
   maxCapture?: number;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
 }
 
 export interface HealedActionStep {
@@ -345,6 +346,7 @@ export async function runActionTool(
       storageState: opts.storageState,
       maxCapture: opts.maxCapture,
       lookupImpl: opts.lookupImpl,
+      checkUrl: opts.checkUrl,
     },
     async (session) => {
       const { page } = session;

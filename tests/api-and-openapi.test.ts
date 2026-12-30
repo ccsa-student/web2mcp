@@ -249,6 +249,16 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     expect(afterDel.status).toBe(404);
   });
 
+  it('leaves respecting robots.txt off until the user switches it on', async () => {
+    const settings = async (init?: RequestInit) =>
+      (await fetch(`${baseUrl}/api/settings`, { headers: { 'content-type': 'application/json' }, ...init })).json();
+    const put = (body: object) => settings({ method: 'PUT', body: JSON.stringify(body) });
+    expect((await settings()).respectRobots).toBeUndefined();
+    expect((await put({ respectRobots: true })).respectRobots).toBe(true);
+    expect((await put({ maxRetries: 2 })).respectRobots).toBe(true);
+    expect((await put({ respectRobots: false })).respectRobots).toBe(false);
+  });
+
   it('masks settings API keys, preserves real keys when masked placeholders are posted, and allows clearing', async () => {
     const put1 = await fetch(`${baseUrl}/api/settings`, {
       method: 'PUT',

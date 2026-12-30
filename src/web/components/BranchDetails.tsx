@@ -220,9 +220,9 @@ export const BranchDetails: React.FC<BranchDetailsProps> = ({
             This branch is {TREE_LIMITS.depth} levels below Home, so links found on it are not added to the map.
           </p>
         )}
-        {growable && isBranchDisallowed(site, branch) && (
+        {growable && isBranchDisallowed(site.published?.rules, branch) && (
           <p className="mt-2 text-xs leading-relaxed text-[#92400E]">
-            The site&apos;s robots.txt asks robots to stay out, so agents cannot explore this branch. You still can.
+            The site&apos;s robots.txt asks robots to stay out. Settings decide whether agents follow that.
           </p>
         )}
         {note && <p className="mt-2 text-xs leading-relaxed text-[#92400E] [overflow-wrap:anywhere]">{note}</p>}

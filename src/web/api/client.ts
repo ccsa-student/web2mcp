@@ -190,6 +190,7 @@ export interface UpdateSettingsPayload {
   allowLocalhost?: boolean;
   defaultTimeoutMs?: number;
   maxRetries?: number;
+  respectRobots?: boolean;
 }
 
 export interface WebhookTestResponse {
