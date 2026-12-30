@@ -286,7 +286,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [paramValues, setParamValues] = useState<Record<string, string | boolean>>({});
   const [skipHealing, setSkipHealing] = useState(false);
   const [skipCache, setSkipCache] = useState(false);
-  const [autoRunOnOpen, setAutoRunOnOpen] = useState(false);
+  const [autoRunOnOpen, setAutoRunOnOpen] = useState(true);
   const [expandedCells, setExpandedCells] = useState<Set<string>>(() => new Set());
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
@@ -488,16 +488,6 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   }, [requestedTool?.nonce, site?.slug]);
 
   useEffect(() => {
-    if (!site) return;
-    const prevVersion = playgroundLastVersionBySite.get(site.slug);
-    if (prevVersion !== undefined && prevVersion !== site.version) {
-      invalidateSiteResultsCache(site.slug);
-      setResult((curr) => (curr && curr.siteId === site.id ? null : curr));
-    }
-    playgroundLastVersionBySite.set(site.slug, site.version);
-  }, [site?.slug, site?.version, site?.id]);
-
-  useEffect(() => {
     setExpandedCells(new Set());
   }, [site?.slug, activeTool?.name, result]);
 
@@ -539,6 +529,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       return;
     }
 
+    const prevVersion = playgroundLastVersionBySite.get(currentSite.slug);
+    if (prevVersion !== undefined && prevVersion !== currentSite.version) {
+      invalidateSiteResultsCache(currentSite.slug);
+    }
+    playgroundLastVersionBySite.set(currentSite.slug, currentSite.version);
+
     playgroundLastToolBySite.set(currentSite.slug, currentTool.name);
     if (!codeDirty) {
       setCodeScript(buildCodeModeStarter(currentTool));
@@ -568,7 +564,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     const cachedResult = playgroundLastResultByKey.get(key) ?? null;
     setResult(cachedResult);
 
-    if (currentTool.kind !== 'action' && autoRunOnOpenRef.current) {
+    if (currentTool.kind !== 'action' && autoRunOnOpenRef.current && cachedResult === null) {
       const coerced = coerceToolParams(currentTool, restoredValues);
       void executeToolRun(currentSite, currentTool, coerced, {
         skipHealing: skipHealingRef.current,
@@ -576,7 +572,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         dryRun: true,
       });
     }
-  }, [site?.slug, activeTool?.name]);
+  }, [site?.slug, activeTool?.name, site?.version]);
 
   useEffect(() => {
     if (stageView === 'snippet' && snippetTab === 'openapi' && site && !openApiJson && !loadingOpenApi) {
@@ -871,10 +867,13 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         </div>
 
         <div className="shrink-0 space-y-2 border-t border-[#E4E7EC] px-4 py-3">
-          <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]">
+          <label
+            title="Runs once on first open, then only when the blueprint version changes"
+            className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#505967]"
+          >
             <span className="inline-flex items-center gap-1.5">
               <Play className="h-3.5 w-3.5 text-[#505967]" />
-              Auto-run on open
+              Auto-run on change
             </span>
             <input
               type="checkbox"
