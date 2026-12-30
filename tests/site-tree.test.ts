@@ -73,6 +73,22 @@ describe('link patterns', () => {
     expect(isActionLink(`${B}/how-to-delete-files`)).toBe(false);
   });
 
+  it('recognises acting words that start a longer name', () => {
+    for (const p of ['/?add-to-cart=5', '/shop/add-to-cart/5', '/x?action=delete_post', '/upvote?id=1', '/downvote/2', '/logout.do']) {
+      expect(isActionLink(B + p)).toBe(true);
+    }
+    expect(isActionLink(`${B}/search?q=voter+turnout`)).toBe(false);
+  });
+
+  it('reads only page extensions as file types', () => {
+    const users = ['john.doe', 'jane.roe', 'a.b', 'c.d', 'e.f'].map((u) => `${B}/u/${u}`);
+    expect([...groupLinks(users).keys()]).toEqual(['/u/{slug}']);
+    expect(matchesPattern('/u/{slug}', `${B}/u/john.smith`)).toBe(true);
+    for (const extension of ['html', 'htm', 'xhtml', 'php', 'asp', 'aspx', 'jsp', 'jspx', 'cfm', 'cgi']) {
+      expect(patternOf(`${B}/p/7.${extension}`)).toBe(`/p/{slug}.${extension}`);
+    }
+  });
+
   it('recognises pager links', () => {
     for (const text of ['Next', 'Next →', '« previous', 'More', '2', '›']) {
       expect(isPagerLink({ url: B, text })).toBe(true);

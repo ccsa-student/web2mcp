@@ -8,12 +8,12 @@ export interface PageLink {
 
 const TRACKING_KEY = /^(utm_.*|fbclid|gclid|ref)$/i;
 const ASSET = /\.(png|jpe?g|gif|webp|svg|ico|css|m?js|json|xml|rss|atom|txt|csv|pdf|zip|gz|tar|exe|dmg|mp3|mp4|webm|woff2?|ttf|eot)$/i;
-const EXTENSION = /\.[a-z][a-z\d]{0,4}$/i;
+const EXTENSION = /\.(html?|xhtml|php|aspx?|jspx?|cfm|cgi)$/i;
 const ID = /^(\d+|.*[-_]\d+|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12})$/i;
 const ACTION_WORD =
-  '(vote|log[-_]?out|log[-_]?in|sign[-_]?out|sign[-_]?in|sign[-_]?up|register|delete|remove|unsubscribe|cart|basket|check[-_]?out|flag|hide|fave|submit|reply)';
-const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
-const ACTION_QUERY = new RegExp(`^${ACTION_WORD}$`, 'i');
+  '(add[-_]?to[-_]?cart|upvote|downvote|vote|log[-_]?out|log[-_]?in|sign[-_]?out|sign[-_]?in|sign[-_]?up|register|delete|remove|unsubscribe|cart|basket|check[-_]?out|flag|hide|fave|submit|reply)';
+const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_.].*)?$`, 'i');
+const ACTION_QUERY = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
 const SIBLINGS_TO_COLLAPSE = 5;
 
 interface Address {
@@ -158,7 +158,7 @@ export function collectPageLinks($: CheerioAPI, pageUrl: string): PageLink[] {
 export function isActionLink(url: string): boolean {
   const { pathname, searchParams } = new URL(url);
   return (
-    pathname.split('/').some((segment) => ACTION_SEGMENT.test(stemOf(segment))) ||
+    pathname.split('/').some((segment) => ACTION_SEGMENT.test(segment)) ||
     [...searchParams].flat().some((part) => ACTION_QUERY.test(part))
   );
 }
