@@ -26,3 +26,19 @@ export function branchTools(site: SiteBlueprint, { id }: SiteBranch): ToolSpec[]
   const branchOf = branchFinder(site);
   return site.tools.filter((tool) => branchOf(tool)?.id === id);
 }
+
+export function subtreeIds(tree: SiteBranch[], branchId: string): Set<string> {
+  const ids = new Set([branchId]);
+  for (const { id, parentId } of tree) {
+    if (parentId && ids.has(parentId)) ids.add(id);
+  }
+  return ids;
+}
+
+export function branchName({ parentId, pattern }: SiteBranch): string {
+  return parentId ? pattern : 'Home';
+}
+
+export function hasLoginHeader({ headers = {} }: SiteBlueprint): boolean {
+  return Object.keys(headers).some((name) => /^(cookie|authorization)$/i.test(name.trim()));
+}

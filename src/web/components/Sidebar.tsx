@@ -11,7 +11,7 @@ import {
 import type { SiteBlueprint } from '../../shared/types';
 import { cn, StatusBadge } from './ui';
 
-export type StudioTab = 'playground' | 'blueprint' | 'heal-log' | 'drift-lab' | 'settings';
+export type StudioTab = 'playground' | 'map' | 'blueprint' | 'heal-log' | 'drift-lab' | 'settings';
 
 interface SidebarProps {
   sites: SiteBlueprint[];
@@ -30,6 +30,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: Array<{ id: StudioTab; label: string }> = [
   { id: 'playground', label: 'Playground' },
+  { id: 'map', label: 'Map' },
   { id: 'blueprint', label: 'Blueprint' },
   { id: 'heal-log', label: 'Self-Heal Log' },
   { id: 'drift-lab', label: 'Drift Lab' },
@@ -224,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 className={cn(
-                  'relative -mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 text-[13px] transition-colors duration-75 focus:outline-none',
+                  'relative -mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 xl:px-3.5 text-[13px] transition-colors duration-75 focus:outline-none',
                   active
                     ? 'border-[#386BE5] font-medium text-[#1C1D1F]'
                     : 'border-transparent font-normal text-[#707781] hover:text-[#1C1D1F]',

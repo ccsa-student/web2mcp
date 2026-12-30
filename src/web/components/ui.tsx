@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Braces,
@@ -390,41 +390,56 @@ export const ConfirmDialog: React.FC<{
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
-}> = ({ open, title, description, confirmLabel = 'Confirm', danger, busy, onConfirm, onCancel }) => (
-  <Modal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
-    <p className="text-sm leading-relaxed text-[#505967]">{description}</p>
-    <div className="mt-5 flex items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={onCancel}
-        disabled={busy}
-        className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[#1C1D1F] transition hover:border-[#505967] hover:bg-[#FAFAFB] disabled:opacity-50"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        onClick={onConfirm}
-        disabled={busy}
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[#FFFFFF] transition disabled:opacity-50',
-          danger
-            ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
-            : 'bg-[#1F2125] hover:bg-[#111315]',
-        )}
-      >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-        {confirmLabel}
-      </button>
-    </div>
-  </Modal>
-);
+}> = ({ open, title, description, confirmLabel = 'Confirm', danger, busy, onConfirm, onCancel }) => {
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    cancelRef.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, [open]);
+
+  return (
+    <Modal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
+      <p className="text-sm leading-relaxed text-[#505967]">{description}</p>
+      <div className="mt-5 flex items-center justify-end gap-2">
+        <button
+          ref={cancelRef}
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+          className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[#1C1D1F] transition hover:border-[#505967] hover:bg-[#FAFAFB] disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={busy}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[#FFFFFF] transition disabled:opacity-50',
+            danger
+              ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
+              : 'bg-[#1F2125] hover:bg-[#111315]',
+          )}
+        >
+          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+};
 
 export interface ToastMessage {
   id: string;
   tone: 'success' | 'error' | 'info' | 'warning';
   title: string;
   description?: string;
+  action?: { label: string; onClick: () => void };
 }
 
 export const ToastContainer: React.FC<{
@@ -464,9 +479,21 @@ export const ToastContainer: React.FC<{
           >
             <div className="mt-0.5">{icon}</div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-medium text-[#1C1D1F]">{t.title}</div>
+              <div className="break-words text-xs font-medium text-[#1C1D1F]">{t.title}</div>
               {t.description && (
                 <div className="mt-0.5 break-words text-[11px] text-[#707781]">{t.description}</div>
+              )}
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    t.action?.onClick();
+                    onDismiss(t.id);
+                  }}
+                  className="mt-1.5 rounded text-[11px] font-medium text-[#2458B3] hover:underline focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30"
+                >
+                  {t.action.label}
+                </button>
               )}
             </div>
             <button

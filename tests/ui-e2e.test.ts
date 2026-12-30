@@ -3,13 +3,17 @@ import fsp from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
 import {
   closeHeadlessBrowser,
   getHeadlessEnvironmentStatus,
 } from '../src/server/discovery/fetcher.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
+import type { SiteBlueprint } from '../src/shared/types.js';
+import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 interface PlaywrightLocator {
   first(): PlaywrightLocator;
@@ -44,6 +48,11 @@ interface PlaywrightDownload {
   path(): Promise<string | null>;
 }
 
+interface PlaywrightRoute {
+  fetch(): Promise<unknown>;
+  fulfill(options: { response: unknown }): Promise<void>;
+}
+
 interface PlaywrightPage {
   on(event: 'console', listener: (msg: { type(): string; text(): string }) => void): void;
   on(event: 'pageerror', listener: (err: Error) => void): void;
@@ -60,6 +69,7 @@ interface PlaywrightPage {
   };
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
   waitForTimeout(timeout: number): Promise<void>;
+  route(url: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
   evaluate<T>(fn: () => T): Promise<T>;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<Buffer>;
   close(): Promise<void>;
@@ -238,6 +248,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.getByRole('button', { name: /Drift Lab Shop/i }).click();
       await page.locator('header').getByText(/\/lab-shop/i).waitFor({ state: 'visible', timeout: 20000 });
+      await page.getByRole('status').getByText(/\d+ branch(es)? found\./).waitFor({ state: 'visible', timeout: 5000 });
 
       await page.locator('[data-tool-name="list_products"]').click();
       await page.locator('#param-maxPages').waitFor({ state: 'visible', timeout: 10000 });
@@ -919,4 +930,311 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     expect(consoleErrors, `Unexpected auth console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
     expect(pageErrors, `Unexpected auth page errors:\n${pageErrors.join('\n')}`).toEqual([]);
   }, 60000);
+
+  describe('Map tab', () => {
+    let web: CyclicSite;
+    let home: SiteBlueprint;
+    let ctx: PlaywrightContext;
+    let page: PlaywrightPage;
+    let errors: string[];
+
+    beforeAll(async () => {
+      web = await startCyclicSite();
+      home = await discoverSite({ url: `${web.baseUrl}/`, allowLocalhost: true, useHeadless: false });
+    });
+
+    afterAll(() => web.close());
+
+    beforeEach(() => {
+      web.requests.clear();
+      web.overrides.clear();
+      errors = [];
+    });
+
+    afterEach(async () => {
+      await ctx.close();
+      expect(errors).toEqual([]);
+    });
+
+    const visible = (locator: PlaywrightLocator) => locator.waitFor({ state: 'visible', timeout: 15000 });
+    const hidden = (locator: PlaywrightLocator) => locator.waitFor({ state: 'hidden', timeout: 15000 });
+    const load = async (slug: string) => (await webApp.store.getSite(slug))!;
+    const addSite = (slug: string, change: Partial<SiteBlueprint> = {}) =>
+      webApp.store.saveSite({ ...home, id: crypto.randomUUID(), slug, name: `Site ${slug}`, useHeadless: false, ...change });
+
+    async function growLive(slug: string, pattern: string): Promise<void> {
+      const { branch } = await webApp.grower.grow(slug, pattern, 'user');
+      await webApp.grower.approve(slug, branch.id);
+    }
+
+    async function selectSite(slug: string): Promise<void> {
+      await page.getByLabel('Select site').click();
+      await page.getByRole('menu', { name: 'Registered sites' }).getByText(`/${slug} ·`).click();
+    }
+
+    async function openSite(slug: string, viewport = { width: 1440, height: 900 }): Promise<void> {
+      ctx = await browser!.newContext({ viewport });
+      page = await ctx.newPage();
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await selectSite(slug);
+    }
+
+    const openTab = (name: string) => page.locator('header nav').getByRole('button', { name, exact: true }).click();
+    const openMap = async (slug: string) => {
+      await openSite(slug);
+      await openTab('Map');
+    };
+    const row = (pattern: string) => page.locator(`[data-branch="${pattern}"]`);
+    const details = () => page.getByRole('region', { name: 'Branch details' });
+    const action = (name: string) => details().getByRole('button', { name, exact: true });
+
+    it('grows and approves a branch', async () => {
+      await addSite('map-grow');
+      await openMap('map-grow');
+      await visible(page.getByText(`Explored 0 of ${TREE_LIMITS.explored}`));
+      await row('/cat/{slug}').click();
+      await action('Grow').click();
+      await visible(details().getByText('Item number 11', { exact: true }));
+      await visible(details().getByText('list_cat', { exact: true }));
+      await visible(row('/cat/{slug}').getByText('1 tool to review'));
+      expect(liveTools(await load('map-grow')).map(({ name }) => name)).not.toContain('list_cat');
+
+      await action('Approve').click();
+      await visible(row('/cat/{slug}').getByText('Live · list_cat'));
+      await visible(page.getByText(`Explored 1 of ${TREE_LIMITS.explored}`));
+      await openTab('Playground');
+      await visible(page.getByRole('heading', { name: '/cat/{slug}', exact: true }));
+      await page.locator('[data-tool-name="list_cat"]').click();
+      await page.locator('#param-slug').fill('b');
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+      await visible(page.getByText('Item number 17', { exact: true }).first());
+    }, 60000);
+
+    it('shows loops instead of following them', async () => {
+      await addSite('map-loops');
+      await growLive('map-loops', '/item/{slug}');
+      await openMap('map-loops');
+      await row('/copy').click();
+      await action('Grow').click();
+      await visible(row('/copy').getByText('Same as Home'));
+      expect(await action('Grow').count()).toBe(0);
+
+      const skipped = page.getByRole('list', { name: 'Skipped' });
+      await visible(skipped.getByText('/logout'));
+      await skipped.getByText('/logout').click();
+      await visible(details().getByText(/performs an action/));
+      expect(await action('Grow').count()).toBe(0);
+      expect(web.requests.has('/logout')).toBe(false);
+    }, 60000);
+
+    it('offers Map this site for a site saved without a tree', async () => {
+      await addSite('map-old', { tree: undefined });
+      await openSite('map-old');
+      await page.keyboard.press('Control+k');
+      await page.getByPlaceholder('Search sites, tools, or actions…').fill('map');
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: 'Map this site' }).click();
+      await visible(row('/cat/{slug}'));
+      expect((await load('map-old')).tools).toEqual(home.tools);
+    }, 60000);
+
+    it('says why a site cannot be mapped', async () => {
+      await addSite('map-gone', { tree: undefined, url: `${web.baseUrl}/gone` });
+      await openMap('map-gone');
+      await page.getByRole('button', { name: 'Map this site' }).click();
+      await visible(page.getByRole('alert').getByText(/could not be mapped/));
+      expect(errors.splice(0)).toEqual([expect.stringContaining('409')]);
+      await visible(page.getByRole('button', { name: 'Map this site' }));
+    }, 60000);
+
+    it('fits 390x844', async () => {
+      await addSite('map-mobile');
+      await webApp.grower.grow('map-mobile', '/cat/{slug}', 'user');
+      await webApp.store.mutateSite(
+        'map-mobile',
+        (site) => ({
+          ...site,
+          tree: site.tree!.map((branch) =>
+            branch.pattern === '/docs' ? { ...branch, pattern: `/${'long'.repeat(40)}/{slug}` } : branch,
+          ),
+        }),
+        {},
+      );
+      await openSite('map-mobile', { width: 390, height: 844 });
+      await page.getByLabel('Open navigation').click();
+      await page.locator('aside nav').getByRole('button', { name: 'Map', exact: true }).click();
+      await visible(row('/cat/{slug}'));
+      expect(await details().count()).toBe(0);
+      await assertNoHorizontalOverflow(page, 'mobile 390x844 Map');
+      await row('/cat/{slug}').click();
+      await visible(action('Approve'));
+      await assertNoHorizontalOverflow(page, 'mobile 390x844 Map details');
+      await row('/cat/{slug}').click();
+      await hidden(details());
+    }, 60000);
+
+    it('removes a branch after naming what goes with it', async () => {
+      web.overrides.set('/copy', { html: redesignedList('Copy', [701, 702, 703, 704, 705, 706]) });
+      await addSite('map-remove');
+      await growLive('map-remove', '/item/{slug}');
+      await growLive('map-remove', '/copy');
+      expect(liveTools(await load('map-remove'))).toHaveLength(home.tools.length + 2);
+      await openMap('map-remove');
+      await visible(row('/copy'));
+      expect(await action('Remove').count()).toBe(0);
+      await row('/item/{slug}').click();
+      await action('Remove').click();
+      const dialog = page.getByRole('dialog', { name: 'Remove /item/{slug}?' });
+      await visible(dialog.getByText(/2 tools/));
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await hidden(dialog);
+      expect(liveTools(await load('map-remove'))).toHaveLength(home.tools.length + 2);
+
+      await action('Remove').click();
+      await dialog.getByRole('button', { name: 'Remove' }).click();
+      await visible(row('/item/{slug}').getByText('Not explored'));
+      await hidden(row('/copy'));
+      expect((await load('map-remove')).tools).toEqual(home.tools);
+    }, 60000);
+
+    it('discards a proposal at once', async () => {
+      await addSite('map-discard');
+      await webApp.grower.grow('map-discard', '/cat/{slug}', 'user');
+      await openMap('map-discard');
+      await row('/cat/{slug}').click();
+      await action('Discard').click();
+      await visible(row('/cat/{slug}').getByText('Not explored'));
+      await visible(action('Grow'));
+    }, 60000);
+
+    it('switches a branch off for agents but not in the Playground', async () => {
+      await addSite('map-off');
+      await growLive('map-off', '/cat/{slug}');
+      await openMap('map-off');
+      const offered = async () =>
+        Object.keys((await (await fetch(`${baseUrl}/api/sites/map-off/openapi.json`)).json()).paths).join();
+      expect(await offered()).toContain('list_cat');
+      await row('/cat/{slug}').click();
+      await details().getByRole('switch', { name: 'Available to agents' }).click();
+      await visible(row('/cat/{slug}').getByText('Off', { exact: true }));
+      expect(await offered()).not.toContain('list_cat');
+      expect(liveTools(await load('map-off')).map(({ name }) => name)).not.toContain('list_cat');
+
+      await action('list_cat').click();
+      await visible(page.getByRole('heading', { name: 'list_cat', exact: true }));
+      await visible(page.getByText('Item number 11', { exact: true }).first());
+    }, 60000);
+
+    it('saves the agent growth choice', async () => {
+      await addSite('map-policy', { headers: { Cookie: 'sid=made-up' } });
+      await openMap('map-policy');
+      const choice = page.getByLabel('Agent growth');
+      expect(await choice.inputValue()).toBe('propose');
+      expect(await page.getByText(/still need your approval/).count()).toBe(0);
+      await choice.selectOption('auto');
+      await visible(page.getByText(/still need your approval/).first());
+      expect((await load('map-policy')).agentGrowth).toBe('auto');
+      await choice.selectOption('off');
+      await visible(page.getByText('Agents cannot explore pages.'));
+      expect((await load('map-policy')).agentGrowth).toBe('off');
+    }, 60000);
+
+    it('shows why a branch failed and lets the user try again', async () => {
+      await addSite('map-failed');
+      await openMap('map-failed');
+      await row('/gone').click();
+      await action('Grow').click();
+      await visible(action('Grow again'));
+      const { error } = findBranch((await load('map-failed')).tree!, '/gone')!;
+      expect(error).toBeTruthy();
+      await visible(details().getByText(error!));
+    }, 60000);
+
+    it('leads from an agent proposal to the branch', async () => {
+      await addSite('map-notice');
+      await addSite('map-other');
+      await openSite('map-other');
+      await page.waitForTimeout(500);
+      await webApp.grower.grow('map-notice', '/cat/{slug}', 'agent');
+      const notice = page.getByRole('status').filter({ hasText: 'Site map-notice' });
+      await visible(notice.getByText(/\/cat\/\{slug\}/));
+      await notice.getByRole('button', { name: 'Open Map' }).click();
+      await visible(details().getByRole('heading', { name: '/cat/{slug}' }));
+      await visible(action('Approve'));
+    }, 60000);
+
+    it('keeps the rest usable while a branch grows', async () => {
+      await addSite('map-busy');
+      await addSite('map-elsewhere');
+      await openMap('map-busy');
+      await row('/cat/{slug}').click();
+      await action('Grow').click();
+      await visible(row('/cat/{slug}').getByText('Exploring…'));
+      expect(await action('Exploring…').isDisabled()).toBe(true);
+      await row('/docs').click();
+      expect(await action('Grow').isDisabled()).toBe(false);
+      await openTab('Playground');
+      await openTab('Map');
+      await visible(row('/cat/{slug}').getByText('Exploring…'));
+      await selectSite('map-elsewhere');
+      await visible(page.getByRole('status').getByText('/cat/{slug}: 1 tool to review'));
+      await visible(page.getByLabel('Select site').getByText('Site map-elsewhere'));
+      await visible(row('/cat/{slug}').getByText('Not explored'));
+      expect(web.requests.get('/cat/a')).toBe(2);
+    }, 60000);
+
+    it('keeps a newer site when an older answer arrives late', async () => {
+      await addSite('map-late');
+      const { id } = findBranch(home.tree!, '/docs')!;
+      await openMap('map-late');
+      const off = row('/docs').getByText('Off', { exact: true });
+      await page.route('**/tree/*/grow', async (route) => {
+        const response = await route.fetch();
+        await webApp.grower.setEnabled('map-late', id, false);
+        await visible(off);
+        await route.fulfill({ response });
+      });
+      await row('/gone').click();
+      await action('Grow').click();
+      await visible(page.getByRole('status').getByText('/gone: Failed'));
+      expect(await off.isVisible()).toBe(true);
+      await visible(action('Grow again'));
+    }, 60000);
+
+    it('explains limits and shows page content as text', async () => {
+      const explored = Array.from({ length: TREE_LIMITS.explored }, (_, index) => ({
+        ...home.tree![1],
+        id: `fake_${index}`,
+        pattern: `/fake/${index}`,
+        state: 'live' as const,
+        exploredAt: new Date().toISOString(),
+        sampleItems: [{ title: '<b>Bold</b>', link: 'javascript:alert(1)', page: 'https://example.com/a' }],
+      }));
+      const deep = { ...home.tree![1], id: 'deep', parentId: 'fake_0', pattern: '/deep', depth: TREE_LIMITS.depth };
+      const tools = Array.from({ length: 31 }, (_, index) => ({ ...home.tools[0], id: `t${index}`, name: `tool_${index}` }));
+      await addSite('map-limits', { tree: [...home.tree!, ...explored, deep], tools });
+      await openMap('map-limits');
+      await visible(page.getByText(`Explored ${TREE_LIMITS.explored} of ${TREE_LIMITS.explored}`));
+      await row('/cat/{slug}').click();
+      await visible(details().getByText(new RegExp(`${TREE_LIMITS.explored} explored branches`)));
+      expect(await action('Grow').count()).toBe(0);
+      await row('/deep').click();
+      await visible(details().getByText(new RegExp(`${TREE_LIMITS.depth} links from Home`)));
+      expect(await action('Grow').count()).toBe(0);
+
+      await row('/fake/0').click();
+      await visible(details().getByText('<b>Bold</b>'));
+      await visible(details().getByText('javascript:alert(1)'));
+      expect(await details().locator('a[href^="javascript"]').count()).toBe(0);
+      expect(await details().locator('a[href="https://example.com/a"]').getAttribute('rel')).toBe('noreferrer');
+
+      await page.getByRole('button', { name: 'Turn on Code Mode' }).click();
+      await hidden(page.getByRole('button', { name: 'Turn on Code Mode' }));
+      expect((await load('map-limits')).mcpCodeMode).toBe(true);
+    }, 60000);
+  });
 });

@@ -1,4 +1,4 @@
-import { findBranch, TREE_LIMITS } from '../../shared/siteTree.js';
+import { findBranch, hasLoginHeader, TREE_LIMITS } from '../../shared/siteTree.js';
 import type {
   ExecutionResult,
   SiteBlueprint,
@@ -124,10 +124,6 @@ function resolveRequested(site: SiteBlueprint, requested: string): SiteBranch {
 
 function findRoot(site: SiteBlueprint): SiteBranch {
   return site.tree!.find(({ parentId }) => !parentId)!;
-}
-
-function hasLoginHeader({ headers = {} }: SiteBlueprint): boolean {
-  return Object.keys(headers).some((name) => /^(cookie|authorization)$/i.test(name.trim()));
 }
 
 function isGrowable({ state }: SiteBranch): boolean {

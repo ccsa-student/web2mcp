@@ -21,10 +21,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { branchName, branchTools } from '../../shared/siteTree';
 import type {
   CodeModeExecuteResult,
   ExecutionResult,
   SiteBlueprint,
+  SiteBranch,
   ToolSpec,
 } from '../../shared/types';
 import {
@@ -806,6 +808,16 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     );
   }
 
+  const branchGroups = (site.tree ?? [])
+    .map((branch) => ({ branch, tools: branchTools(site, branch) }))
+    .filter(({ tools }) => tools.length > 0);
+  const toolGroups: Array<{ branch?: SiteBranch; tools: ToolSpec[] }> = branchGroups.some(
+    ({ branch }) => branch.parentId,
+  )
+    ? branchGroups
+    : [{ tools: site.tools }];
+  const toolOrder = toolGroups.flatMap(({ tools }) => tools);
+
   const effectiveMcp =
     mcpConfig ??
     buildDefaultMcpConfigs(
@@ -860,44 +872,54 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         </div>
 
         <div className="min-h-0 flex-1 divide-y divide-[#EEEFF1] overflow-y-auto">
-          {site.tools.map((tool, idx) => {
-            const isSelected = activeTool?.name === tool.name;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                data-tool-name={tool.name}
-                onClick={() => {
-                  setSelectedToolName(tool.name);
-                  if (stageView === 'code') setStageView('table');
-                }}
-                className={cn(
-                  'relative flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors duration-75',
-                  isSelected
-                    ? 'bg-[#FFFFFF]'
-                    : 'bg-transparent hover:bg-[#FFFFFF]/65',
-                )}
-              >
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#386BE5]"
-                  />
-                )}
-                <span
-                  className={cn(
-                    'truncate font-mono text-[12.5px] tracking-[-0.015em]',
-                    isSelected ? 'font-medium text-[#1C1D1F]' : 'text-[#505967]',
-                  )}
-                >
-                  {tool.name}
-                </span>
-                <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-[#707781]">
-                  {String(idx + 1).padStart(2, '0')} · {shortKindTag(tool)}
-                </span>
-              </button>
-            );
-          })}
+          {toolGroups.map(({ branch, tools }) => (
+            <div key={branch?.id ?? site.id} className="divide-y divide-[#EEEFF1]">
+              {branch && (
+                <h2 className="flex items-baseline justify-between gap-2 bg-[#F3F4F5] px-4 py-1.5 font-mono text-[10.5px] text-[#505967]">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{branchName(branch)}</span>
+                  {!branch.enabled && <span className="shrink-0 text-[#92400E]">Off for agents</span>}
+                </h2>
+              )}
+              {tools.map((tool) => {
+                const isSelected = activeTool?.name === tool.name;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    data-tool-name={tool.name}
+                    onClick={() => {
+                      setSelectedToolName(tool.name);
+                      if (stageView === 'code') setStageView('table');
+                    }}
+                    className={cn(
+                      'relative flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors duration-75',
+                      isSelected
+                        ? 'bg-[#FFFFFF]'
+                        : 'bg-transparent hover:bg-[#FFFFFF]/65',
+                    )}
+                  >
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-0 top-0 w-[3px] bg-[#386BE5]"
+                      />
+                    )}
+                    <span
+                      className={cn(
+                        'truncate font-mono text-[12.5px] tracking-[-0.015em]',
+                        isSelected ? 'font-medium text-[#1C1D1F]' : 'text-[#505967]',
+                      )}
+                    >
+                      {tool.name}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-[#707781]">
+                      {String(toolOrder.indexOf(tool) + 1).padStart(2, '0')} · {shortKindTag(tool)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         <div className="shrink-0 space-y-2 border-t border-[#E4E7EC] px-4 py-3">

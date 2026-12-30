@@ -1,4 +1,4 @@
-import { findBranch, TREE_LIMITS } from '../../shared/siteTree.js';
+import { findBranch, subtreeIds, TREE_LIMITS } from '../../shared/siteTree.js';
 import type { SiteBlueprint, SiteBranch, ToolSpec } from '../../shared/types.js';
 import {
   groupLinks,
@@ -88,10 +88,7 @@ export function splitBranch(tree: SiteBranch[], branch: SiteBranch): SiteBranch[
 
 export function removeBranch(site: SiteBlueprint, branchId: string): SiteBlueprint {
   const tree = site.tree ?? [];
-  const removed = new Set([branchId]);
-  for (const branch of tree) {
-    if (branch.parentId && removed.has(branch.parentId)) removed.add(branch.id);
-  }
+  const removed = subtreeIds(tree, branchId);
   return {
     ...site,
     tree: tree

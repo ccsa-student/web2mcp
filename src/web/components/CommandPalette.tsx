@@ -6,6 +6,7 @@ import {
   FlaskConical,
   Globe,
   Layers,
+  Network,
   Play,
   Plus,
   RefreshCw,
@@ -69,6 +70,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Plus className="h-4 w-4 text-emerald-600" />,
         onSelect: () => {
           onOpenDiscover();
+          onClose();
+        },
+      },
+      {
+        id: 'action-map',
+        group: 'Actions',
+        label: 'Map',
+        subtitle: 'See and grow the pages behind a site\'s tools',
+        keywords: 'map tree pages branches grow approve explore',
+        icon: <Network className="h-4 w-4 text-[#386BE5]" />,
+        onSelect: () => {
+          onSelectTab('map');
           onClose();
         },
       },

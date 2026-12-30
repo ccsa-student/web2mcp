@@ -1,0 +1,341 @@
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { Loader2, Network } from 'lucide-react';
+import {
+  branchName,
+  findBranch,
+  hasLoginHeader,
+  liveTools,
+  subtreeIds,
+  TREE_LIMITS,
+} from '../../shared/siteTree';
+import type { AgentGrowthPolicy, SiteBlueprint, SiteBranch } from '../../shared/types';
+import { api, type BranchResponse } from '../api/client';
+import { BranchDetails, exploredBranches } from './BranchDetails';
+import { BranchTree, countOf, stateText } from './BranchTree';
+import { ConfirmDialog, EmptyState, ErrorBanner, SectionHeader, type ToastMessage } from './ui';
+
+const MANY_TOOLS = 30;
+const PRIMARY_BUTTON =
+  'inline-flex items-center gap-1.5 rounded bg-[#1F2125] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[#FFFFFF] transition hover:bg-[#111315] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/40 disabled:opacity-60';
+
+const GROWTH_HELP: Record<AgentGrowthPolicy, string> = {
+  propose: 'Agents can explore pages. You approve the tools they find.',
+  auto: 'Agents can explore pages, and the tools they find go live at once.',
+  off: 'Agents cannot explore pages.',
+};
+
+type Notice = [tone: ToastMessage['tone'], title: string, description?: string];
+
+let busyLabels: Record<string, string> = {};
+const busyListeners = new Set<() => void>();
+
+function setBusy(key: string, label?: string): void {
+  const { [key]: _, ...others } = busyLabels;
+  busyLabels = label ? { ...others, [key]: label } : others;
+  busyListeners.forEach((notify) => notify());
+}
+
+function subscribeBusy(notify: () => void): () => void {
+  busyListeners.add(notify);
+  return () => busyListeners.delete(notify);
+}
+
+const wideScreen = window.matchMedia('(min-width: 1024px)');
+
+function subscribeWide(notify: () => void): () => void {
+  wideScreen.addEventListener('change', notify);
+  return () => wideScreen.removeEventListener('change', notify);
+}
+
+function useSavedLogin(site: SiteBlueprint): boolean {
+  const [sessionSlug, setSessionSlug] = useState<string | null>(null);
+  const { slug } = site;
+  const auto = site.agentGrowth === 'auto';
+
+  useEffect(() => {
+    if (!auto) return;
+    let current = true;
+    void api
+      .getSiteSession(slug)
+      .then(({ hasSession }) => current && setSessionSlug(hasSession ? slug : null))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [slug, auto]);
+
+  return hasLoginHeader(site) || sessionSlug === slug;
+}
+
+const GrowthChoice: React.FC<{
+  site: SiteBlueprint;
+  onChange: (policy: AgentGrowthPolicy) => void;
+}> = ({ site, onChange }) => {
+  const policy = site.agentGrowth ?? 'propose';
+  const savedLogin = useSavedLogin(site);
+  return (
+    <div className="min-w-0 sm:max-w-xs">
+      <label className="flex items-center gap-2 text-xs font-medium text-[#1C1D1F] sm:justify-end">
+        Agent growth
+        <select
+          value={policy}
+          onChange={(event) => onChange(event.target.value as AgentGrowthPolicy)}
+          className="rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 py-1.5 text-xs font-normal text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
+        >
+          <option value="propose">Propose</option>
+          <option value="auto">Auto</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <p className="mt-1 text-[11px] leading-relaxed text-[#707781] sm:text-right">
+        {policy === 'auto' && savedLogin
+          ? 'This site has a saved login, so proposals still need your approval.'
+          : GROWTH_HELP[policy]}
+      </p>
+    </div>
+  );
+};
+
+const CodeModeHint: React.FC<{ count: number; busy: boolean; onEnable: () => void }> = ({
+  count,
+  busy,
+  onEnable,
+}) => (
+  <div className="flex flex-col gap-3 rounded border border-[#386BE5]/25 bg-[#EDF2FF] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <p className="min-w-0 text-xs leading-relaxed text-[#1C1D1F]">
+      This site has {count} live tools, which is a lot for an agent to choose from. Code Mode replaces
+      them with one tool to look them up and one to run them.
+    </p>
+    <button type="button" disabled={busy} onClick={onEnable} className={`${PRIMARY_BUTTON} shrink-0 self-start sm:self-auto`}>
+      Turn on Code Mode
+    </button>
+  </div>
+);
+
+function removedTools(site: SiteBlueprint, branch: SiteBranch): number {
+  const ids = subtreeIds(site.tree!, branch.id);
+  return site.tools.filter(({ branchId }) => branchId && ids.has(branchId)).length;
+}
+
+function removalText(site: SiteBlueprint, branch: SiteBranch): string {
+  const below = subtreeIds(site.tree!, branch.id).size - 1;
+  const tools = countOf(removedTools(site, branch), 'tool');
+  const goes = below > 0 ? `${tools} and ${countOf(below, 'branch', 'branches')} below it` : tools;
+  return `${goes} will be removed. The branch itself stays on the map as not explored, so you can grow it again.`;
+}
+
+interface SiteMapProps {
+  site: SiteBlueprint | null;
+  requestedBranch?: { branchId: string; nonce: number } | null;
+  onSiteUpdated: (site: SiteBlueprint) => void;
+  onToast: (tone: ToastMessage['tone'], title: string, desc?: string) => void;
+  onOpenDiscover: () => void;
+  onOpenTool: (toolName: string) => void;
+}
+
+export const SiteMap: React.FC<SiteMapProps> = ({
+  site,
+  requestedBranch,
+  onSiteUpdated,
+  onToast,
+  onOpenDiscover,
+  onOpenTool,
+}) => {
+  const wide = useSyncExternalStore(subscribeWide, () => wideScreen.matches);
+  const busy = useSyncExternalStore(subscribeBusy, () => busyLabels);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ siteId: string; title: string; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!requestedBranch) return;
+    setSelectedId(requestedBranch.branchId);
+    document.getElementById(`row-${requestedBranch.branchId}`)?.scrollIntoView({ block: 'center' });
+  }, [requestedBranch?.nonce]);
+
+  if (!site) {
+    return (
+      <EmptyState
+        icon={<Network className="h-5 w-5" />}
+        title="No site selected"
+        description="Discover a website to see its pages and turn more of them into tools."
+        action={
+          <button type="button" onClick={onOpenDiscover} className={PRIMARY_BUTTON}>
+            Discover Site
+          </button>
+        }
+      />
+    );
+  }
+
+  const run = async (
+    key: string,
+    label: string,
+    failureTitle: string,
+    task: () => Promise<{ site: SiteBlueprint; notice?: Notice }>,
+  ) => {
+    if (busyLabels[key]) return;
+    setBusy(key, label);
+    setFailure(null);
+    try {
+      const { site: updated, notice } = await task();
+      onSiteUpdated(updated);
+      if (notice) onToast(...notice);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unexpected error';
+      setFailure({ siteId: site.id, title: failureTitle, message });
+      onToast('error', failureTitle, message);
+    } finally {
+      setBusy(key);
+    }
+  };
+
+  const failureBanner = failure?.siteId === site.id && (
+    <ErrorBanner title={failure.title} message={failure.message} onDismiss={() => setFailure(null)} />
+  );
+
+  const { tree } = site;
+  if (!tree) {
+    return (
+      <div className="space-y-4">
+        {failureBanner}
+        <EmptyState
+          icon={<Network className="h-5 w-5" />}
+          title={`${site.name} has no map yet`}
+          description="Mapping reads the links on the home page once. The tools you have stay as they are."
+          action={
+            <button
+              type="button"
+              disabled={Boolean(busy[site.id])}
+              onClick={() =>
+                void run(site.id, 'Mapping…', 'Mapping failed', async () => {
+                  const mapped = await api.startTree(site.slug);
+                  const found = countOf(mapped.tree!.length - 1, 'branch', 'branches');
+                  return { site: mapped, notice: ['success', `Mapped ${site.name}`, `${found} found.`] };
+                })
+              }
+              className={PRIMARY_BUTTON}
+            >
+              {busy[site.id] && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+              {busy[site.id] ?? 'Map this site'}
+            </button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const root = tree.find(({ parentId }) => !parentId);
+  const selected = findBranch(tree, selectedId ?? '') ?? (wide ? root : undefined);
+  const removing = findBranch(tree, removingId ?? '');
+  const busyKey = (branch: SiteBranch) => `${site.id}/${branch.id}`;
+
+  const runOnBranch = (
+    branch: SiteBranch,
+    label: string,
+    verb: string,
+    request: () => Promise<BranchResponse>,
+    noticeOf?: (response: BranchResponse) => Notice,
+  ) =>
+    void run(busyKey(branch), label, `${branchName(branch)} could not be ${verb}`, async () => {
+      const response = await request();
+      return { site: response.site, notice: noticeOf?.(response) };
+    });
+
+  const patchSite = (patch: { agentGrowth: AgentGrowthPolicy } | { mcpCodeMode: true }) =>
+    void run(site.id, 'Saving…', 'Saving failed', async () => ({
+      site: await api.updateSite(site.slug, patch),
+    }));
+
+  const grow = (branch: SiteBranch) =>
+    runOnBranch(
+      branch,
+      'Exploring…',
+      'explored',
+      () => api.growBranch(site.slug, branch.id),
+      ({ site: updated, branch: grown }) => [
+        grown.state === 'pending' ? 'success' : grown.state === 'failed' ? 'error' : 'info',
+        `${branchName(grown)}: ${stateText(updated, grown)}`,
+        grown.error ?? updated.name,
+      ],
+    );
+
+  const remove = (branch: SiteBranch) => {
+    setRemovingId(null);
+    void run(busyKey(branch), 'Removing…', `${branchName(branch)} could not be removed`, async () => ({
+      site: await api.removeBranch(site.slug, branch.id),
+    }));
+  };
+
+  const details = selected && (
+    <BranchDetails
+      key={selected.id}
+      site={site}
+      branch={selected}
+      busy={busy[busyKey(selected)]}
+      className={
+        wide
+          ? 'sticky top-0 max-h-[calc(100vh-6rem)] overflow-y-auto rounded border border-[#E4E7EC] p-4'
+          : 'my-2 rounded border border-[#CAD0D9] bg-[#FFFFFF] p-3'
+      }
+      onGrow={() => grow(selected)}
+      onApprove={() =>
+        runOnBranch(selected, 'Approving…', 'approved', () => api.approveBranch(site.slug, selected.id))
+      }
+      onRemove={() =>
+        selected.state === 'pending' && removedTools(site, selected) === 0
+          ? remove(selected)
+          : setRemovingId(selected.id)
+      }
+      onSetEnabled={(enabled) =>
+        runOnBranch(selected, 'Saving…', 'switched', () => api.setBranchEnabled(site.slug, selected.id, enabled))
+      }
+      onOpenTool={onOpenTool}
+    />
+  );
+
+  const live = liveTools(site).length;
+
+  return (
+    <div>
+      <div className="space-y-5">
+        <SectionHeader
+          title={site.name}
+          subtitle={`Explored ${exploredBranches(tree).length} of ${TREE_LIMITS.explored}`}
+          eyebrow="Map"
+          actions={
+            <GrowthChoice site={site} onChange={(agentGrowth) => patchSite({ agentGrowth })} />
+          }
+        />
+        {failureBanner}
+        {live > MANY_TOOLS && !site.mcpCodeMode && (
+          <CodeModeHint
+            count={live}
+            busy={Boolean(busy[site.id])}
+            onEnable={() => patchSite({ mcpCodeMode: true })}
+          />
+        )}
+        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
+          <BranchTree
+            site={site}
+            selectedId={selected?.id}
+            busyLabel={(branch) => busy[busyKey(branch)]}
+            onSelect={(branchId) => setSelectedId(!wide && branchId === selected?.id ? null : branchId)}
+            inline={!wide}
+            details={details}
+          />
+          {wide && details}
+        </div>
+      </div>
+      <ConfirmDialog
+        open={Boolean(removing)}
+        danger
+        title={`Remove ${removing ? branchName(removing) : ''}?`}
+        description={removing ? removalText(site, removing) : ''}
+        confirmLabel="Remove"
+        onCancel={() => setRemovingId(null)}
+        onConfirm={() => removing && remove(removing)}
+      />
+    </div>
+  );
+};

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
-import type { SiteBlueprint } from '../shared/types';
+import { branchName, findBranch } from '../shared/siteTree';
+import type { SiteBlueprint, StudioEvent } from '../shared/types';
 import {
   api,
   ApiError,
@@ -17,12 +18,17 @@ import { DriftLabPanel } from './components/DriftLabPanel';
 import { HealTimeline } from './components/HealTimeline';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar, type StudioTab } from './components/Sidebar';
+import { SiteMap } from './components/SiteMap';
 import { ToolPlayground } from './components/ToolPlayground';
 import {
   ErrorBanner,
   ToastContainer,
   type ToastMessage,
 } from './components/ui';
+
+function newerOf(held: SiteBlueprint | undefined, incoming: SiteBlueprint): SiteBlueprint {
+  return held?.id === incoming.id && held.updatedAt > incoming.updatedAt ? held : incoming;
+}
 
 export function App() {
   const [sites, setSites] = useState<SiteBlueprint[]>([]);
@@ -35,6 +41,10 @@ export function App() {
   const [requestedTool, setRequestedTool] = useState<{
     slug: string;
     toolName: string;
+    nonce: number;
+  } | null>(null);
+  const [requestedBranch, setRequestedBranch] = useState<{
+    branchId: string;
     nonce: number;
   } | null>(null);
   const [contentChangeSignal, setContentChangeSignal] = useState<{
@@ -54,12 +64,17 @@ export function App() {
   const [unlocking, setUnlocking] = useState(false);
 
   const pushToast = useCallback(
-    (tone: ToastMessage['tone'], title: string, description?: string) => {
+    (
+      tone: ToastMessage['tone'],
+      title: string,
+      description?: string,
+      action?: ToastMessage['action'],
+    ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, tone, title, description }]);
+      setToasts((prev) => [...prev.slice(-3), { id, tone, title, description, action }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4500);
+      }, action ? 12000 : 4500);
     },
     [],
   );
@@ -76,11 +91,14 @@ export function App() {
     }
     try {
       const list = await api.listSites();
-      setSites(list);
+      setSites((prev) =>
+        list.map((site) => newerOf(prev.find(({ id }) => id === site.id), site)),
+      );
       setActiveSlug((curr) => {
         if (curr && list.some((s) => s.slug === curr)) return curr;
         return list[0]?.slug ?? null;
       });
+      return list;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthRequired(true);
@@ -99,6 +117,28 @@ export function App() {
       }
     }
   }, []);
+
+  const announceProposal = useCallback(
+    async ({ siteId, siteSlug, summary, data }: StudioEvent) => {
+      const list = await loadSites({ silent: true });
+      const site = list?.find(({ id }) => id === siteId);
+      const branch = findBranch(site?.tree ?? [], String(data?.branchId));
+      pushToast(
+        'warning',
+        `Agent proposal: ${site?.name ?? siteSlug}`,
+        branch ? `${branchName(branch)} waits for your approval.` : summary,
+        site && {
+          label: 'Open Map',
+          onClick: () => {
+            setActiveSlug(site.slug);
+            setActiveTab('map');
+            if (branch) setRequestedBranch({ branchId: branch.id, nonce: Date.now() });
+          },
+        },
+      );
+    },
+    [loadSites, pushToast],
+  );
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -158,7 +198,9 @@ export function App() {
         setStudioRefreshNonce((n) => n + 1);
       }
 
-      if (event.type === 'pending_heal') {
+      if (event.type === 'pending_growth') {
+        void announceProposal(event);
+      } else if (event.type === 'pending_heal') {
         pushToast(
           'warning',
           `Heal proposed: ${event.toolName ?? event.siteSlug ?? 'tool'}`,
@@ -219,7 +261,7 @@ export function App() {
         }
       }
     });
-  }, [studioReady, authModalOpen, authRequired, hasToken, loadSites, pushToast]);
+  }, [studioReady, authModalOpen, authRequired, hasToken, loadSites, pushToast, announceProposal]);
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -272,7 +314,7 @@ export function App() {
       const idx = prev.findIndex((s) => s.slug === site.slug || s.id === site.id);
       if (idx === -1) return [site, ...prev];
       const next = prev.slice();
-      next[idx] = site;
+      next[idx] = newerOf(prev[idx], site);
       return next;
     });
   }, []);
@@ -282,10 +324,11 @@ export function App() {
       upsertSite(site);
       setActiveSlug(site.slug);
       setActiveTab('playground');
+      const branches = (site.tree?.length ?? 1) - 1;
       pushToast(
         'success',
         `Discovered ${site.name}`,
-        `Synthesized ${site.tools.length} tool(s) at blueprint v${site.version}.`,
+        `Synthesized ${site.tools.length} tool(s) at blueprint v${site.version}. ${branches} ${branches === 1 ? 'branch' : 'branches'} found.`,
       );
     },
     [upsertSite, pushToast],
@@ -345,6 +388,12 @@ export function App() {
     }
   }, [activeSite, upsertSite, pushToast]);
 
+  const openTool = useCallback((slug: string, toolName: string) => {
+    setActiveSlug(slug);
+    setActiveTab('playground');
+    setRequestedTool({ slug, toolName, nonce: Date.now() });
+  }, []);
+
   const handleSiteDeleted = useCallback((slug: string) => {
     setSites((prev) => {
       const next = prev.filter((s) => s.slug !== slug);
@@ -402,6 +451,17 @@ export function App() {
         ) : (
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
             <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6">
+              {activeTab === 'map' && (
+                <SiteMap
+                  site={activeSite}
+                  requestedBranch={requestedBranch}
+                  onSiteUpdated={upsertSite}
+                  onToast={pushToast}
+                  onOpenDiscover={() => setDiscoverOpen(true)}
+                  onOpenTool={(toolName) => activeSite && openTool(activeSite.slug, toolName)}
+                />
+              )}
+
               {activeTab === 'blueprint' && (
                 <BlueprintInspector
                   site={activeSite}
@@ -459,11 +519,7 @@ export function App() {
           setActiveSlug(slug);
           setActiveTab(tab);
         }}
-        onSelectTool={(slug, toolName) => {
-          setActiveSlug(slug);
-          setActiveTab('playground');
-          setRequestedTool({ slug, toolName, nonce: Date.now() });
-        }}
+        onSelectTool={openTool}
         onSelectTab={setActiveTab}
         onOpenDiscover={() => setDiscoverOpen(true)}
         onRunHealthCheck={() => void handlePaletteHealthCheck()}
