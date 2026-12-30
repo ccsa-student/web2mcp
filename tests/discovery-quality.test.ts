@@ -333,4 +333,31 @@ describe('discovery quality regressions', () => {
     expect(rec.title).toBe('BEM Header Article');
     expect(rec.author).toBe('Linda Griffin');
   });
+
+  it('captures article:* meta tags such as article:published_time and article:section', () => {
+    const html = `
+      <html>
+        <head>
+          <meta property="article:published_time" content="2026-12-21T00:00:00.000Z" />
+          <meta property="article:section" content="Research" />
+        </head>
+        <body>
+          <main>
+            <h1>Meta Article Heading</h1>
+            <p>Long substantive paragraph explaining the research findings and methodology clearly.</p>
+          </main>
+        </body>
+      </html>
+    `;
+    const url = 'https://example.com/news/meta-article';
+    const $ = cheerio.load(html);
+    const structured = extractStructuredData($, url);
+    expect(structured.metaTags['article:published_time']).toBe('2026-12-21T00:00:00.000Z');
+    expect(structured.metaTags['article:section']).toBe('Research');
+    const detail = buildDetailTool($, url, 'get_article_detail', [], structured);
+    const extraction = extractToolData(html, detail!, url, {}, $);
+    const rec = extraction.data as Record<string, unknown>;
+    expect(rec.date).toBe('2026-12-21');
+    expect(rec.category).toBe('Research');
+  });
 });

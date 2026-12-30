@@ -392,6 +392,13 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                   if (v === e) {
                     overlap++;
                   } else if (
+                    v.length >= 16 &&
+                    e.length >= 16 &&
+                    Math.abs(v.length - e.length) <= 40 &&
+                    (v.startsWith(e) || e.startsWith(v))
+                  ) {
+                    overlap++;
+                  } else if (
                     v.length >= 8 &&
                     e.length >= 8 &&
                     Math.min(v.length, e.length) / Math.max(v.length, e.length) >= 0.85 &&

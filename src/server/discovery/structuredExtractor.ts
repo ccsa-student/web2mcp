@@ -172,8 +172,8 @@ export function extractStructuredData(
 
     if (property && property.startsWith('og:')) {
       openGraph[property] = content;
-    } else if (property && property.startsWith('twitter:')) {
-      metaTags[property] = content;
+    } else if (property && (property.startsWith('twitter:') || property.startsWith('article:'))) {
+      metaTags[property.toLowerCase()] = content;
     } else if (name) {
       metaTags[name.toLowerCase()] = content;
     }
