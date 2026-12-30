@@ -1181,7 +1181,7 @@ export async function fetchWithHeadlessBrowser(
 
       if (opts.waitForSelector && opts.waitForSelector !== ':scope' && typeof page.waitForSelector === 'function') {
         try {
-          await page.waitForSelector(opts.waitForSelector, { timeout: 6000 });
+          await page.waitForSelector(opts.waitForSelector, { timeout: 10000 });
         } catch {
           void 0;
         }
