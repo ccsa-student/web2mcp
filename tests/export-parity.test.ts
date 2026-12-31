@@ -376,6 +376,19 @@ describe('An exported server cannot ask the user', () => {
     expect(exportOf(reading).readme).not.toContain('Left Out');
   });
 
+  it('so it also leaves out the captured request a left-out tool was made from', () => {
+    const api = (method: string, requestBody?: string) =>
+      ({ url: `${PAGE}/orders`, method, statusCode: 200, contentType: 'application/json', requestBody });
+    const orders = (method: 'GET' | 'POST', rest: Partial<ToolSpec>) =>
+      tool([], { urlTemplate: `${PAGE}/orders`, method, sourceMode: 'json_api', ...rest });
+    const { blueprint } = loadExport(
+      siteWith([orders('GET', { name: 'orders' }), orders('POST', { name: 'place_order', effect: 'changes' })], {
+        capturedApis: [api('POST', '{"note":"private"}'), api('GET')],
+      }),
+    );
+    expect(blueprint.capturedApis).toEqual([api('GET')]);
+  });
+
   it('so it reads an item only by its address when it cannot look it up', async () => {
     const param = (name: string, place: 'filter' | 'url') =>
       ({ name, type: 'string', description: '', required: false, in: place }) as const;

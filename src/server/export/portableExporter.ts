@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { findApiTool } from '../../shared/capturedApis.js';
 import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
@@ -2430,7 +2431,7 @@ export function buildPortableExportBundle(
       tree: undefined,
       published: undefined,
       scripts: undefined,
-      capturedApis: shareableApis(blueprint.capturedApis),
+      capturedApis: shareableApis(blueprint.capturedApis)?.filter((api) => !findApiTool({ tools: leftOut }, api)),
     }),
     headers,
   };

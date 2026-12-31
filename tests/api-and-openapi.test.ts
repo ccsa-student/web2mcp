@@ -272,6 +272,13 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     expect(Object.keys(reading.responses)).toEqual(['200', '404', '405', '415', '502']);
   });
 
+  it('does not mention requests for a site whose tools only read', () => {
+    const tools = [{ name: 'list_notes', kind: 'collection', params: [], fields: [] }];
+    const document = JSON.stringify(generateOpenApiSpec({ slug: 'notes', tools } as unknown as SiteBlueprint));
+    expect(document).toContain('list_notes');
+    expect(document).not.toMatch(/x-web2mcp-effect|RequestAnswer/);
+  });
+
   it('leaves respecting robots.txt off until the user switches it on', async () => {
     const settings = async (init?: RequestInit) =>
       (await fetch(`${baseUrl}/api/settings`, { headers: { 'content-type': 'application/json' }, ...init })).json();

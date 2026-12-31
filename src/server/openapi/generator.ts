@@ -102,6 +102,8 @@ export function generateOpenApiSpec(
   blueprint: SiteBlueprint,
   baseUrl = 'http://127.0.0.1:4321',
 ): OpenApiDocument {
+  const tools = liveTools(blueprint);
+  const asksFirst = tools.some((tool) => effectOf(tool) === 'changes');
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const paths: Record<string, Record<string, unknown>> = {};
   const schemas: Record<string, unknown> = {
@@ -219,7 +221,9 @@ export function generateOpenApiSpec(
         'executedAt',
       ],
     },
-    RequestAnswer: {
+  };
+  if (asksFirst) {
+    schemas.RequestAnswer = {
       type: 'object',
       properties: {
         request: {
@@ -237,10 +241,10 @@ export function generateOpenApiSpec(
         statusUrl: { type: 'string', format: 'uri-reference' },
       },
       required: ['request', 'message', 'statusUrl'],
-    },
-  };
+    };
+  }
 
-  for (const tool of liveTools(blueprint)) {
+  for (const tool of tools) {
     const schemaName = `${sanitizeSchemaName(tool.name)}Item`;
     const isListLike = tool.kind === 'collection' || tool.kind === 'search' || tool.kind === 'action';
     const itemSchema = buildToolItemSchema(tool);
@@ -355,7 +359,7 @@ export function generateOpenApiSpec(
         description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using a JSON body.${modeSuffix}${paramHint}`,
         tags: [blueprint.slug],
         'x-web2mcp-kind': tool.kind,
-        'x-web2mcp-effect': effect,
+        ...(asksFirst ? { 'x-web2mcp-effect': effect } : {}),
         'x-web2mcp-method': tool.method,
         'x-web2mcp-source-mode': tool.sourceMode ?? 'html',
         ...(tool.isGraphql ? { 'x-web2mcp-graphql': true } : {}),
