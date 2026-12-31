@@ -11,6 +11,7 @@ import {
   isWriteLike,
   PATTERN_LIMITS,
   uniqueName,
+  withoutComments,
   type ApiCall,
   type ApiPattern,
 } from './apiPatterns.js';
@@ -79,11 +80,13 @@ function parseBody(body = ''): Values | undefined {
 
 function readGraphql({ query, operationName, variables }: Values): GraphqlCall | undefined {
   if (typeof query !== 'string' || !isReadOnlyQuery(query)) return undefined;
+  const document = withoutComments(query);
   const sentName = operationName || undefined;
-  const operation = sentName ?? /\bquery\s+(\w+)/.exec(query)?.[1] ?? /\{\s*(?:\w+\s*:\s*)?(\w+)/.exec(query)?.[1];
+  const operation =
+    sentName ?? /\bquery\s+(\w+)/.exec(document)?.[1] ?? /\{\s*(?:\w+\s*:\s*)?(\w+)/.exec(document)?.[1];
   if (typeof operation !== 'string' || !NAME.test(operation)) return undefined;
   return {
-    document: query,
+    document,
     operation,
     ...(sentName ? { operationName: operation } : {}),
     variables: isObject(variables) ? variables : {},
@@ -213,7 +216,7 @@ export function toSuggestion(pattern: ApiPattern<RecordedCall>): CapturedApiEndp
       if (typeof value === 'object') return { unused: 'a nested value would have to be saved' };
       params.push({
         name: uniqueName(name, params),
-        type: typeof value === 'number' ? 'number' : 'string',
+        type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'string',
         description: `GraphQL variable "${name}"`,
         required: sent.every((variables) => name in variables),
         in: 'variable',

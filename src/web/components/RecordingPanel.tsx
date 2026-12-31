@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import type { RecordingStatus, SiteBlueprint } from '../../shared/types';
-import { api as client } from '../api/client';
+import type { CapturedApiEndpoint, RecordingStatus, SiteBlueprint } from '../../shared/types';
+import { api as client, type RecordingAnswer } from '../api/client';
 import { ActionButton } from './BranchDetails';
 import { countOf } from './BranchTree';
 import { ErrorBanner, type ToastMessage } from './ui';
@@ -11,7 +11,7 @@ const MAX_HOSTS = 3;
 
 interface RecordingPanelProps {
   site: SiteBlueprint;
-  onSiteUpdated: (site: SiteBlueprint) => void;
+  onSuggestions: (suggestions: CapturedApiEndpoint[]) => void;
   onToast: (tone: ToastMessage['tone'], title: string, desc?: string) => void;
 }
 
@@ -32,7 +32,7 @@ function resultText({ apis, added, alreadyKnown, notKept }: RecordingStatus): st
   return `Recording finished: ${counts.filter(Boolean).join(', ')}`;
 }
 
-export const RecordingPanel: React.FC<RecordingPanelProps> = ({ site, onSiteUpdated, onToast }) => {
+export const RecordingPanel: React.FC<RecordingPanelProps> = ({ site, onSuggestions, onToast }) => {
   const { slug } = site;
   const [recording, setRecording] = useState<RecordingStatus | null>(null);
   const [hosts, setHosts] = useState<string[]>([]);
@@ -42,13 +42,16 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({ site, onSiteUpda
   const state = recording?.state;
   const isRecording = state === 'recording';
 
+  const show = ({ recording: latest, suggestions }: RecordingAnswer) => {
+    setRecording(latest);
+    onSuggestions(suggestions);
+  };
+
   useEffect(() => {
     let isCurrent = true;
     const refresh = async () => {
       const latest = await client.getRecording(slug);
-      if (!isCurrent) return;
-      setRecording(latest);
-      if (isRecording && latest?.state === 'finished') onSiteUpdated(await client.getSite(slug));
+      if (isCurrent) show(latest);
     };
     const refreshQuietly = () => void refresh().catch(() => undefined);
     refreshQuietly();
@@ -82,20 +85,16 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({ site, onSiteUpda
 
   const start = (chosen: string[]) =>
     void run(OPENING, async () => {
-      setRecording(await client.startRecording(slug, chosen));
+      show(await client.startRecording(slug, chosen));
       setHosts(chosen);
     });
 
   const stop = () =>
-    void run('Stopping…', async () => {
-      const stopped = await client.stopRecording(slug);
-      setRecording(stopped.recording);
-      onSiteUpdated(stopped.site);
-    });
+    void run('Stopping…', async () => show(await client.stopRecording(slug)));
 
   const answerLogin = (save: boolean) =>
     void run('Saving…', async () => {
-      setRecording(await client.answerRecordingLogin(slug, save));
+      show(await client.answerRecordingLogin(slug, save));
       if (save) onToast('success', 'Login saved', site.name);
     });
 

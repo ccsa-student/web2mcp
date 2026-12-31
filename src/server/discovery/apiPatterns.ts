@@ -1,5 +1,5 @@
 import { unescape } from 'node:querystring';
-import { APIS_PER_SOURCE } from '../../shared/capturedApis.js';
+import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
 import type { CapturedApiEndpoint, SiteBlueprint, ToolParam, ToolSpec } from '../../shared/types.js';
 import { isActionLink } from '../growth/linkPatterns.js';
 import { toSnakeCaseIdentifier } from './apiPromoter.js';
@@ -119,8 +119,15 @@ export function isWriteLike(url: string, readTemplate?: string): boolean {
 
 const STRING_OR_COMMENT = /"""(?:\\"""|[^])*?"""|("""[^]*)|"(?:\\.|[^"\\\n\r])*"|("[^\n\r]*)|#[^\n\r]*/g;
 
+const HARMLESS_IN_ARGUMENTS = /\$\w+\s*:\s*[\w[\]!\s]+|\b\w+\s*:|[$@]\w+|\b(true|false|null)\b|[\s,:=!{}[\]]/g;
+
+export function withoutComments(document: string): string {
+  return document.replace(STRING_OR_COMMENT, (part) => (part.startsWith('#') ? ' ' : part)).trim();
+}
+
 export function hasWrittenValue(document: string): boolean {
-  return /"|\d{7}/.test(document.replace(STRING_OR_COMMENT, (part) => (part.startsWith('#') ? ' ' : part)));
+  const inBrackets = document.match(/\([^()]*/g) ?? [];
+  return document.includes('"') || inBrackets.some((part) => part.slice(1).replace(HARMLESS_IN_ARGUMENTS, '') !== '');
 }
 
 export function isReadOnlyQuery(document: string): boolean {
@@ -201,7 +208,7 @@ function splitEnding(segment: string): [string, string] {
 function maskSegments(segments: string[]): string[] {
   return segments.map((segment, at) => {
     const [stem, ending] = splitEnding(segment);
-    return isValueSegment(stem, segments[at - 1]) ? `{}${ending}` : segment;
+    return isValueSegment(stem, segments.slice(Math.max(0, at - 3), at)) ? `{}${ending}` : segment;
   });
 }
 
@@ -269,7 +276,7 @@ function pathParams(pattern: ApiPattern, example: Address): ToolParam[] {
       type: 'string' as const,
       description: `Value of {${name}} in the address`,
       required: true,
-      ...(isHarmlessId(value, example.segments[at - 1]) ? { defaultValue: value } : {}),
+      ...(isHarmlessId(value, example.segments.slice(0, at)) ? { defaultValue: value } : {}),
       in: 'path' as const,
     };
   });
@@ -291,7 +298,6 @@ export function describePattern(
     const value = example.query.find(([key]) => key === name)?.[1];
     const isKept = value !== undefined && isHarmless(name, value);
     if (isKept) kept.push(`${encodeURIComponent(name)}=${encodeURIComponent(value)}`);
-    if (isActionKey(name)) continue;
     const isAlways = addresses.every(({ query }) => query.some(([key]) => key === name));
     params.push({
       name: uniqueName(name, params),
@@ -330,25 +336,29 @@ export function coversApi(known: ApiCall, api: ApiCall): boolean {
 }
 
 export function addSuggestions(
-  site: SiteBlueprint,
+  kept: CapturedApiEndpoint[],
   found: CapturedApiEndpoint[],
-): { site: SiteBlueprint; added: number; alreadyKnown: number; notKept: number } {
+  { capturedApis = [], tools }: Pick<SiteBlueprint, 'capturedApis' | 'tools'>,
+): { kept: CapturedApiEndpoint[]; added: number; alreadyKnown: number; notKept: number } {
   const callOf = ({ method, url, graphqlOperationName }: CapturedApiEndpoint) => ({
     method,
     url,
     operation: graphqlOperationName,
   });
-  const existing = site.capturedApis ?? [];
-  const known = existing.filter(({ url }) => URL.canParse(url)).map(callOf);
+  const apiTools = tools.filter(({ sourceMode }) => sourceMode === 'json_api');
+  const known = [
+    ...[...kept, ...capturedApis].map(callOf),
+    ...apiTools.map(({ method, urlTemplate }) => ({ method, url: urlTemplate })),
+  ].filter(({ url }) => URL.canParse(url));
   const fresh = new Map<string, CapturedApiEndpoint>();
   for (const api of found) {
     const call = callOf(api);
-    if (!known.some((other) => coversApi(other, call))) fresh.set(JSON.stringify(Object.values(call)), api);
+    const isKnown = known.some((other) => coversApi(other, call)) || findApiTool({ tools }, api);
+    if (!isKnown) fresh.set(JSON.stringify(Object.values(call)), api);
   }
-  const room = Math.max(0, APIS_PER_SOURCE - existing.filter(({ source }) => source === found[0]?.source).length);
-  const added = [...fresh.values()].slice(0, room);
+  const added = [...fresh.values()].slice(0, Math.max(0, APIS_PER_SOURCE - kept.length));
   return {
-    site: added.length > 0 ? { ...site, capturedApis: [...existing, ...added] } : site,
+    kept: [...kept, ...added],
     added: added.length,
     alreadyKnown: found.length - fresh.size,
     notKept: fresh.size - added.length,

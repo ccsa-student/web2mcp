@@ -165,7 +165,6 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   const recorder = createSessionRecorder({
     store,
     sessionVault,
-    eventBus,
     allowLocalhost: options.allowLocalhost,
     openBrowser: options.openBrowser,
     ...options.recordingLimits,

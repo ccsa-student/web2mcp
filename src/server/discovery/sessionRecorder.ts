@@ -1,11 +1,9 @@
-import crypto from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { CapturedApiEndpoint, RecordingStatus, SiteBlueprint } from '../../shared/types.js';
 import { GrowthError } from '../growth/siteGrower.js';
 import { resolveSessionContext } from '../healing/authGuard.js';
 import { toolResponseCache } from '../healing/responseCache.js';
-import type { StudioEventBus } from '../routes/eventBus.js';
-import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
+import type { BlueprintStore } from '../store/blueprintStore.js';
 import { cookieMatchesDomain, type PlaywrightStorageState, type SessionVault } from '../store/sessionVault.js';
 import { addSuggestions, groupApiCalls } from './apiPatterns.js';
 import { assertSafeResolvedUrl } from './fetcher.js';
@@ -42,7 +40,6 @@ type EndedBy = NonNullable<RecordingStatus['endedBy']>;
 export interface SessionRecorderOptions {
   store: BlueprintStore;
   sessionVault?: SessionVault;
-  eventBus?: StudioEventBus;
   allowLocalhost?: boolean;
   openBrowser?: typeof openVisibleBrowser;
   maxMs?: number;
@@ -54,6 +51,8 @@ export interface SessionRecorder {
   status(slug: string): RecordingStatus | undefined;
   stop(slug: string): Promise<RecordingStatus>;
   answerLogin(slug: string, save: boolean): Promise<RecordingStatus>;
+  suggestions(slug: string): CapturedApiEndpoint[];
+  removeSuggestion(slug: string, api: CapturedApiEndpoint): void;
   forget(slug: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -76,39 +75,20 @@ function within<T>(job: Promise<T>, ms: number): Promise<T | undefined> {
 }
 
 export function createSessionRecorder(options: SessionRecorderOptions): SessionRecorder {
-  const { store, sessionVault, eventBus, openBrowser = openVisibleBrowser } = options;
+  const { store, sessionVault, openBrowser = openVisibleBrowser } = options;
   const { maxMs = 30 * MINUTE_MS, loginWaitMs = 10 * MINUTE_MS } = options;
   let opening: { slug: string; work: Promise<RecordingStatus> } | undefined;
   let recording: Recording | undefined;
   let isClosed = false;
   let browserExit = Promise.resolve<unknown>(undefined);
+  let suggestions: { slug: string; siteId: string; apis: CapturedApiEndpoint[] }[] = [];
 
-  async function save(site: SiteBlueprint, found: CapturedApiEndpoint[]) {
-    let counts = { added: 0, alreadyKnown: 0, notKept: 0 };
-    const change: SaveSiteOptions = { source: 'manual' };
-    const saved = await store.mutateSite(
-      site.id,
-      (latest) => {
-        const { site: next, ...rest } = addSuggestions(latest, found);
-        counts = rest;
-        change.reason = `Recorded ${rest.added} API${rest.added === 1 ? '' : 's'}`;
-        return rest.added > 0 ? next : null;
-      },
-      change,
-    );
-    if (saved) {
-      eventBus?.emit({
-        id: crypto.randomUUID(),
-        type: 'site_updated',
-        siteSlug: saved.slug,
-        siteId: saved.id,
-        timestamp: saved.updatedAt,
-        summary: `${change.reason} on ${saved.name}`,
-        data: { version: saved.version },
-      });
-    }
-    return counts;
-  }
+  const suggestionsOf = (slug: string) =>
+    suggestions.find((kept) => [kept.slug, kept.siteId].includes(slug))?.apis ?? [];
+
+  const setSuggestions = ({ id: siteId, slug }: Pick<SiteBlueprint, 'id' | 'slug'>, apis: CapturedApiEndpoint[]) => {
+    suggestions = [...suggestions.filter((kept) => kept.siteId !== siteId), { slug, siteId, apis }];
+  };
 
   async function record(
     site: SiteBlueprint,
@@ -245,8 +225,12 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       try {
         await within(context.close().catch(() => undefined), BROWSER_MS);
         browserExit = window.close();
-        if (!(await store.getSite(site.id))) login = undefined;
-        else if (found.length > 0) Object.assign(outcome, await save(site, found));
+        const latest = await store.getSite(site.id);
+        if (latest) {
+          const { kept, ...counts } = addSuggestions(suggestionsOf(site.id), found, latest);
+          setSuggestions(latest, kept);
+          Object.assign(outcome, counts);
+        } else login = undefined;
       } finally {
         result = outcome;
         if (login) setTimeout(() => (login = undefined), loginWaitMs).unref();
@@ -361,13 +345,19 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       }
       return found.status();
     },
+    suggestions: suggestionsOf,
+    removeSuggestion(slug, api) {
+      suggestions = suggestions.map((kept) =>
+        [kept.slug, kept.siteId].includes(slug) ? { ...kept, apis: kept.apis.filter((other) => other !== api) } : kept,
+      );
+    },
     async forget(slug) {
       await opening?.work.catch(() => undefined);
       const found = find(slug);
-      if (!found) return;
-      await found.finish('studio').catch(() => undefined);
-      found.takeLogin();
+      await found?.finish('studio').catch(() => undefined);
+      found?.takeLogin();
       if (recording === found) recording = undefined;
+      suggestions = suggestions.filter((kept) => ![kept.slug, kept.siteId].includes(slug));
     },
     async close() {
       isClosed = true;

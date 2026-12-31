@@ -5,11 +5,15 @@ const setOf = (names: string) => new Set(names.split(' '));
 
 const PEOPLE = setOf(
   'user users u account accounts customer customers member members profile profiles person people patient patients ' +
-    'employee employees contact contacts friend friends follower followers',
+    'employee employees contact contacts friend friends follower followers client clients owner owners student students ' +
+    'doctor doctors guest guests tenant tenants subscriber subscribers driver drivers player players teacher teachers ' +
+    'author authors ssn passport passports birthday birthdays dob phone phones email emails',
 );
+const SEARCHES = setOf('search find lookup query q by');
+const ONESELF = setOf('me self current');
 const ABOUT_EVERYONE = setOf(
   'me self current search list count settings preferences orders notifications addresses avatar details history cart ' +
-    'wishlist favorites favourites permissions roles',
+    'wishlist favorites favourites permissions roles info status stats',
 );
 const PERSON_WORDS = setOf(
   'email phone tel mobile name user username customer account member patient person address street city zip postal ' +
@@ -24,8 +28,10 @@ const JOINED_SECRET = /(password|passwd|pwd|secret|token|apikey|sess(ion)?id|cre
 const NOT_SECRET = /^tokens$/;
 const PAGE_TOKEN = /^(next|prev(ious)?|page|continuation)[-_]?(page[-_]?)?token$/i;
 const IGNORED = /^(_|t|ts|timestamp|cb|cachebuster|nocache|rand|random|utm_.*|fbclid|gclid|ref)$/i;
+const COUNT_NAMES = setOf('page page_no page_num page_number page_size pagesize per_page perpage limit size offset first');
 const CHOICE_NAMES = setOf(
-  'sort sort_by order order_by direction dir lang language locale currency format view include expand fields',
+  'sort sort_by sort_order sort_dir sort_direction order order_by order_dir order_direction direction dir ' +
+    'lang language locale currency format',
 );
 const LONGEST_NAME = 100;
 
@@ -66,7 +72,7 @@ function isAboutPerson(name: string): boolean {
 export function isDataName(name: string): boolean {
   return (
     name.length > LONGEST_NAME ||
-    /[@\s]|^\d+$/.test(name) ||
+    /[@+\s]|%40|\d{4}|^\d+$/.test(name) ||
     (isIdSegment(name) && name.length === 36) ||
     isToken(name)
   );
@@ -76,20 +82,28 @@ export function isPlainName(name: string): boolean {
   return /^[\w.$:[\]-]+$/.test(name) && !isDataName(name);
 }
 
-export function isValueSegment(segment: string, previous = ''): boolean {
+function leadsToPrivate(before: string[]): boolean {
+  const previous = before.at(-1) ?? '';
+  if (wordsOf(previous).some((word) => PEOPLE.has(word) || SEARCHES.has(word))) return true;
+  const name = previous.toLowerCase();
+  return ABOUT_EVERYONE.has(name) && !ONESELF.has(name) && leadsToPrivate(before.slice(0, -1));
+}
+
+export function isValueSegment(segment: string, before: string[] = []): boolean {
+  const name = segment.toLowerCase();
   return (
-    isIdSegment(segment) ||
+    /[@%+{()';:,~=]/.test(segment) ||
+    (/\d/.test(segment) && !/^v\d+$/i.test(segment)) ||
     isToken(segment) ||
-    /[@%+{]/.test(segment) ||
-    /^(?=.*\d)(?=.*[a-z])[a-z\d]{16,}$/i.test(segment) ||
-    (PEOPLE.has(previous.toLowerCase()) && !ABOUT_EVERYONE.has(segment.toLowerCase()))
+    (segment !== '' && !ABOUT_EVERYONE.has(name) && !PEOPLE.has(name) && leadsToPrivate(before))
   );
 }
 
-export function isHarmlessId(value: string, previous = ''): boolean {
+export function isHarmlessId(value: string, before: string[] = []): boolean {
+  const previous = before.at(-1) ?? '';
   return (
     /^(\d{1,10}|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}|[\da-f]{24})$/i.test(value) &&
-    !PEOPLE.has(previous.toLowerCase()) &&
+    !leadsToPrivate(before) &&
     !isAboutPerson(previous) &&
     !isSecretName(previous)
   );
@@ -98,7 +112,10 @@ export function isHarmlessId(value: string, previous = ''): boolean {
 export function isHarmless(name: string, value: unknown): boolean {
   const text = String(value ?? '');
   if (isSecretName(name) || isPagingName(name)) return false;
-  if (/^(true|false|)$/.test(text)) return true;
-  if (/^\d{1,6}$/.test(text)) return !isAboutPerson(name);
-  return CHOICE_NAMES.has(toSnakeCaseIdentifier(name)) && /^[a-z_-]{1,20}$/i.test(text);
+  const known = toSnakeCaseIdentifier(name);
+  return (
+    text === '' ||
+    (COUNT_NAMES.has(known) && /^\d{1,6}$/.test(text)) ||
+    (CHOICE_NAMES.has(known) && /^[a-z_-]{1,20}$/i.test(text))
+  );
 }

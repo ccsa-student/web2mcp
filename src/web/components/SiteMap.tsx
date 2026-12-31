@@ -8,7 +8,7 @@ import {
   subtreeIds,
   TREE_LIMITS,
 } from '../../shared/siteTree';
-import type { AgentGrowthPolicy, SiteBlueprint, SiteBranch } from '../../shared/types';
+import type { AgentGrowthPolicy, CapturedApiEndpoint, SiteBlueprint, SiteBranch } from '../../shared/types';
 import { api, type BranchResponse } from '../api/client';
 import { ActionButton, BranchDetails, exploredBranches } from './BranchDetails';
 import { BranchTree, countOf, foundText, stateText } from './BranchTree';
@@ -163,6 +163,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
   const busy = useSyncExternalStore(subscribeBusy, () => busyLabels);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState<Record<string, CapturedApiEndpoint[]>>({});
   const [failure, setFailure] = useState<{ siteId: string; title: string; message: string } | null>(null);
 
   useEffect(() => {
@@ -339,6 +340,8 @@ export const SiteMap: React.FC<SiteMapProps> = ({
 
   const live = liveTools(site).length;
 
+  const showRecorded = (apis: CapturedApiEndpoint[]) => setRecorded((known) => ({ ...known, [site.id]: apis }));
+
   return (
     <div>
       <div className="space-y-5">
@@ -354,7 +357,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
           <p className="min-w-0 flex-1 basis-full font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere] sm:basis-0">
             {publishedText(site)}
           </p>
-          <RecordingPanel key={site.id} site={site} onSiteUpdated={onSiteUpdated} onToast={onToast} />
+          <RecordingPanel key={site.id} site={site} onSuggestions={showRecorded} onToast={onToast} />
           <ActionButton
             label={busy[publishedKey] ?? 'Check published files'}
             busy={busy[publishedKey]}
@@ -380,7 +383,14 @@ export const SiteMap: React.FC<SiteMapProps> = ({
           />
           {wide && details}
         </div>
-        <SuggestedApis site={site} onSiteUpdated={onSiteUpdated} onToast={onToast} onOpenTool={onOpenTool} />
+        <SuggestedApis
+          site={site}
+          recorded={recorded[site.id] ?? []}
+          onRecordedChange={showRecorded}
+          onSiteUpdated={onSiteUpdated}
+          onToast={onToast}
+          onOpenTool={onOpenTool}
+        />
       </div>
       <ConfirmDialog
         open={Boolean(removing)}

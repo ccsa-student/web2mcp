@@ -649,7 +649,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       (!operation || entry.graphqlOperationName === operation);
     const typed = ({ in: place, type }: ToolParam, value: string | number | boolean) =>
       place === 'variable' && type === 'number' && value !== '' && Number.isFinite(Number(value)) ? Number(value) : value;
-    const existingApi = (site.capturedApis ?? []).find(isTarget);
+    const recordedApi = deps.recorder.suggestions(site.slug).find(isTarget);
+    const existingApi = recordedApi ?? (site.capturedApis ?? []).find(isTarget);
+    if (!existingApi && parsed.data.params) {
+      res.status(404).json({ error: 'This suggestion no longer exists' });
+      return;
+    }
     const targetApi: CapturedApiEndpoint = existingApi
       ? {
           ...existingApi,
@@ -687,12 +692,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         deps,
         site.id,
         (latest) => {
+          [added] = withFreeNames([tool], latest.tools);
+          options.reason = `Promoted captured JSON API "${apiUrl}" to tool "${added.name}"`;
+          const next = { ...latest, tools: [...latest.tools, added] };
+          if (recordedApi) return next;
           const capturedApis = [...(latest.capturedApis ?? [])];
           const index = capturedApis.findIndex(isTarget);
           capturedApis[index >= 0 ? index : capturedApis.length] = updatedApi;
-          [added] = withFreeNames([tool], latest.tools);
-          options.reason = `Promoted captured JSON API "${apiUrl}" to tool "${added.name}"`;
-          return { ...latest, tools: [...latest.tools, added], capturedApis };
+          return { ...next, capturedApis };
         },
         options,
       );
@@ -700,7 +707,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
         return;
       }
-      res.status(201).json({ site: saved, tool: added, promotedApi: updatedApi });
+      res.status(201).json({ site: saved, tool: added, ...(recordedApi ? {} : { promotedApi: updatedApi }) });
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
         res.status(403).json({ error: err.message });
@@ -752,22 +759,31 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     const { apiUrl, method, operation } = parsed.data;
-    const site = await editSite(
-      deps,
-      req.params.slug,
-      (latest) => {
-        const known = latest.capturedApis ?? [];
-        const capturedApis = known.filter(
-          (api) =>
-            !api.source || api.url !== apiUrl || api.method !== method || api.graphqlOperationName !== operation,
+    const { slug } = req.params;
+    const isTarget = (api: CapturedApiEndpoint) =>
+      api.source && api.url === apiUrl && api.method === method && api.graphqlOperationName === operation;
+    const recordedApi = deps.recorder.suggestions(slug).find(isTarget);
+    if (recordedApi) deps.recorder.removeSuggestion(slug, recordedApi);
+    const site = recordedApi
+      ? await deps.store.getSite(slug)
+      : await editSite(
+          deps,
+          slug,
+          (latest) => {
+            const known = latest.capturedApis ?? [];
+            const capturedApis = known.filter((api) => !isTarget(api));
+            return capturedApis.length === known.length ? null : { ...latest, capturedApis };
+          },
+          { reason: 'Removed a suggested API', source: 'manual' },
         );
-        return capturedApis.length === known.length ? null : { ...latest, capturedApis };
-      },
-      { reason: 'Removed a suggested API', source: 'manual' },
-    );
     if (!site) throw new GrowthError(404, 'This suggestion no longer exists');
-    res.json({ site });
+    res.json({ site, suggestions: deps.recorder.suggestions(slug) });
   }));
+
+  const recordingOf = (slug: string) => ({
+    recording: deps.recorder.status(slug) ?? null,
+    suggestions: deps.recorder.suggestions(slug),
+  });
 
   router.post('/sites/:slug/recording', growthHandler(deps, async (req, res) => {
     if (!isLoopbackHost(req.socket.remoteAddress?.replace(/^::ffff:/, ''))) {
@@ -778,16 +794,17 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(400).json({ error: 'Name at most 3 hosts, such as api.example.com', details: parsed.error.flatten() });
       return;
     }
-    res.json({ recording: await deps.recorder.start(req.params.slug, parsed.data.hosts) });
+    await deps.recorder.start(req.params.slug, parsed.data.hosts);
+    res.json(recordingOf(req.params.slug));
   }));
 
   router.get('/sites/:slug/recording', (req: Request, res: Response) => {
-    res.json({ recording: deps.recorder.status(req.params.slug) ?? null });
+    res.json(recordingOf(req.params.slug));
   });
 
   router.post('/sites/:slug/recording/stop', growthHandler(deps, async (req, res) => {
-    const recording = await deps.recorder.stop(req.params.slug);
-    res.json({ recording, site: await deps.store.getSite(req.params.slug) });
+    await deps.recorder.stop(req.params.slug);
+    res.json(recordingOf(req.params.slug));
   }));
 
   router.post('/sites/:slug/recording/login', growthHandler(deps, async (req, res) => {
@@ -796,7 +813,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       res.status(400).json({ error: 'Say whether to save the login', details: parsed.error.flatten() });
       return;
     }
-    res.json({ recording: await deps.recorder.answerLogin(req.params.slug, parsed.data.save) });
+    await deps.recorder.answerLogin(req.params.slug, parsed.data.save);
+    res.json(recordingOf(req.params.slug));
   }));
 
   router.post('/sites/:slug/published', growthHandler(deps, async (req, res) => {

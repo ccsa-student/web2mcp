@@ -1472,7 +1472,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
         const item = found('/api/items/{id}');
         await visible(item.getByText('Recorded', { exact: true }));
-        await visible(item.getByText('This example is saved with the tool, and agents can see it.'));
+        await visible(item.getByText('Agents can see this address and the example', { exact: true }));
+        await visible(page.getByText('Kept until web2mcp restarts. Add what you need.', { exact: true }));
+        expect((await webApp.store.getSite(slug))!.capturedApis).toBeUndefined();
         await item.getByRole('button', { name: 'Add as tool' }).click();
         await item.getByRole('button', { name: 'Open' }).click();
         await visible(page.getByText(/^(Lamp|Desk)$/).first());
@@ -1568,6 +1570,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         const lamps = found('/graphql', 'POST').filter({ hasText: 'FindLamps' });
         const desks = found('/graphql', 'POST').filter({ hasText: 'FindDesks' });
         await visible(lamps.getByText('POST /graphql · FindLamps'));
+        await lamps.getByText('Show query').click();
+        await visible(lamps.getByText('query FindLamps($text: String) { items(text: $text) { id name } }'));
         await lamps.locator('input').fill('Lamp');
         await lamps.getByRole('button', { name: 'Add as tool' }).click();
         await visible(lamps.getByRole('button', { name: 'Open' }));

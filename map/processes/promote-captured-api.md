@@ -32,7 +32,7 @@ Probing over plain HTTP before promotion prevents creating broken `json_api` too
 5. Detect pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:853`) and build `ToolSpec` (`sourceMode: 'json_api'`, `itemsJsonPath`, `requestBodyTemplate`, `isGraphql`, `jsonPagination`, `query`/`body`/`variable`/`filter` `params`, and fingerprinted `FieldRecipe`s) inside `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1091`).
 6. Merge `updatedApi` into `site.capturedApis`, upsert `tool` into `site.tools`, bump `version`, persist via `store.saveSite`, and notify connected MCP clients via `notificationHub.notifySiteUpdated`.
 
-An endpoint with a `source` must be a reading call (`isReadingCall` in `src/server/discovery/apiPatterns.ts`), otherwise it is refused before any request. The vault's cookie is sent only to the site's own origin.
+An endpoint with a `source` must be a reading call (`isReadingCall` in `src/server/discovery/apiPatterns.ts`), otherwise it is refused before any request. The vault's cookie is sent only to the site's own origin. A recorded endpoint is found in the session recorder's memory, and adding it saves the tool only: step 6 leaves `site.capturedApis` alone.
 
 ## If you change this
 

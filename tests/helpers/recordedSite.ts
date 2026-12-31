@@ -76,7 +76,9 @@ export async function startRecordedSite(): Promise<RecordedSite> {
     } else if (pathname.startsWith('/api/orders/')) {
       if (cookie.includes(LOGIN)) json({ id, item: 'Lamp', note: 'MARKER-ANSWER' });
       else json({ error: 'Sign in first' }, 401);
-    } else if (pathname === '/api/items') {
+    } else if (pathname === '/any/keyed') {
+      json({ MARKERKEY: ITEMS });
+    } else if (pathname === '/api/items' || pathname.startsWith('/any/')) {
       json({ items: ITEMS });
     } else if (pathname.startsWith('/api/items/')) {
       json(ITEMS[id - 1] ?? ITEMS[0]);

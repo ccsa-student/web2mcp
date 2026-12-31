@@ -17,6 +17,8 @@ const SOURCE_LABELS: Record<ApiSource, string> = {
 
 interface SuggestedApisProps {
   site: SiteBlueprint;
+  recorded: CapturedApiEndpoint[];
+  onRecordedChange: (recorded: CapturedApiEndpoint[]) => void;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onToast: (tone: ToastMessage['tone'], title: string, desc?: string) => void;
   onOpenTool: (toolName: string) => void;
@@ -54,10 +56,26 @@ const ParamInput: React.FC<{ param: ToolParam; value: string; onChange: (value: 
   );
 };
 
+const QueryText: React.FC<{ body: string }> = ({ body }) => {
+  const { query, variables = {} } = JSON.parse(body) as { query: string; variables?: object };
+  return (
+    <details>
+      <summary className="cursor-pointer rounded text-[#505967] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60">
+        Show query
+      </summary>
+      <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[#1C1D1F] [overflow-wrap:anywhere]">
+        {query}
+        {Object.keys(variables).length > 0 && `\n\nVariables: ${JSON.stringify(variables)}`}
+      </pre>
+    </details>
+  );
+};
+
 const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: ApiSource }> = ({
   site,
   api,
   source,
+  onRecordedChange,
   onSiteUpdated,
   onToast,
   onOpenTool,
@@ -106,7 +124,11 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
     });
 
   const remove = () =>
-    void run('Removing…', 'Not removed', async () => onSiteUpdated(await client.removeSuggestion(site.slug, api)));
+    void run('Removing…', 'Not removed', async () => {
+      const left = await client.removeSuggestion(site.slug, api);
+      onSiteUpdated(left.site);
+      onRecordedChange(left.suggestions);
+    });
 
   return (
     <li
@@ -134,9 +156,6 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
           {leftOut.length > 0 && (
             <p>Also sent {leftOut.join(', ')} (not saved). If adding fails, set it under Headers.</p>
           )}
-          {!tool && source === 'recorded' && required.length > 0 && (
-            <p>This example is saved with the tool, and agents can see it.</p>
-          )}
           {tool && <p className="font-mono text-[#15803D]">{tool.name}</p>}
           {params.length > 0 && (
             <details>
@@ -153,6 +172,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
               </dl>
             </details>
           )}
+          {api.requestBody && <QueryText body={api.requestBody} />}
         </div>
         <form
           onSubmit={(event) => {
@@ -165,6 +185,11 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
             <ActionButton label="Open" onClick={() => onOpenTool(tool.name)} />
           ) : (
             <>
+              {source === 'recorded' && (
+                <p className="basis-full text-[11.5px] leading-relaxed text-[#505967] sm:text-right">
+                  Agents can see this address and the example
+                </p>
+              )}
               {required.map((param) => (
                 <ParamInput
                   key={param.name}
@@ -203,9 +228,9 @@ function unusedText(unused: number, isCut = false): string {
 }
 
 export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
-  const { site } = props;
+  const { site, recorded } = props;
   const [showAll, setShowAll] = useState(false);
-  const apis = suggestedApis(site);
+  const apis = [...suggestedApis(site), ...recorded];
   const unused = site.published?.unusedApis ?? 0;
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -225,6 +250,11 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
           </p>
         )}
       </div>
+      {recorded.length > 0 && (
+        <p className="mt-1 text-xs leading-relaxed text-[#505967]">
+          Kept until web2mcp restarts. Add what you need.
+        </p>
+      )}
       <ul ref={listRef} className="divide-y divide-[#E4E7EC]">
         {(showAll ? apis : apis.slice(0, FIRST)).map((api) => (
           <ApiRow

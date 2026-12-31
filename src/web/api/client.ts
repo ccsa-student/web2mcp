@@ -47,6 +47,11 @@ export interface RuntimeStatus extends HeadlessEnvironmentStatus {
   security?: SecurityStatus;
 }
 
+export interface RecordingAnswer {
+  recording: RecordingStatus | null;
+  suggestions: CapturedApiEndpoint[];
+}
+
 export interface PromoteCapturedApiPayload {
   apiUrl: string;
   toolName?: string;
@@ -530,37 +535,30 @@ export const api = {
     return site;
   },
 
-  async startRecording(slug: string, hosts: string[] = []): Promise<RecordingStatus> {
-    const { recording } = await requestJson<{ recording: RecordingStatus }>(recordingPath(slug), {
-      method: 'POST',
-      body: JSON.stringify({ hosts }),
-    });
-    return recording;
+  async startRecording(slug: string, hosts: string[] = []): Promise<RecordingAnswer> {
+    return requestJson(recordingPath(slug), { method: 'POST', body: JSON.stringify({ hosts }) });
   },
 
-  async getRecording(slug: string): Promise<RecordingStatus | null> {
-    const { recording } = await requestJson<{ recording: RecordingStatus | null }>(recordingPath(slug));
-    return recording;
+  async getRecording(slug: string): Promise<RecordingAnswer> {
+    return requestJson(recordingPath(slug));
   },
 
-  async stopRecording(slug: string): Promise<{ recording: RecordingStatus; site: SiteBlueprint }> {
+  async stopRecording(slug: string): Promise<RecordingAnswer> {
     return requestJson(`${recordingPath(slug)}/stop`, { method: 'POST' });
   },
 
-  async answerRecordingLogin(slug: string, save: boolean): Promise<RecordingStatus> {
-    const { recording } = await requestJson<{ recording: RecordingStatus }>(`${recordingPath(slug)}/login`, {
-      method: 'POST',
-      body: JSON.stringify({ save }),
-    });
-    return recording;
+  async answerRecordingLogin(slug: string, save: boolean): Promise<RecordingAnswer> {
+    return requestJson(`${recordingPath(slug)}/login`, { method: 'POST', body: JSON.stringify({ save }) });
   },
 
-  async removeSuggestion(slug: string, api: CapturedApiEndpoint): Promise<SiteBlueprint> {
-    const { site } = await requestJson<{ site: SiteBlueprint }>(`/api/sites/${encodeURIComponent(slug)}/apis`, {
+  async removeSuggestion(
+    slug: string,
+    api: CapturedApiEndpoint,
+  ): Promise<{ site: SiteBlueprint; suggestions: CapturedApiEndpoint[] }> {
+    return requestJson(`/api/sites/${encodeURIComponent(slug)}/apis`, {
       method: 'DELETE',
       body: JSON.stringify({ apiUrl: api.url, method: api.method, operation: api.graphqlOperationName }),
     });
-    return site;
   },
 
   async getSiteSession(slug: string): Promise<SessionStatus> {

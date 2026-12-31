@@ -78,7 +78,7 @@ const entry = (path: string, change: Partial<CapturedApiEndpoint> = {}): Capture
   source: 'recorded',
   ...change,
 });
-const siteWith = (capturedApis?: CapturedApiEndpoint[]) => ({ slug: 'shop', capturedApis }) as SiteBlueprint;
+const siteWith = (capturedApis?: CapturedApiEndpoint[]) => ({ slug: 'shop', capturedApis, tools: [] as ToolSpec[] }) as SiteBlueprint;
 
 describe('API patterns', () => {
   it('merges numbered addresses', () => {
@@ -98,7 +98,21 @@ describe('API patterns', () => {
     ['/a/jane%20doe', '/a/{id}'],
     ['/users/jane-doe/orders', '/users/{id}/orders'],
     ['/users/me/orders', '/users/me/orders'],
-    ['/v1/search_products_v2', '/v1/search_products_v2'],
+    ['/users/orders/jane', '/users/orders/{id}'],
+    ['/v1/search_products', '/v1/search_products'],
+    ['/a/p447700900123', '/a/{id}'],
+    ['/a/1990-04-12', '/a/{id}'],
+    ["/odata/Customers('jane')", '/odata/{id}'],
+    ['/a/items;user=jane', '/a/{id}'],
+    ['/a/patients:jane', '/a/{id}'],
+    ['/a/jane,doe', '/a/{id}'],
+    ['/a/~jane/list', '/a/{id}/list'],
+    ['/a/search/pregnancy', '/a/search/{id}'],
+    ['/a/by-email/jane', '/a/by-email/{id}'],
+    ['/a/userProfile/jane', '/a/userProfile/{id}'],
+    ['/a/user/profile', '/a/user/profile'],
+    ['/a/doctors/jane', '/a/doctors/{id}'],
+    ['/a/birthdays/19900412', '/a/birthdays/{id}'],
   ])('sees what is a value in %s', (path, expected) => {
     expect(urlsOf([path])).toEqual([B + expected]);
   });
@@ -153,21 +167,25 @@ describe('API patterns', () => {
 
   it('adds suggestions once', () => {
     const found = [entry('/a'), entry('/b/{id}')];
-    const first = addSuggestions(siteWith(), found);
-    expect(first).toMatchObject({ added: 2, alreadyKnown: 0, notKept: 0 });
-    expect(addSuggestions(first.site, found)).toMatchObject({ site: first.site, added: 0, alreadyKnown: 2, notKept: 0 });
+    expect(addSuggestions([], found, siteWith())).toEqual({ kept: found, added: 2, alreadyKnown: 0, notKept: 0 });
+    expect(addSuggestions(found, found, siteWith())).toEqual({ kept: found, added: 0, alreadyKnown: 2, notKept: 0 });
+    expect(addSuggestions([], found, siteWith(found))).toMatchObject({ kept: [], alreadyKnown: 2 });
+    const tool = { sourceMode: 'json_api', method: 'GET', urlTemplate: `${B}/b/{id}?page=2` } as ToolSpec;
+    expect(addSuggestions([], found, { ...siteWith(), tools: [tool] })).toMatchObject({ kept: [found[0]], alreadyKnown: 1 });
 
     const published = Array.from({ length: 40 }, (_, at) => entry(`/published${at}`, { source: 'published' }));
     const many = Array.from({ length: 45 }, (_, at) => entry(`/recorded${at}`));
-    const { site, ...counts } = addSuggestions(siteWith(published), many);
-    expect(counts).toEqual({ added: 40, alreadyKnown: 0, notKept: 5 });
-    expect(site.capturedApis).toEqual([...published, ...many.slice(0, 40)]);
+    expect(addSuggestions([], many, siteWith(published))).toEqual({
+      kept: many.slice(0, 40),
+      added: 40,
+      alreadyKnown: 0,
+      notKept: 5,
+    });
   });
 
   it('keeps a fixed address beside the pattern found with it', () => {
-    expect(addSuggestions(siteWith(), [entry('/items/{id}'), entry('/items/featured'), entry('/items/featured')])).toMatchObject({
-      added: 2,
-    });
+    const found = [entry('/items/{id}'), entry('/items/featured'), entry('/items/featured')];
+    expect(addSuggestions([], found, siteWith())).toMatchObject({ added: 2 });
   });
 
   it.each([
@@ -235,7 +253,11 @@ describe('recorded calls', () => {
     ['a stored query', graphql(undefined, {}, { extensions: { persistedQuery: {} } }), unused('not clearly a read-only query')],
     ['a stored query by name', graphql(undefined, {}, { operationName: 'Items' }), unused('not clearly a read-only query')],
     ['a query with text', graphql('{ user(name: "jane") { id } }'), unused('values are written into the query')],
-    ['a query with a long number', graphql('{ user(id: 12345678) { id } }'), unused('values are written into the query')],
+    ['a query with a number', graphql('{ user(id: 12) { id } }'), unused('values are written into the query')],
+    ['a query with a bare word', graphql('{ user(name: jane) { id } }'), unused('values are written into the query')],
+    ['a query with a nested value', graphql('{ user(where: { born: [{ y: 1990 }] }) { id } }'), unused('values are written into the query')],
+    ['a query with a default', graphql('query A($id: ID = 48213) { user(id: $id) { id } }'), unused('values are written into the query')],
+    ['a query with harmless words', graphql('query A($id: [ID!]!, $n: Int) @live { user(id: $id, in: { n: $n, all: true, x: null }) { id } }'), { kind: 'api' }],
     ['a long query', graphql(`{ a ${'b '.repeat(9000)} }`), unused('request over 16 KB')],
     ['a query named like a change', graphql('query DeleteAll { a }'), unused('may change data')],
     ['a changing address', seen('/api/cart/add'), unused('may change data')],
@@ -262,8 +284,14 @@ describe('recorded calls', () => {
         }),
       ),
       suggested(graphql('query Find($text: String) { find { id } }', { text: 'pregnancy', phone: 123456, token: 'V-SECRET' })),
+      suggested(graphql('# signed in as "carol"\nquery Mine { orders { id } } # carol', { hiv: true, height: 182 })),
+      suggested(seen('/api/list?uid=571913&view=dave&op=3&year=1990&pregnant=true&fields=dave&first=dave')),
+      suggested(seen('/api/clients/482913')),
     ]);
-    for (const secret of ['alice', 'jane', token, 'pregnancy', '54.77', '90210', '48151', 'SECRET', 'bob', '123456', 'Lamp']) {
+    for (const secret of [
+      ...['alice', 'jane', token, 'pregnancy', '54.77', '90210', '48151', 'SECRET', 'bob', '123456', 'Lamp'],
+      ...['carol', '"hiv":true', '182', '571913', 'dave', 'op=3', '1990', 'pregnant=true', '482913'],
+    ]) {
       expect(stored).not.toContain(secret);
     }
     expect(stored).toContain('"leftOut":["api_key","x-auth-token"]');
@@ -296,20 +324,23 @@ describe('recorded calls', () => {
     expect(paramOf(clash, 'id_2')).toMatchObject({ in: 'query', queryParamName: 'id' });
 
     const query = 'query Search($text: String, $first: Int, $after: String) { items { id } }';
-    const search = suggested(graphql(query, { text: 'red shoes', first: 10, after: 'xyz', wide: true }));
+    const search = suggested(graphql(query, { text: 'red shoes', first: 10, after: 'xyz', wide: true, none: null }));
     expect(search).toMatchObject({
       method: 'POST',
       isGraphql: true,
       graphqlOperationName: 'Search',
-      graphqlVariables: { first: 10, after: null, wide: true },
-      params: [{ name: 'text', in: 'variable', type: 'string', required: true, queryParamName: 'text' }],
+      graphqlVariables: { first: 10, after: null, none: null },
+      params: [
+        { name: 'text', in: 'variable', type: 'string', required: true, queryParamName: 'text' },
+        { name: 'wide', in: 'variable', type: 'boolean', required: true, queryParamName: 'wide' },
+      ],
     });
-    expect(JSON.parse(search.requestBody!)).toEqual({ query, variables: { first: 10, after: null, wide: true } });
+    expect(JSON.parse(search.requestBody!)).toEqual({ query, variables: { first: 10, after: null, none: null } });
 
     expect(suggest([graphql(query, { filter: { name: 'jane' } })])).toEqual({ unused: expect.any(String) });
     expect(suggest([graphql(query, { filter: { ids: ['a'.repeat(9)] } })])).toEqual({ unused: expect.any(String) });
-    expect(suggest([graphql(query, { filter: { sort: 'price', inStock: true, max: 20 } })])).toMatchObject({
-      graphqlVariables: { filter: { sort: 'price', inStock: true, max: 20 } },
+    expect(suggest([graphql(query, { filter: { sort: 'price', limit: 20 } })])).toMatchObject({
+      graphqlVariables: { filter: { sort: 'price', limit: 20 } },
     });
   });
 
@@ -341,6 +372,10 @@ describe('recorded calls', () => {
     [{ list: [1, 2, 3, { 'a@x.test': 1 }, {}, {}] }, true],
     [Object.fromEntries(Array.from({ length: 6000 }, (_, at) => [`field${at}x`, at])), true],
     [{ ['x'.repeat(200)]: 1 }, true],
+    [{ 'user-8812': {} }, true],
+    [{ '1990-04-12': {} }, true],
+    [{ '+447700': {} }, true],
+    [{ 'jane%40x.test': {} }, true],
     [{ nextPageToken: 'abcdefgh1', items: [] }, false],
     [{ nextToken: 'abcdefgh1', max_tokens: 5, author: 'Jane Doe the first' }, false],
     [{ address_1: 'x', addressLine1Formatted: 'x', thumbnail320x240Url: 'x' }, false],
@@ -358,8 +393,9 @@ describe('recorded calls', () => {
 
   it('stays small and quick whatever the page sends', () => {
     const started = performance.now();
+    for (let at = 0; at < 2000; at++) groupApiCalls([get(`/user${'/info'.repeat(390)}`)]);
     const names = Array.from({ length: 300 }, (_, at) => `p${at}=1`).join('&');
-    const many = suggested(seen(`/api/a?${names}`, { headers: Object.fromEntries(Array.from({ length: 50 }, (_, at) => [`x-${at}a`, 'v'])) }));
+    const many = suggested(seen('/api/a'), seen(`/api/a?${names}`, { headers: Object.fromEntries(Array.from({ length: 50 }, (_, at) => [`x-${at}a`, 'v'])) }));
     expect(many.params).toHaveLength(20);
     expect(many.leftOut).toHaveLength(10);
     const required = Array.from({ length: 30 }, (_, at) => `p${at}=some+text`).join('&');
@@ -371,7 +407,7 @@ describe('recorded calls', () => {
       expect(judgeCall(graphql(document), B, [])).toBeDefined();
     }
     const names2000 = Array.from({ length: 2000 }, (_, at) => seen(`/api/a?p${at}=1&${names}`));
-    expect(suggested(...names2000).queryParams).toHaveLength(20);
+    expect(suggested(seen('/api/a'), ...names2000).queryParams).toHaveLength(20);
     const calls = Array.from({ length: 2000 }, (_, at) => get(`/${'a/'.repeat(28)}n${at}x`, 'k'.repeat(1000)));
     expect(groupApiCalls(calls)).toHaveLength(1);
     expect(performance.now() - started).toBeLessThan(3000);
@@ -438,7 +474,7 @@ describe('recording a session', () => {
   const stop = async () => {
     const stopped = await recording('POST', '/stop');
     expect(stopped.status).toBe(200);
-    return stopped.body as { recording: RecordingStatus; site: SiteBlueprint };
+    return stopped.body as { recording: RecordingStatus; suggestions: CapturedApiEndpoint[] };
   };
   const send = (address: string, body?: object) =>
     page().evaluate(
@@ -467,6 +503,13 @@ describe('recording a session', () => {
     expect(await isDone()).toBe(true);
   };
   const finished = async () => (await recording('GET')).body.recording as RecordingStatus;
+  const suggestions = async () => (await recording('GET')).body.suggestions as CapturedApiEndpoint[];
+  const filesText = () =>
+    (fs.readdirSync(dataDir, { recursive: true }) as string[])
+      .map((name) => path.join(dataDir, name))
+      .filter((file) => fs.statSync(file).isFile())
+      .map((file) => fs.readFileSync(file, 'utf8'))
+      .join('\n');
 
   const listen = async (options: { maxMs?: number; loginWaitMs?: number } = {}) => {
     app = createApp({
@@ -537,10 +580,10 @@ describe('recording a session', () => {
     await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'Lamp' } });
     await until(async () => (await finished()).apis === 4);
     const startedAt = performance.now();
-    const { recording: result, site } = await stop();
+    const { recording: result, suggestions: found } = await stop();
     expect(performance.now() - startedAt).toBeLessThan(3_000);
     expect(result).toMatchObject({ state: 'finished', endedBy: 'studio', apis: 4, added: 4, alreadyKnown: 0, unused: [] });
-    const known = site.capturedApis!.map(({ url, source, graphqlOperationName }) => [url, source, graphqlOperationName]);
+    const known = found.map(({ url, source, graphqlOperationName }) => [url, source, graphqlOperationName]);
     expect(known).toHaveLength(4);
     expect(known).toEqual(
       expect.arrayContaining([
@@ -550,7 +593,8 @@ describe('recording a session', () => {
         [`${web.url}/graphql`, 'recorded', 'Search'],
       ]),
     );
-    expect(await load()).toEqual(site);
+    expect(await suggestions()).toEqual(found);
+    expect((await load()).capturedApis).toBeUndefined();
   });
 
   it('counts pop-ups and reads each address once', async () => {
@@ -567,12 +611,12 @@ describe('recording a session', () => {
     await signIn();
     await send('/graphql', { query: BUY });
     await send('/api/orders', { item: 3 });
-    const { recording: result, site } = await stop();
+    const { recording: result, suggestions: found } = await stop();
     expect(result.unused).toEqual([
       { method: 'POST', path: '/graphql', reason: 'not clearly a read-only query' },
       { method: 'POST', path: '/api/orders', reason: 'may change data' },
     ]);
-    expect(site.capturedApis!.map(({ url }) => url)).toEqual([`${web.url}/api/items`]);
+    expect(found.map(({ url }) => url)).toEqual([`${web.url}/api/items`]);
     const posts = web.requests.filter(({ method }) => method === 'POST').map(({ path: address }) => address);
     expect(posts).toEqual(['/login', '/graphql', '/api/orders']);
     expect(own()).toEqual([]);
@@ -591,21 +635,17 @@ describe('recording a session', () => {
     await send('/api/orders/88123');
     await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'MARKER-VARIABLE' } });
     await until(async () => (await finished()).apis === 3);
-    const { recording: result, site } = await stop();
+    const { recording: result, suggestions: found } = await stop();
     expect(result.added).toBe(3);
     expect((await recording('POST', '/login', { save: true })).status).toBe(200);
-    const orders = site.capturedApis!.find(({ url }) => url.includes('/api/orders/'))!;
+    const orders = found.find(({ url }) => url.includes('/api/orders/'))!;
     const added = await add(orders);
     expect(added.status).toBe(201);
 
-    const files = (fs.readdirSync(dataDir, { recursive: true }) as string[])
-      .map((name) => path.join(dataDir, name))
-      .filter((file) => fs.statSync(file).isFile());
-    expect(files.length).toBeGreaterThan(2);
     const client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/shop`)));
     const seenAnywhere = JSON.stringify([
-      files.map((file) => fs.readFileSync(file, 'utf8')),
+      filesText(),
       logged.map(({ mock }) => mock.calls),
       added.body,
       await call('GET', 'sites/shop'),
@@ -617,6 +657,56 @@ describe('recording a session', () => {
     for (const spy of logged) spy.mockRestore();
     expect(web.requests.some(({ body }) => body.includes('MARKER-NOTE'))).toBe(true);
     expect(seenAnywhere).not.toContain('MARKER');
+  });
+
+  it('writes no recorded suggestion to disk', async () => {
+    const { mock: events } = vi.spyOn(app.eventBus, 'emit');
+    const { version } = await load();
+    await start();
+    for (const address of [
+      ...['/users/MARKER', '/MARKERA/list', '/search/MARKER', '/items;user=MARKER', "/Customers('MARKER')", '/x/MARKERB'],
+      ...['/a?q=MARKER', '/b?MARKER=1', '/c?view=MARKER', '/d?action=MARKER', '/e?sort=MARKER', '/keyed'],
+    ]) {
+      await send(`/any${address}`);
+    }
+    await send('/any/notes/MARKER?x=MARKER', {});
+    for (const query of [
+      `# MARKER\n${ITEMS_QUERY}`,
+      '{ items(text: MARKER) { id } }',
+      '{ items(text: "MARKER") { id } }',
+      'query MARKER { items { MARKER: id name } }',
+    ]) {
+      await send('/graphql', { query });
+    }
+    await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'MARKER', MARKER: true } });
+    const { suggestions: found } = await stop();
+    expect(found.length).toBeGreaterThan(5);
+    expect(JSON.stringify(found)).toContain('MARKER');
+    expect((await load()).version).toBe(version);
+    const everywhere = async () => {
+      const client = new Client({ name: 'test', version: '1.0.0' });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/shop`)));
+      const texts = [
+        filesText(),
+        events.calls,
+        await client.readResource({ uri: 'site://shop/spec' }),
+        await client.listTools(),
+        ...(await Promise.all(
+          ['sites', 'sites/shop', 'sites/shop/openapi.json', 'sites/shop/export-bundle', 'v1/shop'].map((route) => call('GET', route)),
+        )),
+      ];
+      await client.close();
+      return JSON.stringify(texts);
+    };
+    expect(await everywhere()).not.toContain('MARKER');
+    const plain = found.find(({ url }) => url === `${web.url}/api/items`)!;
+    expect((await add(plain)).status).toBe(201);
+    expect(await everywhere()).not.toContain('MARKER');
+    for (const api of found) {
+      await call('DELETE', 'sites/shop/apis', { apiUrl: api.url, method: api.method, operation: api.graphqlOperationName });
+    }
+    expect(await suggestions()).toEqual([]);
+    expect(await everywhere()).not.toContain('MARKER');
   });
 
   it('saves the login only when told', async () => {
@@ -662,33 +752,39 @@ describe('recording a session', () => {
   });
 
   it('adds a private API as a tool', async () => {
-    const api = suggest([seen(`${web.url}/api/orders/88123`)], { id: 88123 }) as CapturedApiEndpoint;
-    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: [api] }), {});
+    const { version } = await load();
+    await start();
+    await signIn();
+    await send('/api/orders/88123');
+    const api = (await stop()).suggestions.find(({ url }) => url.includes('/api/orders/'))!;
+    expect((await load()).version).toBe(version);
     expect(await add(api)).toMatchObject({ status: 422, body: { error: expect.stringContaining('session') } });
     await vault.saveSession('site_shop', login);
     web.requests.length = 0;
     const { status, body } = await add(api);
     expect(status).toBe(201);
+    expect(body.site.version).toBe(version + 1);
+    expect(body.site.capturedApis).toBeUndefined();
+    expect(await suggestions()).toContainEqual(api);
     expect(web.requests).toMatchObject([{ path: '/api/orders/88123', cookie: 'sid=MARKER-COOKIE' }]);
     const { fields, params } = body.tool as ToolSpec;
     expect(params).toMatchObject([{ name: 'id', defaultValue: '88123' }]);
     expect(fields.length).toBeGreaterThan(0);
     expect(fields.every(({ fingerprint }) => fingerprint.sampleValues.length === 0)).toBe(true);
-    expect((await load()).capturedApis![0]).not.toHaveProperty('sampleItems');
   });
 
   it('adds one operation at a time', async () => {
-    const url = `${web.url}/graphql`;
-    const items = suggest([{ ...graphql(ITEMS_QUERY), url }]) as CapturedApiEndpoint;
-    const search = suggest([{ ...graphql(SEARCH_QUERY, { text: 'red shoes' }), url }]) as CapturedApiEndpoint;
-    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: [items, search] }), {});
+    await start();
+    await send('/graphql', { query: ITEMS_QUERY });
+    await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'Chair' } });
+    const search = (await stop()).suggestions.find(({ graphqlOperationName }) => graphqlOperationName === 'Search')!;
+    web.requests.length = 0;
     expect(await add(search)).toMatchObject({ status: 422, body: { error: 'Give an example value for: text' } });
     expect(web.requests).toEqual([]);
     const { status, body } = await add(search, { text: 'Lamp' });
     expect(status).toBe(201);
-    expect(body.promotedApi.graphqlOperationName).toBe('Search');
+    expect(body).not.toHaveProperty('promotedApi');
     expect(JSON.parse(web.requests[0].body)).toMatchObject({ query: SEARCH_QUERY, variables: { text: 'Lamp' } });
-    expect((await load()).capturedApis).toMatchObject([items, { graphqlOperationName: 'Search' }]);
 
     web.requests.length = 0;
     const answer = await call('POST', `v1/shop/${body.tool.name}`, { text: 'Desk' });
@@ -706,7 +802,7 @@ describe('recording a session', () => {
       post({ graphqlOperationName: 'DeleteAll' }, { query: 'query DeleteAll { items { id } }' }),
       post({ graphqlOperationName: 'Items' }, { query: ITEMS_QUERY, operationName: 'DeleteAll' }),
     ];
-    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: changes }), {});
+    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: changes.map((api) => ({ ...api, source: 'published' })) }), {});
     for (const api of changes) {
       expect(await add(api)).toMatchObject({ status: 422, body: { error: 'Only reading calls can become tools' } });
     }
@@ -714,23 +810,18 @@ describe('recording a session', () => {
   });
 
   it('ends once when the window closes while Stop is pressed twice', async () => {
-    const versionBefore = (await load()).version;
     await start();
     await Promise.all([page().close(), recording('POST', '/stop'), recording('POST', '/stop')]);
     expect((await finished()).added).toBe(1);
-    expect((await load()).version).toBe(versionBefore + 1);
+    expect(await suggestions()).toHaveLength(1);
   });
 
   it('ends by itself after a while', async () => {
-    await start();
-    await stop();
-    const versionBefore = (await load()).version;
     await restart({ maxMs: 1_500 });
     await start();
     await send('/api/items/1');
     await until(async () => (await finished()).state === 'finished');
-    expect(await finished()).toMatchObject({ endedBy: 'time', added: 1, alreadyKnown: 1 });
-    expect((await load()).version).toBe(versionBefore + 1);
+    expect(await finished()).toMatchObject({ endedBy: 'time', added: 2 });
   });
 
   it('ends when the last window closes', async () => {
@@ -750,13 +841,20 @@ describe('recording a session', () => {
     expect(await finished()).toMatchObject({ endedBy: 'crash', added: 2, askAboutLogin: false });
   });
 
-  it('keeps the finds when the server stops', async () => {
+  it('adds to the finds until the server stops', async () => {
+    await start();
+    await stop();
+    await start();
+    await send('/api/items/1');
+    expect((await stop()).recording).toMatchObject({ added: 1, alreadyKnown: 1 });
+    expect(await suggestions()).toHaveLength(2);
     await start();
     await until(async () => (await finished()).apis === 1);
     await app.close();
-    expect((await load()).capturedApis).toHaveLength(1);
     expect(app.recorder.status('shop')).toMatchObject({ endedBy: 'shutdown', askAboutLogin: false });
     await expect(app.recorder.start('shop')).rejects.toThrow('shutting down');
+    await restart({});
+    expect((await recording('GET')).body).toEqual({ recording: null, suggestions: [] });
   });
 
   it('refuses a second window', async () => {
@@ -777,7 +875,7 @@ describe('recording a session', () => {
     expect((await call('DELETE', 'sites/shop')).status).toBe(200);
     expect(opened.context.pages()).toEqual([]);
     expect(await store.listSites()).toEqual([]);
-    expect(app.recorder.status('shop')).toBeUndefined();
+    expect((await recording('GET')).body).toEqual({ recording: null, suggestions: [] });
     expect((await recording('POST', '/login', { save: true })).status).toBe(404);
   });
 
@@ -806,7 +904,7 @@ describe('recording a session', () => {
     };
     expect(await recording('POST')).toEqual({ status: 409, body: { error: 'The window did not open' } });
     openBrowser = opens;
-    expect((await recording('GET')).body).toEqual({ recording: null });
+    expect((await recording('GET')).body).toEqual({ recording: null, suggestions: [] });
     expect((await recording('POST', '/stop')).status).toBe(404);
     await start();
     await stop();
@@ -834,12 +932,12 @@ describe('recording a session', () => {
     await send(`${partner.url}/api/items/2`);
     const first = await stop();
     expect(first.recording.otherHosts).toEqual([{ host, calls: 1 }]);
-    expect(first.site.capturedApis).toHaveLength(1);
+    expect(first.suggestions).toHaveLength(1);
     await start({ hosts: [host] });
     await send(`${partner.url}/api/items/2`);
     const second = await stop();
     expect(second.recording).toMatchObject({ added: 1, otherHosts: [] });
-    expect(second.site.capturedApis![1].url).toBe(`${partner.url}/api/items/{id}`);
+    expect(second.suggestions[1].url).toBe(`${partner.url}/api/items/{id}`);
   });
 
   it('blocks private addresses', async () => {
@@ -849,12 +947,20 @@ describe('recording a session', () => {
   });
 
   it('removes a suggestion', async () => {
-    const found = [entry('/a'), entry('/b', { source: undefined })];
+    const found = [entry('/a', { source: 'published' }), entry('/b', { source: undefined })];
     await store.mutateSite('shop', (site) => ({ ...site, capturedApis: found }), {});
     const remove = (apiUrl: string) => call('DELETE', 'sites/shop/apis', { apiUrl, method: 'GET' });
     expect((await remove(found[1].url)).status).toBe(404);
     expect(await remove(found[0].url)).toMatchObject({ status: 200, body: { site: { capturedApis: [{ url: found[1].url }] } } });
     expect((await remove(found[0].url)).status).toBe(404);
+
+    await start();
+    const [recorded] = (await stop()).suggestions;
+    const { version } = await load();
+    expect(await remove(recorded.url)).toMatchObject({ status: 200, body: { site: { version }, suggestions: [] } });
+    expect(await suggestions()).toEqual([]);
+    expect((await remove(recorded.url)).status).toBe(404);
+    expect(await add(recorded, {})).toMatchObject({ status: 404, body: { error: 'This suggestion no longer exists' } });
   });
 
   it('leaves room for what repairs see', async () => {
@@ -876,9 +982,9 @@ describe('recording a session', () => {
     const askedAt = performance.now();
     expect((await finished()).calls).toBeLessThanOrEqual(2_000);
     expect(performance.now() - askedAt).toBeLessThan(1_000);
-    const { recording: result, site } = await stop();
+    const { recording: result, suggestions: found } = await stop();
     expect(result.unused.length).toBeLessThanOrEqual(50);
-    expect(JSON.stringify(site.capturedApis).length).toBeLessThan(50_000);
+    expect(JSON.stringify(found).length).toBeLessThan(50_000);
   }, 60_000);
 
   describe('never repeats a mutation while repairing', () => {
