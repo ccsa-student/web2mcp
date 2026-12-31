@@ -304,15 +304,54 @@ describe('Proxy pool', () => {
   it('pauses a proxy that drops three different hosts in a row', () => {
     const health = new Map<string, ProxyHealth>();
     const drop = (hosts: string[], now = 0) => {
-      for (const host of hosts) noteDrop(health, 'a', host, now);
+      for (const host of hosts) noteDrop(health, 'a', host, { startedAt: now }, now);
       return health.get('a')!;
     };
     expect(drop(Array(20).fill('one')).pausedUntil).toBeUndefined();
     expect(drop(['two', 'one', 'two']).pausedUntil).toBeUndefined();
-    noteAnswer(health, 'a');
+    noteAnswer(health, 'a', 'six');
     expect(drop(['three', 'four']).pausedUntil).toBeUndefined();
     expect(drop(['five'])).toMatchObject({ failures: 1, pausedUntil: 30_000, lastProblem: 'dropped' });
     expect(drop(['five', 'five'], 30_001)).toMatchObject({ failures: 1, pausedUntil: 30_000 });
+  });
+
+  it('puts a proxy last for a host that it drops every time', () => {
+    const proxies = names('abc');
+    const health = new Map<string, ProxyHealth>();
+    const order = (host: string, now: number, options = {}) =>
+      rankProxies(proxies, health, { now, host, startedAt: now, ...options }).map(({ key }) => key);
+    const drop = (key: string, times: number, now: number) => {
+      for (let at = 0; at < times; at++) noteDrop(health, key, 'one', { startedAt: now }, now);
+    };
+    for (const options of [{}, { loginHost: 'one' }]) {
+      health.clear();
+      const usual = order('one', 0, options);
+      const [first, second, third] = usual;
+      const repeated = { startedAt: 0 };
+      for (let at = 0; at < 9; at++) noteDrop(health, first, 'one', repeated, 0);
+      drop(first, 1, 0);
+      expect(order('one', 0, options)).toEqual(usual);
+      noteAnswer(health, first, 'one');
+      drop(first, 2, 0);
+      expect(order('one', 0, options)).toEqual(usual);
+      drop(first, 1, 10);
+      expect(order('one', 10, options)).toEqual([second, third, first]);
+      expect(order('one', 10, { ...options, startedAt: 9 })).toEqual(usual);
+      expect(order('two', 10, options)).toEqual(usual);
+      expect(order('one', 30_009, options)).toEqual([second, third, first]);
+      expect(order('one', 30_010, options)).toEqual(usual);
+      drop(second, 3, 10);
+      expect(order('one', 10, options)).toEqual([third, first, second]);
+      drop(third, 3, 10);
+      expect(order('one', 10, options)).toEqual(usual);
+      expect([...health.values()].every(({ pausedUntil }) => pausedUntil === undefined)).toBe(true);
+    }
+    for (let at = 0; at < 500; at++) {
+      noteDrop(health, 'a', `host${at}`, { startedAt: at }, at);
+      noteAnswer(health, 'a', 'other');
+    }
+    expect(health.get('a')!.hosts!.size).toBe(100);
+    expect(health.get('a')!.hosts!.has('host499')).toBe(true);
   });
 
   it('stores secrets encrypted', async () => {
@@ -757,8 +796,10 @@ describe('Visits through the pool', () => {
     expect(site.requests).toHaveLength(seen);
   }, 60000);
 
+  const blockedAgain = `const again = () => { fetch('/tried'); new WebSocket('ws://10.0.0.5:81/').onclose = again }; again()`;
+
   it("records at the login's exit", async () => {
-    const site: Site = await startSite(() => ({ body: `${PAGE}<script>${openSockets(site.port, 'ws')}</script>` }));
+    const site: Site = await startSite(() => ({ body: `${PAGE}<script>${openSockets(site.port, 'ws')};${blockedAgain}</script>` }));
     const proxies = await startProxies(3);
     const store = createBlueprintStore(tempDir());
     pool(undefined);
@@ -774,6 +815,10 @@ describe('Visits through the pool', () => {
     await recorder.start(id);
     await vi.waitFor(() => expect(site.requests.length).toBeGreaterThan(seen), 10000);
     await vi.waitFor(() => expect(site.upgrades).toEqual(['shop.example/ws']), 10000);
+    await silence();
+    const tried = site.requests.filter(({ url }) => url === '/tried').length;
+    expect(tried).toBeGreaterThan(0);
+    expect(tried).toBeLessThan(5);
     const recorded = counts(proxies);
     expect(recorded.filter((count) => count > 0)).toHaveLength(1);
     await recorder.stop(id);
@@ -849,6 +894,68 @@ describe('Visits through the pool', () => {
     for (let count = 0; count < 9; count++) await fetchPage(`http://broken.example:${cut}/`, quick);
     expect(healthOf(other)[0].pausedUntil).toBeUndefined();
     expect((await visit('shop.example')).ok).toBe(true);
+  }, 20000);
+
+  it('moves on from a proxy that drops a signed-in site every time, and comes back', async () => {
+    const site = await startSite();
+    const proxies = await startProxies(2);
+    pool(settingsWith(listOf(proxies)));
+    const visit = () => fetchPage(at(site), { ...quick, headers: { cookie: 'sid=1' } });
+    await visit();
+    const [usual, other] = [...proxies].sort((a, b) => b.tunnels.length - a.tunnels.length);
+    usual.mode = 'dropping';
+    const worked = [];
+    for (let count = 0; count < 8; count++) worked.push((await visit()).ok);
+    expect(worked).toEqual([false, false, false, true, true, true, true, true]);
+    expect(counts([usual, other])).toEqual([1, 5]);
+    usual.mode = 'ok';
+    const { now } = Date;
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 30_000);
+    expect((await visit()).ok).toBe(true);
+    expect(counts([usual, other])).toEqual([2, 5]);
+  }, 20000);
+
+  it('changes nothing for other sites when one site is broken for every proxy', async () => {
+    const site = await startSite();
+    const proxies = await startProxies(2);
+    const settings = settingsWith(listOf(proxies));
+    pool(settings);
+    const headers = { cookie: 'sid=1' };
+    let connections = 0;
+    const cut = await listen(net.createServer((socket) => void (connections++, socket.destroy())));
+    const usual = async () => {
+      const before = counts(proxies);
+      expect((await fetchPage(at(site), { ...quick, headers })).ok).toBe(true);
+      return counts(proxies).map((count, index) => count - before[index]);
+    };
+    const first = await usual();
+    const { error } = await fetchPage(`http://broken.example:${cut}/`, { ...quick, headers });
+    for (let count = 0; count < 9; count++) {
+      expect((await fetchPage(`http://broken.example:${cut}/`, { ...quick, headers })).error).toBe(error);
+      expect(await usual()).toEqual(first);
+    }
+    expect(connections).toBe(10);
+    expect(proxies.every(({ tunnels }) => tunnels.some((target) => target.startsWith('broken')))).toBe(true);
+    expect(healthOf(settings).map(({ pausedUntil }) => pausedUntil)).toEqual([undefined, undefined]);
+  }, 20000);
+
+  it('stays with a proxy whose site refuses in between, and within one visit', async () => {
+    const proxies = await startProxies(2);
+    pool(settingsWith(listOf(proxies)));
+    let isCut = true;
+    const port = await listen(
+      http.createServer((req, res) => (isCut ? req.socket.destroy() : res.writeHead(403).end('Are you a robot?'))),
+    );
+    const used = async (cut: boolean, maxRetries = 0) => {
+      isCut = cut;
+      const before = counts(proxies);
+      await fetchPage(`http://shop.example:${port}/`, { retryDelayMs: 1, maxRetries, headers: { cookie: 'sid=1' } });
+      return counts(proxies).map((count, index) => count - before[index]);
+    };
+    const usual = await used(true);
+    for (const cut of [true, false, true, true]) expect(await used(cut)).toEqual(usual);
+    expect(await used(true, 2)).toEqual(usual.map((count) => count * 3));
+    expect(await used(false)).toEqual([...usual].reverse());
   }, 20000);
 
   it('survives a page that is lost while its tunnel opens', async () => {

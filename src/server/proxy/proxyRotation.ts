@@ -4,6 +4,17 @@ import { sha256, type Proxy } from './proxyList.js';
 const FIRST_PAUSE_MS = 30_000;
 const LONGEST_PAUSE_MS = 600_000;
 const MOST_DROPS = 3;
+const LAST_FOR_MS = 30_000;
+const MOST_HOSTS = 100;
+
+export interface Visit {
+  startedAt: number;
+}
+
+interface HostDrops {
+  visits: Set<Visit>;
+  lastSince: number;
+}
 
 export interface ProxyHealth {
   visits: number;
@@ -14,6 +25,7 @@ export interface ProxyHealth {
   pausedUntil?: number;
   lastProblem?: ProxyProblem;
   drops?: Set<string>;
+  hosts?: Map<string, HostDrops>;
 }
 
 type HealthMap = Map<string, ProxyHealth>;
@@ -28,11 +40,29 @@ export function isPaused(health: HealthMap, key: string, now: number): boolean {
   return (health.get(key)?.pausedUntil ?? 0) > now;
 }
 
+function dropsHost(health: HealthMap, key: string, host: string, startedAt: number): boolean {
+  const since = health.get(key)?.hosts?.get(host)?.lastSince ?? -Infinity;
+  return since <= startedAt && startedAt < since + LAST_FOR_MS;
+}
+
+interface RankOptions {
+  now: number;
+  loginHost?: string;
+  keep?: string;
+  host?: string;
+  startedAt?: number;
+}
+
 export function rankProxies(
   proxies: Proxy[],
   health: HealthMap,
-  { now, loginHost, keep }: { now: number; loginHost?: string; keep?: string },
+  { host = '', startedAt = 0, ...options }: RankOptions,
 ): Proxy[] {
+  const isLast = ({ key }: Proxy) => Number(dropsHost(health, key, host, startedAt));
+  return usualOrder(proxies, health, options).sort((a, b) => isLast(a) - isLast(b));
+}
+
+function usualOrder(proxies: Proxy[], health: HealthMap, { now, loginHost, keep }: RankOptions): Proxy[] {
   const ready = proxies.filter(({ key }) => !isPaused(health, key, now));
   if (loginHost) {
     const host = loginHost.replace(/^www\./, '');
@@ -75,12 +105,25 @@ export function noteFailure(
   failed.pausedUntil = now + Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** (failed.failures - 1));
 }
 
-export function noteAnswer(health: HealthMap, key: string): void {
-  healthOf(health, key).drops = undefined;
+export function noteAnswer(health: HealthMap, key: string, host: string): void {
+  const answered = healthOf(health, key);
+  answered.drops = undefined;
+  answered.hosts?.delete(host);
 }
 
-export function noteDrop(health: HealthMap, key: string, host: string, now: number): void {
+function noteHostDrop(dropped: ProxyHealth, host: string, visit: Visit, now: number): void {
+  const hosts = (dropped.hosts ??= new Map());
+  const { visits, lastSince }: HostDrops = hosts.get(host) ?? { visits: new Set(), lastSince: -Infinity };
+  if (visit.startedAt < lastSince) return;
+  visits.add(visit);
+  hosts.delete(host);
+  hosts.set(host, visits.size < MOST_DROPS ? { visits, lastSince } : { visits: new Set(), lastSince: now });
+  if (hosts.size > MOST_HOSTS) hosts.delete(hosts.keys().next().value!);
+}
+
+export function noteDrop(health: HealthMap, key: string, host: string, visit: Visit, now: number): void {
   const dropped = healthOf(health, key);
+  noteHostDrop(dropped, host, visit, now);
   dropped.drops = new Set(dropped.drops).add(host);
   if (dropped.drops.size < MOST_DROPS) return;
   dropped.drops = undefined;

@@ -23,6 +23,7 @@ import {
   noteTunnel,
   rankProxies,
   type ProxyHealth,
+  type Visit,
 } from './proxyRotation.js';
 
 const TUNNEL_MS = 5_000;
@@ -59,7 +60,7 @@ interface ProxySource {
   labOrigin?: string;
 }
 
-interface Run {
+interface Run extends Visit {
   uses: ExitUse[];
   keep?: string;
 }
@@ -84,7 +85,7 @@ export function useProxies(next: ProxySource): () => void {
 }
 
 export function inRun<T>(job: () => Promise<T>): Promise<T> {
-  return runs.getStore() ? job() : runs.run({ uses: [] }, job);
+  return runs.getStore() ? job() : runs.run({ uses: [], startedAt: Date.now() }, job);
 }
 
 export function withExits(job: () => Promise<ExecutionResult>): Promise<ExecutionResult> {
@@ -215,12 +216,14 @@ export async function throughPool<T>(
   const proxies = await proxiesFor(target);
   if (!proxies?.length) return send(undefined);
   const run = runs.getStore();
+  const startedAt = run?.startedAt ?? Date.now();
+  const { hostname: host } = target.url;
   const tried = new Set<Proxy>();
   while (tried.size < MOST_TRIES) {
     const [proxy] = rankProxies(
       proxies.filter((other) => !tried.has(other)),
       health,
-      { now: Date.now(), keep: run?.keep, loginHost: target.hasLogin ? target.url.hostname : undefined },
+      { now: Date.now(), keep: run?.keep, host, startedAt, loginHost: target.hasLogin ? host : undefined },
     );
     if (!proxy) break;
     tried.add(proxy);
@@ -243,6 +246,7 @@ export async function throughPool<T>(
 export function proxyFetch(proxy: Proxy): typeof fetch {
   return (async (address: string, init: { signal?: AbortSignal } = {}) => {
     const url = new URL(address);
+    const visit = runs.getStore() ?? { startedAt: Date.now() };
     const tunnel = await openTunnel(proxy, addressOf(url), init.signal);
     const before = tunnel.bytesRead - tunnel.readableLength;
     const client = connectOnce(url.origin, (options, callback) => {
@@ -255,13 +259,15 @@ export function proxyFetch(proxy: Proxy): typeof fetch {
     });
     try {
       const response = await undiciFetch(url, { ...init, dispatcher: client });
-      noteAnswer(health, proxy.key);
+      noteAnswer(health, proxy.key, url.hostname);
       void client.close();
       return response;
     } catch (err) {
       discard(tunnel);
       void client.destroy();
-      if (!init.signal?.aborted && tunnel.bytesRead === before) noteDrop(health, proxy.key, url.hostname, Date.now());
+      if (!init.signal?.aborted && tunnel.bytesRead === before) {
+        noteDrop(health, proxy.key, url.hostname, visit, Date.now());
+      }
       throw err;
     }
   }) as unknown as typeof fetch;

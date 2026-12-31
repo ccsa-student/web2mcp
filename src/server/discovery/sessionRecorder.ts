@@ -311,7 +311,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       .then(() =>
         context.routeWebSocket(/^/, async (socket) => {
           if (await isSafe(socket.url().replace(/^ws/i, 'http'))) socket.connectToServer();
-          else await socket.close();
+          else await sleep(1000, undefined, { ref: false }).then(() => socket.close());
         }),
       )
       .catch(() => finishQuietly('crash'));
