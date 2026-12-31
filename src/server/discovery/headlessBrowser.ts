@@ -28,6 +28,7 @@ const DEFAULT_MAX_CAPTURE = 15;
 const MAX_NAV_REDIRECT_HOPS = 5;
 const NAV_START_MS = 300;
 const SEND_START_MS = 3000;
+const SEND_QUIET_MS = 1000;
 const NAV_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const SAFE_INLINE_SCHEMES = ['data:', 'blob:', 'about:'];
@@ -1180,7 +1181,7 @@ export async function withPooledPlaywrightPage<T>(
 
     const followAnswer = async (timeoutMs: number, mustSend: boolean): Promise<number | undefined> => {
       const deadline = Date.now() + timeoutMs;
-      const quietMs = Math.min(NAV_START_MS, timeoutMs / 2);
+      const quietMs = Math.min(mustSend ? SEND_QUIET_MS : NAV_START_MS, timeoutMs / 2);
       const startMs = mustSend && !hasSent ? Math.min(SEND_START_MS, timeoutMs / 2) : quietMs;
       let quietUntil = Date.now() + startMs;
       while (Date.now() < Math.min(quietUntil, deadline) && !pendingRedirectUrl && !ssrfNavigationError) {

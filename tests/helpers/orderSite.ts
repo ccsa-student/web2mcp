@@ -18,6 +18,9 @@ const PAGES: Record<string, string> = {
   late: orderPage(
     `onsubmit="event.preventDefault(); fetch('/token').then(() => setTimeout(() => this.submit(), 1000))"`,
   ),
+  token: orderPage(
+    `onsubmit="event.preventDefault(); fetch('/token', { method: 'POST' }).then(() => setTimeout(() => this.submit(), 600))"`,
+  ),
   nothing: orderPage('onsubmit="event.preventDefault()"'),
   'list never': orderPage('', '<select onchange="document.forms[0].submit()"><option>1<option>2</select>'),
   aside: orderPage(
@@ -65,6 +68,8 @@ export async function startOrderSite(): Promise<OrderSite> {
       show(`<p>${thanked ? `Thank you, ${decodeURIComponent(thanked)}` : 'Nothing ordered'}</p><p hidden>Hidden</p>`);
     } else if (pathname === '/login') {
       show('<p>Please log in</p>');
+    } else if (pathname === '/token') {
+      res.end();
     } else if (pathname === '/cut') {
       req.socket.destroy();
     } else if (pathname === '/moved') {

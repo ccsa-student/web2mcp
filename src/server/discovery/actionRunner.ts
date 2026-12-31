@@ -528,18 +528,25 @@ export async function runActionTool(
 
         await session.flushCaptureTasks(400);
 
+        const read = async () => ({
+          html: await page.content(),
+          text: String((await page.evaluate?.('document.body?.innerText')) ?? ''),
+        });
+        const answer = await read().catch(async () => {
+          await settle();
+          return read();
+        });
+
         const finalUrl = page.url() || parsedInitial.toString();
         await assertSafeResolvedUrl(finalUrl, {
           allowLocalhost: opts.allowLocalhost,
           lookupImpl: opts.lookupImpl,
         });
 
-        const html = await page.content();
         return {
           ok: true,
           url: finalUrl,
-          html,
-          text: String((await page.evaluate?.('document.body?.innerText')) ?? ''),
+          ...answer,
           statusCode,
           capturedApis: session.getCapturedApis(),
           healedSteps,

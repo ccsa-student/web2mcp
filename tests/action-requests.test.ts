@@ -433,8 +433,8 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
-      it('waits for an order the page sends late', async () => {
-        const { result } = await run({ answer: 'late' });
+      it.each(['late', 'token'])('waits for an order the page sends late (%s)', async (answer) => {
+        const { result } = await run({ answer });
         expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
         expect(shop.orders).toEqual(once);
       });
