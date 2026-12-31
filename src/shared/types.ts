@@ -616,3 +616,38 @@ export interface StudioEvent {
   summary: string;
   data?: Record<string, unknown>;
 }
+
+export type RequestState =
+  | 'waiting'
+  | 'sending'
+  | 'accepted'
+  | 'unclear'
+  | 'not_sent'
+  | 'declined'
+  | 'expired';
+
+export type AnswerPlace = 'studio' | 'ai_app';
+
+export interface ActionRequest {
+  id: string;
+  siteId: string;
+  siteSlug: string;
+  siteName: string;
+  toolName: string;
+  description: string;
+  url: string;
+  values: { name: string; value: string }[];
+  steps: string[];
+  origin: string;
+  createdAt: string;
+  expiresAt: string;
+  warning?: string;
+  state: RequestState;
+  answeredAt?: string;
+  answeredIn?: AnswerPlace;
+  finishedAt?: string;
+  error?: string;
+  note?: string;
+  answerUrl?: string;
+  data?: unknown;
+}
