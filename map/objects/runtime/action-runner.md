@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-29
+verified: 2026-12-31
 branch: main
 entity: src/server/discovery/actionRunner.ts
 description: Pooled SSRF-safe Playwright action macro executor with deterministic step-selector self-healing
@@ -22,25 +22,25 @@ Some pages only reveal data after clicking a tab, filling a form, or triggering 
 - Step contract (`ActionStep`): `type` (`click` | `fill` | `select` | `wait` | `scroll`), `selector?`, `fallbackSelectors?`, `paramName?`, `value?`, `timeoutMs?`, `description?`
 - Result (`RunActionToolResult`): `ok`, `url`, `html`, `statusCode`, `capturedApis`, `healedSteps: HealedActionStep[]`, `updatedSteps: ActionStep[]`, `error?`
 
-Citations: `src/shared/types.ts:75-83`, `src/server/discovery/actionRunner.ts:9-38`, `src/server/discovery/actionRunner.ts:324-516`, `src/server/healing/actionExecutor.ts:70`
+Citations: `src/shared/types.ts:79-87`, `src/server/discovery/actionRunner.ts:9-38`, `src/server/discovery/actionRunner.ts:325-518`, `src/server/healing/actionExecutor.ts:78`
 
 ## Connected to
 
 - **owns:** `HealedActionStep[]` and post-action HTML/XHR snapshot
-- **owned-by:** `executeTool` (`src/server/healing/healingEngine.ts:135`) via `executeActionTool` (`src/server/healing/actionExecutor.ts:70`)
+- **owned-by:** `executeTool` (`src/server/healing/healingEngine.ts:217`) via `executeActionTool` (`src/server/healing/actionExecutor.ts:78`)
 - **joins:** [tool-spec.md](../blueprint/tool-spec.md) (`kind: 'action'`, `actionSteps`), [session-vault.md](session-vault.md) (`storageState`)
 - **looks-like-but-is-not:** `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts`) — headless fetch only loads and scrolls a URL; `runActionTool` drives multi-step interactive controls and repairs broken action selectors.
 
 ## If you change this
 
-- **Hits:** `src/server/healing/actionExecutor.ts`, `src/server/healing/healingEngine.ts`, `src/shared/schemas.ts:86-97`, `tests/v3-pillars.test.ts`
+- **Hits:** `src/server/healing/actionExecutor.ts`, `src/server/healing/healingEngine.ts`, `src/shared/schemas.ts:90-100`, `tests/v3-pillars.test.ts`
 - **Does not hit:** `src/server/discovery/apiPromoter.ts` or `src/server/healing/jsonApiExecutor.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `executeActionTool` (`src/server/healing/actionExecutor.ts:70`) | executes steps, persists `updatedSteps` atomically, extracts results |
+| `executeActionTool` (`src/server/healing/actionExecutor.ts:78`) | executes steps, persists `updatedSteps` atomically, extracts results |
 | `BlueprintInspector.tsx` / `ToolPlayground.tsx` | displays `Action Macro` badge and invokes via REST |
 
 ## See

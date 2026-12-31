@@ -6,9 +6,9 @@ Object cards describe the durable types, stores, and runtime surfaces of `web2mc
 
 | Cluster | Scope | Index |
 |---|---|---|
-| `blueprint` | Site blueprints, tool specs, field recipes, captured XHR APIs | [blueprint/_index.md](blueprint/_index.md) |
+| `blueprint` | Site blueprints, page tree, tool specs, field recipes, captured and suggested APIs | [blueprint/_index.md](blueprint/_index.md) |
 | `healing` | Heal events, execution results, immutable blueprint revisions | [healing/_index.md](healing/_index.md) |
-| `runtime` | App settings, atomic JSON store, security bundle, Drift Lab | [runtime/_index.md](runtime/_index.md) |
+| `runtime` | App settings, atomic JSON store, sessions, security, hidden headers, proxies, exporter, Drift Lab | [runtime/_index.md](runtime/_index.md) |
 
 ## Check
 

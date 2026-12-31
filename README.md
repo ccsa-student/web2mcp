@@ -1,6 +1,6 @@
 # web2mcp
 
-**web2mcp** turns any website into a self-healing **MCP server**, **REST API**, and **OpenAPI 3.1** specification. Give it a URL and it discovers collections, promotes hidden JSON/GraphQL APIs, and generates typed tools your AI agents can call immediately. When a site renames CSS classes, restructures JSON payloads, or moves an API endpoint, web2mcp verifies a repair against canary checks before updating your blueprint.
+**web2mcp** turns any website into a self-healing **MCP server**, **REST API**, and **OpenAPI 3.1** specification. Give it a URL and it discovers collections, promotes hidden JSON/GraphQL APIs, and generates typed tools your AI agents can call immediately. The rest of the site follows page by page, when you or an agent ask for it. When a site renames CSS classes, restructures JSON payloads, or moves an API endpoint, web2mcp verifies a repair against canary checks before updating your blueprint.
 
 > Contributing or exploring internals? Start at [AGENTS.md](AGENTS.md), the system map in [map/AGENTS.md](map/AGENTS.md), and change-impact routing in [map/effects/CONTEXT.md](map/effects/CONTEXT.md).
 
@@ -71,13 +71,48 @@ web2mcp ships with three mutating demo sites so you can watch self-healing happe
 
 A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted Session Vault, and non-mutating `auth_expired` refusals.
 
-## Try Rotating Proxies in Two Minutes
+## Grow a Site's Map
+
+Discovery turns one page into tools. The **Map** tab shows the rest of the site as a tree: pages with the same kind of address, such as all products, form one branch, and you add tools branch by branch.
+
+1. Discover `http://127.0.0.1:4321/lab/shop` and open **Map**. Below Home there is a branch `/lab/shop/item/{slug}` with 10 pages.
+2. Press **Grow**. web2mcp opens a few of these pages, builds a tool that works on them and shows its fields and sample items.
+3. Press **Approve**. Agents, the REST API and OpenAPI now have `get_item`, with the page as an input (for example `prod-102`). **Discard** or **Remove** takes it back, and a switch hides a branch from agents.
+
+**Agents can ask for more themselves.** Every connected site offers the MCP tool `explore_page`: without input it lists the branches, with a branch it explores it. By default the result waits for your approval. **Agent growth** on the Map tab changes this to **Auto** (live at once, but never for a site with a saved login) or **Off**.
+
+Limits: 3 levels, 60 branches and 25 explored branches per site, 10 per hour by agents. Addresses that look like actions (`/logout`, `/delete`) are never opened. Older sites show **Map this site** first. Pages that need JavaScript or a login have been tested less than plain ones.
+
+## Find More APIs
+
+Three buttons on the Map tab look for JSON APIs. The results appear under **Suggested APIs**. web2mcp offers only calls that read data, and calls none of them before you press **Add as tool**.
+
+- **Check published files** reads `robots.txt`, the sitemap and an OpenAPI or Swagger description, if the site has them. Discovery already does this once. Sitemap pages become branches. The Drift Lab publishes none of these files, so try it on your own site.
+- **Search scripts** reads the site's JavaScript files as text and lists the addresses in them. Try it on `/lab/spa`: it finds `/lab/spa/api/item/{id}`. Enter `gad-301` as the example, add it, and you have `get_item_api`. It misses addresses that a script puts together in several steps.
+- **Record** opens a browser window. Use the site as usual, press **Stop**, and the reading calls that the site made are listed. A recording lasts at most 30 minutes, needs Edge or Chrome and can be started only on the computer that runs web2mcp. If you log in there, you are asked whether to keep the login.
+
+Published and script suggestions are stored with the site. Recorded ones stay in memory until web2mcp stops, with field names but without the answers' values. Whether a call only reads is judged by its method and words, so some harmless calls are left out, and you should still look at an address before you add it.
+
+## Rotate Proxies
+
+Paste proxies that you already have into **Settings > Proxies** (`http://user:password@host:port`, `host:port` or `host:port:user:password`) and switch them on. web2mcp then spreads its website visits over them. It does not find or sell any, and SOCKS is not supported.
+
+To try it with three small local proxies:
 
 1. In a fresh copy, run `npm install` and `npm run dev:all`, then open `http://localhost:5173`. Close the desktop app first, because it uses the same port. In a second terminal, start three small local proxies with `npm run demo:proxies`.
 2. Discover `http://127.0.0.1:4321/lab/shop`, paste the three printed lines into **Settings > Proxies** and switch them on.
 3. Run a tool three times: the Playground and the terminal show the three proxies taking turns.
 4. Type `1`, `2` or `3` in the terminal to stop the proxy whose turn is next, and run again. The Playground shows `refused the connection →` and the proxy that took over; Settings shows the pause. Type the number again to start it: it takes part again when its pause is over, or at once if you enter the shop's address in Settings and press **Test all**.
 5. Stop all three: the run says that no proxy works, and the tool keeps its version.
+
+How it chooses:
+
+- One run keeps one proxy, and the next run takes the one that has rested longest. A site you are logged in to stays on the same one while that proxy works.
+- A proxy that is broken is paused for 30 seconds, or up to 10 minutes if it keeps failing. So is one that drops visits to three different sites in a row without any answer. If it drops three visits in a row to the same site, only that site uses the other proxies first for 30 seconds. Drops are not counted for pages opened in the headless browser.
+- **Never a way around a refusal:** any answer of the site, also a `403`, `429` or CAPTCHA page, is reported and never causes a switch.
+- **Never a silent direct visit:** if no proxy works, the run fails and the tool stays unchanged. Only hosts under **Connect directly** and addresses on your own computer are visited without a proxy (the Drift Lab does use them, so you can try it).
+
+Webhooks, AI calls and exported servers always connect directly. A proxy looks up host names in its own network, so the check for private addresses is less certain than without one, and a page that uses WebRTC can contact servers without the proxy. A login or recording window opened for a host that connects directly stays direct for everything you open in it.
 
 ## Key Features
 
@@ -94,19 +129,13 @@ A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted 
 ### Connect Anywhere
 - Serve tools over **Streamable HTTP** (`/mcp/:slug`), **stdio**, or the one-command `mcp <url>` CLI.
 - Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox.
-- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile and redacted header placeholders) from the CLI or as a one-click `.zip` in Studio UI.
+- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions.
 - Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec.
 
 ### Authenticated & Interactive Sites
 - Use the sandboxed **Visual Field Picker** to click elements on a sanitized snapshot and tune container or field selectors using **Parent**, **Child**, and **Undo** nudge controls with live match previews.
 - Log in interactively with `web2mcp login <slug>` to save cookies and storage in an AES-256-GCM encrypted local **Session Vault** with strict origin scoping.
 - Run **Interactive Action Macros** (`click`, `fill`, `select`, `wait`, `scroll`) for dynamic flows, complete with self-healing step selectors.
-
-### Rotating Proxies
-- Paste the proxies you already have (`http://user:password@host:port`, `host:port` or `host:port:user:password`) into **Settings > Proxies** and switch them on. web2mcp spreads its website visits over them; it does not find or sell any.
-- One run keeps one proxy, the next run takes the one that has rested longest, and a site you are logged in to stays on the same one while that proxy works. A broken proxy is skipped, paused for 30 seconds (up to 10 minutes if it keeps failing) and comes back by itself. So is one that accepts visits to three different sites in a row and drops them all without an answer.
-- **Never a way around a refusal:** a `403`, `429` or CAPTCHA page is the site's answer. It is reported as it is and never causes a switch. Pauses and limits count per site, however many proxies there are.
-- **Never a silent direct visit:** if no proxy works, the run fails with a clear message and the tool is left unchanged. Hosts listed under **Connect directly** and addresses on your own computer (except the Drift Lab, so you can try it) are the only exceptions, and the Playground shows which proxy served each run.
 
 ### Studio UI & Developer QoL
 - Navigate sites, tools, and quick actions from anywhere with the `Ctrl+K` / `Cmd+K` command palette.
@@ -150,7 +179,9 @@ Copy [.env.example](.env.example) to `.env` if you want to configure ports, data
 - **Localhost by default:** The server binds to `127.0.0.1:4321` and refuses to bind to non-loopback hosts unless `WEB2MCP_API_TOKEN` or `WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true` is set.
 - **Optional Bearer auth:** Setting `WEB2MCP_API_TOKEN` protects `/api/*`, `/api/v1/*`, and `/mcp/*` using timing-safe Bearer or `X-API-Key` verification while keeping the Studio unlock screen loadable.
 - **SSRF, DNS-rebinding, CORS & Host guards:** Outgoing fetches and headless requests block private/link-local/metadata IPs after DNS resolution, validate redirect hops manually, and strip sensitive headers cross-origin. Loopback mode rejects foreign `Origin` and `Host` headers.
-- **Proxies:** User names and passwords are encrypted on disk, shown masked in Studio, and never given to agents, REST callers, logs or exports. SOCKS is not supported. Webhooks and LLM calls always go out directly. Two things to know: a proxy looks up the host name again in its own network, so the check for private addresses is less certain than without one, and a page that uses WebRTC can contact servers without the proxy. A login or recording window opened for a host that connects directly stays direct for everything you open in it.
+- **Saved request headers stay hidden:** Headers saved with a site, such as an API key, are encrypted on disk. If a page or an error repeats a saved credential, agents, REST callers and OpenAPI readers see `[hidden header]` instead. Very short values are not covered, and the management API behind Studio does return them, so set a token before others can reach it.
+- **robots.txt is your choice:** **Settings > Respect robots.txt** is off by default. When on, agents cannot explore pages that the site asks robots to avoid, and their tool calls cannot lead there. Tools that you added for such a page yourself, your own runs, REST calls and health checks still work.
+- **Proxy logins:** User names and passwords are encrypted on disk, shown masked in Studio, and never given to agents, REST callers, logs or exports.
 - **`POST`-only JSON tool invocation:** Tool invoke endpoints require `POST` with `Content-Type: application/json`, returning `405` for `GET` and `415` for non-JSON requests.
 - **Encrypted local sessions:** Saved browser sessions are encrypted on disk with AES-256-GCM using `WEB2MCP_SESSION_SECRET` or a local `0600` key file, and cookies are strictly scoped to their origin.
 

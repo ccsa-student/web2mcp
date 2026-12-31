@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-31
 branch: main
 entity: src/server/store/blueprintStore.ts
 description: Pure-JS atomic temp-file-rename JSON persistence layer with cross-process advisory file locks
@@ -20,29 +20,31 @@ Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-proce
 ## Shape
 
 - Files under `dataDir`: `sites.json`, `revisions/<siteId>.json`, `heal-events.json` (capped at `MAX_HEAL_EVENTS = 500`), `settings.json`, `.locks/<key>.lock`
-- Key methods: `listSites`, `getSite`, `saveSite`, `updateSiteToolAtomic`, `updateSiteStatus`, `deleteSite`, `listRevisions`, `getRevision`, `rollbackSite`, `appendHealEvent`, `listHealEvents`, `getSettings`, `getPublicSettings`, `updateSettings`
+- Key methods: `listSites`, `getSite`, `saveSite`, `updateSiteToolAtomic`, `mutateSite` (change the latest stored site under a lock), `updateSiteStatus`, `deleteSite`, `listRevisions`, `getRevision`, `rollbackSite`, `appendHealEvent`, `listHealEvents`, `getSettings`, `getPublicSettings`, `updateSettings`, `updateProxies`
+- Encrypted on disk (`src/server/store/secretCrypto.ts:34`): saved site headers, LLM key, webhook secret, proxy user names and passwords
 - Default export singleton: `blueprintStore` (bound to `./data`); `createApp` and CLI create stores from `WEB2MCP_DATA_DIR` / `--data-dir`
 
-Citations: `src/server/store/blueprintStore.ts:18-97`, `src/server/store/blueprintStore.ts:145-177`, `src/server/store/blueprintStore.ts:190-256`, `src/server/store/blueprintStore.ts:336-411`
+Citations: `src/server/store/blueprintStore.ts:35-130`, `src/server/store/blueprintStore.ts:203-234`, `src/server/store/blueprintStore.ts:260-333`, `src/server/store/blueprintStore.ts:551-661`
 
 ## Connected to
 
 - **owns:** [site-blueprint.md](../blueprint/site-blueprint.md), [blueprint-revision.md](../healing/blueprint-revision.md), [heal-event.md](../healing/heal-event.md), [app-settings.md](app-settings.md)
-- **owned-by:** `createApp` (`src/server/app.ts:80`) and CLI (`src/cli/index.ts:53`)
+- **owned-by:** `createApp` (`src/server/app.ts:134`) and CLI (`src/cli/index.ts:154`)
 - **joins:** `resolveEffectiveLlmConfig` (`src/server/healing/tier3LlmHealer.ts:73`) inside `maskSettings`
 - **looks-like-but-is-not:** `DriftLabController` (`src/server/lab/driftLabRouter.ts`) — Drift Lab state (`v1`–`v4`) is in-memory only and never stored in `data/`.
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:80`, `src/cli/index.ts:53`, `src/server/healing/healingEngine.ts:448` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:229`, `src/server/mcp/mcpServerFactory.ts:154`, `src/server/watchdog/scheduler.ts:105`
+- **Hits:** `src/server/app.ts:134`, `src/cli/index.ts:154`, `src/server/healing/healOrchestrator.ts:362` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:470`, `src/server/mcp/mcpServerFactory.ts:289`, `src/server/watchdog/scheduler.ts:147`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/discovery/apiPromoter.ts` (pure discovery modules do not touch the store)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `src/server/index.ts:16` / `src/cli/index.ts:53` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
+| `src/server/index.ts:16` / `src/cli/index.ts:154` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
 | `healingEngine.ts` | writes atomic tool heals & heal events (omitted in `dryRun` or custom `url` override) |
+| `siteGrower.ts` | writes branches through `mutateSite` |
 | `apiRouter.ts` / `mcpServerFactory.ts` / `scheduler.ts` | reads & writes sites, revisions, events, settings |
 
 ## See

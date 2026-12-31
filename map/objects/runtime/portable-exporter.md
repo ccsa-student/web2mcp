@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-29
+verified: 2026-12-31
 branch: main
 entity: src/server/export/portableExporter.ts
 description: Standalone portable Node.js MCP package exporter with secret header redaction and built-in Tier 1/2 self-healing
@@ -21,21 +21,22 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 
 - Bundle (`PortableExportBundle`): `slug`, `siteName`, `exportedAt`, `files` (`ExportedFile[]`), `redactedHeaders`, `envVars`
 - Emitted files: `blueprint.json`, `package.json`, `server.mjs` (line-1 shebang, zero non-shebang comments, `--stdio` default & `--http [--port 4321]` with `/mcp`, `/health`, timing-safe `WEB2MCP_API_TOKEN`), `Dockerfile` (omitted when `includeDocker: false`), `.env.example`, `README.md`
+- Contents: only live tools ([site-tree.md](../blueprint/site-tree.md)); no tree, suggestions, sessions or proxies. `server.mjs` reads the `.env` file next to it, needs Node 20.12 or newer and leaves out a header whose variable is not set
 - Browser ZIP packing: `src/web/utils/zipBuilder.ts` (`buildZipBytes`, `buildZipBlob`) packs `bundle.files` client-side in zero-dependency pure-TS STORE-mode ZIP (CRC-32, UTF-8 flag `0x0800`) for one-click `web2mcp-<slug>.zip` downloads in `ExportPackageModal.tsx`
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:391-404`, `src/shared/schemas.ts:385-397`, `src/server/export/portableExporter.ts:10-115`, `src/server/export/portableExporter.ts:1925-1996`, `src/web/utils/zipBuilder.ts:44-168`, `src/server/routes/apiRouter.ts:786-794`, `src/cli/index.ts:387-416`
+Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:13-100`, `src/server/export/portableExporter.ts:1933-2017`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
 
 ## Connected to
 
 - **owns:** standalone `server.mjs` runtime template and secret-redaction pipeline for exported bundles
-- **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:721`) and `web2mcp export <slug>` (`src/cli/index.ts:374`)
-- **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md), [security-bundle.md](security-bundle.md)
-- **looks-like-but-is-not:** `createSiteMcpServer` (`src/server/mcp/mcpServerFactory.ts:335`) — `createSiteMcpServer` serves live blueprints backed by `BlueprintStore` inside `web2mcp`, whereas `PortableExporter` emits a standalone Node.js package with its own embedded `server.mjs` and static `blueprint.json`.
+- **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:1227`) and `web2mcp export <slug>` (`src/cli/index.ts:426`)
+- **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md), [security-bundle.md](security-bundle.md), [header-privacy.md](header-privacy.md)
+- **looks-like-but-is-not:** `createSiteMcpServer` (`src/server/mcp/mcpServerFactory.ts:532`) — `createSiteMcpServer` serves live blueprints backed by `BlueprintStore` inside `web2mcp`, whereas `PortableExporter` emits a standalone Node.js package with its own embedded `server.mjs` and static `blueprint.json`.
 
 ## If you change this
 
-- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:391-404`, `src/shared/schemas.ts:385-397`, `src/server/routes/apiRouter.ts:786-794`, `src/cli/index.ts:387-416`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
+- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/store/sessionVault.ts`
 
 ## Surfaces

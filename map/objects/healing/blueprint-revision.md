@@ -3,7 +3,7 @@ type: object
 cluster: healing
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-31
 branch: main
 entity: src/shared/types.ts
 description: Immutable versioned snapshot of a SiteBlueprint supporting forward-version rollback
@@ -11,7 +11,7 @@ description: Immutable versioned snapshot of a SiteBlueprint supporting forward-
 
 # BlueprintRevision
 
-A **Revision** (code: `BlueprintRevision`) is an immutable snapshot of a `SiteBlueprint` at a specific `version`, written on discovery, manual edit, self-heal, or rollback.
+A **Revision** (code: `BlueprintRevision`) is an immutable snapshot of a `SiteBlueprint` at a specific `version`, written on discovery, growth of the page tree, manual edit, self-heal, or rollback.
 
 ## Why this shape
 
@@ -19,10 +19,11 @@ Rolling back creates a new forward version (`maxVersion + 1`, `source: 'rollback
 
 ## Shape
 
-- Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback`)
+- Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback` | `growth`)
+- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the whole snapshot, so the tree and suggestions of that version come back with it
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:161-177`, `src/shared/schemas.ts:165-188`, `src/server/store/blueprintStore.ts:264-289`, `src/server/store/blueprintStore.ts:461-499`
+Citations: `src/shared/types.ts:279-297`, `src/shared/schemas.ts:272-291`, `src/server/store/blueprintStore.ts:474-498`, `src/server/store/blueprintStore.ts:726-766`
 
 ## Connected to
 
@@ -33,14 +34,14 @@ Citations: `src/shared/types.ts:161-177`, `src/shared/schemas.ts:165-188`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:264` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:505` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/store/blueprintStore.ts:474` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:940` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/healing/healingEngine.ts` (delegates revision creation to `store.updateSiteToolAtomic`) or `src/server/mcp/mcpServerFactory.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `blueprintStore.ts` (`saveSite`, `updateSiteToolAtomic`, `rollbackSite`) | writes immutable revision entries |
+| `blueprintStore.ts` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`, `rollbackSite`) | writes immutable revision entries |
 | `apiRouter.ts` (`GET .../revisions`, `POST .../rollback`) | reads list/single & triggers rollback |
 | `HealTimeline.tsx` | displays version history & rollback button |
 

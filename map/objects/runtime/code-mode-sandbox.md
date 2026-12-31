@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-29
+verified: 2026-12-31
 branch: main
 entity: src/server/mcp/codeModeSandbox.ts
 description: Sandboxed Node vm JavaScript runner and TypeScript SDK generator for optional MCP Code Mode
@@ -24,14 +24,14 @@ Sites with many discovered tools inflate LLM tool schemas and require multi-turn
 - Result (`CodeModeExecuteResult`): `ok`, `result?`, `logs` (capped at 50 entries / 16 KB), `toolCalls` (`CodeModeToolCallSummary[]`), `durationMs`, `error?`
 - Timeouts: dual guard using both sync `vm.Script.runInContext({ timeout })` (stops `while (true) {}`) and async `Promise.race` timer with `aborted` flag
 
-Citations: `src/shared/types.ts:424-441`, `src/shared/schemas.ts:434-455`, `src/server/mcp/codeModeSandbox.ts:13-138`, `src/server/mcp/codeModeSandbox.ts:395-714`, `src/server/mcp/mcpServerFactory.ts:334-437`, `src/server/routes/apiRouter.ts:731-784`
+Citations: `src/shared/types.ts:573-589`, `src/shared/schemas.ts:523-544`, `src/server/mcp/codeModeSandbox.ts:14-148`, `src/server/mcp/codeModeSandbox.ts:445-716`, `src/server/mcp/mcpServerFactory.ts:415-530`, `src/server/routes/apiRouter.ts:1174-1225`
 
 ## Connected to
 
 - **owns:** isolated `node:vm` context bootstrap, safe `URL`/`URLSearchParams` bridge, tool-call/log/output budget enforcement, and `sdk.d.ts` generator
-- **owned-by:** `registerCodeModeTools` (`src/server/mcp/mcpServerFactory.ts:334`), `GET /api/sites/:slug/code-mode/sdk.d.ts`, and `POST /api/sites/:slug/code-mode/execute` (`src/server/routes/apiRouter.ts:731-784`)
+- **owned-by:** `registerCodeModeTools` (`src/server/mcp/mcpServerFactory.ts:415`), `GET /api/sites/:slug/code-mode/sdk.d.ts`, and `POST /api/sites/:slug/code-mode/execute` (`src/server/routes/apiRouter.ts:1174-1225`)
 - **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md) (`SiteBlueprint.mcpCodeMode`), [../blueprint/tool-spec.md](../blueprint/tool-spec.md), [../healing/execution-result.md](../healing/execution-result.md)
-- **looks-like-but-is-not:** `createSiteMcpServer` standard mode — standard mode registers one MCP tool per `ToolSpec`, whereas Code Mode registers only `describe_tools` and `execute_code` (per-site via `mcpCodeMode: true`, per-request via `?mode=code` / `?mode=standard`, or via CLI `--code-mode`).
+- **looks-like-but-is-not:** `createSiteMcpServer` standard mode — standard mode registers one MCP tool per `ToolSpec`, whereas Code Mode registers `describe_tools`, `execute_code` and, unless agent growth is off, `explore_page` (per-site via `mcpCodeMode: true`, per-request via `?mode=code` / `?mode=standard`, or via CLI `--code-mode`).
 
 ## If you change this
 
@@ -42,8 +42,8 @@ Citations: `src/shared/types.ts:424-441`, `src/shared/schemas.ts:434-455`, `src/
 
 | Surface | Role |
 |---|---|
-| `/mcp/:slug?mode=code` & `/mcp/:slug?mode=standard` (`src/server/mcp/httpTransport.ts:62`) | overrides per-site `mcpCodeMode` over Streamable HTTP MCP |
-| `site://<slug>/sdk.d.ts` (`src/server/mcp/mcpServerFactory.ts:568`) | MCP resource exposing generated TypeScript SDK declarations |
+| `/mcp/:slug?mode=code` & `/mcp/:slug?mode=standard` (`src/server/mcp/httpTransport.ts:64`) | overrides per-site `mcpCodeMode` over Streamable HTTP MCP |
+| `site://<slug>/sdk.d.ts` (`src/server/mcp/mcpServerFactory.ts:647`) | MCP resource exposing generated TypeScript SDK declarations |
 | `GET /api/sites/:slug/code-mode/sdk.d.ts` & `POST /api/sites/:slug/code-mode/execute` | REST endpoints backing the Studio Playground Code Mode runner |
 | `web2mcp serve-mcp <slug> --code-mode` / `web2mcp mcp <url> --code-mode` | enables Code Mode over stdio MCP |
 | `BlueprintInspector.tsx` & `ToolPlayground.tsx` | per-site toggle switch + interactive Code Mode script runner |

@@ -3,15 +3,15 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-29
+verified: 2026-12-31
 branch: main
 entity: src/shared/types.ts
-description: XHR/fetch JSON endpoint captured during headless discovery and probed for direct HTTP promotion
+description: JSON API address captured during headless discovery or suggested from published files, a recording or scripts, before it becomes a tool
 ---
 
 # CapturedApiEndpoint
 
-A **Captured API** (code: `CapturedApiEndpoint`) records a JSON XHR/fetch endpoint observed by Playwright during headless rendering, together with its plain-HTTP direct-probe verdict (`directHttpVerified`).
+A **Captured API** (code: `CapturedApiEndpoint`) records a JSON API address that is not a tool yet: either an XHR/fetch call that Playwright observed during headless rendering, with its plain-HTTP verdict (`directHttpVerified`), or a **Suggested API** from published files, a recording or scripts (`source`).
 
 ## Why this shape
 
@@ -21,35 +21,38 @@ Headless browsers are expensive and unnecessary when an underlying JSON API is p
 
 - Observed response: `url`, `method` (`GET` | `POST`), `statusCode`, `contentType`, `itemCountHint`, `sampleKeys`, `itemsJsonPath`, `queryParams`, `sampleItems` (capped to 3 compact items)
 - POST / GraphQL capture: `requestBody` (sanitized 16KB cap), `requestHeaders` (strict allowlist), `isGraphql`, `graphqlOperationName`, `graphqlVariables`
-- Suggestion: `source` (`published` | `recorded` | `script`), `params`, `leftOut` (names of headers and secrets a recorded call also sent, at most 10; never values). A recorded endpoint holds no answer values, only the place (`itemsJsonPath`), field paths (`sampleKeys`) and next-page paths (`pagePaths`) that the row shows and a tool made from it may keep; it is kept in the memory of the session recorder, at most 40 per site, until web2mcp stops: never in `site.capturedApis` or on disk. Its identity is `method` + `url` + `graphqlOperationName`
+- Suggestion: `source` (`published` | `recorded` | `script`), `params`, `leftOut` (names of headers and secrets a recorded call also sent, at most 10; never values). A recorded endpoint holds no answer values, only the place (`itemsJsonPath`), field paths (`sampleKeys`) and next-page paths (`pagePaths`) that the row shows and a tool made from it may keep; it is kept in the memory of the session recorder until web2mcp stops: never in `site.capturedApis` or on disk. Its identity is `method` + `url` + `graphqlOperationName`
+- Script suggestion: `methodGuessed` when the script does not show the method, so it is tried as GET. `dismissed` marks a published or script suggestion the user does not want
 - Direct HTTP probe: `directHttpVerified?: boolean`, `directHttpStatus?: number`, `directHttpReason?: string`
 
-Citations: `src/shared/types.ts:134-152`, `src/shared/schemas.ts:149-167`, `src/server/discovery/apiPromoter.ts:202-208`, `src/server/discovery/apiPromoter.ts:381`, `src/server/discovery/apiPromoter.ts:1091`
+Citations: `src/shared/types.ts:171-198`, `src/shared/schemas.ts:187-211`, `src/server/discovery/apiPromoter.ts:209-215`, `src/server/discovery/apiPromoter.ts:393`, `src/server/discovery/apiPromoter.ts:1143`
 
 ## Connected to
 
 - **owns:** none
-- **owned-by:** [site-blueprint.md](site-blueprint.md) (`capturedApis`, capped at 15 during discovery and 30 on merge)
+- **owned-by:** [site-blueprint.md](site-blueprint.md) (`capturedApis`, captured ones: 15 during discovery, 30 after merges; suggestions: 40 per source, plus at most 200 dismissed)
 - **joins:** [tool-spec.md](tool-spec.md) (promoted into a `sourceMode: 'json_api'` tool via `promoteCapturedApiToTool`)
 - **looks-like-but-is-not:** [tool-spec.md](tool-spec.md) — a captured endpoint is an observed candidate; promotion verifies direct HTTP JSON array data and creates a `ToolSpec`.
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/headlessBrowser.ts:522`, `src/server/discovery/apiPromoter.ts:378`, `src/server/discovery/discoverSite.ts:133`, `src/server/routes/apiRouter.ts:392` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/server/discovery/headlessBrowser.ts:1145`, `src/server/discovery/apiPromoter.ts:393`, `src/server/discovery/discoverSite.ts:158`, `src/server/routes/apiRouter.ts:651` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (DOM-only) or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:522`) | writes raw captured XHR responses |
-| `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:381`) | enriches `directHttpVerified`/`Status`/`Reason` for GET/POST/GraphQL |
-| `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:346`) | captures fresh endpoints on 404/410 drift |
+| `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:1145`) | writes raw captured XHR responses |
+| `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:393`) | enriches `directHttpVerified`/`Status`/`Reason` for GET/POST/GraphQL |
+| `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:347`) | captures fresh endpoints on 404/410 drift |
 | `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) | records a browsing session in one visible window and keeps what it saw (`source: 'recorded'`) in memory; only `/api/sites/:slug/recording` returns it |
-| `RecordingPanel.tsx`, `SuggestedApis.tsx` | record from the Map tab; add or remove a suggestion |
+| `addPublished`, `addScriptApis` | store suggestions with `source: 'published'` and `source: 'script'` |
+| `RecordingPanel.tsx`, `SuggestedApis.tsx` | record from the Map tab; add, dismiss or remove a suggestion |
 | `BlueprintInspector.tsx` | renders badges & triggers 1-click promotion |
 
 ## See
 
 - Source: `src/shared/types.ts`
 - Promoter: `src/server/discovery/apiPromoter.ts`
+- Process: [../../processes/suggest-apis.md](../../processes/suggest-apis.md)

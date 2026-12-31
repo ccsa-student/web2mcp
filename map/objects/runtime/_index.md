@@ -2,11 +2,13 @@
 # Runtime
 
 - [ActionRunner](action-runner.md) - Pooled SSRF-safe Playwright action macro executor with deterministic step-selector self-healing (verified)
-- [AppSettings](app-settings.md) - Runtime configuration for Tier 3 LLM provider, Watchdog cadence, timeouts, and localhost policy (verified)
+- [AppSettings](app-settings.md) - Runtime configuration for Tier 3 LLM provider, Watchdog cadence, timeouts, localhost policy, robots.txt and proxies (verified)
 - [BlueprintStore](blueprint-store.md) - Pure-JS atomic temp-file-rename JSON persistence layer with cross-process advisory file locks (verified)
 - [CodeModeSandbox](code-mode-sandbox.md) - Sandboxed Node vm JavaScript runner and TypeScript SDK generator for optional MCP Code Mode (verified)
 - [DriftLab](drift-lab.md) - Built-in 3-site mutating test harness (/lab/shop, /lab/jobs, /lab/spa) across versions v1-v4 (verified)
+- [HeaderPrivacy](header-privacy.md) - Replaces saved request header values with [hidden header] in answers for agents, REST callers and OpenAPI readers, and in exports (verified)
 - [PortableExporter](portable-exporter.md) - Standalone portable Node.js MCP package exporter with secret header redaction and built-in Tier 1/2 self-healing (verified)
+- [ProxyPool](proxy-pool.md) - Rotation of website visits over the user's own HTTP proxies, with pauses for broken ones and no silent direct visit (verified)
 - [ToolResponseCache](response-cache.md) - Bounded in-memory LRU and per-tool TTL response cache keyed by site, version, tool, session presence, and sorted params (verified)
 - [SecurityBundle](security-bundle.md) - Loopback CORS, DNS-rebinding Host guard, timing-safe Bearer/API-key auth, and non-loopback bind safety (verified)
 - [SessionVault](session-vault.md) - AES-256-GCM encrypted local Playwright storageState vault with RFC 6265 cookie scoping (verified)

@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-28
+verified: 2026-12-31
 branch: main
 entity: src/server/middleware/security.ts
 description: Loopback CORS, DNS-rebinding Host guard, timing-safe Bearer/API-key auth, and non-loopback bind safety
@@ -25,25 +25,25 @@ The **Security Layer** (code: `SecurityBundle`, factory `createSecurityBundle`, 
   - `authMiddleware`: router-mounted SHA-256 + `crypto.timingSafeEqual` check on `Authorization: Bearer <token>` or `X-API-Key: <token>` (`401 { error: 'Unauthorized', authRequired: true }`)
 - Startup guard: `assertSafeBindConfig(host, env)` throws if `!isLoopbackHost(host)` without `WEB2MCP_API_TOKEN` or `WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true`
 
-Citations: `src/server/middleware/security.ts:6-26`, `src/server/middleware/security.ts:110-221`, `src/server/app.ts:109-151`, `src/server/index.ts:14`
+Citations: `src/server/middleware/security.ts:6-25`, `src/server/middleware/security.ts:115-221`, `src/server/app.ts:184-244`, `src/server/index.ts:14`
 
 ## Connected to
 
 - **owns:** `SecurityStatus`
-- **owned-by:** `createApp` (`src/server/app.ts:111`)
+- **owned-by:** `createApp` (`src/server/app.ts:191`)
 - **joins:** `buildMcpClientConfigs` (`src/server/mcp/mcpServerFactory.ts:105` — emits redacted `Bearer <YOUR_WEB2MCP_API_TOKEN>` header when `authEnabled`)
-- **looks-like-but-is-not:** Outbound SSRF protection (`assertSafeUrl` / `assertSafeResolvedUrl` in `src/server/discovery/fetcher.ts:248-303`) — `SecurityBundle` protects inbound HTTP requests to `web2mcp`; `fetcher.ts` protects outbound fetches from `web2mcp`.
+- **looks-like-but-is-not:** Outbound SSRF protection (`assertSafeUrl` / `assertSafeResolvedUrl` in `src/server/discovery/fetcher.ts:309-372`) — `SecurityBundle` protects inbound HTTP requests to `web2mcp`; `fetcher.ts` protects outbound fetches from `web2mcp`.
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:111-151`, `src/server/index.ts:14`, `src/cli/index.ts:60`, `src/server/routes/apiRouter.ts:555` (`/mcp-config`), `src/server/routes/apiRouter.ts:643` (`/runtime/status`), `src/web/api/client.ts`, `src/web/App.tsx` (**Unlock Studio** modal)
+- **Hits:** `src/server/app.ts:191-244`, `src/server/index.ts:14`, `src/cli/index.ts:162`, `src/server/routes/apiRouter.ts:1155` (`/mcp-config`), `src/server/routes/apiRouter.ts:1514` (`/runtime/status`), `src/web/api/client.ts`, `src/web/App.tsx` (**Unlock Studio** modal)
 - **Does not hit:** `src/server/healing/*` or `src/server/discovery/*`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `src/server/app.ts:114` | mounts `security.middleware` globally & `security.authMiddleware` on `/api/v1`, `/api`, `/mcp` |
+| `src/server/app.ts:195` | mounts `security.middleware` globally & `security.authMiddleware` on `/api/v1`, `/api`, `/mcp` |
 | `GET /health` & `GET /api/runtime/status` | reports `SecurityStatus` (`authRequired`, `corsPolicy`, `hostGuardEnabled`) |
 | `src/web/App.tsx` & `SettingsPanel.tsx` | prompts for token on `401` and displays **Security & Access** status |
 

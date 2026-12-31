@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-29
+verified: 2026-12-31
 branch: main
 entity: src/server/lab/driftLabRouter.ts
 description: Built-in 3-site mutating test harness (/lab/shop, /lab/jobs, /lab/spa) across versions v1-v4
@@ -25,15 +25,16 @@ Testing self-healing against live third-party websites is flaky and non-reproduc
   - `/lab/jobs`: Beacon Tech Jobs — `v1` table -> `v2` hashed table -> `v3` card grid -> `v4` maintenance
   - `/lab/spa`: Pulse Tech Hub JS SPA — minimal `<div id="spa-root">` shell with interactive `button[data-action="load-featured"]`, `/lab/spa/api/catalog`, `/lab/spa/api/v2/items`, `POST /lab/spa/graphql` (`v1` `data.gadgets.edges`, `v2` `data.catalog.nodes`, `v3` 2-page cursor pagination, `v4` maintenance), and `/lab/spa/api/protected?auth=required` (`401`)
   - `/lab/auth`, `/lab/auth/login`, `/lab/auth/api/items`: cookie-gated (`lab_session=valid-token`) HTML & JSON endpoints for Session Vault & `auth_expired` testing
+- Not part of the lab: robots.txt, a sitemap or an API description, so **Check published files** finds nothing here
 - Controller API: `router`, `getLabState()`, `getSiteState(site)`, `setLabVersion(site, version)`, `getLabRawHtml(site, version)`
 
-Citations: `src/shared/types.ts:374-389`, `src/server/lab/driftLabRouter.ts:49-61`, `src/server/lab/driftLabRouter.ts:129-516`
+Citations: `src/shared/types.ts:523-538`, `src/server/lab/driftLabRouter.ts:49-55`, `src/server/lab/driftLabRouter.ts:129-516`
 
 ## Connected to
 
 - **owns:** in-memory `versions` map for `shop`, `jobs`, `spa`
-- **owned-by:** `createApp` (`src/server/app.ts:86`, mounted at `/lab`)
-- **joins:** `apiRouter.ts:654-685` (`GET|POST /api/lab/state`, `GET /api/lab/preview/:site/:version`)
+- **owned-by:** `createApp` (`src/server/app.ts:147`, mounted at `/lab`)
+- **joins:** `apiRouter.ts:1525-1557` (`GET|POST /api/lab/state`, `GET /api/lab/preview/:site/:version`)
 - **looks-like-but-is-not:** [site-blueprint.md](../blueprint/site-blueprint.md) — Drift Lab is the *target website* being scraped; discovering `/lab/shop` produces a `SiteBlueprint` stored in `BlueprintStore`.
 
 ## If you change this
@@ -45,8 +46,8 @@ Citations: `src/shared/types.ts:374-389`, `src/server/lab/driftLabRouter.ts:49-6
 
 | Surface | Role |
 |---|---|
-| `src/server/app.ts:129` | mounts `/lab` without `authMiddleware` |
-| `apiRouter.ts:654-685` | exposes `/api/lab/state` & `/api/lab/preview/:site/:version` |
+| `src/server/app.ts:211` | mounts `/lab` without `authMiddleware` |
+| `apiRouter.ts:1525-1557` | exposes `/api/lab/state` & `/api/lab/preview/:site/:version` |
 | `DriftLabPanel.tsx` | switches `v1`–`v4` and previews raw HTML |
 | Vitest suites (`e2e-drift-lab`, `headless-spa`, `json-api-promotion`, `ui-e2e`) | drives deterministic drift scenarios |
 

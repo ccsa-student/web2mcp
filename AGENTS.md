@@ -1,15 +1,18 @@
 # web2mcp — Agent Entry Point
 
-`web2mcp` turns any website into a self-healing **MCP server** (Streamable HTTP & stdio), **REST API** (`/api/v1/:slug/:toolName`), and **OpenAPI 3.1** spec, with a built-in Drift Lab and dark-mode Studio UI.
+`web2mcp` turns any website into a self-healing **MCP server** (Streamable HTTP & stdio), **REST API** (`/api/v1/:slug/:toolName`), and **OpenAPI 3.1** spec, with a tree of pages per site that users and agents can grow, a built-in Drift Lab and a Studio UI.
 
 ## Where Everything Lives
 
-- `src/shared/` — Shared TypeScript types (`types.ts`) and Zod schemas (`schemas.ts`)
+- `src/shared/` — Shared TypeScript types (`types.ts`), Zod schemas (`schemas.ts`), and small rules that server and Studio share (`siteTree.ts`, `robots.ts`, `capturedApis.ts`, `headerNames.ts`)
 - `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing (`healPolicy` auto/propose/off, before/after samples, response cache), live SSE `StudioEventBus`, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
+  - `growth/` — Page tree: grouping links, exploring a branch, proposals, robots.txt policy
+  - `discovery/` — also the three sources of suggested APIs: published files, recorded sessions, scripts
+  - `proxy/` — Rotation, pauses and tunnels for the user's own HTTP proxies
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
-- `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
-- `scripts/` — Live benchmark harness (`eval-live.ts`) and unified dev launcher (`dev-all.ts`)
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, UI E2E, zero-comments guard)
+- `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Map tab with agent growth and Suggested APIs, Settings for proxies and robots.txt, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
+- `scripts/` — Live benchmark harness (`eval-live.ts`) unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, UI E2E, zero-comments guard)
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 
@@ -35,6 +38,7 @@
 - Build server + Studio UI: `npm.cmd run build`
 - Typecheck server + web: `npm.cmd run typecheck`
 - Run full test suite: `npm.cmd test`
+- Start three local proxies to try rotation with: `npm.cmd run demo:proxies`
 - Run live public site eval harness: `npm.cmd run eval:live -- --max-sites 6`
 - Check zero-comments guard: `npx.cmd vitest run tests/no-comments.test.ts`
 - Verify map links: `python -I map/_tools/links.py .`
