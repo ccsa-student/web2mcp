@@ -1,4 +1,5 @@
-import type { CapturedApiEndpoint, SiteBlueprint } from '../../shared/types.js';
+import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
+import type { CapturedApiEndpoint, ScriptSearch, SiteBlueprint } from '../../shared/types.js';
 import { isSensitiveHeaderName } from '../store/secretCrypto.js';
 import {
   apiShape,
@@ -276,7 +277,12 @@ function placeOf(address: string, siteUrl: string): Place | undefined {
   };
 }
 
-function baseOf(bases: string[], paths: Set<string>, { url, capturedApis = [] }: Pick<SiteBlueprint, 'url' | 'capturedApis'>): string | undefined {
+interface KnownSite {
+  url: string;
+  capturedApis?: ApiCall[];
+}
+
+function baseOf(bases: string[], paths: Set<string>, { url, capturedApis = [] }: KnownSite): string | undefined {
   const stated = new Set(
     bases.flatMap((base) => {
       const place = placeOf(`${base.replace(/\/$/, '')}/x`, url);
@@ -300,9 +306,9 @@ function baseOf(bases: string[], paths: Set<string>, { url, capturedApis = [] }:
   return best && best[1].size >= 2 ? best[0] : undefined;
 }
 
-export function knownApis(known: CapturedApiEndpoint[]): (api: CapturedApiEndpoint) => boolean {
-  const byShape = new Map<string, CapturedApiEndpoint[]>();
-  const keyOf = ({ method, url }: CapturedApiEndpoint) => `${method} ${apiShape(url)}`;
+export function knownApis(known: ApiCall[]): (api: ApiCall) => boolean {
+  const byShape = new Map<string, ApiCall[]>();
+  const keyOf = ({ method, url }: ApiCall) => `${method} ${apiShape(url)}`;
   for (const api of known) {
     if (URL.canParse(api.url)) byShape.set(keyOf(api), [...(byShape.get(keyOf(api)) ?? []), api]);
   }
@@ -321,7 +327,7 @@ function isReadable({ method, url }: ApiCall): boolean {
 
 export function suggestApis(
   findings: ScriptFindings[],
-  site: Pick<SiteBlueprint, 'url' | 'capturedApis'>,
+  site: KnownSite,
 ): { apis: CapturedApiEndpoint[]; unused: number } {
   const all = findings.flatMap(({ calls }) => calls);
   const places = [...all.filter(({ request }) => request), ...all.filter(({ request }) => !request)]
@@ -370,4 +376,33 @@ export function suggestApis(
     .sort((a, b) => b.score - a.score || a.api.url.length - b.api.url.length)
     .map(({ api }) => api);
   return { apis, unused: groupApiCalls(calls.filter((call) => !isReadable(call))).length };
+}
+
+function isReplaceable(site: SiteBlueprint, api: CapturedApiEndpoint): boolean {
+  return api.source === 'script' && !api.dismissed && !findApiTool(site, api);
+}
+
+export function dropScriptRepeats(site: SiteBlueprint, found: CapturedApiEndpoint[]): CapturedApiEndpoint[] {
+  const isFound = knownApis(found);
+  return (site.capturedApis ?? []).filter((api) => !isReplaceable(site, api) || !isFound(api));
+}
+
+export function addScriptApis(
+  site: SiteBlueprint,
+  findings: ScriptFindings[],
+  search: Omit<ScriptSearch, 'unusedApis' | 'apisCut'>,
+): SiteBlueprint {
+  const kept = (site.capturedApis ?? []).filter((api) => !isReplaceable(site, api));
+  const tools = site.tools
+    .filter(({ sourceMode }) => sourceMode === 'json_api')
+    .map(({ method, urlTemplate }) => ({ method, url: urlTemplate }));
+  const { apis, unused } = suggestApis(findings, { url: site.url, capturedApis: [...kept, ...tools] });
+  const room = APIS_PER_SOURCE - kept.filter(({ source, dismissed }) => source === 'script' && !dismissed).length;
+  const added = apis.slice(0, Math.max(0, room));
+  const left = apis.length - added.length;
+  return {
+    ...site,
+    capturedApis: [...kept, ...added],
+    scripts: { ...search, unusedApis: unused + left, ...(left > 0 ? { apisCut: true } : {}) },
+  };
 }

@@ -8,6 +8,7 @@ import type {
   ToolSpec,
   ValueType,
 } from '../../shared/types.js';
+import { isRedirectedToAuthUrl } from '../healing/authGuard.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
 import { buildToolRequestBody, buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import { isActionKey, isReadingCall, isWriteLike } from './apiPatterns.js';
@@ -19,6 +20,7 @@ import {
 } from './fetcher.js';
 import { getRegexHintForType, inferValueType, matchesValueType } from './fingerprint.js';
 import { filterSafeRequestHeaders } from './headlessBrowser.js';
+import { isDataName } from './privateNames.js';
 import { resolveJsonPath } from './structuredExtractor.js';
 
 export interface JsonItemsArrayMatch {
@@ -383,6 +385,11 @@ function buildJsonAcceptHeaders(headers?: Record<string, string>): Record<string
   return out;
 }
 
+function isSingleItem(payload: unknown): payload is Record<string, unknown> {
+  const values = isPlainObject(payload) ? Object.values(payload) : [];
+  return values.some((value) => value !== null && typeof value !== 'object') && !values.some(Array.isArray);
+}
+
 export async function probeCapturedApiDirectHttp(
   api: CapturedApiEndpoint,
   opts: DirectHttpProbeOptions = {},
@@ -438,7 +445,8 @@ export async function probeCapturedApiDirectHttp(
     lookupImpl: opts.lookupImpl,
   });
 
-  if (fetched.statusCode === 401 || fetched.statusCode === 403) {
+  const isLogin = method === 'GET' && isRedirectedToAuthUrl(api.url, fetched.url);
+  if (fetched.statusCode === 401 || fetched.statusCode === 403 || isLogin) {
     return {
       ok: false,
       statusCode: fetched.statusCode,
@@ -497,6 +505,17 @@ export async function probeCapturedApiDirectHttp(
   }
 
   const detected = findJsonItemsArray(payload);
+  if (!detected && api.source && !api.itemsJsonPath && isSingleItem(payload)) {
+    return {
+      ok: true,
+      statusCode: fetched.statusCode,
+      payload,
+      itemsPath: '$',
+      items: [payload],
+      single: true,
+      responseHeaders: fetched.headers,
+    };
+  }
   if (!detected || detected.items.length === 0) {
     return {
       ok: false,
@@ -1170,6 +1189,7 @@ export async function promoteCapturedApiToTool(
 
   if (probe.ok) {
     delete updatedApi.directHttpReason;
+    delete updatedApi.methodGuessed;
   }
 
   if (!probe.ok || !probe.items || probe.items.length === 0 || !probe.itemsPath) {
@@ -1182,13 +1202,18 @@ export async function promoteCapturedApiToTool(
 
   updatedApi.itemsJsonPath = probe.itemsPath;
   updatedApi.itemCountHint = probe.items.length;
-  if (api.source !== 'recorded') updatedApi.sampleItems = compactSampleItems(probe.items, 3, 240);
-  updatedApi.sampleKeys = Object.keys(probe.items[0]).slice(0, 12);
-
   const isRecorded = api.source === 'recorded';
+  const isScript = api.source === 'script';
+  const isPrivate = isRecorded || isScript;
+  if (!isPrivate) updatedApi.sampleItems = compactSampleItems(probe.items, 3, 240);
+  updatedApi.sampleKeys = Object.keys(probe.items[0])
+    .filter((key) => !isScript || !isDataName(key))
+    .slice(0, 12);
+
   const shown = isRecorded ? api.sampleKeys : undefined;
   const leafSummaries = usefulFieldsOf(probe.items)
     .filter(({ jsonPath }) => !shown || shown.includes(jsonPath))
+    .filter(({ jsonPath }) => !isScript || !jsonPath.split('.').some(isDataName))
     .slice(0, MAX_FIELDS);
 
   if (isRecorded && (probe.itemsPath !== api.itemsJsonPath || (shown && leafSummaries.length === 0))) {
@@ -1209,7 +1234,7 @@ export async function promoteCapturedApiToTool(
     const valueType = inferJsonFieldValueType(leaf);
     const fingerprint = {
       ...buildJsonFieldFingerprint(fieldName, leaf, valueType),
-      ...(api.source === 'recorded' ? { sampleValues: [] } : {}),
+      ...(isPrivate ? { sampleValues: [] } : {}),
     };
     const transform =
       valueType === 'url' || valueType === 'image' ? ('url' as const) : undefined;

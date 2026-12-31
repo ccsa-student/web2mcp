@@ -9,7 +9,9 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import { addPublished, readPublished, readRobots, type ReadOptions } from '../discovery/publishedSources.js';
-import type { UrlCheck } from '../discovery/fetcher.js';
+import { fetchPage, type FetchOptions, type UrlCheck } from '../discovery/fetcher.js';
+import { addScriptApis } from '../discovery/scriptApis.js';
+import { readSiteScripts, type ScriptPage } from '../discovery/scriptFiles.js';
 import { compactHealSamples } from '../healing/healOrchestrator.js';
 import {
   attachCookieHeader,
@@ -49,6 +51,7 @@ const RULES_LAST_MS = 24 * HOUR_MS;
 const SAMPLE_ITEMS = 3;
 const PARAM_EXAMPLES = 3;
 const NAME_LENGTH = 40;
+const SCRIPT_LIMITS = { branches: 4, pageMs: 15_000, totalMs: 60_000 };
 const CHECK_OPTIONS = { autoHeal: false, dryRun: true, skipCache: true };
 
 type GrownBy = 'user' | 'agent';
@@ -71,6 +74,7 @@ export interface GrowResult {
 export interface SiteGrower {
   start(slug: string, by?: GrownBy): Promise<SiteBlueprint>;
   readPublished(slug: string): Promise<SiteBlueprint>;
+  searchScripts(slug: string, hosts?: string[]): Promise<SiteBlueprint>;
   grow(slug: string, branch: string, by: GrownBy): Promise<GrowResult>;
   approve(slug: string, branchId: string): Promise<GrowResult>;
   setEnabled(slug: string, branchId: string, enabled: boolean): Promise<GrowResult>;
@@ -359,6 +363,15 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     };
   }
 
+  async function loginOptionsFor(
+    site: SiteBlueprint,
+    url: string,
+  ): Promise<Pick<FetchOptions, 'headers' | 'storageState' | 'useHeadless'>> {
+    const { sessionKey, storageState } = await resolveSessionContext(sessionVault, site);
+    const cookie = await buildSameOriginSessionCookie(sessionVault, sessionKey, url, site.origin);
+    return { headers: attachCookieHeader({ ...site.headers }, cookie), storageState, useHeadless: site.useHeadless };
+  }
+
   async function discover(
     site: SiteBlueprint,
     url: string,
@@ -366,14 +379,10 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     checkUrl?: UrlCheck,
   ): Promise<Omit<Page, 'sample'>> {
     const settings = await store.getSettings();
-    const { sessionKey, storageState } = await resolveSessionContext(sessionVault, site);
-    const cookie = await buildSameOriginSessionCookie(sessionVault, sessionKey, url, site.origin);
     let links: PageLink[] = [];
     const found = await options.discoverSiteFn({
       url,
-      headers: attachCookieHeader({ ...site.headers }, cookie),
-      storageState,
-      useHeadless: site.useHeadless,
+      ...(await loginOptionsFor(site, url)),
       ...(await readOptionsFor(site)),
       maxRetries: settings.maxRetries,
       llmConfig: by === 'user' ? settings.llm : undefined,
@@ -435,6 +444,50 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       if (!findings) throw new GrowthError(409, 'robots.txt could not be read, so nothing else was tried');
       return change(id, `Read the published files of ${site.name}`, (latest) =>
         addPublished(latest, findings, timestamp()),
+      );
+    });
+  }
+
+  async function loadPages(site: SiteBlueprint, deadline: number): Promise<ScriptPage[]> {
+    const { allowLocalhost } = await readOptionsFor(site);
+    const branches = (site.tree ?? []).filter(({ parentId, state }) => parentId && state === 'live');
+    const examples = branches.slice(0, SCRIPT_LIMITS.branches).map((branch) => [...examplesOf(branch)][0]);
+    const pages: ScriptPage[] = [];
+    for (const url of new Set([site.url, ...examples.filter((example) => !isActionLink(example))])) {
+      if (pages.length > 0) await pause();
+      const timeoutMs = Math.min(SCRIPT_LIMITS.pageMs, deadline - Date.now());
+      if (timeoutMs <= 0) break;
+      const page = await fetchPage(url, {
+        ...(await loginOptionsFor(site, url)),
+        allowLocalhost,
+        timeoutMs,
+        maxRetries: 0,
+      }).catch(() => undefined);
+      if (page?.ok && new URL(page.url).origin === site.origin) pages.push(page);
+      else if (pages.length === 0) throw new GrowthError(409, 'The home page could not be read');
+    }
+    return pages;
+  }
+
+  async function searchScripts(slug: string, hosts: string[] = []): Promise<SiteBlueprint> {
+    const { id } = await loadSite(slug);
+    return enqueue(id, async () => {
+      const site = await loadSite(id);
+      const deadline = Date.now() + SCRIPT_LIMITS.totalMs;
+      const { allowLocalhost } = await readOptionsFor(site);
+      const { hasSession } = await resolveSessionContext(sessionVault, site);
+      const { findings, ...search } = await readSiteScripts(await loadPages(site, deadline), {
+        siteUrl: site.url,
+        hosts,
+        signedIn: hasSession || hasLoginHeader(site),
+        deadline,
+        allowLocalhost,
+      });
+      if (search.files === 0 && search.skippedFiles > 0) {
+        throw new GrowthError(409, 'None of the scripts could be read');
+      }
+      return change(id, `Searched the scripts of ${site.name}`, (latest) =>
+        addScriptApis(latest, findings, { searchedAt: timestamp(), ...search }),
       );
     });
   }
@@ -676,6 +729,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     start,
     grow,
     readPublished: readAgain,
+    searchScripts,
 
     approve: (slug, branchId) =>
       changeBranch(slug, branchId, 'Approved', (latest, branch) => {

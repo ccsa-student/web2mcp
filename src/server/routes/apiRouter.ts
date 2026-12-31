@@ -151,6 +151,9 @@ const setLabStateBodySchema = z.object({
   version: labVersionSchema,
 });
 
+const GUESSED_METHOD = 'The script does not say how this address is called, so it was tried as a read (GET)';
+const MAX_DISMISSED = 200;
+
 const promoteApiBodySchema = z.object({
   apiUrl: z.string().url(),
   toolName: z.string().min(1).max(120).optional(),
@@ -165,12 +168,11 @@ const removeApiBodySchema = z.object({
   operation: z.string().optional(),
 });
 
-const startRecordingBodySchema = z.object({
-  hosts: z
-    .array(z.string().max(260).toLowerCase().regex(/^[a-z\d.-]+(:\d{1,5})?$/))
-    .max(3)
-    .default([]),
-});
+const dismissApiBodySchema = z.object({ apiUrl: z.string(), method: z.string(), dismissed: z.boolean() });
+
+const hostsSchema = z.array(z.string().max(260).toLowerCase().regex(/^[a-z\d.-]+(:\d{1,5})?$/)).default([]);
+const startRecordingBodySchema = z.object({ hosts: hostsSchema.refine(({ length }) => length <= 3) });
+const searchScriptsBodySchema = z.object({ hosts: hostsSchema.refine(({ length }) => length <= 10) });
 
 const answerLoginBodySchema = z.object({ save: z.boolean() });
 
@@ -714,8 +716,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         return;
       }
       if (err instanceof ApiPromotionError) {
+        const wasGuessed = targetApi.methodGuessed && [404, 405].includes(err.statusCode);
         res.status(422).json({
-          error: err.message,
+          error: wasGuessed ? `${err.message}. ${GUESSED_METHOD}` : err.message,
           directHttpStatus: err.statusCode,
           directHttpReason: err.reason,
         });
@@ -780,6 +783,39 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json({ site, suggestions: deps.recorder.suggestions(slug) });
   }));
 
+  router.patch('/sites/:slug/apis', growthHandler(deps, async (req, res) => {
+    const parsed = dismissApiBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid suggestion', details: parsed.error.flatten() });
+      return;
+    }
+    const { apiUrl, method, dismissed } = parsed.data;
+    const isTarget = ({ source, url, method: known }: CapturedApiEndpoint) =>
+      (source === 'published' || source === 'script') && url === apiUrl && known === method;
+    const site = await editSite(
+      deps,
+      req.params.slug,
+      (latest) => {
+        const known = latest.capturedApis ?? [];
+        const target = known.find(isTarget);
+        if (!target) return null;
+        const { dismissed: _, ...api } = target;
+        const others = known.filter((other) => other !== target);
+        const surplus = others.filter((other) => other.dismissed).slice(0, 1 - MAX_DISMISSED);
+        return {
+          ...latest,
+          capturedApis: [
+            ...others.filter((other) => !surplus.includes(other)),
+            { ...api, ...(dismissed ? { dismissed } : {}) },
+          ],
+        };
+      },
+      { reason: dismissed ? 'Dismissed a suggested API' : 'Restored a suggested API', source: 'manual' },
+    );
+    if (!site) throw new GrowthError(404, 'This suggestion no longer exists');
+    res.json({ site });
+  }));
+
   const recordingOf = (slug: string) => ({
     recording: deps.recorder.status(slug) ?? null,
     suggestions: deps.recorder.suggestions(slug),
@@ -824,6 +860,15 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
   router.post('/sites/:slug/published', growthHandler(deps, async (req, res) => {
     res.json({ site: await deps.grower.readPublished(req.params.slug) });
+  }));
+
+  router.post('/sites/:slug/scripts', growthHandler(deps, async (req, res) => {
+    const parsed = searchScriptsBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Name at most 10 hosts, such as cdn.example.com', details: parsed.error.flatten() });
+      return;
+    }
+    res.json({ site: await deps.grower.searchScripts(req.params.slug, parsed.data.hosts) });
   }));
 
   router.post('/sites/:slug/tree/start', growthHandler(deps, async (req, res) => {

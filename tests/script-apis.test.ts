@@ -1,7 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { addSuggestions } from '../src/server/discovery/apiPatterns.js';
+import { addPublished } from '../src/server/discovery/publishedSources.js';
 import { readScript, suggestApis } from '../src/server/discovery/scriptApis.js';
+import { readSiteScripts } from '../src/server/discovery/scriptFiles.js';
 import { scanScript } from '../src/server/discovery/scriptScanner.js';
-import type { CapturedApiEndpoint } from '../src/shared/types.js';
+import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
+import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
+import { createSessionVault, type SessionVault } from '../src/server/store/sessionVault.js';
+import { siteBlueprintSchema } from '../src/shared/schemas.js';
+import type { CapturedApiEndpoint, SiteBlueprint, SiteBranch } from '../src/shared/types.js';
 
 const OWN = 'https://own.test';
 
@@ -238,4 +250,414 @@ describe('Reading scripts', () => {
     expect(apis).toHaveLength(5_000);
     expect(apis[0].url).toBe(`${OWN}/api/orders`);
   });
+});
+
+interface Reply {
+  status?: number;
+  type?: string;
+  body?: string;
+  location?: string;
+}
+
+interface SeenRequest {
+  method: string;
+  path: string;
+  cookie: string;
+  custom: string;
+}
+
+interface ScriptedSite {
+  url: string;
+  replies: Map<string, Reply | ((request: SeenRequest) => Reply)>;
+  requests: SeenRequest[];
+  close(): Promise<void>;
+}
+
+async function startScriptedSite(): Promise<ScriptedSite> {
+  const replies: ScriptedSite['replies'] = new Map();
+  const requests: SeenRequest[] = [];
+  const server = http.createServer(({ method = '', url: path = '', headers }, res) => {
+    const request = { method, path, cookie: headers.cookie ?? '', custom: String(headers['x-custom'] ?? '') };
+    requests.push(request);
+    const reply = replies.get(path) ?? replies.get('*') ?? { status: 404 };
+    const { status = 200, type, body = '', location } = typeof reply === 'function' ? reply(request) : reply;
+    const usual = path.includes('.js') ? 'text/javascript' : path.startsWith('/api') ? 'application/json' : 'text/html';
+    res.writeHead(status, { 'content-type': type ?? usual, ...(location ? { location } : {}) }).end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    replies,
+    requests,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+const page = (...files: string[]) => ({
+  body: `<html><head>${files.map((file) => `<script src="${file}"></script>`).join('')}</head><body></body></html>`,
+});
+const ITEMS = [
+  { id: 3, name: 'Lamp', price: 4 },
+  { id: 4, name: 'Desk', price: 40 },
+];
+
+describe('Searching a site', () => {
+  let web: ScriptedSite;
+  let cdn: ScriptedSite;
+  let dataDir: string;
+  let store: BlueprintStore;
+  let vault: SessionVault;
+  let app: Web2McpApp;
+  let server: http.Server;
+  let base: string;
+
+  const load = async () => (await store.getSite('shop'))!;
+  const change = (patch: Partial<SiteBlueprint>) =>
+    store.mutateSite('shop', (site) => ({ ...site, ...patch }), { reason: 'test', source: 'manual' });
+  const call = async (method: string, route: string, body?: object) => {
+    const response = await fetch(`${base}/api/sites/shop${route}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const search = async (hosts?: string[]) => {
+    const { status, body } = await call('POST', '/scripts', hosts && { hosts });
+    expect(status).toBe(200);
+    return body.site as SiteBlueprint;
+  };
+  const found = ({ capturedApis = [] }: SiteBlueprint) =>
+    capturedApis.filter(({ source }) => source === 'script').map(({ url }) => url.replace(web.url, ''));
+  const add = (apiPath: string, params?: object) =>
+    call('POST', '/tools/from-api', { apiUrl: web.url + apiPath, method: 'GET', params });
+  const dismiss = (apiPath: string, dismissed: boolean) =>
+    call('PATCH', '/apis', { apiUrl: web.url + apiPath, method: 'GET', dismissed });
+  const pathsSeen = () => web.requests.map(({ path }) => path);
+  const script = (path: string, body: string) => web.replies.set(path, { body });
+  const branch = (name: string, state: SiteBranch['state']): SiteBranch => ({
+    id: name,
+    parentId: 'home',
+    pattern: `/${name}`,
+    samples: [`${web.url}/${name}`],
+    depth: 1,
+    linkCount: 1,
+    state,
+    enabled: true,
+  });
+
+  beforeEach(async () => {
+    [web, cdn] = await Promise.all([startScriptedSite(), startScriptedSite()]);
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-scripts-'));
+    store = createBlueprintStore(dataDir);
+    vault = createSessionVault(dataDir);
+    app = createApp({ store, sessionVault: vault, allowLocalhost: true });
+    server = http.createServer(app.app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const now = new Date().toISOString();
+    await store.saveSite({
+      id: 'site_shop',
+      slug: 'shop',
+      name: 'Shop',
+      url: `${web.url}/`,
+      origin: web.url,
+      description: '',
+      status: 'healthy',
+      version: 1,
+      allowLocalhost: true,
+      tools: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    web.replies.set('/', page('/app.js'));
+  });
+
+  afterEach(async () => {
+    await app.close();
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+    await Promise.all([web.close(), cdn.close()]);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('finds and adds an API no page has called', async () => {
+    script('/app.js', 'import("./chunk.js")');
+    script('/chunk.js', 'export const load = (id) => fetch(`/api/items/${id}`)');
+    for (const item of ITEMS) script(`/api/items/${item.id}`, JSON.stringify(item));
+    const site = await search();
+    expect(found(site)).toEqual(['/api/items/{id}']);
+    expect(site.scripts).toMatchObject({ files: 2, skippedFiles: 0, unusedApis: 0, otherHosts: [] });
+    expect(found(await load())).toEqual(['/api/items/{id}']);
+    const { scripts, capturedApis } = siteBlueprintSchema.parse(site);
+    expect([scripts, capturedApis]).toEqual([site.scripts, site.capturedApis]);
+    expect(JSON.stringify(buildPortableExportBundle(site).files)).not.toMatch(/searchedAt|api\/items/);
+    expect(pathsSeen()).toEqual(['/', '/app.js', '/chunk.js']);
+
+    expect((await add('/api/items/{id}')).body.error).toBe('Give an example value for: id');
+    const added = await add('/api/items/{id}', { id: 3 });
+    expect(added).toMatchObject({ status: 201, body: { tool: { kind: 'detail', method: 'GET' } } });
+    expect(pathsSeen().slice(3)).toEqual(['/api/items/3']);
+    const ran = await call('POST', `/tools/${added.body.tool.name}/invoke`, { params: { id: 4 } });
+    expect(ran.body).toMatchObject({ ok: true, data: { name: 'Desk' } });
+  });
+
+  it('sends only what it says', async () => {
+    const headers = { Cookie: 'sid=MARKER', 'X-Custom': 'MARKER' };
+    const tree = [
+      { ...branch('home', 'live'), parentId: undefined },
+      ...['one', 'two', 'three', 'four', 'five'].map((name) => branch(name, 'live')),
+      branch('six', 'pending'),
+    ];
+    await change({ headers, tree });
+    await vault.saveSession('site_shop', {
+      cookies: [{ name: 'login', value: 'MARKER', domain: '127.0.0.1', path: '/' }],
+      origins: [],
+    } as never);
+    for (const name of ['one', 'two', 'three', 'four', 'five', 'six']) web.replies.set(`/${name}`, page(`/${name}.js`));
+    for (const name of ['app', 'one', 'two', 'three', 'four']) script(`/${name}.js`, `fetch("/api/${name}")`);
+    expect(found(await search())).toHaveLength(5);
+    expect(pathsSeen()).toEqual([
+      ...['/', '/one', '/two', '/three', '/four'],
+      ...['/app.js', '/one.js', '/two.js', '/three.js', '/four.js'],
+    ]);
+    expect(new Set(web.requests.map(({ method }) => method))).toEqual(new Set(['GET']));
+    for (const { path: address, cookie, custom } of web.requests) {
+      expect(`${cookie}${custom}`.includes('MARKER')).toBe(!address.endsWith('.js'));
+    }
+  });
+
+  it('asks before reading another host', async () => {
+    const { host } = new URL(cdn.url);
+    web.replies.set('/', page('/app.js', `${cdn.url}/a.js`, `${cdn.url}/b.js`, '/moved.js'));
+    web.replies.set('/moved.js', { status: 302, location: `${cdn.url}/c.js` });
+    script('/app.js', 'fetch("/api/own")');
+    cdn.replies.set('*', { body: 'fetch("/api/partner")', type: 'text/javascript' });
+    const first = await search();
+    expect(found(first)).toEqual(['/api/own']);
+    expect(first.scripts).toMatchObject({ files: 1, skippedFiles: 1, otherHosts: [{ host, files: 2 }] });
+    await search(['other.test:80']);
+    expect(cdn.requests).toEqual([]);
+
+    const second = await search([host]);
+    expect(found(second)).toEqual(['/api/own', '/api/partner']);
+    expect(second.scripts).toMatchObject({ otherHosts: [] });
+    expect((await call('POST', '/scripts', { hosts: ['https://x.test/'] })).status).toBe(400);
+    expect((await call('POST', '/scripts', { hosts: Array(11).fill(host) })).status).toBe(400);
+  });
+
+  it('keeps to its limits', async () => {
+    const files = Array.from({ length: 60 }, (_, at) => `/f${at}.js`);
+    web.replies.set('/', page(...files));
+    for (const file of files) script(file, `fetch("/api/things/${'x'.repeat(files.indexOf(file) + 1)}")`);
+    script('/f3.js', `fetch("/api/large");${' '.repeat(6_000_000)}`);
+    const site = await search();
+    expect(pathsSeen().filter((address) => address.endsWith('.js'))).toHaveLength(40);
+    expect(site.scripts).toMatchObject({ files: 39, skippedFiles: 21 });
+    expect(site.scripts).not.toHaveProperty('apisCut');
+    expect(found(site)).not.toContain('/api/large');
+    const names = [...'abcdefgh'].flatMap((first) => [...'abcdefgh'].map((second) => `${first}${second}`));
+    script('/f0.js', names.map((name) => `fetch("/api/more/${name}");`).join(''));
+    const cut = await search();
+    expect(found(cut)).toHaveLength(40);
+    expect(cut.scripts).toMatchObject({ unusedApis: found(site).length - 1 + names.length - 40, apisCut: true });
+  });
+
+  it('keeps what it has when time runs out', async () => {
+    script('/app.js', 'fetch("/api/in-time")');
+    const options = { siteUrl: web.url, hosts: [], signedIn: false, allowLocalhost: true };
+    const html = `${page('/app.js', '/slow.js', '/later.js').body}<script>fetch("/api/inline")</script>`;
+    const late = await readSiteScripts([{ url: web.url, html }], { ...options, deadline: Date.now() - 1 });
+    expect(late).toMatchObject({ findings: [], files: 0, skippedFiles: 3 });
+    const slowFetch = ((address: string, init: RequestInit) =>
+      address.endsWith('/slow.js')
+        ? new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('Aborted'))))
+        : fetch(address, init)) as typeof fetch;
+    const startedAt = performance.now();
+    const part = await readSiteScripts([{ url: web.url, html }], {
+      ...options,
+      deadline: Date.now() + 700,
+      fetchImpl: slowFetch,
+    });
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
+    expect(part).toMatchObject({ files: 1, skippedFiles: 2 });
+    expect(part.findings.flatMap(({ calls }) => calls.map(({ address }) => address))).toEqual(['/api/inline', '/api/in-time']);
+    expect(pathsSeen()).toEqual(['/app.js']);
+  });
+
+  it('takes a home page answer for nothing', async () => {
+    script('/app.js', 'fetch("/api/items")');
+    await search();
+    web.replies.clear();
+    web.replies.set('*', { ...page('/app.js'), type: 'text/javascript' });
+    web.replies.set('/', page('/app.js'));
+    expect(await call('POST', '/scripts')).toEqual({ status: 409, body: { error: 'None of the scripts could be read' } });
+    web.replies.set('/', { status: 500 });
+    expect(await call('POST', '/scripts')).toEqual({ status: 409, body: { error: 'The home page could not be read' } });
+    expect(found(await load())).toEqual(['/api/items']);
+  });
+
+  it('keeps rejected suggestions away', async () => {
+    script('/app.js', 'fetch(`/api/items/${id}`)');
+    await search();
+    const { body } = await dismiss('/api/items/{id}', true);
+    expect(body.site.capturedApis).toMatchObject([{ source: 'script', dismissed: true }]);
+    script('/app.js', 'fetch(`/api/items/${id}`); fetch("/api/items/recent")');
+    const site = await search();
+    expect(site.capturedApis!.map(({ url, dismissed }) => [url.replace(web.url, ''), dismissed])).toEqual([
+      ['/api/items/{id}', true],
+      ['/api/items/recent', undefined],
+    ]);
+    const restored = await dismiss('/api/items/{id}', false);
+    expect(restored.body.site.capturedApis.some((api: CapturedApiEndpoint) => 'dismissed' in api)).toBe(false);
+
+    await change({ capturedApis: [{ ...known('/api/r'), url: `${web.url}/api/r`, source: 'recorded' }] });
+    expect((await dismiss('/api/r', true)).status).toBe(404);
+    expect((await dismiss('/api/none', true)).status).toBe(404);
+  });
+
+  it('forgets the oldest of 200 rejected suggestions', async () => {
+    const entry = (name: string, rest: object) => ({ ...known(name), url: `${web.url}${name}`, source: 'script' as const, ...rest });
+    const rejected = Array.from({ length: 200 }, (_, at) => entry(`/api/old/${at}`, { dismissed: true as const }));
+    await change({ capturedApis: [...rejected, entry('/api/new', {})] });
+    const { body } = await dismiss('/api/new', true);
+    const urls = body.site.capturedApis.map(({ url }: CapturedApiEndpoint) => url.replace(web.url, ''));
+    expect(urls).toHaveLength(200);
+    expect([urls[0], urls.at(-1)]).toEqual(['/api/old/1', '/api/new']);
+  });
+
+  it('replaces old suggestions, keeps used ones', async () => {
+    script('/app.js', 'fetch("/api/used"); fetch("/api/unused")');
+    script('/api/used', JSON.stringify(ITEMS));
+    await search();
+    expect((await add('/api/used')).status).toBe(201);
+    script('/app.js', 'fetch("/api/next")');
+    expect(found(await search())).toEqual(['/api/used', '/api/next']);
+  });
+
+  it('does not suggest what a tool already calls', async () => {
+    script('/app.js', 'fetch("/api/used")');
+    script('/api/used', JSON.stringify(ITEMS));
+    await search();
+    await add('/api/used');
+    await change({ capturedApis: [] });
+    expect(found(await search())).toEqual([]);
+  });
+
+  it('lets better evidence win', async () => {
+    script('/app.js', 'fetch(`/api/items/${id}`); fetch("/api/used"); fetch("/api/other")');
+    script('/api/used', JSON.stringify(ITEMS));
+    await search();
+    await add('/api/used');
+    const published = (name: string) => ({ ...known(name), url: web.url + name, source: 'published' as const });
+    const spec = { url: '', apis: [published('/api/items/{item_id}'), published('/api/used')], unused: 0 };
+    const site = addPublished(await load(), { pages: [], spec }, '');
+    expect(site.capturedApis!.map(({ url, source }) => [url.replace(web.url, ''), source])).toEqual([
+      ['/api/used', 'script'],
+      ['/api/other', 'script'],
+      ['/api/items/{item_id}', 'published'],
+    ]);
+
+    const recorded = [{ ...known('/api/other'), url: `${web.url}/api/other`, source: 'recorded' as const }];
+    expect(addSuggestions([], recorded, await load())).toMatchObject({ added: 1, alreadyKnown: 0 });
+    await dismiss('/api/other', true);
+    expect(addSuggestions([], recorded, await load())).toMatchObject({ added: 1, alreadyKnown: 0 });
+  });
+
+  it('keeps a rejected published API away', async () => {
+    const published = { ...known('/api/pets/{pet_id}'), source: 'published' as const };
+    const rejected = [{ ...published, dismissed: true as const }];
+    const renamed = { ...published, url: published.url.replace('pet_id', 'id') };
+    const spec = { url: '', apis: [renamed], unused: 0 };
+    const site = addPublished({ ...(await load()), capturedApis: rejected }, { pages: [], spec }, '');
+    expect(site.capturedApis).toEqual(rejected);
+  });
+
+  it('explains failures', async () => {
+    script('/app.js', 'fetch("/api/closed"); fetch("/api/moved"); load("/api/guessed"); fetch("/api/stated")');
+    await search();
+    web.replies.set('/api/closed', { status: 401 });
+    web.replies.set('/api/moved', { status: 302, location: '/login' });
+    web.replies.set('/login', { body: '<form></form>' });
+    web.replies.set('/api/guessed', { status: 405 });
+    web.replies.set('/api/stated', { status: 405 });
+    const errorOf = async (name: string) => {
+      const { status, body } = await add(name);
+      expect(status).toBe(422);
+      return body.error;
+    };
+    expect(await errorOf('/api/closed')).toBe('Requires browser session or auth headers');
+    expect(await errorOf('/api/moved')).toBe('Requires browser session or auth headers');
+    expect(await errorOf('/api/guessed')).toMatch(/^HTTP 405.*tried as a read \(GET\)$/);
+    expect(await errorOf('/api/stated')).toMatch(/^HTTP 405(?!.*tried as a read)/);
+    const site = await load();
+    expect(site.tools).toEqual([]);
+    expect(found(site)).toHaveLength(4);
+  });
+
+  it('adds a private API with the saved login', async () => {
+    await change({ headers: { Cookie: 'sid=1' } });
+    script('/app.js', 'load("/api/private")');
+    const answer = [{ name: 'MARKER', 'jane@x.test': 'a', id: 1 }];
+    web.replies.set('/api/private', ({ cookie }) => (cookie === 'sid=1' ? { body: JSON.stringify(answer) } : { status: 401 }));
+    await search();
+    expect((await add('/api/private')).status).toBe(201);
+    const site = await load();
+    expect(JSON.stringify(site)).not.toMatch(/MARKER|jane/);
+    expect(site.capturedApis![0]).not.toHaveProperty('sampleItems');
+    expect(site.capturedApis![0]).not.toHaveProperty('methodGuessed');
+    expect(site.tools[0].fields.map(({ name, fingerprint }) => [name, fingerprint.sampleValues])).toEqual([
+      ['name', []],
+      ['id', []],
+    ]);
+  });
+
+  it('keeps page data out on signed-in sites', async () => {
+    const inline = '<script>window.d = "/api/teams/jane"; fetch("/api/called")</script><script type="application/json">"/api/data"</script>';
+    web.replies.set('/', { body: inline });
+    expect(found(await search())).toEqual(['/api/called', '/api/teams/jane']);
+    await change({ headers: { Cookie: 'sid=1' } });
+    expect(found(await search())).toEqual(['/api/called']);
+  });
+
+  it('adds a single object', async () => {
+    script('/app.js', 'fetch("/api/profile"); fetch("/api/empty"); fetch("/api/wrapped")');
+    script('/api/profile', '{"name":"x"}');
+    script('/api/empty', '{"items":[]}');
+    script('/api/wrapped', JSON.stringify({ ok: true, data: { items: ITEMS } }));
+    await search();
+    expect((await add('/api/profile')).body.tool).toMatchObject({ kind: 'detail', itemsJsonPath: '$' });
+    expect((await add('/api/empty')).status).toBe(422);
+    expect((await add('/api/wrapped')).body.tool).toMatchObject({ kind: 'collection', itemsJsonPath: 'data.items' });
+  });
+
+  it('reads the script tags of a page', async () => {
+    script('/deep/a.js', 'fetch("/api/a")');
+    script('/deep/b.js?x=1&y=2', 'fetch("/api/b")');
+    script('/deep/c.js', 'fetch("/api/c")');
+    script('/deep/d.js', 'fetch("/api/d")');
+    web.replies.set('/', {
+      body: `<!-- <script src="/old.js"></script> --><base href="/deep/"><SCRIPT defer SRC='a.js'></SCRIPT>
+        <script type=module src="b.js?x=1&amp;y=2"></script><link rel="modulepreload" href=c.js>
+        <link rel=preload as=script href="d.js"><link rel="stylesheet" href="e.css"><script type="importmap" src="f.js"></script>`,
+    });
+    expect(found(await search())).toEqual(['/api/a', '/api/b', '/api/c', '/api/d']);
+    expect(pathsSeen()).toEqual(['/', '/deep/a.js', '/deep/b.js?x=1&y=2', '/deep/c.js', '/deep/d.js']);
+  });
+
+  it.each(['<script>', '<script ', '<!--', '<link ', '<script src=/a.js></script>', '<script src="', '<link rel=" '])(
+    'reads crafted pages quickly: %j',
+    async (part) => {
+      const startedAt = performance.now();
+      const html = part.repeat(5_000_000 / part.length);
+      await readSiteScripts([{ url: web.url, html }], { siteUrl: web.url, hosts: [], signedIn: false, deadline: startedAt });
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+    },
+  );
 });

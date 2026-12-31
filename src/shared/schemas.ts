@@ -226,6 +226,7 @@ export const scriptSearchSchema = z.object({
   files: z.number().int().nonnegative(),
   skippedFiles: z.number().int().nonnegative(),
   unusedApis: z.number().int().nonnegative(),
+  apisCut: z.boolean().optional(),
   otherHosts: z.array(z.object({ host: z.string(), files: z.number().int().positive() })).max(10),
 });
 

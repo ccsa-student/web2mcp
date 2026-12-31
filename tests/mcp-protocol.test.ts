@@ -1178,6 +1178,20 @@ describe('Agent growth over MCP', () => {
     expect((await readJson(client, 'health')).toolCount).toBe(home.tools.length);
   });
 
+  it('agents neither see nor start a script search', async () => {
+    const api = { url: `${web.baseUrl}/api/found`, method: 'GET', statusCode: 0, contentType: 'application/json' };
+    await edit(() => ({
+      capturedApis: [{ ...api, source: 'script' as const }, { ...api, source: 'script' as const, dismissed: true as const }],
+      scripts: { searchedAt: '', files: 3, skippedFiles: 0, unusedApis: 1, otherHosts: [{ host: 'cdn.test', files: 1 }] },
+    }));
+    const { client } = await connect();
+    const spec = await readJson(client, 'spec');
+    expect(spec).not.toHaveProperty('scripts');
+    expect(JSON.stringify(spec)).not.toContain('/api/found');
+    const { tools } = await client.listTools();
+    expect(JSON.stringify(tools)).not.toMatch(/\bscripts?\b|api\/found/i);
+  });
+
   it('leaves out a pending repair that was never stored', async () => {
     const healEvent = { id: 'heal_1', status: 'pending', diffs: [] };
     const result = { ok: false, healed: false, data: [], healEvent } as unknown as ExecutionResult;

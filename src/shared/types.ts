@@ -233,6 +233,7 @@ export interface ScriptSearch {
   files: number;
   skippedFiles: number;
   unusedApis: number;
+  apisCut?: boolean;
   otherHosts: { host: string; files: number }[];
 }
 

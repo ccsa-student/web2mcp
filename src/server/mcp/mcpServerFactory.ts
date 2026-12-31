@@ -572,6 +572,7 @@ export function createSiteMcpServer(
         headers: undefined,
         tree: undefined,
         published: undefined,
+        scripts: undefined,
       };
       return {
         contents: [

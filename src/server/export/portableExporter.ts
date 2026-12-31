@@ -1942,6 +1942,7 @@ export function buildPortableExportBundle(
       tools: liveTools(blueprint),
       tree: undefined,
       published: undefined,
+      scripts: undefined,
       capturedApis: shareableApis(blueprint.capturedApis),
     }),
     headers,

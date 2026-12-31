@@ -466,8 +466,9 @@ export function addSuggestions(
     operation: graphqlOperationName,
   });
   const apiTools = tools.filter(({ sourceMode }) => sourceMode === 'json_api');
+  const seen = capturedApis.filter(({ source, dismissed }) => source !== 'script' && !dismissed);
   const known = [
-    ...[...kept, ...capturedApis].map(callOf),
+    ...[...kept, ...seen].map(callOf),
     ...apiTools.map(({ method, urlTemplate }) => ({ method, url: urlTemplate })),
   ].filter(({ url }) => URL.canParse(url));
   const fresh = new Map<string, CapturedApiEndpoint>();

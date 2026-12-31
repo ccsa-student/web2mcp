@@ -7,6 +7,7 @@ import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
 import { parseApiSpec, type ApiFindings } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
+import { dropScriptRepeats, knownApis } from './scriptApis.js';
 
 const MB = 1024 * 1024;
 const LIMITS = {
@@ -249,10 +250,14 @@ export async function readPublished(
 }
 
 function mergeApis(site: SiteBlueprint, published: CapturedApiEndpoint[]): CapturedApiEndpoint[] {
-  const kept = (site.capturedApis ?? []).filter((api) => api.source !== 'published' || findApiTool(site, api));
+  const kept = dropScriptRepeats(site, published).filter(
+    (api) => api.source !== 'published' || api.dismissed || findApiTool(site, api),
+  );
   const known = new Set(kept.map(({ method, url }) => `${method} ${url}`));
-  const room = APIS_PER_SOURCE - kept.filter(({ source }) => source === 'published').length;
-  return [...kept, ...published.filter(({ method, url }) => !known.has(`${method} ${url}`)).slice(0, room)];
+  const isDismissed = knownApis(kept.filter(({ dismissed }) => dismissed));
+  const room = APIS_PER_SOURCE - kept.filter(({ source, dismissed }) => source === 'published' && !dismissed).length;
+  const added = published.filter((api) => !known.has(`${api.method} ${api.url}`) && !isDismissed(api));
+  return [...kept, ...added.slice(0, Math.max(0, room))];
 }
 
 export function addPublished(

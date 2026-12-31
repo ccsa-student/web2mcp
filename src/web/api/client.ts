@@ -513,6 +513,22 @@ export const api = {
     return site;
   },
 
+  async searchScripts(slug: string, hosts: string[] = []): Promise<SiteBlueprint> {
+    const { site } = await requestJson<{ site: SiteBlueprint }>(
+      `/api/sites/${encodeURIComponent(slug)}/scripts`,
+      { method: 'POST', body: JSON.stringify({ hosts }) },
+    );
+    return site;
+  },
+
+  async setApiDismissed(slug: string, api: CapturedApiEndpoint, dismissed: boolean): Promise<SiteBlueprint> {
+    const { site } = await requestJson<{ site: SiteBlueprint }>(`/api/sites/${encodeURIComponent(slug)}/apis`, {
+      method: 'PATCH',
+      body: JSON.stringify({ apiUrl: api.url, method: api.method, dismissed }),
+    });
+    return site;
+  },
+
   async growBranch(slug: string, branchId: string): Promise<BranchResponse> {
     return requestJson<BranchResponse>(`${treePath(slug, branchId)}/grow`, { method: 'POST' });
   },
