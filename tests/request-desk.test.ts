@@ -299,6 +299,10 @@ describe('request desk', () => {
     state: 'live' as const,
     enabled: false,
   };
+  const twoOfOneName = siteWith(order, {
+    tools: [{ ...otherAddress, id: 'tool_old', branchId: branch.id }, order],
+    tree: [{ ...branch, id: 'root', enabled: true }, { ...branch, parentId: 'root' }],
+  });
   it.each<[string, string, SiteBlueprint | undefined]>([
     ['its steps change', changed, siteWith(fewerSteps)],
     ['its address changes', changed, siteWith(otherAddress)],
@@ -310,6 +314,7 @@ describe('request desk', () => {
       gone,
       siteWith({ ...order, branchId: branch.id }, { tree: [branch] }),
     ],
+    ['a switched-off tool takes its name', gone, twoOfOneName],
     ['the site is deleted', gone, undefined],
   ])('sends nothing after %s', async (_name, error, edited) => {
     const { id } = await propose();
@@ -318,6 +323,26 @@ describe('request desk', () => {
     expect(request).toMatchObject({ state: 'not_sent', error });
     expect(requestMessage(request)).toBe(`Nothing was sent: ${error}`);
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('refuses a name that a switched-off tool has too', async () => {
+    site = twoOfOneName;
+    await expect(propose()).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  const headers = { 'X-Shop': 'main-street' };
+  it.each<[string, Partial<SiteBlueprint>, Partial<SiteBlueprint>, string]>([
+    ['is added', {}, { headers }, 'not_sent'],
+    ['is replaced', { headers }, { headers: { Authorization: 'main-street' } }, 'not_sent'],
+    ['is removed', { headers }, {}, 'not_sent'],
+    ['now goes along', { headers, origin: 'https://elsewhere.test' }, { headers }, 'not_sent'],
+    ['has a new value', { headers }, { headers: { 'X-Shop': 'side-street' } }, 'accepted'],
+  ])('when a saved header %s', async (_name, before, after, state) => {
+    site = await store.saveSite(siteWith(order, before));
+    const { id } = await propose();
+    await store.saveSite(siteWith(order, after));
+    expect(await send(id)).toMatchObject({ state });
+    expect(execute).toHaveBeenCalledTimes(state === 'accepted' ? 1 : 0);
   });
 
   it('still sends when only the order of the keys changed', async () => {

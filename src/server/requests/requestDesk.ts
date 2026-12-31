@@ -55,10 +55,15 @@ function shown({ params, recipe, ...request }: StoredRequest): ActionRequest {
   return request;
 }
 
-function recipeOf(tool: ToolSpec): string {
+function liveTool(site: SiteBlueprint, toolName: string): ToolSpec | undefined {
+  const tool = site.tools.find(({ name }) => name === toolName);
+  return tool && liveTools(site).includes(tool) ? tool : undefined;
+}
+
+function recipeOf(tool: ToolSpec, site: SiteBlueprint, url: string): string {
   const { kind, sourceMode, isGraphql, method, urlTemplate, params } = tool;
   const { requestBodyTemplate, jsonPagination, actionSteps } = tool;
-  const target = [kind, sourceMode, isGraphql, method, urlTemplate, params];
+  const target = [headerStep(site, url), kind, sourceMode, isGraphql, method, urlTemplate, params];
   const recipe = stableSerialize([...target, requestBodyTemplate, jsonPagination, actionSteps]);
   return crypto.createHash('sha256').update(recipe).digest('hex');
 }
@@ -144,13 +149,13 @@ export function createRequestDesk({
     given: Record<string, unknown>,
     { origin, checkUrl }: { origin: string; checkUrl?: UrlCheck },
   ): Promise<ActionRequest> {
-    const tool = liveTools(site).find(({ name }) => name === toolName);
+    const tool = liveTool(site, toolName);
     if (!tool) throw new RequestError(404, `Tool "${toolName}" was switched off or removed`);
     const params = paramsToSend(tool, given);
     const url = addressOf(tool, params);
     checkUrl?.(url);
 
-    const recipe = recipeOf(tool);
+    const recipe = recipeOf(tool, site, url);
     const ofSite = (await files.list()).filter(({ siteId }) => siteId === site.id);
     const same = ofSite.filter(
       (request) => request.toolName === toolName && isDeepStrictEqual(request.params, params),
@@ -183,7 +188,8 @@ export function createRequestDesk({
     );
   }
 
-  async function run({ siteId, toolName, params, recipe, answeredAt }: StoredRequest): Promise<Outcome> {
+  async function run(request: StoredRequest): Promise<Outcome> {
+    const { siteId, toolName, url, params, recipe, answeredAt } = request;
     let hasActed = false;
     const onAct = () => {
       if (now() - Date.parse(answeredAt!) >= REQUEST_LIMITS.sendingMs) {
@@ -194,11 +200,12 @@ export function createRequestDesk({
     const failed = () => (hasActed ? 'unclear' : 'not_sent');
     try {
       const site = await store.getSite(siteId);
-      const tool = site && liveTools(site).find(({ name }) => name === toolName);
+      const tool = site && liveTool(site, toolName);
       if (!tool) throw new Error('The tool no longer exists');
-      if (recipeOf(tool) !== recipe) throw new Error('The tool changed after you were asked');
-      const { ok, url, data, error, note } = await execute(site, toolName, params, { approval: { onAct } });
-      return { state: ok ? 'accepted' : failed(), answerUrl: url, data, error, note };
+      if (recipeOf(tool, site, url) !== recipe) throw new Error('The tool changed after you were asked');
+      const result = await execute(site, toolName, params, { approval: { onAct } });
+      const { ok, url: answerUrl, data, error, note } = result;
+      return { state: ok ? 'accepted' : failed(), answerUrl, data, error, note };
     } catch (err) {
       return { state: failed(), error: messageOf(err) };
     }
