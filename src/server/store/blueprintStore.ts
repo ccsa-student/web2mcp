@@ -8,6 +8,7 @@ import type {
   CapturedApiEndpoint,
   HealEvent,
   LlmProviderConfig,
+  ProxySettings,
   PublicAppSettings,
   PublicWebhookConfig,
   RevisionSource,
@@ -128,6 +129,7 @@ export interface BlueprintStore {
   getSettings(): Promise<AppSettings>;
   getPublicSettings(): Promise<PublicAppSettings>;
   updateSettings(patch: UpdateSettingsPatch): Promise<AppSettings>;
+  updateProxies(change: (current: ProxySettings) => ProxySettings): Promise<ProxySettings>;
 }
 
 const DEFAULT_WEBHOOK_CONFIG: WebhookConfig = {
@@ -136,6 +138,8 @@ const DEFAULT_WEBHOOK_CONFIG: WebhookConfig = {
   notifyOnFailure: true,
   notifyOnAuthExpired: true,
 };
+
+const NO_PROXIES: ProxySettings = { enabled: false, direct: [], list: [] };
 
 const DEFAULT_SETTINGS: AppSettings = {
   llm: {
@@ -165,7 +169,7 @@ export function maskApiKey(apiKey?: string): string | undefined {
   return `${trimmed.slice(0, 3)}***${trimmed.slice(-3)}`;
 }
 
-export function maskSettings(settings: AppSettings): PublicAppSettings {
+export function maskSettings({ proxies: _, ...settings }: AppSettings): PublicAppSettings {
   const { apiKey, ...restLlm } = settings.llm;
   const storedKey = apiKey && apiKey.trim().length > 0 ? apiKey.trim() : undefined;
   const { config: effective, apiKeyFromEnv } = resolveEffectiveLlmConfig(settings.llm);
@@ -415,6 +419,10 @@ export function createBlueprintStore(
     if (disk.webhook?.secret && disk.webhook.secret.trim().length > 0) {
       disk.webhook.secret = await secretCrypto.encryptSecret(disk.webhook.secret.trim());
     }
+    for (const proxy of disk.proxies?.list ?? []) {
+      if (proxy.username) proxy.username = await secretCrypto.encryptSecret(proxy.username);
+      if (proxy.password) proxy.password = await secretCrypto.encryptSecret(proxy.password);
+    }
     return disk;
   }
 
@@ -451,6 +459,15 @@ export function createBlueprintStore(
         merged.webhook.secret = await secretCrypto.decryptSecret(merged.webhook.secret);
       } else {
         hadLegacyPlaintext = true;
+      }
+    }
+
+    for (const proxy of merged.proxies?.list ?? []) {
+      for (const key of ['username', 'password'] as const) {
+        const value = proxy[key];
+        if (!value) continue;
+        if (isEncryptedSecret(value)) proxy[key] = await secretCrypto.decryptSecret(value);
+        else hadLegacyPlaintext = true;
       }
     }
 
@@ -1046,6 +1063,16 @@ export function createBlueprintStore(
         const encryptedForDisk = await encryptSettingsForDisk(updated);
         await atomicWriteJson(settingsFile, encryptedForDisk);
         return deepClone(updated);
+      });
+    },
+
+    async updateProxies(change: (current: ProxySettings) => ProxySettings): Promise<ProxySettings> {
+      return withLock('settings', async () => {
+        const { settings } = await readSettingsDecrypted();
+        const proxies = change(settings.proxies ?? NO_PROXIES);
+        const updatedAt = new Date().toISOString();
+        await atomicWriteJson(settingsFile, await encryptSettingsForDisk({ ...settings, proxies, updatedAt }));
+        return proxies;
       });
     },
   };

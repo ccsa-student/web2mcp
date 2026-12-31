@@ -15,7 +15,7 @@
     "AGENTS.md"
   ],
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.18.1"
   },
   "scripts": {
     "dev": "tsx watch src/server/index.ts",
@@ -44,6 +44,7 @@
     "lucide-react": "^0.475.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "undici": "^7.30.5",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {

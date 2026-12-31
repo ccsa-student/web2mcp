@@ -213,6 +213,18 @@ function assertSafeHostOrIp(
   return { isLoopback: false };
 }
 
+export function assertSafeProxyHost(host: string): void {
+  const bareHost = host.toLowerCase().replace(/^\[|\]$|\.$/g, '');
+  const address = extractIpv4FromMappedIpv6(bareHost) ?? bareHost;
+  if (
+    ALWAYS_BLOCKED_HOSTS.has(address) ||
+    isIpv4InPrivateOrLinkLocalRange(address).isLinkLocal ||
+    (net.isIPv6(address) && /^fe[89ab]/.test(address))
+  ) {
+    throw new UnsafeUrlError('Blocked metadata or link-local proxy address');
+  }
+}
+
 export class UnsafeUrlError extends Error {
   constructor(message: string) {
     super(message);

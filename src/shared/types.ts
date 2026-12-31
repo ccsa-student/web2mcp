@@ -398,6 +398,7 @@ export interface ExecutionResult<T = unknown> {
   validation: ValidationResult;
   error?: string;
   errorKind?: ExecutionErrorKind;
+  exits?: ExitUse[];
   durationMs: number;
   executedAt: string;
 }
@@ -464,6 +465,43 @@ export interface PublicWebhookConfig extends Omit<WebhookConfig, 'secret'> {
   secretMasked?: string;
 }
 
+export interface StoredProxy {
+  id: string;
+  server: string;
+  username?: string;
+  password?: string;
+}
+
+export interface ProxySettings {
+  enabled: boolean;
+  direct: string[];
+  list: StoredProxy[];
+}
+
+export type ProxyProblem = 'refused' | 'timeout' | 'login' | 'unreachable';
+
+export interface ExitUse {
+  proxy: string;
+  problem?: ProxyProblem;
+}
+
+export interface PublicProxy {
+  id: string;
+  label: string;
+  username?: string;
+  hasPassword: boolean;
+  visits: number;
+  lastUsedAt?: string;
+  pausedUntil?: string;
+  lastProblem?: ProxyProblem;
+}
+
+export interface ProxyOverview {
+  enabled: boolean;
+  direct: string[];
+  proxies: PublicProxy[];
+}
+
 export interface AppSettings {
   llm: LlmProviderConfig;
   webhook?: WebhookConfig;
@@ -473,10 +511,11 @@ export interface AppSettings {
   defaultTimeoutMs: number;
   maxRetries: number;
   respectRobots?: boolean;
+  proxies?: ProxySettings;
   updatedAt: string;
 }
 
-export interface PublicAppSettings extends Omit<AppSettings, 'llm' | 'webhook'> {
+export interface PublicAppSettings extends Omit<AppSettings, 'llm' | 'webhook' | 'proxies'> {
   llm: PublicLlmProviderConfig;
   webhook?: PublicWebhookConfig;
 }
