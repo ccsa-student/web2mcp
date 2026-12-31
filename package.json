@@ -30,6 +30,7 @@
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc --noEmit",
     "cli": "tsx src/cli/index.ts",
     "eval:live": "tsx scripts/eval-live.ts",
+    "demo:proxies": "tsx scripts/demo-proxies.ts",
     "prepack": "npm run build",
     "desktop:install": "npm --prefix desktop install",
     "desktop:build": "npm run build && npm --prefix desktop run build",

@@ -90,6 +90,14 @@ export function toProxies(list: StoredProxy[]): Proxy[] {
   }));
 }
 
+export function readDirectHost(text: string): string | undefined {
+  const address = `http://${text.trim()}`;
+  if (!URL.canParse(address)) return undefined;
+  const { href, hostname } = new URL(address);
+  const isHost = hostname.length <= 253 && href === `http://${hostname}/` && /^([a-z\d.-]+|\[[\da-f:]+\])$/.test(hostname);
+  return isHost ? hostname.replace(/\.$/, '') : undefined;
+}
+
 export function connectsDirectly(hostname: string, direct: string[]): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '');
   return direct.some((listed) => host === listed || host.endsWith(`.${listed}`));

@@ -27,7 +27,7 @@ import {
 } from '../../shared/schemas.js';
 import { ApiPromotionError, promoteCapturedApiToTool } from '../discovery/apiPromoter.js';
 import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
-import { getHeadlessEnvironmentStatus, UnsafeUrlError } from '../discovery/fetcher.js';
+import { getHeadlessEnvironmentStatus, resolveSafeUrl, UnsafeUrlError } from '../discovery/fetcher.js';
 import type { SessionRecorder } from '../discovery/sessionRecorder.js';
 import {
   capturePickerSnapshot,
@@ -55,6 +55,8 @@ import {
 import { isLoopbackHost, type SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
+import { MOST_PROXIES, parseProxyLines, readDirectHost } from '../proxy/proxyList.js';
+import { proxyOverview, testProxies } from '../proxy/proxyPool.js';
 import { hideHeaders, hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
@@ -110,6 +112,12 @@ const patchSiteSchema = z.object({
 });
 
 const patchBranchSchema = z.object({ enabled: z.boolean() }).strict();
+
+const addProxiesSchema = z.object({ text: z.string() }).strict();
+const updateProxiesSchema = z
+  .object({ enabled: z.boolean().optional(), direct: z.array(z.string()).max(MOST_PROXIES).optional() })
+  .strict();
+const testProxiesSchema = z.object({ url: z.string() }).strict();
 
 const invokeBodySchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
@@ -427,7 +435,10 @@ async function handleToolInvocation(
             ? 401
             : 502;
 
-    res.status(statusCode).json(hideInResult(site, result));
+    res.status(statusCode).json({
+      ...hideInResult(site, result),
+      ...(options.fromV1Alias ? {} : { exits: result.exits }),
+    });
   } catch (err) {
     const error = hideInError(site, err);
     if (err instanceof UnsafeUrlError) {
@@ -1421,6 +1432,78 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       },
     );
     res.json(testResult);
+  }));
+
+  router.get('/proxies', asyncHandler(async (_req, res) => {
+    res.json(proxyOverview((await deps.store.getSettings()).proxies));
+  }));
+
+  router.post('/proxies', growthHandler(deps, async (req, res) => {
+    const { success, data } = addProxiesSchema.safeParse(req.body);
+    const added = parseProxyLines(success ? data.text : '');
+    if ('errors' in added) {
+      const reasons = added.errors.slice(0, 5).map(({ line, reason }) => `Line ${line}: ${reason}.`);
+      res.status(400).json({ error: `Nothing was added. ${reasons.join(' ')}`, errors: added.errors });
+      return;
+    }
+    if (added.proxies.length === 0) {
+      res.status(400).json({ error: 'Write one proxy per line.', errors: [] });
+      return;
+    }
+    const proxies = await deps.store.updateProxies((current) => {
+      const list = [...new Map([...current.list, ...added.proxies].map((proxy) => [proxy.id, proxy])).values()];
+      if (list.length > MOST_PROXIES) throw new GrowthError(409, `The list holds at most ${MOST_PROXIES} proxies.`);
+      return { ...current, list };
+    });
+    res.json(proxyOverview(proxies));
+  }));
+
+  router.put('/proxies', growthHandler(deps, async (req, res) => {
+    const { success, data } = updateProxiesSchema.safeParse(req.body);
+    const lines = success ? data.direct?.filter((host) => host.trim()) : undefined;
+    const direct = lines?.map(readDirectHost);
+    if (!success || direct?.includes(undefined)) {
+      res.status(400).json({ error: `Write at most ${MOST_PROXIES} host names, such as intranet.example.` });
+      return;
+    }
+    const proxies = await deps.store.updateProxies((current) => {
+      if (data.enabled && current.list.length === 0) throw new GrowthError(409, 'Add a proxy first.');
+      return {
+        ...current,
+        enabled: data.enabled ?? current.enabled,
+        direct: direct ? [...new Set(direct as string[])] : current.direct,
+      };
+    });
+    res.json(proxyOverview(proxies));
+  }));
+
+  router.delete('/proxies/:id', growthHandler(deps, async (req, res) => {
+    const proxies = await deps.store.updateProxies((current) => {
+      const list = current.list.filter(({ id }) => id !== req.params.id);
+      if (list.length === current.list.length) throw new GrowthError(404, 'This proxy is no longer in the list.');
+      if (current.enabled && list.length === 0) throw new GrowthError(409, 'Switch proxies off first.');
+      return { ...current, list };
+    });
+    res.json(proxyOverview(proxies));
+  }));
+
+  router.post('/proxies/test', growthHandler(deps, async (req, res) => {
+    const { success, data } = testProxiesSchema.safeParse(req.body);
+    const target = await resolveSafeUrl(success ? data.url : '', { allowLocalhost: true }).catch((err: unknown) => {
+      if (success && err instanceof UnsafeUrlError) throw err;
+      return undefined;
+    });
+    const results = target ? await testProxies(target) : [];
+    if (results.length === 0) {
+      const error = target?.isLoopback
+        ? 'Addresses on this computer are opened directly.'
+        : target
+          ? 'Add a proxy first.'
+          : 'This address was not found.';
+      res.status(400).json({ error });
+      return;
+    }
+    res.json({ results, overview: proxyOverview((await deps.store.getSettings()).proxies) });
   }));
 
   router.get('/runtime/status', (_req: Request, res: Response) => {

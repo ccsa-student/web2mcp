@@ -25,6 +25,8 @@ import { branchName, branchTools } from '../../shared/siteTree';
 import type {
   CodeModeExecuteResult,
   ExecutionResult,
+  ExitUse,
+  ProxyProblem,
   SiteBlueprint,
   SiteBranch,
   ToolSpec,
@@ -76,6 +78,24 @@ function invalidateSiteResultsCache(slug: string): void {
       playgroundLastResultByKey.delete(key);
     }
   }
+}
+
+const EXIT_PROBLEMS: Record<ProxyProblem, string> = {
+  refused: 'refused the connection',
+  timeout: 'did not answer',
+  login: 'refused the login',
+  unreachable: 'could not reach the site',
+};
+
+function describeExits(exits: ExitUse[]): string {
+  const [{ proxy, problem }] = exits;
+  if (exits.length === 1 && !problem && proxy !== 'direct') return `via ${proxy}`;
+  return exits
+    .map((exit) => {
+      const label = exit.proxy.replaceAll(' ', '\u00a0');
+      return exit.problem ? `${label} ${EXIT_PROBLEMS[exit.problem]}` : label;
+    })
+    .join(' → ');
 }
 
 function formatFetchedTime(iso?: string): string | null {
@@ -1024,6 +1044,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               {result?.cached && (
                 <span className="font-mono text-[10px] text-[#505967]">
                   Cached ({Math.max(0, Math.round(result.cacheAgeMs ?? 0))}ms old)
+                </span>
+              )}
+              {result?.exits && (
+                <span className="max-w-[320px] font-mono text-[10px] text-[#505967] [overflow-wrap:anywhere]">
+                  {describeExits(result.exits)}
                 </span>
               )}
               {result?.executedAt && formatFetchedTime(result.executedAt) && (

@@ -15,6 +15,8 @@ import type {
   PickerSelectorPreviewResponse,
   PickerSnapshotResponse,
   PortableExportBundle,
+  ProxyOverview,
+  ProxyProblem,
   PublicAppSettings,
   RecordingStatus,
   SessionStatus,
@@ -50,6 +52,11 @@ export interface RuntimeStatus extends HeadlessEnvironmentStatus {
 export interface RecordingAnswer {
   recording: RecordingStatus | null;
   suggestions: CapturedApiEndpoint[];
+}
+
+export interface ProxyTestAnswer {
+  results: { id: string; ms: number; problem?: ProxyProblem }[];
+  overview: ProxyOverview;
 }
 
 export interface PromoteCapturedApiPayload {
@@ -895,6 +902,26 @@ export const api = {
       body: JSON.stringify(patch),
     });
     return unwrapObject<PublicAppSettings>(res, ['settings', 'data']);
+  },
+
+  getProxies(): Promise<ProxyOverview> {
+    return requestJson('/api/proxies');
+  },
+
+  addProxies(text: string): Promise<ProxyOverview> {
+    return requestJson('/api/proxies', { method: 'POST', body: JSON.stringify({ text }) });
+  },
+
+  updateProxies(patch: { enabled?: boolean; direct?: string[] }): Promise<ProxyOverview> {
+    return requestJson('/api/proxies', { method: 'PUT', body: JSON.stringify(patch) });
+  },
+
+  removeProxy(id: string): Promise<ProxyOverview> {
+    return requestJson(`/api/proxies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  testProxies(url: string): Promise<ProxyTestAnswer> {
+    return requestJson('/api/proxies/test', { method: 'POST', body: JSON.stringify({ url }) });
   },
 
   async testWebhook(): Promise<WebhookTestResponse> {

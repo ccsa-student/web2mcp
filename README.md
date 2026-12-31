@@ -71,6 +71,14 @@ web2mcp ships with three mutating demo sites so you can watch self-healing happe
 
 A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted Session Vault, and non-mutating `auth_expired` refusals.
 
+## Try Rotating Proxies in Two Minutes
+
+1. Start Studio with `npm run dev:all` and, in a second terminal, three small local proxies with `npm run demo:proxies`.
+2. Map `http://127.0.0.1:4321/lab/shop`, paste the three printed lines into **Settings > Proxies** and switch them on.
+3. Run a tool three times: the Playground and the terminal show the three proxies taking turns.
+4. Type `1`, `2` or `3` in the terminal to stop the proxy whose turn is next, and run again. The Playground shows `refused the connection →` and the proxy that took over; Settings shows the pause. Type the number again to bring it back.
+5. Stop all three: the run says that no proxy works, and the tool keeps its version.
+
 ## Key Features
 
 ### Auto-Discovery & Direct API Promotion
@@ -93,6 +101,12 @@ A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted 
 - Use the sandboxed **Visual Field Picker** to click elements on a sanitized snapshot and tune container or field selectors using **Parent**, **Child**, and **Undo** nudge controls with live match previews.
 - Log in interactively with `web2mcp login <slug>` to save cookies and storage in an AES-256-GCM encrypted local **Session Vault** with strict origin scoping.
 - Run **Interactive Action Macros** (`click`, `fill`, `select`, `wait`, `scroll`) for dynamic flows, complete with self-healing step selectors.
+
+### Rotating Proxies
+- Paste the proxies you already have (`http://user:password@host:port`, `host:port` or `host:port:user:password`) into **Settings > Proxies** and switch them on. web2mcp spreads its website visits over them; it does not find or sell any.
+- One run keeps one proxy, the next run takes the one that has rested longest, and a site you are logged in to stays on the same one while that proxy works. A broken proxy is skipped, paused for 30 seconds (up to 10 minutes if it keeps failing) and comes back by itself.
+- **Never a way around a refusal:** a `403`, `429` or CAPTCHA page is the site's answer. It is reported as it is and never causes a switch. Pauses and limits count per site, however many proxies there are.
+- **Never a silent direct visit:** if no proxy works, the run fails with a clear message and the tool is left unchanged. Hosts listed under **Connect directly** and addresses on your own computer (except the Drift Lab, so you can try it) are the only exceptions, and the Playground shows which proxy served each run.
 
 ### Studio UI & Developer QoL
 - Navigate sites, tools, and quick actions from anywhere with the `Ctrl+K` / `Cmd+K` command palette.
@@ -136,6 +150,7 @@ Copy [.env.example](.env.example) to `.env` if you want to configure ports, data
 - **Localhost by default:** The server binds to `127.0.0.1:4321` and refuses to bind to non-loopback hosts unless `WEB2MCP_API_TOKEN` or `WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true` is set.
 - **Optional Bearer auth:** Setting `WEB2MCP_API_TOKEN` protects `/api/*`, `/api/v1/*`, and `/mcp/*` using timing-safe Bearer or `X-API-Key` verification while keeping the Studio unlock screen loadable.
 - **SSRF, DNS-rebinding, CORS & Host guards:** Outgoing fetches and headless requests block private/link-local/metadata IPs after DNS resolution, validate redirect hops manually, and strip sensitive headers cross-origin. Loopback mode rejects foreign `Origin` and `Host` headers.
+- **Proxies:** User names and passwords are encrypted on disk, shown masked in Studio, and never given to agents, REST callers, logs or exports. SOCKS is not supported. Webhooks and LLM calls always go out directly. Two things to know: a proxy looks up the host name again in its own network, so the check for private addresses is less certain than without one, and a page that uses WebRTC can contact servers without the proxy. A login or recording window opened for a host that connects directly stays direct for everything you open in it.
 - **`POST`-only JSON tool invocation:** Tool invoke endpoints require `POST` with `Content-Type: application/json`, returning `405` for `GET` and `415` for non-JSON requests.
 - **Encrypted local sessions:** Saved browser sessions are encrypted on disk with AES-256-GCM using `WEB2MCP_SESSION_SECRET` or a local `0600` key file, and cookies are strictly scoped to their origin.
 

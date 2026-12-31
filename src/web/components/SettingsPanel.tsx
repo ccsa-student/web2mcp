@@ -28,6 +28,7 @@ import {
   type WatchdogStatus,
   type WebhookTestResponse,
 } from '../api/client';
+import { ProxySettings } from './ProxySettings';
 import {
   cn,
   ErrorBanner,
@@ -353,107 +354,393 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <form onSubmit={handleSave} className="min-w-0 space-y-5 xl:col-span-8">
-          <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#386BE5]" />
-                <h2 className="text-sm font-semibold text-[#1C1D1F]">Tier-3 LLM Repair Provider</h2>
+        <div className="min-w-0 space-y-5 xl:col-span-8">
+          <form onSubmit={handleSave} className="space-y-5">
+            <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#386BE5]" />
+                  <h2 className="text-sm font-semibold text-[#1C1D1F]">Tier-3 LLM Repair Provider</h2>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[#505967]">
+                  <input
+                    type="checkbox"
+                    disabled={provider === 'none'}
+                    checked={provider !== 'none' && llmEnabled}
+                    onChange={(e) => setLlmEnabled(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FAFAFB] accent-[#1F2125]"
+                  />
+                  Enabled
+                </label>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#505967]">
-                <input
-                  type="checkbox"
-                  disabled={provider === 'none'}
-                  checked={provider !== 'none' && llmEnabled}
-                  onChange={(e) => setLlmEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FAFAFB] accent-[#1F2125]"
-                />
-                Enabled
-              </label>
-            </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#707781]">Provider</label>
-                <select
-                  value={provider}
-                  onChange={(e) => handleProviderChange(e.target.value as LlmProviderName)}
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
-                >
-                  <option value="none">None (Tiers 1 & 2 deterministic only)</option>
-                  <option value="gemini">Google Gemini</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="anthropic">Anthropic</option>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="ollama">Ollama (Local)</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#707781]">Model</label>
-                <input
-                  type="text"
-                  disabled={provider === 'none'}
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={PROVIDER_DEFAULTS[provider].model || 'model name'}
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] disabled:opacity-40 focus:border-[#386BE5] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {provider !== 'none' && (
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">Provider</label>
+                  <select
+                    value={provider}
+                    onChange={(e) => handleProviderChange(e.target.value as LlmProviderName)}
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
+                  >
+                    <option value="none">None (Tiers 1 & 2 deterministic only)</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="ollama">Ollama (Local)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">Model</label>
+                  <input
+                    type="text"
+                    disabled={provider === 'none'}
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder={PROVIDER_DEFAULTS[provider].model || 'model name'}
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] disabled:opacity-40 focus:border-[#386BE5] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {provider !== 'none' && (
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#707781]">
+                      <span className="inline-flex items-center gap-1">
+                        <KeyRound className="h-3 w-3" /> API Key
+                      </span>
+                      {settings?.llm.apiKeyFromEnv && !clearApiKey ? (
+                        <span className="ml-auto rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
+                          Using env key
+                          {PROVIDER_DEFAULTS[provider].envVar
+                            ? ` (${PROVIDER_DEFAULTS[provider].envVar})`
+                            : ''}
+                        </span>
+                      ) : settings?.llm.hasApiKey && !clearApiKey ? (
+                        <span className="ml-auto flex items-center gap-1.5">
+                          <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-700">
+                            Encrypted locally
+                          </span>
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
+                            Configured
+                          </span>
+                        </span>
+                      ) : null}
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={apiKeyInput}
+                        onChange={(e) => {
+                          setApiKeyInput(e.target.value);
+                          if (clearApiKey) setClearApiKey(false);
+                        }}
+                        autoComplete="new-password"
+                        placeholder={
+                          clearApiKey
+                            ? 'Key will be cleared on save'
+                            : settings?.llm.hasApiKey
+                              ? settings.llm.apiKeyMasked ?? 'Configured (leave blank to keep)'
+                              : PROVIDER_DEFAULTS[provider].needsKey
+                                ? 'Enter API key…'
+                                : 'Optional for Ollama'
+                        }
+                        className="min-w-0 flex-1 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
+                      />
+                      {settings?.llm.hasApiKey && !settings.llm.apiKeyFromEnv && !clearApiKey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClearApiKey(true);
+                            setApiKeyInput('');
+                          }}
+                          title="Clear saved API key"
+                          className="rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 text-[#707781] hover:border-rose-500/40 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[10px] text-[#707781]">
+                      Leave blank to keep stored key.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#707781]">
+                      Base URL <span className="text-[#707781]">(Ollama / custom)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={baseUrl}
+                      onChange={(e) => setBaseUrl(e.target.value)}
+                      placeholder={
+                        provider === 'openrouter'
+                          ? 'https://openrouter.ai/api/v1'
+                          : provider === 'ollama'
+                            ? 'http://127.0.0.1:11434'
+                            : 'Default provider endpoint'
+                      }
+                      className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {provider === 'openrouter' && (
+                <div className="mt-4 space-y-4 rounded-lg border border-[#E4E7EC] bg-[#FAFAFB] p-3.5">
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-xs font-medium text-[#707781]">
+                      Quick-pick Presets (convenience defaults)
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {OPENROUTER_MODEL_PRESETS.map((preset) => {
+                        const active = model.trim() === preset.model;
+                        return (
+                          <button
+                            key={preset.model}
+                            type="button"
+                            onClick={() => {
+                              setModel(preset.model);
+                              setBaseUrl(PROVIDER_DEFAULTS.openrouter.baseUrl);
+                              setApiKeyInput('');
+                              setClearApiKey(false);
+                              setProviderOnlyInput(preset.providerOnly.join(', '));
+                              setAllowFallbacks(preset.allowFallbacks);
+                            }}
+                            className={cn(
+                              'max-w-full rounded-full border px-2.5 py-1 text-left font-mono text-[11px] leading-tight transition [overflow-wrap:anywhere]',
+                              active
+                                ? 'border-[#386BE5]/45 bg-[#EDF2FF] text-[#2458B3]'
+                                : 'border-[#CAD0D9] bg-[#FAFAFB] text-[#505967] hover:border-[#386BE5]/40 hover:text-[#1C1D1F]',
+                            )}
+                          >
+                            {preset.model}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-medium text-[#707781]">
+                      Provider Routing (only)
+                    </label>
+                    <input
+                      type="text"
+                      value={providerOnlyInput}
+                      onChange={(e) => setProviderOnlyInput(e.target.value)}
+                      placeholder="together/spot (DeepSeek only)"
+                      className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
+                    />
+                    <p className="mt-1 text-[10px] text-[#707781]">
+                      Comma-separated provider slugs (e.g. <span className="font-mono">together/spot</span>).
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FFFFFF] px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={allowFallbacks}
+                        onChange={(e) => setAllowFallbacks(e.target.checked)}
+                        className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                      />
+                      <span className="text-xs font-medium text-[#1C1D1F]">Allow Fallbacks</span>
+                    </label>
+
+                    <label className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FFFFFF] px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={reasoningEnabled}
+                        onChange={(e) => setReasoningEnabled(e.target.checked)}
+                        className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                      />
+                      <span className="text-xs font-medium text-[#1C1D1F]">
+                        Reasoning Mode (preserve reasoning_details)
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">
+              <div className="mb-4 flex items-center gap-2">
+                <Settings className="h-4 w-4 text-emerald-600" />
+                <h2 className="text-sm font-semibold text-[#1C1D1F]">Watchdog & Fetching</h2>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={watchdogEnabled}
+                    onChange={(e) => setWatchdogEnabled(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                  />
+                  <span className="text-xs font-medium text-[#1C1D1F]">
+                    Enable Auto-Check Watchdog
+                  </span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={allowLocalhost}
+                    onChange={(e) => setAllowLocalhost(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                  />
+                  <span className="text-xs font-medium text-[#1C1D1F]">
+                    Allow Localhost Targets
+                  </span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={respectRobots}
+                    onChange={(e) => setRespectRobots(e.target.checked)}
+                    className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                  />
+                  <span className="text-xs font-medium text-[#1C1D1F]">
+                    Respect robots.txt
+                    <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
+                      Agents stay off pages a site asks robots to avoid, and its sitemaps and API specs there are not
+                      read. Health checks and pages you open yourself are not affected.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">
+                    Watchdog Interval (s)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={86400}
+                    value={watchdogInterval}
+                    onChange={(e) => setWatchdogInterval(Number(e.target.value))}
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">
+                    Fetch Timeout (ms)
+                  </label>
+                  <input
+                    type="number"
+                    min={1000}
+                    max={120000}
+                    step={500}
+                    value={defaultTimeoutMs}
+                    onChange={(e) => setDefaultTimeoutMs(Number(e.target.value))}
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">Max Retries</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    value={maxRetries}
+                    onChange={(e) => setMaxRetries(Number(e.target.value))}
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">
+                    LLM Timeout (ms)
+                  </label>
+                  <input
+                    type="number"
+                    min={1000}
+                    max={120000}
+                    step={1000}
+                    value={llmTimeoutMs}
+                    onChange={(e) => setLlmTimeoutMs(Number(e.target.value))}
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0 rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-amber-700" />
+                  <h2 className="text-sm font-semibold text-[#1C1D1F]">Drift Alert Webhooks</h2>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[#505967]">
+                  <input
+                    type="checkbox"
+                    checked={webhookEnabled}
+                    onChange={(e) => setWebhookEnabled(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-[#FAFAFB] text-amber-500"
+                  />
+                  Enabled
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-medium text-[#707781]">
+                    Webhook URL
+                  </label>
+                  <input
+                    type="text"
+                    value={webhookUrl}
+                    onChange={(e) => {
+                      setWebhookUrl(e.target.value);
+                      if (webhookTestResult) setWebhookTestResult(null);
+                    }}
+                    placeholder="https://hooks.example.com/web2mcp"
+                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="min-w-0">
                   <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#707781]">
                     <span className="inline-flex items-center gap-1">
-                      <KeyRound className="h-3 w-3" /> API Key
+                      <KeyRound className="h-3 w-3" /> Signing Secret
                     </span>
-                    {settings?.llm.apiKeyFromEnv && !clearApiKey ? (
-                      <span className="ml-auto rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
-                        Using env key
-                        {PROVIDER_DEFAULTS[provider].envVar
-                          ? ` (${PROVIDER_DEFAULTS[provider].envVar})`
-                          : ''}
+                    {settings?.webhook?.hasSecret && !clearWebhookSecret && (
+                      <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
+                        Configured
                       </span>
-                    ) : settings?.llm.hasApiKey && !clearApiKey ? (
-                      <span className="ml-auto flex items-center gap-1.5">
-                        <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-700">
-                          Encrypted locally
-                        </span>
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
-                          Configured
-                        </span>
-                      </span>
-                    ) : null}
+                    )}
                   </label>
                   <div className="flex gap-1.5">
                     <input
                       type="password"
-                      value={apiKeyInput}
+                      value={webhookSecretInput}
                       onChange={(e) => {
-                        setApiKeyInput(e.target.value);
-                        if (clearApiKey) setClearApiKey(false);
+                        setWebhookSecretInput(e.target.value);
+                        if (clearWebhookSecret) setClearWebhookSecret(false);
                       }}
                       autoComplete="new-password"
                       placeholder={
-                        clearApiKey
-                          ? 'Key will be cleared on save'
-                          : settings?.llm.hasApiKey
-                            ? settings.llm.apiKeyMasked ?? 'Configured (leave blank to keep)'
-                            : PROVIDER_DEFAULTS[provider].needsKey
-                              ? 'Enter API key…'
-                              : 'Optional for Ollama'
+                        clearWebhookSecret
+                          ? 'Secret will be cleared on save'
+                          : settings?.webhook?.hasSecret
+                            ? settings.webhook.secretMasked ?? 'Configured (leave blank to keep)'
+                            : 'Optional HMAC secret…'
                       }
-                      className="min-w-0 flex-1 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-amber-500 focus:outline-none"
                     />
-                    {settings?.llm.hasApiKey && !settings.llm.apiKeyFromEnv && !clearApiKey && (
+                    {settings?.webhook?.hasSecret && !clearWebhookSecret && (
                       <button
                         type="button"
                         onClick={() => {
-                          setClearApiKey(true);
-                          setApiKeyInput('');
+                          setClearWebhookSecret(true);
+                          setWebhookSecretInput('');
                         }}
-                        title="Clear saved API key"
+                        title="Clear saved webhook secret"
                         className="rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 text-[#707781] hover:border-rose-500/40 hover:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -461,410 +748,127 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     )}
                   </div>
                   <p className="mt-1 text-[10px] text-[#707781]">
-                    Leave blank to keep stored key.
+                    Leave blank to preserve the stored secret. Masked values are never resent.
                   </p>
                 </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#707781]">
-                    Base URL <span className="text-[#707781]">(Ollama / custom)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder={
-                      provider === 'openrouter'
-                        ? 'https://openrouter.ai/api/v1'
-                        : provider === 'ollama'
-                          ? 'http://127.0.0.1:11434'
-                          : 'Default provider endpoint'
-                    }
-                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
-                  />
-                </div>
               </div>
-            )}
 
-            {provider === 'openrouter' && (
-              <div className="mt-4 space-y-4 rounded-lg border border-[#E4E7EC] bg-[#FAFAFB] p-3.5">
-                <div className="min-w-0">
-                  <span className="mb-1.5 block text-xs font-medium text-[#707781]">
-                    Quick-pick Presets (convenience defaults)
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                  <input
+                    type="checkbox"
+                    checked={notifyOnHeal}
+                    onChange={(e) => setNotifyOnHeal(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-amber-500"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-[#1C1D1F]">On Auto-Heal</span>
+                    <span className="block text-[10px] text-[#707781]">
+                      Notify when selectors repair.
+                    </span>
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {OPENROUTER_MODEL_PRESETS.map((preset) => {
-                      const active = model.trim() === preset.model;
-                      return (
-                        <button
-                          key={preset.model}
-                          type="button"
-                          onClick={() => {
-                            setModel(preset.model);
-                            setBaseUrl(PROVIDER_DEFAULTS.openrouter.baseUrl);
-                            setApiKeyInput('');
-                            setClearApiKey(false);
-                            setProviderOnlyInput(preset.providerOnly.join(', '));
-                            setAllowFallbacks(preset.allowFallbacks);
-                          }}
-                          className={cn(
-                            'max-w-full rounded-full border px-2.5 py-1 text-left font-mono text-[11px] leading-tight transition [overflow-wrap:anywhere]',
-                            active
-                              ? 'border-[#386BE5]/45 bg-[#EDF2FF] text-[#2458B3]'
-                              : 'border-[#CAD0D9] bg-[#FAFAFB] text-[#505967] hover:border-[#386BE5]/40 hover:text-[#1C1D1F]',
-                          )}
-                        >
-                          {preset.model}
-                        </button>
-                      );
-                    })}
+                </label>
+
+                <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                  <input
+                    type="checkbox"
+                    checked={notifyOnFailure}
+                    onChange={(e) => setNotifyOnFailure(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-amber-500"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-[#1C1D1F]">On Failure</span>
+                    <span className="block text-[10px] text-[#707781]">
+                      Notify on unhealed drift.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
+                  <input
+                    type="checkbox"
+                    checked={notifyOnAuthExpired}
+                    onChange={(e) => setNotifyOnAuthExpired(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-amber-500"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-[#1C1D1F]">On Auth Expired</span>
+                    <span className="block text-[10px] text-[#707781]">
+                      Notify when sessions expire.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="mt-4 flex flex-col gap-3 border-t border-[#E4E7EC] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 flex-1 text-[11px] text-[#707781]">
+                  Save settings first if you changed the URL or secret, then send a test ping.
+                </div>
+                <button
+                  type="button"
+                  disabled={testingWebhook}
+                  onClick={() => void handleTestWebhook()}
+                  className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-500/20 disabled:opacity-50 sm:w-auto"
+                >
+                  {testingWebhook ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  {testingWebhook ? 'Sending Ping…' : 'Send Test Ping'}
+                </button>
+              </div>
+
+              {webhookTestResult && (
+                <div
+                  role="status"
+                  className={cn(
+                    'mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+                    webhookTestResult.ok
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-800',
+                  )}
+                >
+                  {webhookTestResult.ok ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                  )}
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className="font-semibold">
+                      {webhookTestResult.ok ? 'Test ping delivered' : 'Test ping failed'}
+                    </span>
+                    {webhookTestResult.statusCode !== undefined && (
+                      <span className="ml-1.5 font-mono text-[11px]">
+                        HTTP {webhookTestResult.statusCode}
+                      </span>
+                    )}
+                    {webhookTestResult.durationMs !== undefined && (
+                      <span className="ml-1.5 font-mono text-[11px] opacity-80">
+                        {formatDuration(webhookTestResult.durationMs)}
+                      </span>
+                    )}
+                    {webhookTestResult.error && (
+                      <div className="mt-0.5 text-[11px] opacity-90">{webhookTestResult.error}</div>
+                    )}
                   </div>
                 </div>
-
-                <div className="min-w-0">
-                  <label className="mb-1 block text-xs font-medium text-[#707781]">
-                    Provider Routing (only)
-                  </label>
-                  <input
-                    type="text"
-                    value={providerOnlyInput}
-                    onChange={(e) => setProviderOnlyInput(e.target.value)}
-                    placeholder="together/spot (DeepSeek only)"
-                    className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none"
-                  />
-                  <p className="mt-1 text-[10px] text-[#707781]">
-                    Comma-separated provider slugs (e.g. <span className="font-mono">together/spot</span>).
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FFFFFF] px-3 py-2.5">
-                    <input
-                      type="checkbox"
-                      checked={allowFallbacks}
-                      onChange={(e) => setAllowFallbacks(e.target.checked)}
-                      className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
-                    />
-                    <span className="text-xs font-medium text-[#1C1D1F]">Allow Fallbacks</span>
-                  </label>
-
-                  <label className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FFFFFF] px-3 py-2.5">
-                    <input
-                      type="checkbox"
-                      checked={reasoningEnabled}
-                      onChange={(e) => setReasoningEnabled(e.target.checked)}
-                      className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
-                    />
-                    <span className="text-xs font-medium text-[#1C1D1F]">
-                      Reasoning Mode (preserve reasoning_details)
-                    </span>
-                  </label>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">
-            <div className="mb-4 flex items-center gap-2">
-              <Settings className="h-4 w-4 text-emerald-600" />
-              <h2 className="text-sm font-semibold text-[#1C1D1F]">Watchdog & Fetching</h2>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={watchdogEnabled}
-                  onChange={(e) => setWatchdogEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
-                />
-                <span className="text-xs font-medium text-[#1C1D1F]">
-                  Enable Auto-Check Watchdog
-                </span>
-              </label>
-
-              <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={allowLocalhost}
-                  onChange={(e) => setAllowLocalhost(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
-                />
-                <span className="text-xs font-medium text-[#1C1D1F]">
-                  Allow Localhost Targets
-                </span>
-              </label>
-
-              <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={respectRobots}
-                  onChange={(e) => setRespectRobots(e.target.checked)}
-                  className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
-                />
-                <span className="text-xs font-medium text-[#1C1D1F]">
-                  Respect robots.txt
-                  <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
-                    Agents stay off pages a site asks robots to avoid, and its sitemaps and API specs there are not
-                    read. Health checks and pages you open yourself are not affected.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#707781]">
-                  Watchdog Interval (s)
-                </label>
-                <input
-                  type="number"
-                  min={5}
-                  max={86400}
-                  value={watchdogInterval}
-                  onChange={(e) => setWatchdogInterval(Number(e.target.value))}
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#707781]">
-                  Fetch Timeout (ms)
-                </label>
-                <input
-                  type="number"
-                  min={1000}
-                  max={120000}
-                  step={500}
-                  value={defaultTimeoutMs}
-                  onChange={(e) => setDefaultTimeoutMs(Number(e.target.value))}
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#707781]">Max Retries</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  value={maxRetries}
-                  onChange={(e) => setMaxRetries(Number(e.target.value))}
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#707781]">
-                  LLM Timeout (ms)
-                </label>
-                <input
-                  type="number"
-                  min={1000}
-                  max={120000}
-                  step={1000}
-                  value={llmTimeoutMs}
-                  onChange={(e) => setLlmTimeoutMs(Number(e.target.value))}
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F]"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="min-w-0 rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-amber-700" />
-                <h2 className="text-sm font-semibold text-[#1C1D1F]">Drift Alert Webhooks</h2>
-              </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#505967]">
-                <input
-                  type="checkbox"
-                  checked={webhookEnabled}
-                  onChange={(e) => setWebhookEnabled(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-zinc-300/90 bg-[#FAFAFB] text-amber-500"
-                />
-                Enabled
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="min-w-0">
-                <label className="mb-1 block text-xs font-medium text-[#707781]">
-                  Webhook URL
-                </label>
-                <input
-                  type="text"
-                  value={webhookUrl}
-                  onChange={(e) => {
-                    setWebhookUrl(e.target.value);
-                    if (webhookTestResult) setWebhookTestResult(null);
-                  }}
-                  placeholder="https://hooks.example.com/web2mcp"
-                  className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="min-w-0">
-                <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#707781]">
-                  <span className="inline-flex items-center gap-1">
-                    <KeyRound className="h-3 w-3" /> Signing Secret
-                  </span>
-                  {settings?.webhook?.hasSecret && !clearWebhookSecret && (
-                    <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
-                      Configured
-                    </span>
-                  )}
-                </label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="password"
-                    value={webhookSecretInput}
-                    onChange={(e) => {
-                      setWebhookSecretInput(e.target.value);
-                      if (clearWebhookSecret) setClearWebhookSecret(false);
-                    }}
-                    autoComplete="new-password"
-                    placeholder={
-                      clearWebhookSecret
-                        ? 'Secret will be cleared on save'
-                        : settings?.webhook?.hasSecret
-                          ? settings.webhook.secretMasked ?? 'Configured (leave blank to keep)'
-                          : 'Optional HMAC secret…'
-                    }
-                    className="min-w-0 flex-1 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-amber-500 focus:outline-none"
-                  />
-                  {settings?.webhook?.hasSecret && !clearWebhookSecret && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClearWebhookSecret(true);
-                        setWebhookSecretInput('');
-                      }}
-                      title="Clear saved webhook secret"
-                      className="rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 text-[#707781] hover:border-rose-500/40 hover:text-rose-300"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-                <p className="mt-1 text-[10px] text-[#707781]">
-                  Leave blank to preserve the stored secret. Masked values are never resent.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
-                <input
-                  type="checkbox"
-                  checked={notifyOnHeal}
-                  onChange={(e) => setNotifyOnHeal(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-amber-500"
-                />
-                <span className="min-w-0">
-                  <span className="block text-xs font-medium text-[#1C1D1F]">On Auto-Heal</span>
-                  <span className="block text-[10px] text-[#707781]">
-                    Notify when selectors repair.
-                  </span>
-                </span>
-              </label>
-
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
-                <input
-                  type="checkbox"
-                  checked={notifyOnFailure}
-                  onChange={(e) => setNotifyOnFailure(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-amber-500"
-                />
-                <span className="min-w-0">
-                  <span className="block text-xs font-medium text-[#1C1D1F]">On Failure</span>
-                  <span className="block text-[10px] text-[#707781]">
-                    Notify on unhealed drift.
-                  </span>
-                </span>
-              </label>
-
-              <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3">
-                <input
-                  type="checkbox"
-                  checked={notifyOnAuthExpired}
-                  onChange={(e) => setNotifyOnAuthExpired(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-zinc-300/90 bg-[#FFFFFF] text-amber-500"
-                />
-                <span className="min-w-0">
-                  <span className="block text-xs font-medium text-[#1C1D1F]">On Auth Expired</span>
-                  <span className="block text-[10px] text-[#707781]">
-                    Notify when sessions expire.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-3 border-t border-[#E4E7EC] pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 flex-1 text-[11px] text-[#707781]">
-                Save settings first if you changed the URL or secret, then send a test ping.
-              </div>
+            <div className="flex justify-end">
               <button
-                type="button"
-                disabled={testingWebhook}
-                onClick={() => void handleTestWebhook()}
-                className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-500/20 disabled:opacity-50 sm:w-auto"
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#1F2125] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#111315] disabled:opacity-50"
               >
-                {testingWebhook ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                {testingWebhook ? 'Sending Ping…' : 'Send Test Ping'}
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Settings
               </button>
             </div>
-
-            {webhookTestResult && (
-              <div
-                role="status"
-                className={cn(
-                  'mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
-                  webhookTestResult.ok
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800'
-                    : 'border-rose-500/30 bg-rose-500/10 text-rose-800',
-                )}
-              >
-                {webhookTestResult.ok ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                ) : (
-                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                )}
-                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  <span className="font-semibold">
-                    {webhookTestResult.ok ? 'Test ping delivered' : 'Test ping failed'}
-                  </span>
-                  {webhookTestResult.statusCode !== undefined && (
-                    <span className="ml-1.5 font-mono text-[11px]">
-                      HTTP {webhookTestResult.statusCode}
-                    </span>
-                  )}
-                  {webhookTestResult.durationMs !== undefined && (
-                    <span className="ml-1.5 font-mono text-[11px] opacity-80">
-                      {formatDuration(webhookTestResult.durationMs)}
-                    </span>
-                  )}
-                  {webhookTestResult.error && (
-                    <div className="mt-0.5 text-[11px] opacity-90">{webhookTestResult.error}</div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#1F2125] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#111315] disabled:opacity-50"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Settings
-            </button>
-          </div>
-        </form>
+          </form>
+          <ProxySettings onToast={onToast} />
+        </div>
 
         <div className="min-w-0 space-y-5 xl:col-span-4">
           <div className="rounded-md border border-[#E4E7EC] bg-[#FFFFFF] p-5">

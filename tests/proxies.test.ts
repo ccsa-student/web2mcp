@@ -7,6 +7,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
 import { runActionTool } from '../src/server/discovery/actionRunner.js';
@@ -37,7 +39,7 @@ import {
 } from '../src/server/proxy/proxyRotation.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { sendDriftWebhook } from '../src/server/watchdog/webhookNotifier.js';
-import type { AppSettings, ExecutionResult, ProxySettings, StoredProxy } from '../src/shared/types.js';
+import type { AppSettings, ExecutionResult, ProxyOverview, ProxySettings, SiteBlueprint, StoredProxy } from '../src/shared/types.js';
 import { startLocalProxy, type LocalProxy, type LocalProxyOptions } from './helpers/localProxy.js';
 
 const PUBLIC = [{ address: '203.0.113.10', family: 4 }];
@@ -721,5 +723,175 @@ describe('Visits through the pool', () => {
     pool(settingsWith(listOf(await startProxies(1))));
     await readPublished(new URL(at(site)).origin, {});
     expect(site.requests).toHaveLength(15);
+  });
+});
+
+describe('Proxies in Studio', () => {
+  async function startStudio(dataDir = tempDir()) {
+    const store = createBlueprintStore(dataDir);
+    const server = http.createServer();
+    const url = `http://127.0.0.1:${await listen(server)}`;
+    const studio = createApp({ store, baseUrl: url, allowLocalhost: true });
+    cleanups.push(studio.close);
+    server.on('request', studio.app);
+    const call = async (method: string, address: string, body?: object) => {
+      const response = await fetch(url + address, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: body && JSON.stringify(body),
+      });
+      const text = await response.text();
+      return { status: response.status, text, json: JSON.parse(text) };
+    };
+    const map = async () => {
+      const { json } = await call('POST', '/api/sites/discover', { url: `${url}/lab/shop`, allowLocalhost: true });
+      const site = (json.site ?? json) as SiteBlueprint;
+      return { site, tool: site.tools[0].name };
+    };
+    return { url, store, call, map };
+  }
+
+  it('manages the list over the API', async () => {
+    const { call, store } = await startStudio();
+    expect((await call('GET', '/api/proxies')).json).toEqual({ enabled: false, direct: [], proxies: [] });
+    expect(await call('PUT', '/api/proxies', { enabled: true })).toMatchObject({
+      status: 409,
+      json: { error: 'Add a proxy first.' },
+    });
+    const added = await call('POST', '/api/proxies', { text: 'one.example:1:account-1:old\ntwo.example:2' });
+    expect(added.status).toBe(200);
+    expect(added.json.proxies).toMatchObject([
+      { label: '1 · one.example:1', username: 'acc***t-1', hasPassword: true, visits: 0 },
+      { label: '2 · two.example:2', hasPassword: false, visits: 0 },
+    ]);
+    const again = await call('POST', '/api/proxies', { text: 'http://account-1:new@one.example:1' });
+    expect(again.json.proxies.map(({ label }: { label: string }) => label)).toEqual([
+      '1 · one.example:1',
+      '2 · two.example:2',
+    ]);
+    expect((await store.getSettings()).proxies!.list[0].password).toBe('new');
+
+    const wrong = await call('POST', '/api/proxies', { text: 'three.example:3\nsocks5://u:SECRET@h:1' });
+    expect(wrong).toMatchObject({
+      status: 400,
+      json: { error: 'Nothing was added. Line 2: SOCKS is not supported.', errors: [{ line: 2 }] },
+    });
+    expect(wrong.text).not.toContain('SECRET');
+    for (const text of ['', 5]) expect((await call('POST', '/api/proxies', { text })).status).toBe(400);
+    const tooMany = Array.from({ length: 49 }, (_, at) => `h${at}.example:1`).join('\n');
+    expect((await call('POST', '/api/proxies', { text: tooMany })).status).toBe(409);
+    expect((await store.getSettings()).proxies!.list).toHaveLength(2);
+
+    const on = await call('PUT', '/api/proxies', { enabled: true, direct: [' Intranet.example ', '', 'intranet.example'] });
+    expect(on.json).toMatchObject({ enabled: true, direct: ['intranet.example'] });
+    for (const direct of [['http://x.example/'], ['*.x.example'], ['x.example/a'], ['a'.repeat(254)], Array(51).fill('x.example')]) {
+      expect((await call('PUT', '/api/proxies', { direct })).status).toBe(400);
+    }
+    const [first, second] = on.json.proxies.map(({ id }: { id: string }) => id);
+    expect((await call('DELETE', '/api/proxies/unknown')).status).toBe(404);
+    expect((await call('DELETE', `/api/proxies/${first}`)).json.proxies).toHaveLength(1);
+    expect(await call('DELETE', `/api/proxies/${second}`)).toMatchObject({
+      status: 409,
+      json: { error: 'Switch proxies off first.' },
+    });
+    await call('PUT', '/api/proxies', { enabled: false });
+    expect((await call('DELETE', `/api/proxies/${second}`)).json).toEqual({
+      enabled: false,
+      direct: ['intranet.example'],
+      proxies: [],
+    });
+  });
+
+  it('never shows a secret', async () => {
+    const printed: string[] = [];
+    for (const method of ['log', 'info', 'warn', 'error'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args) => void printed.push(args.map(String).join(' ')));
+    }
+    const dir = tempDir();
+    const { url, call, map } = await startStudio(dir);
+    const [proxy] = await startProxies(1, { login: 'MARKERUSER:MARKERPASS' });
+    const { site, tool } = await map();
+    await call('POST', '/api/proxies', { text: `127.0.0.1:${proxy.port}:MARKERUSER:MARKERPASS` });
+    await call('PUT', '/api/proxies', { enabled: true });
+    const invoke = `/api/sites/${site.slug}/tools/${tool}/invoke`;
+    const v1 = `/api/v1/${site.slug}/${tool}`;
+    const answers: string[] = [];
+    const ask = async (method: string, address: string, body?: object) => {
+      const answer = await call(method, address, body);
+      answers.push(answer.text);
+      return answer.json;
+    };
+    const client = new Client({ name: 'test', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp/${site.slug}`)));
+    cleanups.push(() => client.close());
+    const callAll = async () => {
+      answers.push(JSON.stringify(await client.callTool({ name: tool, arguments: {} })));
+      await ask('POST', v1, {});
+      await ask('POST', `/api/sites/${site.slug}/check`);
+      await ask('GET', `/api/sites/${site.slug}`);
+      await ask('GET', '/api/settings');
+      await ask('GET', `/api/sites/${site.slug}/openapi.json`);
+      const { toolCalls } = await ask('POST', `/api/sites/${site.slug}/code-mode/execute`, { code: `return await site.${tool}({})` });
+      expect(toolCalls).toHaveLength(1);
+      await ask('GET', `/api/sites/${site.slug}/export-bundle`);
+    };
+
+    const works = await call('POST', invoke, {});
+    expect(works.json).toMatchObject({ ok: true, exits: [{ proxy: `1 · 127.0.0.1:${proxy.port}` }] });
+    const [listed] = (await call('GET', '/api/proxies')).json.proxies;
+    expect(listed).toMatchObject({ username: 'MAR***SER', hasPassword: true });
+    await callAll();
+    await proxy.stop();
+    const fails = await call('POST', invoke, { skipCache: true });
+    expect(fails.json).toMatchObject({ ok: false, exits: [{ problem: 'refused' }] });
+    await callAll();
+    await ask('POST', '/api/sites/discover', { url: `${url}/lab/jobs`, allowLocalhost: true });
+    expect(works.text + fails.text).not.toContain('MARKER');
+    const shown = answers.concat(printed).join('\n');
+    expect(shown).not.toContain('MARKER');
+    expect(shown).not.toContain('exits');
+    expect(shown).not.toContain(String(proxy.port));
+    for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const text = fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8');
+      expect(text).not.toContain('MARKER');
+      if (entry.name !== 'settings.json') expect(text).not.toContain(String(proxy.port));
+    }
+  }, 60000);
+
+  it('tests without a request', async () => {
+    const { url, call } = await startStudio();
+    const site = await startSite();
+    const [works, stopped, ...others] = await startProxies(3, { login: 'demo:demo' });
+    await stopped.stop();
+    const text = [works, stopped].map((proxy) => proxy.url).concat(`127.0.0.1:${others[0].port}:demo:wrong`).join('\n');
+    await call('POST', '/api/proxies', { text });
+    const test = (address: string) => call('POST', '/api/proxies/test', { url: address });
+    const target = `http://shop.example:${site.port}/`;
+    const { results, overview } = (await test(target)).json as { results: { problem?: string }[]; overview: ProxyOverview };
+    expect(results.map(({ problem }) => problem)).toEqual([undefined, 'refused', 'login']);
+    expect(overview.proxies.map(({ pausedUntil }) => pausedUntil !== undefined)).toEqual([false, true, true]);
+    await stopped.start();
+    const second = (await test(target)).json;
+    expect(second.results[1].problem).toBeUndefined();
+    expect(second.overview.proxies[1].pausedUntil).toBeUndefined();
+    expect(site.requests).toEqual([]);
+    expect((await test(`${url}/lab/shop`)).json.results).toHaveLength(3);
+    expect((await test('http://127.0.0.1:1/')).status).toBe(400);
+    expect((await test('http://10.0.0.1/')).status).toBe(403);
+    expect((await test('ftp://shop.example/')).status).toBe(403);
+    expect((await call('POST', '/api/proxies/test', {})).status).toBe(400);
+  });
+
+  it('exports a direct server', async () => {
+    const { call, map } = await startStudio();
+    const [proxy] = await startProxies(1);
+    const { site } = await map();
+    await call('POST', '/api/proxies', { text: proxy.url });
+    await call('PUT', '/api/proxies', { enabled: true });
+    const { json, text } = await call('GET', `/api/sites/${site.slug}/export-bundle`);
+    const readme = json.files.find(({ path: name }: { path: string }) => name === 'README.md').content;
+    expect(readme).toContain('Requests go out directly. Proxies set in web2mcp are not part of this export.');
+    expect(text).not.toContain(String(proxy.port));
   });
 });

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,8 +14,9 @@ import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { openVisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
-import type { SiteBlueprint } from '../src/shared/types.js';
+import type { ExecutionResult, SiteBlueprint } from '../src/shared/types.js';
 import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
+import { startLocalProxy, type LocalProxy } from './helpers/localProxy.js';
 import { startRecordedSite, type RecordedSite } from './helpers/recordedSite.js';
 
 interface PlaywrightLocator {
@@ -75,6 +77,7 @@ interface PlaywrightPage {
   keyboard: {
     press(key: string): Promise<void>;
   };
+  waitForResponse(matches: (response: { url(): string }) => boolean): Promise<{ text(): Promise<string> }>;
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
   waitForTimeout(timeout: number): Promise<void>;
   route(url: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
@@ -1906,4 +1909,158 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       expect((await load('map-limits')).mcpCodeMode).toBe(true);
     }, 60000);
   });
+});
+
+describe('Proxies in Studio', () => {
+  let dir: string;
+  let studio: Web2McpApp;
+  let server: http.Server;
+  let baseUrl: string;
+  let browser: PlaywrightBrowser;
+  let context: PlaywrightContext;
+  let page: PlaywrightPage;
+  let proxies: LocalProxy[];
+  let slug: string;
+
+  beforeAll(async () => {
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-proxies-'));
+    server = http.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    studio = createApp({ store: createBlueprintStore(dir), baseUrl, allowLocalhost: true, apiToken: '' });
+    server.on('request', studio.app);
+    const found = await discoverSite({ url: `${baseUrl}/lab/shop`, allowLocalhost: true, useHeadless: false });
+    ({ slug } = await studio.store.saveSite({ ...found, name: 'Lamp shop', allowLocalhost: true }));
+    const moduleName = 'playwright-core';
+    const { chromium } = (await import(moduleName)) as PlaywrightModule;
+    browser = await chromium.launch({ headless: true, executablePath: getHeadlessEnvironmentStatus().browserPath });
+  }, 60000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await studio?.close();
+    server?.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  beforeEach(async () => {
+    proxies = await Promise.all([1, 2, 3].map(() => startLocalProxy({ login: 'demo-user:demo' })));
+    await studio.store.updateProxies(() => ({ enabled: false, direct: [], list: [] }));
+    await open(1440, 900);
+  });
+
+  afterEach(async () => {
+    await context.close();
+    await Promise.all(proxies.map((proxy) => proxy.close()));
+  });
+
+  const visible = (locator: PlaywrightLocator) => locator.waitFor({ state: 'visible', timeout: 15000 });
+  const panel = () => page.getByRole('region', { name: 'Proxies' });
+  const press = (name: string) => panel().getByRole('button', { name, exact: true }).click();
+  const list = () => panel().getByRole('textbox', { name: 'Add proxies, one per line' });
+  const switchBox = () => panel().getByRole('checkbox', { name: 'Send website visits through these proxies' });
+  const row = (at: number) => page.locator(`[data-proxy="${labelOf(at)}"]`);
+  const labelOf = (at: number) => `${at + 1} · 127.0.0.1:${proxies[at].port}`;
+  const tab = (name: string) => page.locator('header nav').getByRole('button', { name, exact: true }).click();
+
+  async function open(width: number, height: number): Promise<void> {
+    await context?.close();
+    context = await browser.newContext({ viewport: { width, height } });
+    page = await context.newPage();
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  }
+
+  async function addAll(): Promise<void> {
+    await list().fill(proxies.map(({ url }) => url).join('\n'));
+    await press('Add');
+    await visible(row(2).getByText('Not used yet'));
+    await switchBox().check();
+  }
+
+  async function run(): Promise<string> {
+    const answer = page.waitForResponse((response) => response.url().endsWith('/invoke'));
+    await page.getByRole('button', { name: /^(Run|Refresh)/ }).first().click();
+    const { exits } = JSON.parse(await (await answer).text()) as ExecutionResult;
+    const { proxy } = exits!.at(-1)!;
+    await visible(page.getByText(proxy).first());
+    return proxy;
+  }
+
+  it('shows rotation and failover', async () => {
+    await tab('Settings');
+    await addAll();
+    await tab('Playground');
+    const used = [await run(), await run(), await run()];
+    expect(new Set(used)).toEqual(new Set([0, 1, 2].map(labelOf)));
+    const next = [0, 1, 2].findIndex((at) => labelOf(at) === used[0]);
+    await proxies[next].stop();
+    expect(await run()).toBe(used[1]);
+    await visible(page.getByText(`${used[0]} refused the connection → ${used[1]}`));
+    await saveShot(page, 'feature-4-playground.png');
+
+    await tab('Settings');
+    await visible(row(next).getByText('Paused', { exact: true }));
+    await visible(row(next).getByText(/next try in \d+ s · Connection refused/));
+    await panel().evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await saveShot(page, 'feature-4-settings.png');
+    await proxies[next].start();
+    await panel().getByRole('textbox', { name: 'Test address' }).fill(`${baseUrl}/lab/shop`);
+    await press('Test all');
+    await visible(panel().getByText(/^1: works, .* · 2: works, .* · 3: works, /));
+    await visible(row(next).getByText('Ready', { exact: true }));
+  }, 90000);
+
+  it('says when none works', async () => {
+    await tab('Settings');
+    await addAll();
+    await tab('Playground');
+    const before = (await studio.store.getSite(slug))!.version;
+    await Promise.all(proxies.map((proxy) => proxy.stop()));
+    await page.getByRole('button', { name: /^(Run|Refresh)/ }).first().click();
+    await visible(page.getByText(/No proxy works right now \(3 paused\)\. Next try in \d+ s\./).first());
+    expect((await studio.store.getSite(slug))!.version).toBe(before);
+  }, 60000);
+
+  it('keeps a wrong list in the box', async () => {
+    await tab('Settings');
+    const text = `${proxies[0].url}\nsocks5://u:made-up@h:1`;
+    await list().fill(text);
+    await press('Add');
+    await visible(panel().getByText('Nothing was added. Line 2: SOCKS is not supported.'));
+    expect(await list().inputValue()).toBe(text);
+    expect(await switchBox().isDisabled()).toBe(true);
+    expect((await studio.store.getSettings()).proxies!.list).toEqual([]);
+  }, 60000);
+
+  it('keeps typed hosts while it refreshes', async () => {
+    await tab('Settings');
+    const hosts = panel().getByRole('textbox', { name: 'Connect directly to these hosts' });
+    await hosts.fill('Intranet.example');
+    await page.waitForTimeout(3500);
+    expect(await hosts.inputValue()).toBe('Intranet.example');
+    await press('Save');
+    await vi.waitFor(async () => expect(await hosts.inputValue()).toBe('intranet.example'));
+    expect((await studio.store.getSettings()).proxies!.direct).toEqual(['intranet.example']);
+  }, 60000);
+
+  it('fits 390x844', async () => {
+    await tab('Settings');
+    await addAll();
+    await proxies[1].stop();
+    await panel().getByRole('textbox', { name: 'Test address' }).fill(`${baseUrl}/lab/shop`);
+    await press('Test all');
+    await visible(row(1).getByText('Paused', { exact: true }));
+    await open(390, 844);
+    await page.getByLabel('Open navigation').click();
+    await page.locator('aside nav').getByRole('button', { name: 'Settings', exact: true }).click();
+    await visible(row(1));
+    await panel().evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await assertNoHorizontalOverflow(page, 'proxies 390x844');
+    await saveShot(page, 'feature-4-mobile.png');
+    await list().fill(`${'a'.repeat(52)}.example:8000`);
+    await press('Add');
+    await visible(panel().getByText(`4 · ${'a'.repeat(52)}.example:8000`));
+    await assertNoHorizontalOverflow(page, 'proxies 390x844 with a long host');
+  }, 60000);
 });

@@ -221,6 +221,8 @@ function buildExportReadme(
     'Needs Node.js 20.12 or newer. The server reads the `.env` file in its own folder; variables already set in the environment win.',
     'In that file, put quotes around a value that contains `#`. For `docker --env-file`, leave the quotes out.',
     '',
+    'Requests go out directly. Proxies set in web2mcp are not part of this export. With Node 24 or newer, `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` send them through one proxy.',
+    '',
     'HTTP mode exposes:',
     '- `GET http://127.0.0.1:4321/health`',
     '- `POST/GET http://127.0.0.1:4321/mcp` (Streamable HTTP MCP transport; optionally guarded by `WEB2MCP_API_TOKEN`)',
