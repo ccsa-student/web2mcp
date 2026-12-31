@@ -26,10 +26,10 @@ Appending a forward version instead of truncating history preserves auditability
 ## Steps
 
 1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:969-999`).
-2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:726-766`).
+2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:726-768`).
 3. Find the target revision (`revisions.find(r => r.version === targetVersion)`); return `404` if missing.
-4. Compute `maxVersion + 1`, deep-clone `target.blueprint` preserving `current.id`, and atomically write `data/sites.json`.
-5. Lock `rev:<siteId>` and append the new `BlueprintRevision` with `source: 'rollback'` (`src/server/store/blueprintStore.ts:754-759`).
+4. Compute `maxVersion + 1`, deep-clone `target.blueprint` preserving `id`, `agentGrowth` and `published` of the current site, and atomically write `data/sites.json`.
+5. Lock `rev:<siteId>` and append the new `BlueprintRevision` with `source: 'rollback'` (`src/server/store/blueprintStore.ts:756-761`).
 
 ## If you change this
 

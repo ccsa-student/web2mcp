@@ -6,6 +6,8 @@
 
 ## Quickstart
 
+web2mcp needs Node.js 20.18.1 or newer (`node --version`).
+
 ### Studio UI & Server
 
 Start the local Studio UI, REST API, and Streamable HTTP MCP server:
@@ -81,7 +83,7 @@ Discovery turns one page into tools. The **Map** tab shows the rest of the site 
 
 **Agents can ask for more themselves.** Every connected site offers the MCP tool `explore_page`: without input it lists the branches, with a branch it explores it. By default the result waits for your approval. **Agent growth** on the Map tab changes this to **Auto** (live at once, but never for a site with a saved login) or **Off**.
 
-Limits: 3 levels, 60 branches and 25 explored branches per site, 10 per hour by agents. Addresses that look like actions (`/logout`, `/delete`) are never opened. Older sites show **Map this site** first. Pages that need JavaScript or a login have been tested less than plain ones.
+Limits: 3 levels, 60 branches and 25 explored branches per site, 10 per hour by agents. Addresses that look like actions (`/logout`, `/delete`) are never explored, and a page tool refuses an input that leads to one, such as `logout` for `/account/{slug}` or `?action=delete`. For such inputs only whole words count: `delete-account` is let through, while a page that is really called `archive` or `close` is refused. Tools whose own address contains the word, and action macros that you set up, still work. Older sites show **Map this site** first. Pages that need JavaScript or a login have been tested less than plain ones.
 
 ## Find More APIs
 
@@ -89,7 +91,7 @@ Three buttons on the Map tab look for JSON APIs. The results appear under **Sugg
 
 - **Check published files** reads `robots.txt`, the sitemap and an OpenAPI or Swagger description, if the site has them. Discovery already does this once. Sitemap pages become branches. The Drift Lab publishes none of these files, so try it on your own site.
 - **Search scripts** reads the site's JavaScript files as text and lists the addresses in them. Try it on `/lab/spa`: it finds `/lab/spa/api/item/{id}`. Enter `gad-301` as the example, add it, and you have `get_item_api`. It misses addresses that a script puts together in several steps.
-- **Record** opens a browser window. Use the site as usual, press **Stop**, and the reading calls that the site made are listed. A recording lasts at most 30 minutes, needs Edge or Chrome and can be started only on the computer that runs web2mcp. If you log in there, you are asked whether to keep the login.
+- **Record** opens a browser window. Use the site as usual, press **Stop**, and the reading calls that the site made are listed. A recording lasts at most 30 minutes, needs Edge or Chrome and can be started only on the computer that runs web2mcp. If you log in there, you are asked whether to keep the login. The site must be discovered first, so one that refuses web2mcp cannot be recorded yet.
 
 Published and script suggestions are stored with the site. Recorded ones stay in memory until web2mcp stops, with field names but without the answers' values. Whether a call only reads is judged by its method and words, so some harmless calls are left out, and you should still look at an address before you add it.
 
@@ -129,7 +131,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 ### Connect Anywhere
 - Serve tools over **Streamable HTTP** (`/mcp/:slug`), **stdio**, or the one-command `mcp <url>` CLI.
 - Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox.
-- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions.
+- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. Exported servers do not check inputs for action words such as `logout`.
 - Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec.
 
 ### Authenticated & Interactive Sites
@@ -180,7 +182,7 @@ Copy [.env.example](.env.example) to `.env` if you want to configure ports, data
 - **Optional Bearer auth:** Setting `WEB2MCP_API_TOKEN` protects `/api/*`, `/api/v1/*`, and `/mcp/*` using timing-safe Bearer or `X-API-Key` verification while keeping the Studio unlock screen loadable.
 - **SSRF, DNS-rebinding, CORS & Host guards:** Outgoing fetches and headless requests block private/link-local/metadata IPs after DNS resolution, validate redirect hops manually, and strip sensitive headers cross-origin. Loopback mode rejects foreign `Origin` and `Host` headers.
 - **Saved request headers stay hidden:** Headers saved with a site, such as an API key, are encrypted on disk. If a page or an error repeats a saved credential, agents, REST callers and OpenAPI readers see `[hidden header]` instead. Very short values are not covered, and the management API behind Studio does return them, so set a token before others can reach it.
-- **robots.txt is your choice:** **Settings > Respect robots.txt** is off by default. When on, agents cannot explore pages that the site asks robots to avoid, and their tool calls cannot lead there. Tools that you added for such a page yourself, your own runs, REST calls and health checks still work.
+- **robots.txt is your choice:** **Settings > Respect robots.txt** is off by default. When on, agents cannot explore pages that the site asks robots to avoid, and their tool calls cannot lead there. Tools that you added for such a page yourself, your own runs, REST calls and health checks still work. If the file was never read, the first agent call reads it; if that fails, agents are refused for an hour. If it is too long to read fully (over 1,000 rules or 500 KB), agents stay off the whole site.
 - **Proxy logins:** User names and passwords are encrypted on disk, shown masked in Studio, and never given to agents, REST callers, logs or exports.
 - **`POST`-only JSON tool invocation:** Tool invoke endpoints require `POST` with `Content-Type: application/json`, returning `405` for `GET` and `415` for non-JSON requests.
 - **Encrypted local sessions:** Saved browser sessions are encrypted on disk with AES-256-GCM using `WEB2MCP_SESSION_SECRET` or a local `0600` key file, and cookies are strictly scoped to their origin.

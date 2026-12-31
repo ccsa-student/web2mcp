@@ -24,8 +24,8 @@ Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `s
 | **MCP Code Mode** (`describe_tools` + `execute_code`) | `executeCodeModeScript` / `generateCodeModeSdkTypes` (`src/server/mcp/codeModeSandbox.ts`, `SiteBlueprint.mcpCodeMode`, `/mcp/:slug?mode=code`, `ToolPlayground.tsx`) |
 | **Command Palette** (`Ctrl+K` / `Cmd+K`) | `CommandPalette.tsx` (`src/web/components/CommandPalette.tsx`, wired in `src/web/App.tsx` & `Sidebar.tsx`) |
 | **CLI Doctor & Client Installer** | `runDoctorChecks` (`src/cli/doctor.ts`), `installMcpClientConfig` (`src/cli/clientInstaller.ts`), `web2mcp doctor\|list\|status\|install` |
-| **Heal Policy** (`Auto-Heal` / `Propose Only` / `Off`) | `SiteBlueprint.healPolicy` (`src/shared/types.ts:3`), `approvePendingHeal` / `rejectPendingHeal` (`src/server/store/blueprintStore.ts:810-947`), `POST /api/sites/:slug/heals/:eventId/approve\|reject` |
-| **Before vs. After Sample Data** | `compactHealSamples` (`src/server/healing/healOrchestrator.ts:121`), `HealEvent.beforeSamples` / `afterSamples`, `HealTimeline.tsx` |
+| **Heal Policy** (`Auto-Heal` / `Propose Only` / `Off`) | `SiteBlueprint.healPolicy` (`src/shared/types.ts:3`), `approvePendingHeal` / `rejectPendingHeal` (`src/server/store/blueprintStore.ts:812-949`), `POST /api/sites/:slug/heals/:eventId/approve\|reject` |
+| **Before vs. After Sample Data** | `compactHealSamples` (`src/server/healing/healOrchestrator.ts:122`), `HealEvent.beforeSamples` / `afterSamples`, `HealTimeline.tsx` |
 | **Response Cache / Bypass Cache** | `ToolResponseCache` (`src/server/healing/responseCache.ts`), `ToolSpec.cacheTtlSeconds`, `skipCache`, `ExecutionResult.cached` / `cacheAgeMs` |
 | **Live Studio SSE Events** | `StudioEventBus` (`src/server/routes/eventBus.ts`), `GET /api/events`, `subscribeStudioEvents` (`src/web/api/client.ts`) |
 | **Map** tab, **branch**, **Grow** / **Approve** | `SiteBlueprint.tree`, `SiteBranch` (`src/shared/siteTree.ts`), `createSiteGrower` (`src/server/growth/siteGrower.ts`), `SiteMap.tsx` |

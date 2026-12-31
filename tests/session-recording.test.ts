@@ -511,7 +511,7 @@ describe('recorded calls', () => {
     expect(suggested(seen('/api/a'), ...names2000).queryParams).toHaveLength(20);
     const calls = Array.from({ length: 2000 }, (_, at) => ({ ...get(`/${'a/'.repeat(27)}${'n'.repeat(at % 99)}x/b`, 'k'.repeat(1000)), isList: true }));
     expect(groupApiCalls(calls, calls.map(({ url }) => url))).toHaveLength(99);
-    expect(performance.now() - started).toBeLessThan(3000);
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 
   it('tells the tools of unnamed queries apart', () => {

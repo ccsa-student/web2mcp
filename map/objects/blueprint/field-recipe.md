@@ -34,7 +34,7 @@ Citations: `src/shared/types.ts:36-63`, `src/shared/schemas.ts:47-74`, `src/serv
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fingerprint.ts:125`, `src/server/healing/contractValidator.ts:377` (`extractFieldFromScope`), `src/server/healing/tier2Synthesizer.ts:675`, `src/server/healing/jsonHealer.ts:185`, `src/server/openapi/generator.ts:39`
+- **Hits:** `src/server/discovery/fingerprint.ts:125`, `src/server/healing/contractValidator.ts:377` (`extractFieldFromScope`), `src/server/healing/tier2Synthesizer.ts:675`, `src/server/healing/jsonHealer.ts:186`, `src/server/openapi/generator.ts:39`
 - **Does not hit:** `src/server/store/blueprintStore.ts` (persists `FieldRecipe` opaquely inside `SiteBlueprint`)
 
 ## Surfaces

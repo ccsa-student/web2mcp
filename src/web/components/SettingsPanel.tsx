@@ -608,7 +608,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     Respect robots.txt
                     <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
                       Agents stay off pages a site asks robots to avoid, and its sitemaps and API specs there are not
-                      read. Health checks and pages you open yourself are not affected.
+                      read. Health checks and pages you open yourself are not affected. If the file is too long to read
+                      fully (over 1,000 rules or 500 KB), agents stay off the whole site.
                     </span>
                   </span>
                 </label>

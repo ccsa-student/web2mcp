@@ -25,14 +25,14 @@ Probing over plain HTTP before promotion prevents creating broken `json_api` too
 
 ## Steps
 
-1. Receive `{ apiUrl, toolName?, method?, operation?, params? }` at `POST /api/sites/:slug/tools/from-api` (`src/server/routes/apiRouter.ts:651-757`) or invoke directly from `discoverSite` (`src/server/discovery/discoverSite.ts:158`, ranked via `scoreCapturedApiForPromotion` / `isNonPrimaryApiCandidate` at `src/server/discovery/apiPromoter.ts:209-215`).
-2. Probe the GET, POST JSON, or GraphQL endpoint over plain HTTP (`Accept: application/json`, `useHeadless: false`, SSRF-checked) via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:393`).
-3. Locate the primary object array via `findJsonItemsArray` / `findAllJsonObjectArrays` (`src/server/discovery/apiPromoter.ts:316-359`) and compact sample items via `compactSampleItems` (`src/server/discovery/apiPromoter.ts:282`).
-4. If the probe returns `401`/`403`, non-JSON, or neither an object array nor (for a suggestion) a single object, throw `ApiPromotionError` (`src/server/discovery/apiPromoter.ts:61`), mapped to HTTP `422` in `apiRouter.ts:742-756`.
-5. Detect pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:905`) and build `ToolSpec` (`sourceMode: 'json_api'`, `itemsJsonPath`, `requestBodyTemplate`, `isGraphql`, `jsonPagination`, `query`/`body`/`variable`/`filter` `params`, and fingerprinted `FieldRecipe`s) inside `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1143`).
+1. Receive `{ apiUrl, toolName?, method?, operation?, params? }` at `POST /api/sites/:slug/tools/from-api` (`src/server/routes/apiRouter.ts:651-757`) or invoke directly from `discoverSite` (`src/server/discovery/discoverSite.ts:158`, ranked via `scoreCapturedApiForPromotion` / `isNonPrimaryApiCandidate` at `src/server/discovery/apiPromoter.ts:211-217`).
+2. Probe the GET, POST JSON, or GraphQL endpoint over plain HTTP (`Accept: application/json`, `useHeadless: false`, SSRF-checked) via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:395`).
+3. Locate the primary object array via `findJsonItemsArray` / `findAllJsonObjectArrays` (`src/server/discovery/apiPromoter.ts:318-361`) and compact sample items via `compactSampleItems` (`src/server/discovery/apiPromoter.ts:284`).
+4. If the probe returns `401`/`403`, non-JSON, or neither an object array nor (for a suggestion) a single object, throw `ApiPromotionError` (`src/server/discovery/apiPromoter.ts:63`), mapped to HTTP `422` in `apiRouter.ts:742-756`.
+5. Detect pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:908`) and build `ToolSpec` (`sourceMode: 'json_api'`, `itemsJsonPath`, `requestBodyTemplate`, `isGraphql`, `jsonPagination`, `query`/`body`/`variable`/`filter` `params`, and fingerprinted `FieldRecipe`s) inside `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1146`).
 6. Add `tool` to the latest stored site and merge `updatedApi` into `site.capturedApis` with `store.mutateSite` (`editSite`, `src/server/routes/apiRouter.ts:215`), then notify connected MCP clients. A suggestion that already has a tool returns that tool.
 
-An endpoint with a `source` must be a reading call (`isReadingCall` in `src/server/discovery/apiPatterns.ts`) and needs an example value for each required input; otherwise it is refused before any request (`src/server/discovery/apiPromoter.ts:1147-1160`). The vault's cookie is sent only to the site's own origin. A recorded endpoint is found in the session recorder's memory, and adding it saves the tool only: step 6 leaves `site.capturedApis` alone.
+An endpoint with a `source` must be a reading call (`isReadingCall` in `src/server/discovery/apiPatterns.ts`) and needs an example value for each required input; otherwise it is refused before any request (`src/server/discovery/apiPromoter.ts:1150-1163`). The vault's cookie is sent only to the site's own origin. A recorded endpoint is found in the session recorder's memory, and adding it saves the tool only: step 6 leaves `site.capturedApis` alone.
 
 ## If you change this
 

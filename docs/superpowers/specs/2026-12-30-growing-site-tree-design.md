@@ -6,7 +6,7 @@ Today a site's tools come from one page plus one linked item. A question that ne
 
 **Goals:** one MCP server per site; growth by user and agents; growth always ends, whatever the site's links look like; nothing an agent finds goes live unreviewed unless the user allows it.
 
-**Non-goals:** crawling a whole site in one go, following links to other sites, reading `robots.txt` (nothing in web2mcp does today), growing exported standalone servers.
+**Non-goals:** crawling a whole site in one go, following links to other sites, growing exported standalone servers. (Reading `robots.txt` was one at first; web2mcp reads it by now.)
 
 **It has failed if** it fetches pages in a loop, triggers an action on the site, buries an agent in near-identical tools, or lets one bad request damage a working tool.
 

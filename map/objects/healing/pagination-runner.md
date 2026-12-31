@@ -22,12 +22,12 @@ Centralizing HTML link traversal, RFC 5988 `Link` header parsing, GraphQL cursor
 - JSON pagination config (`JsonPaginationConfig`): `mode` (`page` | `cursor` | `offset` | `link_header`), `paramName`, `cursorJsonPath?`, `nextUrlJsonPath?`, `pageSize?`
 - Key functions: `runHtmlPagination`, `runJsonPagination`, `parseLinkHeaderNextUrl`, `resolveHeadlessScrollPasses`, `preserveOrHealPagination`, `mergeCapturedApis`
 
-Citations: `src/shared/types.ts:89-95`, `src/server/healing/paginationRunner.ts:36-621`, `src/server/discovery/apiPromoter.ts:905` (`detectJsonPagination`)
+Citations: `src/shared/types.ts:89-95`, `src/server/healing/paginationRunner.ts:36-621`, `src/server/discovery/apiPromoter.ts:908` (`detectJsonPagination`)
 
 ## Connected to
 
 - **owns:** `PaginatedResult` (`items`, `pagesFetched`, `capturedApis`)
-- **owned-by:** `executeTool` (`src/server/healing/healingEngine.ts:217`) and `executeJsonApiTool` (`src/server/healing/jsonApiExecutor.ts:111`)
+- **owned-by:** `executeTool` (`src/server/healing/healingEngine.ts:217`) and `executeJsonApiTool` (`src/server/healing/jsonApiExecutor.ts:113`)
 - **joins:** [tool-spec.md](../blueprint/tool-spec.md) (`paginationSelector`, `jsonPagination`), [execution-result.md](execution-result.md) (`pagesFetched`)
 - **looks-like-but-is-not:** `detectPaginationSelector` (`src/server/discovery/domAnalyzer.ts:28`) — detection runs at discovery time; `paginationRunner.ts` executes hops at runtime.
 

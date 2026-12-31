@@ -35,7 +35,7 @@ Citations: `src/server/store/blueprintStore.ts:35-130`, `src/server/store/bluepr
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:134`, `src/cli/index.ts:154`, `src/server/healing/healOrchestrator.ts:362` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:470`, `src/server/mcp/mcpServerFactory.ts:289`, `src/server/watchdog/scheduler.ts:147`
+- **Hits:** `src/server/app.ts:134`, `src/cli/index.ts:154`, `src/server/healing/healOrchestrator.ts:363` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:470`, `src/server/mcp/mcpServerFactory.ts:289`, `src/server/watchdog/scheduler.ts:147`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/discovery/apiPromoter.ts` (pure discovery modules do not touch the store)
 
 ## Surfaces

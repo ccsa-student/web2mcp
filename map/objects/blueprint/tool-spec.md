@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:65-124`, `src/shared/schemas.ts`
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:112` (`toolSpecSchema`), `src/server/healing/healingEngine.ts:217` (`executeTool`), `src/server/healing/jsonApiExecutor.ts:111`, `src/server/healing/actionExecutor.ts:78`, `src/server/mcp/mcpServerFactory.ts:227`, `src/server/openapi/generator.ts`
+- **Hits:** `src/shared/schemas.ts:112` (`toolSpecSchema`), `src/server/healing/healingEngine.ts:217` (`executeTool`), `src/server/healing/jsonApiExecutor.ts:113`, `src/server/healing/actionExecutor.ts:78`, `src/server/mcp/mcpServerFactory.ts:227`, `src/server/openapi/generator.ts`
 - **Does not hit:** `src/server/middleware/security.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

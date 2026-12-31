@@ -510,6 +510,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       const respectRobots = page.getByRole('checkbox', { name: 'Respect robots.txt' });
       expect(await respectRobots.isChecked()).toBe(false);
       expect(await page.getByText(/Health checks and pages you open yourself are not affected/).isVisible()).toBe(true);
+      expect(await page.getByText(/over 1,000 rules or 500 KB\), agents stay off the whole site/).isVisible()).toBe(true);
       await respectRobots.check();
       await page.getByRole('button', { name: /Save Settings/i }).click();
       await page.waitForTimeout(300);
@@ -1384,6 +1385,10 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await action('Grow').click();
       await visible(row('/cat/{slug}').getByText('1 tool to review'));
       expect(await details().getByText(/asks robots to stay out/).count()).toBe(0);
+      const rules = Array.from({ length: 1_001 }, (_, at) => `Disallow: /x${at}`);
+      web.overrides.set('/robots.txt', { html: ['User-agent: *', ...rules].join('\n'), type: 'text/plain' });
+      await page.getByRole('button', { name: 'Check published files' }).click();
+      await visible(page.getByText('robots.txt (too long, read in part) · sitemap 6 pages').first());
     }, 60000);
 
     it('fits 390x844 with a long API address', async () => {

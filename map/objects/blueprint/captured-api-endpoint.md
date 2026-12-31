@@ -25,7 +25,7 @@ Headless browsers are expensive and unnecessary when an underlying JSON API is p
 - Script suggestion: `methodGuessed` when the script does not show the method, so it is tried as GET. `dismissed` marks a published or script suggestion the user does not want
 - Direct HTTP probe: `directHttpVerified?: boolean`, `directHttpStatus?: number`, `directHttpReason?: string`
 
-Citations: `src/shared/types.ts:171-198`, `src/shared/schemas.ts:187-211`, `src/server/discovery/apiPromoter.ts:209-215`, `src/server/discovery/apiPromoter.ts:393`, `src/server/discovery/apiPromoter.ts:1143`
+Citations: `src/shared/types.ts:171-198`, `src/shared/schemas.ts:187-211`, `src/server/discovery/apiPromoter.ts:211-217`, `src/server/discovery/apiPromoter.ts:395`, `src/server/discovery/apiPromoter.ts:1146`
 
 ## Connected to
 
@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:171-198`, `src/shared/schemas.ts:187-211`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/headlessBrowser.ts:1145`, `src/server/discovery/apiPromoter.ts:393`, `src/server/discovery/discoverSite.ts:158`, `src/server/routes/apiRouter.ts:651` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/server/discovery/headlessBrowser.ts:1145`, `src/server/discovery/apiPromoter.ts:395`, `src/server/discovery/discoverSite.ts:158`, `src/server/routes/apiRouter.ts:651` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (DOM-only) or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces
@@ -44,8 +44,8 @@ Citations: `src/shared/types.ts:171-198`, `src/shared/schemas.ts:187-211`, `src/
 | Surface | Role |
 |---|---|
 | `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:1145`) | writes raw captured XHR responses |
-| `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:393`) | enriches `directHttpVerified`/`Status`/`Reason` for GET/POST/GraphQL |
-| `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:347`) | captures fresh endpoints on 404/410 drift |
+| `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:395`) | enriches `directHttpVerified`/`Status`/`Reason` for GET/POST/GraphQL |
+| `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:348`) | captures fresh endpoints on 404/410 drift |
 | `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) | records a browsing session in one visible window and keeps what it saw (`source: 'recorded'`) in memory; only `/api/sites/:slug/recording` returns it |
 | `addPublished`, `addScriptApis` | store suggestions with `source: 'published'` and `source: 'script'` |
 | `RecordingPanel.tsx`, `SuggestedApis.tsx` | record from the Map tab; add, dismiss or remove a suggestion |

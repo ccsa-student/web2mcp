@@ -132,9 +132,9 @@ function removalText(site: SiteBlueprint, branch: SiteBranch): string {
 
 function publishedText({ published }: SiteBlueprint): string {
   if (!published?.readAt) return 'Published files not checked yet';
-  const { rules, sitemapPages = 0, specUrl } = published;
+  const { rules, rulesCut, sitemapPages = 0, specUrl } = published;
   const found = [
-    rules.length > 0 && 'robots.txt',
+    rulesCut ? 'robots.txt (too long, read in part)' : rules.length > 0 && 'robots.txt',
     sitemapPages > 0 && `sitemap ${countOf(sitemapPages, 'page')}`,
     specUrl && new URL(specUrl).pathname,
   ];

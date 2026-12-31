@@ -11,7 +11,7 @@
   - `proxy/` — Rotation, pauses and tunnels for the user's own HTTP proxies
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
 - `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Map tab with agent growth and Suggested APIs, Settings for proxies and robots.txt, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
-- `scripts/` — Live benchmark harness (`eval-live.ts`) unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
+- `scripts/` — Live benchmark harness (`eval-live.ts`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
 - `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, UI E2E, zero-comments guard)
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)

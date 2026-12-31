@@ -20,10 +20,10 @@ Rolling back creates a new forward version (`maxVersion + 1`, `source: 'rollback
 ## Shape
 
 - Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback` | `growth`)
-- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the whole snapshot, so the tree and suggestions of that version come back with it
+- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:279-297`, `src/shared/schemas.ts:272-291`, `src/server/store/blueprintStore.ts:474-498`, `src/server/store/blueprintStore.ts:726-766`
+Citations: `src/shared/types.ts:279-297`, `src/shared/schemas.ts:272-291`, `src/server/store/blueprintStore.ts:474-498`, `src/server/store/blueprintStore.ts:726-768`
 
 ## Connected to
 
