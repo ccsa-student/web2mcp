@@ -11,9 +11,11 @@ import {
 } from '../src/server/discovery/fetcher.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { openVisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
 import type { SiteBlueprint } from '../src/shared/types.js';
 import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
+import { startRecordedSite, type RecordedSite } from './helpers/recordedSite.js';
 
 interface PlaywrightLocator {
   first(): PlaywrightLocator;
@@ -125,6 +127,14 @@ async function assertNoHorizontalOverflow(page: PlaywrightPage, label: string): 
   ).toBeLessThanOrEqual(metrics.innerWidth);
 }
 
+interface RecordedPage extends PlaywrightPage {
+  evaluate<T>(run: () => T): Promise<Awaited<T>>;
+  evaluate<T, A>(run: (argument: A) => T, argument: A): Promise<Awaited<T>>;
+}
+
+const openHidden: typeof openVisibleBrowser = (options) => openVisibleBrowser({ ...options, headless: true });
+let openWindow = openHidden;
+
 describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () => {
   let tmpDir: string;
   let webApp: Web2McpApp;
@@ -154,6 +164,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       webhookAllowLocalhost: true,
       startWatchdog: false,
       apiToken: '',
+      openBrowser: (options) => openWindow(options),
     });
     server = http.createServer(webApp.app);
     await new Promise<void>((resolve) => {
@@ -1386,6 +1397,205 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await assertNoHorizontalOverflow(page, 'mobile 390x844 Suggested APIs with an error');
       expect(errors.splice(0)).toHaveLength(1);
     }, 60000);
+
+    describe('recording', () => {
+      let shop: RecordedSite;
+      let partner: RecordedSite;
+      let slug: string;
+      let shown: RecordedPage;
+
+      beforeAll(async () => {
+        [shop, partner] = await Promise.all([startRecordedSite(), startRecordedSite()]);
+      });
+
+      beforeEach(() => {
+        openWindow = async (options) => {
+          const opened = await openHidden(options);
+          shown = opened.page as unknown as RecordedPage;
+          return opened;
+        };
+      });
+
+      afterEach(() => webApp.recorder.forget(slug));
+
+      afterAll(() => Promise.all([shop.close(), partner.close()]));
+
+      const panel = () => page.getByRole('region', { name: 'Recording' });
+      const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+      const found = (address: string, method = 'GET') =>
+        page.locator(`[data-api="${method} ${shop.url}${address}"]`);
+      const visit = (address: string, body?: object) =>
+        shown.evaluate(
+          async ({ address, body }) => {
+            await (await fetch(address, body && { method: 'POST', body: JSON.stringify(body) })).text();
+          },
+          { address, body },
+        );
+      const addShop = (name: string) => {
+        slug = name;
+        return addSite(name, { name: 'Lamp shop', url: `${shop.url}/`, origin: shop.url, tools: [] });
+      };
+      const record = async () => {
+        await press('Record');
+        await visible(panel().getByText('Use the site in the window that opened. Nothing you do there is repeated.'));
+        await visible(shown.locator('li').first());
+      };
+      const signIn = async () => {
+        await shown.goto(`${shop.url}/login`);
+        await shown.locator('input').fill('made-up');
+        await shown.locator('button').click();
+        await visible(shown.locator('li').first());
+      };
+      const reopen = async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await selectSite(slug);
+        await openTab('Map');
+        await visible(page.getByRole('button', { name: 'Record', exact: true }));
+      };
+
+      it('records and adds an API', async () => {
+        await addShop('map-record');
+        await openMap(slug);
+        await record();
+        for (const address of ['/api/items/1', '/api/items/2']) await visit(address);
+        await visit('/api/orders', { note: 'made-up' });
+        await visible(panel().getByText(/^Recording \d\d:\d\d · 4 calls · 2 APIs · stops by itself at /));
+        await saveShot(page, 'feature-2-recording.png');
+        await visit(`${partner.url}/api/items`);
+        await signIn();
+        await press('Stop');
+        await visible(panel().getByText('Recording finished: 2 new', { exact: true }));
+        await panel().getByText('Not used (1)').click();
+        await saveShot(page, 'feature-2-desktop.png');
+        await visible(panel().getByText('POST /api/orders'));
+        await visible(panel().getByText('may change data'));
+
+        const item = found('/api/items/{id}');
+        await visible(item.getByText('Recorded', { exact: true }));
+        await visible(item.getByText('This example is saved with the tool, and agents can see it.'));
+        await item.getByRole('button', { name: 'Add as tool' }).click();
+        await item.getByRole('button', { name: 'Open' }).click();
+        await visible(page.getByText(/^(Lamp|Desk)$/).first());
+      }, 60000);
+
+      it('notices a closed window', async () => {
+        await addShop('map-closed');
+        await openMap(slug);
+        await record();
+        await shown.close();
+        await panel().getByText('Recording finished: 1 new', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+        await visible(found('/api/items'));
+        await visible(page.getByRole('button', { name: 'Record', exact: true }));
+      }, 60000);
+
+      it('asks about the login', async () => {
+        const { id } = await addShop('map-login');
+        await openMap(slug);
+        await record();
+        await signIn();
+        await press('Stop');
+        await visible(panel().getByText("Save this window's login for 127.0.0.1?", { exact: true }));
+        await press('Save login');
+        await hidden(panel().getByText(/Save this window's login/));
+        expect((await webApp.sessionVault.getSessionStatus(id)).hasSession).toBe(true);
+        await reopen();
+        await visible(panel().getByText(/^Recording finished/));
+        expect(await panel().getByText(/Save this window's login/).count()).toBe(0);
+
+        const { cookies } = (await webApp.sessionVault.loadSession(id))!;
+        await webApp.sessionVault.saveSession(id, {
+          cookies: cookies.map((cookie) => ({ ...cookie, value: 'older' })),
+          origins: [],
+        });
+        await record();
+        await visible(panel().getByText('The window opens signed in with the saved login.'));
+        await signIn();
+        await press('Stop');
+        await visible(panel().getByText('It replaces the one saved now.'));
+        await press('Discard');
+        await hidden(panel().getByText(/Save this window's login/));
+      }, 60000);
+
+      it('shows why it cannot record', async () => {
+        openWindow = () => Promise.reject(new Error('The made-up browser is missing'));
+        await addShop('map-no-window');
+        await openMap(slug);
+        await press('Record');
+        await visible(page.getByRole('alert').getByText('The made-up browser is missing'));
+        expect(errors.splice(0)).toEqual([expect.stringContaining('409')]);
+        openWindow = openHidden;
+        await press('Record');
+        await visible(panel().getByText(/^Recording \d/));
+        expect(await page.getByRole('alert').count()).toBe(0);
+      }, 60000);
+
+      it('records again with another host', async () => {
+        await addShop('map-hosts');
+        await openMap(slug);
+        await record();
+        await visit(`${partner.url}/api/items`);
+        await press('Stop');
+        await visible(panel().getByText(`${new URL(partner.url).host} (1)`));
+        await press('Record again with this host');
+        await visible(panel().getByText(/^Recording \d/));
+        await visible(shown.locator('li').first());
+        await visit(`${partner.url}/api/items`);
+        await press('Stop');
+        await visible(panel().getByText('Recording finished: 1 new, 1 already known'));
+        await visible(page.getByText(`on ${new URL(partner.url).host}`));
+      }, 60000);
+
+      it('says when nothing was found', async () => {
+        await addShop('map-nothing');
+        await webApp.store.mutateSite(slug, (site) => ({ ...site, url: `${shop.url}/login` }), {});
+        await openMap(slug);
+        await press('Record');
+        await visible(panel().getByText(/^Recording \d/));
+        await press('Stop');
+        await visible(
+          panel().getByText('No usable APIs seen. The site may build its pages on the server; use Grow instead.'),
+        );
+      }, 60000);
+
+      it('removes a suggestion', async () => {
+        await addShop('map-remove-api');
+        await openMap(slug);
+        await record();
+        const query = (name: string) => ({ query: `query ${name}($text: String) { items(text: $text) { id name } }` });
+        for (const name of ['FindLamps', 'FindDesks']) await visit('/graphql', { ...query(name), variables: { text: 'Lamp' } });
+        await visible(panel().getByText(/ · 3 APIs · /));
+        await press('Stop');
+        const lamps = found('/graphql', 'POST').filter({ hasText: 'FindLamps' });
+        const desks = found('/graphql', 'POST').filter({ hasText: 'FindDesks' });
+        await visible(lamps.getByText('POST /graphql · FindLamps'));
+        await lamps.locator('input').fill('Lamp');
+        await lamps.getByRole('button', { name: 'Add as tool' }).click();
+        await visible(lamps.getByRole('button', { name: 'Open' }));
+        expect(await desks.getByRole('button', { name: 'Open' }).count()).toBe(0);
+        await desks.getByRole('button', { name: 'Remove this suggestion' }).click();
+        await hidden(desks);
+        await reopen();
+        await visible(lamps);
+        expect(await desks.count()).toBe(0);
+      }, 60000);
+
+      it('fits 390x844', async () => {
+        await addShop('map-record-mobile');
+        await openSite(slug, { width: 390, height: 844 });
+        await page.getByLabel('Open navigation').click();
+        await page.locator('aside nav').getByRole('button', { name: 'Map', exact: true }).click();
+        await record();
+        await visit(`/api/orders/${'x-'.repeat(60)}`, {});
+        await visit(`${partner.url}/api/items`);
+        await signIn();
+        await assertNoHorizontalOverflow(page, 'mobile 390x844 recording');
+        await press('Stop');
+        await visible(panel().getByText(/^Recording finished/));
+        await panel().getByText('Not used (1)').click();
+        await assertNoHorizontalOverflow(page, 'mobile 390x844 recording finished');
+        await saveShot(page, 'feature-2-mobile.png');
+      }, 60000);
+    });
 
     it('says that a site with a saved session still needs approval', async () => {
       const { id } = await addSite('map-session', { agentGrowth: 'auto' });

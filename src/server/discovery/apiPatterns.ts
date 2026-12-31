@@ -117,14 +117,14 @@ export function isWriteLike(url: string, readTemplate?: string): boolean {
   );
 }
 
-const STRING_OR_COMMENT = /"""(?:\\"""|[^])*?"""|"(?:\\.|[^"\\\n\r])*"|#[^\n\r]*/g;
+const STRING_OR_COMMENT = /"""(?:\\"""|[^])*?"""|("""[^]*)|"(?:\\.|[^"\\\n\r])*"|("[^\n\r]*)|#[^\n\r]*/g;
 
 export function hasWrittenValue(document: string): boolean {
   return /"|\d{7}/.test(document.replace(STRING_OR_COMMENT, (part) => (part.startsWith('#') ? ' ' : part)));
 }
 
 export function isReadOnlyQuery(document: string): boolean {
-  const text = document.replace(STRING_OR_COMMENT, ' ');
+  const text = document.replace(STRING_OR_COMMENT, ' $1$2');
   let depth = 0;
   let outside = '';
   for (const char of text) {

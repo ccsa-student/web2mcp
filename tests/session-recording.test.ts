@@ -31,6 +31,7 @@ import { capturePickerSnapshot } from '../src/server/discovery/visualPicker.js';
 import { runTier25EndpointRediscovery } from '../src/server/healing/jsonHealer.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createSessionVault, type SessionVault } from '../src/server/store/sessionVault.js';
+import { findApiTool } from '../src/shared/capturedApis.js';
 import type { CapturedApiEndpoint, RecordingStatus, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { startRecordedSite, type RecordedSite } from './helpers/recordedSite.js';
 
@@ -347,6 +348,14 @@ describe('recorded calls', () => {
     expect('unused' in summarizeCall(seen('/api/a'), answer)).toBe(isRefused);
   });
 
+  it.each(['"\\', '"""\\', '\\"""', '"\n'])('checks 500 queries full of %j quickly', (filler) => {
+    const call = graphql(`query Q { a(x: ${filler.repeat(Math.floor(15_000 / JSON.stringify(filler).length))}) }`);
+    const started = performance.now();
+    for (let at = 0; at < 500; at++) judgeCall(call, B, []);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(judgeCall(call, B, [])).toMatchObject({ kind: 'unused' });
+  });
+
   it('stays small and quick whatever the page sends', () => {
     const started = performance.now();
     const names = Array.from({ length: 300 }, (_, at) => `p${at}=1`).join('&');
@@ -366,6 +375,21 @@ describe('recorded calls', () => {
     const calls = Array.from({ length: 2000 }, (_, at) => get(`/${'a/'.repeat(28)}n${at}x`, 'k'.repeat(1000)));
     expect(groupApiCalls(calls)).toHaveLength(1);
     expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('tells the tools of unnamed queries apart', () => {
+    const items = suggested(graphql('{ items { id name } }'));
+    const desks = suggested(graphql('{ desks { id name } }'));
+    const tool = {
+      name: 'list_items',
+      sourceMode: 'json_api',
+      method: 'POST',
+      isGraphql: true,
+      urlTemplate: items.url,
+      requestBodyTemplate: JSON.parse(items.requestBody!),
+    } as ToolSpec;
+    expect(findApiTool({ tools: [tool] }, items)).toBe(tool);
+    expect(findApiTool({ tools: [tool] }, desks)).toBeUndefined();
   });
 });
 

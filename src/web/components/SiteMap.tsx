@@ -12,6 +12,7 @@ import type { AgentGrowthPolicy, SiteBlueprint, SiteBranch } from '../../shared/
 import { api, type BranchResponse } from '../api/client';
 import { ActionButton, BranchDetails, exploredBranches } from './BranchDetails';
 import { BranchTree, countOf, foundText, stateText } from './BranchTree';
+import { RecordingPanel } from './RecordingPanel';
 import { SuggestedApis } from './SuggestedApis';
 import { ConfirmDialog, EmptyState, ErrorBanner, SectionHeader, type ToastMessage } from './ui';
 
@@ -349,8 +350,11 @@ export const SiteMap: React.FC<SiteMapProps> = ({
             <GrowthChoice site={site} saving={busy[growthKey]} onChange={chooseGrowth} />
           }
         />
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p className="min-w-0 font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere]">{publishedText(site)}</p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+          <p className="min-w-0 flex-1 basis-full font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere] sm:basis-0">
+            {publishedText(site)}
+          </p>
+          <RecordingPanel key={site.id} site={site} onSiteUpdated={onSiteUpdated} onToast={onToast} />
           <ActionButton
             label={busy[publishedKey] ?? 'Check published files'}
             busy={busy[publishedKey]}

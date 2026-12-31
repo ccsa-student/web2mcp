@@ -1,0 +1,172 @@
+import React, { useEffect, useState } from 'react';
+import type { RecordingStatus, SiteBlueprint } from '../../shared/types';
+import { api as client } from '../api/client';
+import { ActionButton } from './BranchDetails';
+import { countOf } from './BranchTree';
+import { ErrorBanner, type ToastMessage } from './ui';
+
+const REFRESH_MS = 2_000;
+const OPENING = 'Opening…';
+const MAX_HOSTS = 3;
+
+interface RecordingPanelProps {
+  site: SiteBlueprint;
+  onSiteUpdated: (site: SiteBlueprint) => void;
+  onToast: (tone: ToastMessage['tone'], title: string, desc?: string) => void;
+}
+
+function progressText({ startedAt, endsAt, calls, apis }: RecordingStatus): string {
+  const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
+  const clock = [Math.floor(seconds / 60), seconds % 60].map((part) => String(part).padStart(2, '0')).join(':');
+  const end = new Date(endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `Recording ${clock} · ${countOf(calls, 'call')} · ${countOf(apis, 'API')} · stops by itself at ${end}`;
+}
+
+function resultText({ apis, added, alreadyKnown, notKept }: RecordingStatus): string {
+  if (apis === 0) return 'No usable APIs seen. The site may build its pages on the server; use Grow instead.';
+  const counts = [
+    `${added} new`,
+    alreadyKnown > 0 && `${alreadyKnown} already known`,
+    notKept > 0 && `${notKept} not kept because the list is full`,
+  ];
+  return `Recording finished: ${counts.filter(Boolean).join(', ')}`;
+}
+
+export const RecordingPanel: React.FC<RecordingPanelProps> = ({ site, onSiteUpdated, onToast }) => {
+  const { slug } = site;
+  const [recording, setRecording] = useState<RecordingStatus | null>(null);
+  const [hosts, setHosts] = useState<string[]>([]);
+  const [hasLogin, setHasLogin] = useState(false);
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string | null>(null);
+  const state = recording?.state;
+  const isRecording = state === 'recording';
+
+  useEffect(() => {
+    let isCurrent = true;
+    const refresh = async () => {
+      const latest = await client.getRecording(slug);
+      if (!isCurrent) return;
+      setRecording(latest);
+      if (isRecording && latest?.state === 'finished') onSiteUpdated(await client.getSite(slug));
+    };
+    const refreshQuietly = () => void refresh().catch(() => undefined);
+    refreshQuietly();
+    const timer = isRecording ? setInterval(refreshQuietly, REFRESH_MS) : undefined;
+    return () => {
+      isCurrent = false;
+      clearInterval(timer);
+    };
+  }, [slug, isRecording]);
+
+  useEffect(() => {
+    if (!state) return;
+    void client
+      .getSiteSession(slug)
+      .then(({ hasSession }) => setHasLogin(hasSession))
+      .catch(() => undefined);
+  }, [slug, state]);
+
+  const run = async (label: string, task: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(label);
+    setError(null);
+    try {
+      await task();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unexpected error');
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const start = (chosen: string[]) =>
+    void run(OPENING, async () => {
+      setRecording(await client.startRecording(slug, chosen));
+      setHosts(chosen);
+    });
+
+  const stop = () =>
+    void run('Stopping…', async () => {
+      const stopped = await client.stopRecording(slug);
+      setRecording(stopped.recording);
+      onSiteUpdated(stopped.site);
+    });
+
+  const answerLogin = (save: boolean) =>
+    void run('Saving…', async () => {
+      setRecording(await client.answerRecordingLogin(slug, save));
+      if (save) onToast('success', 'Login saved', site.name);
+    });
+
+  return (
+    <>
+      {!isRecording && <ActionButton label={busy === OPENING ? busy : 'Record'} busy={busy} onClick={() => start([])} />}
+      {(recording || error) && (
+        <section aria-label="Recording" className="order-last min-w-0 basis-full space-y-2">
+          {error && <ErrorBanner title="Recording" message={error} onDismiss={() => setError(null)} />}
+          {recording && (
+            <div className="space-y-2 rounded border border-[#CAD0D9] bg-[#FAFAFB] px-4 py-3 text-xs leading-relaxed text-[#505967] [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <p role={isRecording ? undefined : 'status'} className="min-w-0 font-medium text-[#1C1D1F]">
+                  {isRecording ? progressText(recording) : resultText(recording)}
+                </p>
+                {isRecording && <ActionButton label={busy ?? 'Stop'} busy={busy} onClick={stop} />}
+              </div>
+              {isRecording && <p>Use the site in the window that opened. Nothing you do there is repeated.</p>}
+              {isRecording && hasLogin && <p>The window opens signed in with the saved login.</p>}
+              {recording.askAboutLogin && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="mr-auto min-w-0">
+                    <span>Save this window's login for {new URL(site.url).hostname}?</span>{' '}
+                    {hasLogin && <span>It replaces the one saved now.</span>}
+                  </p>
+                  <div className="flex gap-2">
+                    <ActionButton label="Save login" busy={busy} onClick={() => answerLogin(true)} />
+                    <ActionButton label="Discard" busy={busy} onClick={() => answerLogin(false)} />
+                  </div>
+                </div>
+              )}
+              {!isRecording && recording.unused.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60">
+                    Not used ({recording.unused.length})
+                  </summary>
+                  <ul className="mt-1 space-y-1">
+                    {recording.unused.map(({ method, path, reason }) => (
+                      <li key={`${method} ${path} ${reason}`} className="flex flex-wrap gap-x-3">
+                        <span className="min-w-0 font-mono text-[#1C1D1F]">
+                          {method} {path}
+                        </span>
+                        <span>{reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {!isRecording && recording.otherHosts.length > 0 && (
+                <div>
+                  Other hosts
+                  <ul className="mt-1 space-y-1">
+                    {recording.otherHosts.map(({ host, calls }) => (
+                      <li key={host} className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 font-mono text-[#1C1D1F]">
+                          {host} ({calls})
+                        </span>
+                        <ActionButton
+                          label="Record again with this host"
+                          busy={busy}
+                          onClick={() => start([...hosts, host].slice(-MAX_HOSTS))}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
+};

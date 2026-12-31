@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { APIS_PER_SOURCE, findApiTool, suggestedApis } from '../../shared/capturedApis';
 import { isDisallowed } from '../../shared/robots';
 import type { ApiSource, CapturedApiEndpoint, SiteBlueprint, ToolParam } from '../../shared/types';
@@ -61,15 +62,15 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   onToast,
   onOpenTool,
 }) => {
-  const { params = [] } = api;
+  const { params = [], leftOut = [] } = api;
   const required = params.filter((param) => param.required);
   const rowRef = useRef<HTMLLIElement>(null);
   const addedHere = useRef(false);
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(required.map(({ name, defaultValue = '' }) => [name, String(defaultValue)])),
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const { origin, host } = new URL(api.url);
   const isOwnHost = origin === site.origin;
   const tool = findApiTool(site, api);
@@ -78,25 +79,34 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
     if (tool && addedHere.current) rowRef.current?.focus();
   }, [tool]);
 
-  const add = async () => {
+  const run = async (label: string, failureTitle: string, task: () => Promise<void>) => {
     if (busy) return;
-    setBusy(true);
+    setBusy(label);
     setError(null);
     try {
+      await task();
+    } catch (err) {
+      setError({ title: failureTitle, message: err instanceof Error ? err.message : 'Unexpected error' });
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const add = () =>
+    void run('Testing…', 'Not added', async () => {
       const updated = await client.promoteCapturedApi(site.slug, {
         apiUrl: api.url,
         method: api.method,
+        operation: api.graphqlOperationName,
         params: Object.fromEntries(required.map(({ name, type }) => [name, typedValue(type, values[name])])),
       });
       addedHere.current = true;
       onSiteUpdated(updated);
       onToast('success', `Added ${findApiTool(updated, api)?.name ?? 'the tool'}`, api.url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unexpected error');
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
+
+  const remove = () =>
+    void run('Removing…', 'Not removed', async () => onSiteUpdated(await client.removeSuggestion(site.slug, api)));
 
   return (
     <li
@@ -109,6 +119,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
         <div className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-[#707781] [overflow-wrap:anywhere]">
           <p className="font-mono text-[12.5px] text-[#1C1D1F]">
             {api.method} {api.url.slice(origin.length)}
+            {api.graphqlOperationName && ` · ${api.graphqlOperationName}`}
           </p>
           <p>
             <span className="mr-2 rounded border border-[#CAD0D9] px-1.5 py-0.5 text-[10px] text-[#505967]">
@@ -119,6 +130,12 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
           {!isOwnHost && <p>on {host}</p>}
           {isOwnHost && isDisallowed(site.published?.rules, api.url) && (
             <p className="text-[#92400E]">The site asks robots not to use this address</p>
+          )}
+          {leftOut.length > 0 && (
+            <p>Also sent {leftOut.join(', ')} (not saved). If adding fails, set it under Headers.</p>
+          )}
+          {!tool && source === 'recorded' && required.length > 0 && (
+            <p>This example is saved with the tool, and agents can see it.</p>
           )}
           {tool && <p className="font-mono text-[#15803D]">{tool.name}</p>}
           {params.length > 0 && (
@@ -140,7 +157,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void add();
+            add();
           }}
           className="flex min-w-0 flex-wrap items-center gap-3 sm:max-w-[50%] sm:justify-end"
         >
@@ -156,12 +173,21 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
                   onChange={(value) => setValues((current) => ({ ...current, [param.name]: value }))}
                 />
               ))}
-              <ActionButton type="submit" label={busy ? 'Testing…' : 'Add as tool'} busy={busy ? 'Testing…' : undefined} />
+              <ActionButton type="submit" label={busy ?? 'Add as tool'} busy={busy} />
             </>
           )}
+          <button
+            type="button"
+            aria-label="Remove this suggestion"
+            aria-disabled={busy !== undefined}
+            onClick={remove}
+            className="rounded p-1 text-[#707781] transition hover:bg-[#FFF1F2] hover:text-[#9F1239] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60 aria-disabled:opacity-60"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
         </form>
       </div>
-      {error && <ErrorBanner title="Not added" message={error} onDismiss={() => setError(null)} />}
+      {error && <ErrorBanner {...error} onDismiss={() => setError(null)} />}
     </li>
   );
 };

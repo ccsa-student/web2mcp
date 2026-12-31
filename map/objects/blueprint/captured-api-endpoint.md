@@ -21,6 +21,7 @@ Headless browsers are expensive and unnecessary when an underlying JSON API is p
 
 - Observed response: `url`, `method` (`GET` | `POST`), `statusCode`, `contentType`, `itemCountHint`, `sampleKeys`, `itemsJsonPath`, `queryParams`, `sampleItems` (capped to 3 compact items)
 - POST / GraphQL capture: `requestBody` (sanitized 16KB cap), `requestHeaders` (strict allowlist), `isGraphql`, `graphqlOperationName`, `graphqlVariables`
+- Suggestion: `source` (`published` | `recorded` | `script`), `params`, `leftOut` (names of headers and secrets a recorded call also sent, at most 10; never values). A recorded endpoint holds no answer values. Its identity is `method` + `url` + `graphqlOperationName`
 - Direct HTTP probe: `directHttpVerified?: boolean`, `directHttpStatus?: number`, `directHttpReason?: string`
 
 Citations: `src/shared/types.ts:134-152`, `src/shared/schemas.ts:149-167`, `src/server/discovery/apiPromoter.ts:202-208`, `src/server/discovery/apiPromoter.ts:381`, `src/server/discovery/apiPromoter.ts:1091`
@@ -44,6 +45,8 @@ Citations: `src/shared/types.ts:134-152`, `src/shared/schemas.ts:149-167`, `src/
 | `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:522`) | writes raw captured XHR responses |
 | `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:381`) | enriches `directHttpVerified`/`Status`/`Reason` for GET/POST/GraphQL |
 | `runTier25EndpointRediscovery` (`src/server/healing/jsonHealer.ts:346`) | captures fresh endpoints on 404/410 drift |
+| `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) | records a browsing session in one visible window and stores what it saw with `source: 'recorded'` |
+| `RecordingPanel.tsx`, `SuggestedApis.tsx` | record from the Map tab; add or remove a suggestion |
 | `BlueprintInspector.tsx` | renders badges & triggers 1-click promotion |
 
 ## See
