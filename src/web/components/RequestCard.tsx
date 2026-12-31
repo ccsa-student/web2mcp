@@ -22,8 +22,8 @@ export function timeOf(iso: string): string {
   return date.toLocaleString([], { dateStyle: isToday ? undefined : 'short', timeStyle: 'short', hourCycle: 'h23' });
 }
 
-function explain({ state, expiresAt, error }: ActionRequest): string {
-  const texts: Record<RequestState, string> = {
+function explain({ state, expiresAt }: ActionRequest): string {
+  return {
     waiting: `Nothing has been sent yet. You can answer until ${timeOf(expiresAt)}.`,
     sending: 'The answer was yes. It is being sent, which can take up to two minutes.',
     accepted: 'Sent. All steps ran. Check below what the site said.',
@@ -31,8 +31,7 @@ function explain({ state, expiresAt, error }: ActionRequest): string {
     not_sent: 'Nothing was sent.',
     declined: 'The answer was no. Nothing was sent.',
     expired: 'Nobody answered within 15 minutes. Nothing was sent.',
-  };
-  return error ? `${texts[state]} ${error}` : texts[state];
+  }[state];
 }
 
 const Fact: React.FC<{ name: string; value: string }> = ({ name, value }) => (
@@ -48,11 +47,13 @@ export const RequestCard: React.FC<{
   request: ActionRequest;
   onChanged: () => Promise<unknown>;
   onAnswered?: (answer: RequestAnswer) => void;
-}> = ({ request, onChanged, onAnswered }) => {
-  const { id, siteName, toolName, url, values, steps, origin, createdAt, warning, state, note, data } = request;
+  keepsHeight?: boolean;
+}> = ({ request, onChanged, onAnswered, keepsHeight = false }) => {
+  const { id, siteName, toolName, url, values, steps, origin, createdAt, warning, state, error, note, data } = request;
   const [isAnswering, setIsAnswering] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const reason = [error, note].filter(Boolean).join(' ');
   const busy = isAnswering ? 'Answering…' : undefined;
 
   const answer = async (choice: RequestAnswer) => {
@@ -119,21 +120,27 @@ export const RequestCard: React.FC<{
       >
         <strong className="font-medium text-[#1C1D1F]">{STATE_LABELS[state]}.</strong> {explain(request)}
       </p>
-      {note && <p>{note}</p>}
-      {isFinished(state) && data != null && (
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3 font-mono text-[11px] text-[#1C1D1F]">
-          {JSON.stringify(data, null, 2)}
-        </pre>
-      )}
-      {state === 'waiting' && (
-        <>
-          {problem && <ErrorBanner message={problem} />}
+      {state === 'waiting' && problem && <ErrorBanner message={problem} />}
+      <div className="min-h-8">
+        {state === 'waiting' && (
           <div className="flex justify-end gap-2">
             <ActionButton label="Don't send" busy={busy} onClick={() => void answer('decline')} />
             <ActionButton label="Send" tone="primary" busy={busy} onClick={() => void answer('send')} />
           </div>
-        </>
-      )}
+        )}
+        {isFinished(state) && (reason || data != null) && (
+          <details open={!keepsHeight} className="group">
+            <summary className="cursor-pointer truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60 group-open:whitespace-normal">
+              {reason || 'What the site said'}
+            </summary>
+            {data != null && (
+              <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3 font-mono text-[11px] text-[#1C1D1F]">
+                {JSON.stringify(data, null, 2)}
+              </pre>
+            )}
+          </details>
+        )}
+      </div>
     </article>
   );
 };

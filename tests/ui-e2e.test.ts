@@ -44,6 +44,8 @@ interface PlaywrightLocator {
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
   evaluate<T>(read: (element: Element) => T): Promise<T>;
+  scrollIntoViewIfNeeded(): Promise<void>;
+  boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
 }
 
 interface PlaywrightFrameLocator {
@@ -80,6 +82,9 @@ interface PlaywrightPage {
   getByLabel(text: string | RegExp): PlaywrightLocator;
   keyboard: {
     press(key: string): Promise<void>;
+  };
+  mouse: {
+    click(x: number, y: number): Promise<void>;
   };
   waitForResponse(matches: (response: { url(): string }) => boolean): Promise<{ text(): Promise<string> }>;
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
@@ -2299,6 +2304,28 @@ describe('Requests in Studio', () => {
     expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'accepted', 'waiting']);
     expect(topAfter).toBe(topBefore);
   }, 60000);
+
+  it('keeps every Send in place when an earlier result arrives', async () => {
+    await saveTools([{ ...shop.tool, urlTemplate: `${shop.url}/order?answer=never` }]);
+    await tab(/Requests/);
+    const first = card((await ask('A'.repeat(2000))).id);
+    await ask('Bob');
+    const third = card((await ask('Cid')).id);
+    await visible(third);
+    await button('Send', first).click();
+    await vi.waitFor(() => expect(shop.orders).toHaveLength(1), 30000);
+    const aimed = button('Send', third);
+    await aimed.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await aimed.boundingBox())!;
+    shop.release();
+    await visible(first.getByText('Accepted.', { exact: true }));
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await vi.waitFor(() => expect(shop.orders).toHaveLength(2), 30000);
+    shop.release();
+    expect(shop.orders[1].note).toBe('Cid');
+    await first.getByText('What the site said', { exact: true }).click();
+    await visible(first.getByText(/Thank you, AAA/));
+  }, 90000);
 
   it('tells an answer that came too late from one that got lost', async () => {
     await tab(/Requests/);

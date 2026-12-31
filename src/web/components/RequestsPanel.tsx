@@ -64,7 +64,7 @@ export const RequestsPanel: React.FC<RequestsPanelProps> = ({ requests, onChange
         />
       )}
       {current.map((request) => (
-        <RequestCard key={request.id} request={request} onChanged={onChanged} />
+        <RequestCard key={request.id} request={request} onChanged={onChanged} keepsHeight />
       ))}
       {finished.length > 0 && (
         <section aria-label="Log">
