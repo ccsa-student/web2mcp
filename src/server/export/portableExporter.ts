@@ -1,5 +1,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { findApiTool } from '../../shared/capturedApis.js';
+import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
 import { PREFERRED_COLLECTION_KEYS } from '../discovery/apiPromoter.js';
@@ -123,6 +125,7 @@ function buildExportReadme(
   blueprint: SiteBlueprint,
   envVars: string[],
   includeDocker: boolean,
+  leftOut: ToolSpec[],
 ): string {
   const safeSlug = sanitizePackageSlug(blueprint.slug);
   const toolRows =
@@ -162,6 +165,18 @@ function buildExportReadme(
           `The address, request body or a default value of these tools contained a saved header value, which was left out. They refuse to run until you replace \`${HIDDEN}\` in their entries in \`blueprint.json\`:`,
           '',
           ...incompleteTools.map(({ name }) => `- \`${name}\``),
+          '',
+        ].join('\n')
+      : '';
+
+  const leftOutSection =
+    leftOut.length > 0
+      ? [
+          '## Left Out',
+          '',
+          'These tools can change the website. web2mcp asks the user before each run, and an exported server cannot ask, so they are not included:',
+          '',
+          ...leftOut.map(({ name }) => `- \`${name}\``),
           '',
         ].join('\n')
       : '';
@@ -227,6 +242,7 @@ function buildExportReadme(
     '| --- | --- | --- | --- |',
     toolRows,
     '',
+    leftOutSection,
     redactedSection,
     incompleteSection,
     '## Quickstart',
@@ -2123,6 +2139,9 @@ async function executeTool(toolIndex, params = {}) {
       'The address, request body or a default value of this tool contained a saved header value, which was left out of the export. Put it back in blueprint.json in place of ${HIDDEN}.',
     );
   }
+  if (tool.sourceCollectionTool && params.query && !params.url) {
+    throw new Error('An exported server cannot look an item up by "query". Pass its address as "url".');
+  }
   const isJson = tool.sourceMode === 'json_api';
   const targetUrl = buildToolRequestUrl(tool, params);
   const method = isJson && (tool.method === 'POST' || tool.isGraphql) ? 'POST' : 'GET';
@@ -2403,14 +2422,16 @@ export function buildPortableExportBundle(
   const headers = toEnvPlaceholders(blueprint.headers ?? {});
   const redactedHeaders = Object.keys(headers);
   const envVars = [...new Set(Object.values(headers).map((value) => envVarOf(value)!))];
+  const tools = liveTools(blueprint);
+  const leftOut = tools.filter((tool) => effectOf(tool) === 'changes');
   const sanitizedBlueprint: SiteBlueprint = {
     ...hideHeaders(blueprint, {
       ...blueprint,
-      tools: liveTools(blueprint),
+      tools: tools.filter((tool) => !leftOut.includes(tool)),
       tree: undefined,
       published: undefined,
       scripts: undefined,
-      capturedApis: shareableApis(blueprint.capturedApis),
+      capturedApis: shareableApis(blueprint.capturedApis)?.filter((api) => !findApiTool({ tools: leftOut }, api)),
     }),
     headers,
   };
@@ -2445,7 +2466,7 @@ export function buildPortableExportBundle(
     },
     {
       path: 'README.md',
-      content: buildExportReadme(sanitizedBlueprint, envVars, includeDocker),
+      content: buildExportReadme(sanitizedBlueprint, envVars, includeDocker, leftOut),
     },
   );
 
