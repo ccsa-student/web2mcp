@@ -195,7 +195,7 @@ async function proxiesFor(target: Address): Promise<Proxy[] | undefined> {
   const usable = proxies.filter((proxy) => mayServe(proxy, target));
   if (usable.length > 0 && !connectsDirectly(target.url.hostname, settings.direct)) return usable;
   noteUse({ proxy: 'direct' });
-  return undefined;
+  return [];
 }
 
 function noneWorks(proxies: Proxy[], tried: number): NoProxyError {
@@ -213,7 +213,7 @@ export async function throughPool<T>(
   send: (proxy: Proxy | undefined) => Promise<T>,
 ): Promise<T> {
   const proxies = await proxiesFor(target);
-  if (!proxies) return send(undefined);
+  if (!proxies?.length) return send(undefined);
   const run = runs.getStore();
   const tried = new Set<Proxy>();
   while (tried.size < MOST_TRIES) {
@@ -243,7 +243,6 @@ export async function throughPool<T>(
 export function proxyFetch(proxy: Proxy): typeof fetch {
   return (async (address: string, init: { signal?: AbortSignal } = {}) => {
     const url = new URL(address);
-    const visit = runs.getStore() ?? {};
     const tunnel = await openTunnel(proxy, addressOf(url), init.signal);
     const before = tunnel.bytesRead - tunnel.readableLength;
     const client = connectOnce(url.origin, (options, callback) => {
@@ -262,7 +261,7 @@ export function proxyFetch(proxy: Proxy): typeof fetch {
     } catch (err) {
       discard(tunnel);
       void client.destroy();
-      if (!init.signal?.aborted && tunnel.bytesRead === before) noteDrop(health, proxy.key, visit, Date.now());
+      if (!init.signal?.aborted && tunnel.bytesRead === before) noteDrop(health, proxy.key, url.hostname, Date.now());
       throw err;
     }
   }) as unknown as typeof fetch;
@@ -287,35 +286,46 @@ export interface PageRelay {
   close(): void;
 }
 
-async function connectFor(proxy: Proxy, target: Address): Promise<Socket> {
+async function connectFor(proxy: Proxy, target: Address, signal: AbortSignal): Promise<Socket> {
   const proxies = await proxiesFor(target);
-  if (proxies) {
-    if (!proxies.some(({ key }) => key === proxy.key)) throw new ProxyError('refused');
-    return openTunnel(proxy, addressOf(target.url));
-  }
+  signal.throwIfAborted();
+  if (proxies?.some(({ key }) => key === proxy.key)) return openTunnel(proxy, addressOf(target.url), signal);
+  if (proxies?.length !== 0) throw new ProxyError('refused');
   const { hostname, port } = target.url;
-  const socket = net.connect(Number(port || 80), hostname.replace(/^\[|\]$/g, ''));
+  const socket = net.connect({ port: Number(port || 80), host: hostname.replace(/^\[|\]$/g, ''), signal });
   await once(socket, 'connect');
   return socket;
 }
 
 export async function openRelay(proxy: Proxy, check: (host: string) => Promise<Address>): Promise<PageRelay> {
   const inThisRun = AsyncLocalStorage.snapshot();
+  const clients = new Set<Socket>();
   const server = http.createServer((_req, res) => res.writeHead(405).end());
+  server.on('connection', (client) => {
+    keepOpen(proxy.key, client);
+    clients.add(client);
+    client.setMaxListeners(20).once('close', () => clients.delete(client));
+  });
   server.on('connect', (req, client: Socket) => {
-    client.on('error', () => client.destroy());
-    inThisRun(async () => connectFor(proxy, await check(req.url!))).then(
-      (tunnel) => {
+    const left = new AbortController();
+    client.on('error', () => undefined).once('close', () => left.abort());
+    inThisRun(async () => connectFor(proxy, await check(req.url!), left.signal))
+      .then((tunnel) => {
+        tunnel.on('error', () => undefined);
+        if (client.destroyed || tunnel.destroyed) return [client, tunnel].forEach(discard);
         client.write('HTTP/1.1 200 Connected\r\n\r\n');
         pipeline(client, tunnel, client, () => undefined);
-      },
-      () => client.destroy(),
-    );
+      })
+      .catch(() => client.destroy());
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
-  return { proxy: { server: `http://127.0.0.1:${port}` }, close: () => void server.close() };
+  const close = () => {
+    server.close();
+    clients.forEach(discard);
+  };
+  return { proxy: { server: `http://127.0.0.1:${port}` }, close };
 }
 
 export function windowProxy({ server, username, password = '' }: Proxy, isLab: boolean): PlaywrightProxy {
@@ -328,7 +338,7 @@ export async function mayRequest(
   isTopLevel: boolean,
 ): Promise<boolean> {
   if (proxy) return mayServe(proxy, target);
-  return !isTopLevel || (await proxiesFor(target)) === undefined;
+  return !isTopLevel || !(await proxiesFor(target))?.length;
 }
 
 export async function testProxies(

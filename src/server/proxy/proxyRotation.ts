@@ -13,8 +13,7 @@ export interface ProxyHealth {
   pausedAt?: number;
   pausedUntil?: number;
   lastProblem?: ProxyProblem;
-  drops?: number;
-  lastDrop?: object;
+  drops?: Set<string>;
 }
 
 type HealthMap = Map<string, ProxyHealth>;
@@ -77,13 +76,13 @@ export function noteFailure(
 }
 
 export function noteAnswer(health: HealthMap, key: string): void {
-  healthOf(health, key).drops = 0;
+  healthOf(health, key).drops = undefined;
 }
 
-export function noteDrop(health: HealthMap, key: string, visit: object, now: number): void {
+export function noteDrop(health: HealthMap, key: string, host: string, now: number): void {
   const dropped = healthOf(health, key);
-  if (dropped.lastDrop === visit) return;
-  dropped.lastDrop = visit;
-  dropped.drops = (dropped.drops ?? 0) + 1;
-  if (dropped.drops >= MOST_DROPS) noteFailure(health, key, 'dropped', now, now);
+  dropped.drops = new Set(dropped.drops).add(host);
+  if (dropped.drops.size < MOST_DROPS) return;
+  dropped.drops = undefined;
+  noteFailure(health, key, 'dropped', now, now);
 }

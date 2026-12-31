@@ -104,7 +104,7 @@ A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted 
 
 ### Rotating Proxies
 - Paste the proxies you already have (`http://user:password@host:port`, `host:port` or `host:port:user:password`) into **Settings > Proxies** and switch them on. web2mcp spreads its website visits over them; it does not find or sell any.
-- One run keeps one proxy, the next run takes the one that has rested longest, and a site you are logged in to stays on the same one while that proxy works. A broken proxy is skipped, paused for 30 seconds (up to 10 minutes if it keeps failing) and comes back by itself. So is one that accepts three visits in a row and drops them without an answer.
+- One run keeps one proxy, the next run takes the one that has rested longest, and a site you are logged in to stays on the same one while that proxy works. A broken proxy is skipped, paused for 30 seconds (up to 10 minutes if it keeps failing) and comes back by itself. So is one that accepts visits to three different sites in a row and drops them all without an answer.
 - **Never a way around a refusal:** a `403`, `429` or CAPTCHA page is the site's answer. It is reported as it is and never causes a switch. Pauses and limits count per site, however many proxies there are.
 - **Never a silent direct visit:** if no proxy works, the run fails with a clear message and the tool is left unchanged. Hosts listed under **Connect directly** and addresses on your own computer (except the Drift Lab, so you can try it) are the only exceptions, and the Playground shows which proxy served each run.
 

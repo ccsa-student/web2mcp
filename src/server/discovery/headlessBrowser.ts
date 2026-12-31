@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
 import { mayRequest, openRelay, proxyForPage, type PageRelay, type PlaywrightProxy } from '../proxy/proxyPool.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
@@ -797,7 +798,7 @@ export async function withPooledPlaywrightPage<T>(
     await context.routeWebSocket(/^/, (socket) =>
       assertAllowed(socket.url().replace(/^ws/i, 'http'), false).then(
         () => void socket.connectToServer(),
-        () => socket.close(),
+        () => wait(1000, undefined, { ref: false }).then(() => socket.close()),
       ),
     );
     page = await context.newPage();

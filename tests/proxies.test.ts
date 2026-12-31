@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -25,6 +26,7 @@ import { callLlmChatTurn } from '../src/server/healing/tier3LlmHealer.js';
 import { connectsDirectly, parseProxyLines, toProxies } from '../src/server/proxy/proxyList.js';
 import {
   NoProxyError,
+  openRelay,
   proxyFetch,
   proxyOverview,
   throughPool,
@@ -32,6 +34,8 @@ import {
   withExits,
 } from '../src/server/proxy/proxyPool.js';
 import {
+  noteAnswer,
+  noteDrop,
   noteFailure,
   notePick,
   noteTunnel,
@@ -130,6 +134,34 @@ const settingsWith = (list: StoredProxy[], direct: string[] = []): ProxySettings
 function pool(proxies: ProxySettings | undefined, labOrigin?: string): void {
   cleanups.push(useProxies({ store: { getSettings: async () => ({ proxies }) as AppSettings }, labOrigin }));
 }
+
+async function startSlowProxy(): Promise<{ url: string; waiting: net.Socket[] }> {
+  const waiting: net.Socket[] = [];
+  const server = http.createServer().on('connect', (_req, socket: net.Socket) => {
+    waiting.push(socket.on('error', () => undefined).on('end', () => socket.destroy()).resume());
+    cleanups.push(() => socket.destroy());
+  });
+  return { url: `http://127.0.0.1:${await listen(server)}`, waiting };
+}
+
+async function openRelayTo(proxyUrl: string) {
+  const relay = await openRelay(toProxies(parsed(proxyUrl))[0], async (host) => ({
+    url: new URL(`http://${host}/`),
+    isLoopback: false,
+  }));
+  cleanups.push(relay.close);
+  const ask = async (text: string) => {
+    const client = net.connect(Number(new URL(relay.proxy.server).port), '127.0.0.1');
+    client.on('error', () => undefined).resume().write(text);
+    cleanups.push(() => client.destroy());
+    await once(client, 'connect');
+    return client;
+  };
+  return { ask, close: relay.close };
+}
+
+const tunnelTo = (port: number, host = 'shop.example') => `CONNECT ${host}:${port} HTTP/1.1\r\nhost: a\r\n\r\n`;
+const established = 'HTTP/1.1 200 Connection Established\r\n\r\n';
 
 const healthOf = (proxies: ProxySettings) => proxyOverview(proxies).proxies;
 const names = (letters: string) => toProxies(parsed([...letters].map((letter) => `${letter}.example:80`).join('\n')));
@@ -267,6 +299,20 @@ describe('Proxy pool', () => {
     expect(renewed.id).toBe(old.id);
     expect(renewed.key).not.toBe(old.key);
     expect(old.key).not.toContain('one');
+  });
+
+  it('pauses a proxy that drops three different hosts in a row', () => {
+    const health = new Map<string, ProxyHealth>();
+    const drop = (hosts: string[], now = 0) => {
+      for (const host of hosts) noteDrop(health, 'a', host, now);
+      return health.get('a')!;
+    };
+    expect(drop(Array(20).fill('one')).pausedUntil).toBeUndefined();
+    expect(drop(['two', 'one', 'two']).pausedUntil).toBeUndefined();
+    noteAnswer(health, 'a');
+    expect(drop(['three', 'four']).pausedUntil).toBeUndefined();
+    expect(drop(['five'])).toMatchObject({ failures: 1, pausedUntil: 30_000, lastProblem: 'dropped' });
+    expect(drop(['five', 'five'], 30_001)).toMatchObject({ failures: 1, pausedUntil: 30_000 });
   });
 
   it('stores secrets encrypted', async () => {
@@ -784,30 +830,83 @@ describe('Visits through the pool', () => {
     }
   }, 30000);
 
-  it('pauses a proxy that drops every connection, not after one visit', async () => {
+  it('pauses a proxy that drops every site, not one that serves a broken site', async () => {
     const site = await startSite();
     const [dropping] = await startProxies(1, { mode: 'dropping' });
     const settings = settingsWith(listOf([dropping]));
     pool(settings);
-    const visit = () => fetchPage(at(site), { retryDelayMs: 1, maxRetries: 2 });
-    for (let count = 0; count < 2; count++) {
-      expect((await visit()).ok).toBe(false);
+    const visit = (host: string) => fetchPage(at(site, host), quick);
+    for (const host of ['one.example', 'two.example']) {
+      expect((await visit(host)).ok).toBe(false);
       expect(healthOf(settings)[0].pausedUntil).toBeUndefined();
     }
-    await visit();
+    await visit('three.example');
     expect(healthOf(settings)[0]).toMatchObject({ lastProblem: 'dropped', pausedUntil: expect.any(String) });
-    expect((await visit()).error).toMatch(/^No proxy works right now/);
-    dropping.mode = 'ok';
-    const [sound] = await startProxies(1);
-    const other = settingsWith(listOf([sound]));
+    expect((await visit('one.example')).error).toMatch(/^No proxy works right now/);
+    const other = settingsWith(listOf(await startProxies(1)));
     pool(other);
     const cut = await listen(net.createServer((socket) => socket.destroy()));
-    for (let count = 0; count < 4; count++) {
-      await fetchPage(`http://shop.example:${cut}/`, quick);
-      if (count % 2) expect((await fetchPage(at(site), quick)).ok).toBe(true);
-    }
+    for (let count = 0; count < 9; count++) await fetchPage(`http://broken.example:${cut}/`, quick);
     expect(healthOf(other)[0].pausedUntil).toBeUndefined();
+    expect((await visit('shop.example')).ok).toBe(true);
   }, 20000);
+
+  it('survives a page that is lost while its tunnel opens', async () => {
+    const { url, waiting } = await startSlowProxy();
+    pool(settingsWith(parsed(url)));
+    const { ask } = await openRelayTo(url);
+    const lost: unknown[] = [];
+    const note = (err: unknown) => void lost.push(err);
+    const emitter: NodeJS.EventEmitter = process;
+    for (const event of ['unhandledRejection', 'warning']) {
+      emitter.prependListener(event, note);
+      cleanups.push(() => emitter.off(event, note));
+    }
+    const client = await ask(tunnelTo(80));
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    client.resetAndDestroy();
+    await silence();
+    if (!waiting[0].destroyed) waiting[0].write(established);
+    await vi.waitFor(() => expect(waiting[0].destroyed).toBe(true), 1000);
+    for (const spoil of [(socket: net.Socket) => socket.resetAndDestroy(), (socket: net.Socket) => socket.end()]) {
+      const next = await ask(tunnelTo(80));
+      await vi.waitFor(() => expect(waiting).toHaveLength(2));
+      const [socket] = waiting.splice(1);
+      socket.write(established, () => spoil(socket));
+      await vi.waitFor(() => expect(next.destroyed).toBe(true), 1000);
+    }
+    expect(lost).toEqual([]);
+  }, 10000);
+
+  it('closes the connections of a page with it', async () => {
+    const { url, waiting } = await startSlowProxy();
+    pool(settingsWith(parsed(url)));
+    const { ask, close } = await openRelayTo(url);
+    const clients = [await ask('CONNECT shop'), await ask(tunnelTo(80)), await ask(tunnelTo(81))];
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[0].write(established);
+    await silence();
+    close();
+    await vi.waitFor(() => expect([...clients, ...waiting].map(({ destroyed }) => destroyed)).toEqual(Array(5).fill(true)), 1000);
+  });
+
+  it('slows down a page that keeps opening a blocked WebSocket', async () => {
+    const site = await startSite(() => ({
+      body: `<p id="count">0</p><p id="opened"></p><script>
+        const open = () => {
+          count.textContent++;
+          const socket = new WebSocket('ws://10.0.0.5:81/');
+          socket.onopen = () => (opened.textContent = 'yes');
+          socket.onclose = open;
+        };
+        open();
+      </script>`,
+    }));
+    pool(settingsWith(listOf(await startProxies(1))));
+    const { html } = await fetchPage(at(site), { useHeadless: true, maxRetries: 0 });
+    expect(Number(/id="count">(\d+)/.exec(html)![1])).toBeLessThan(20);
+    expect(html).toContain('id="opened"></p>');
+  }, 30000);
 
   const openSockets = (port: number, name: string) =>
     ['shop.example', '127.0.0.1', 'local.example'].map((host) => `new WebSocket('ws://${host}:${port}/${name}')`).join(';');
@@ -984,6 +1083,24 @@ describe('Proxies in Studio', () => {
     });
     expect(proxy.tunnels).toHaveLength(3);
   }, 20000);
+
+  it('gives a page no connection after proxies are switched off', async () => {
+    const site = await startSite();
+    const { url, waiting } = await startSlowProxy();
+    const { call } = await startStudio();
+    await call('POST', '/api/proxies', { text: url });
+    await call('PUT', '/api/proxies', { enabled: true, direct: ['direct.example'] });
+    const { ask } = await openRelayTo(url);
+    const started = await ask(tunnelTo(site.port));
+    const half = await ask(`CONNECT direct.example:${site.port} HTTP/1.1\r\n`);
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    await call('PUT', '/api/proxies', { enabled: false });
+    await vi.waitFor(() => expect([started.destroyed, half.destroyed]).toEqual([true, true]), 1000);
+    const late = await ask(tunnelTo(site.port) + 'GET / HTTP/1.1\r\nhost: a\r\n\r\n');
+    await vi.waitFor(() => expect(late.destroyed).toBe(true), 1000);
+    expect(waiting).toHaveLength(1);
+    expect(site.requests).toEqual([]);
+  });
 
   it('never shows a secret', async () => {
     const printed: string[] = [];
