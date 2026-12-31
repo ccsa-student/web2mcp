@@ -13,6 +13,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { effectOf } from '../../shared/requests';
 import type { ExecutionResult, LabVersion, SiteBlueprint } from '../../shared/types';
 import { api, type LabSiteKey, type LabStateMap } from '../api/client';
 import {
@@ -202,16 +203,20 @@ export const DriftLabPanel: React.FC<DriftLabPanelProps> = ({
     try {
       const targetSite = matchedSite ?? (await handleDiscoverLabSite());
       if (!targetSite) return;
-      const collectionTool =
-        targetSite.tools.find((t) => t.kind === 'collection') ?? targetSite.tools[0];
+      const readingTools = targetSite.tools.filter((t) => effectOf(t) === 'reads');
+      const collectionTool = readingTools.find((t) => t.kind === 'collection') ?? readingTools[0];
       if (!collectionTool) {
-        setError('Discovered site has no tools to invoke.');
+        setError('This site has no reading tools to invoke.');
         return;
       }
       const res = await api.invokeTool(targetSite.slug, collectionTool.name, {
         params: {},
         skipHealing,
       });
+      if ('request' in res) {
+        setError('This tool changes the site. Answer it under Requests.');
+        return;
+      }
       if (skipHealing) setDemoNoHealResult(res);
       else setDemoResult(res);
 
