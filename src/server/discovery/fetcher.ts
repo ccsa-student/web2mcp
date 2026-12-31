@@ -2,6 +2,8 @@ import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
+import { inRun, NoProxyError, proxyFetch, throughPool } from '../proxy/proxyPool.js';
+import { isSensitiveHeaderName } from '../store/secretCrypto.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import {
   closeHeadlessBrowser,
@@ -307,10 +309,19 @@ export function assertSafeUrl(
   return parsed;
 }
 
-export async function assertSafeResolvedUrl(
+interface SafeUrlOptions {
+  allowLocalhost?: boolean;
+  lookupImpl?: DnsLookupFn;
+}
+
+export function carriesLogin(headers: Record<string, string> = {}, storageState?: PlaywrightStorageState): boolean {
+  return Boolean(storageState) || Object.keys(headers).some(isSensitiveHeaderName);
+}
+
+export async function resolveSafeUrl(
   rawUrl: string,
-  options: { allowLocalhost?: boolean; lookupImpl?: DnsLookupFn } = {},
-): Promise<URL> {
+  options: SafeUrlOptions = {},
+): Promise<{ url: URL; isLoopback: boolean }> {
   const parsed = assertSafeUrl(rawUrl, { allowLocalhost: options.allowLocalhost });
   const cleanHost = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const isLiteralIp = net.isIP(cleanHost) !== 0;
@@ -318,7 +329,7 @@ export async function assertSafeResolvedUrl(
     cleanHost === 'localhost' || cleanHost.endsWith('.localhost');
 
   if (isLiteralIp || (isAllowedLoopbackName && options.allowLocalhost)) {
-    return parsed;
+    return { url: parsed, ...assertSafeHostOrIp(cleanHost, cleanHost, options) };
   }
 
   const lookupFn: DnsLookupFn = options.lookupImpl ?? dns.promises.lookup;
@@ -327,15 +338,14 @@ export async function assertSafeResolvedUrl(
     throw new UnsafeUrlError(`DNS lookup returned no addresses for "${cleanHost}"`);
   }
 
-  for (const record of records) {
-    assertSafeHostOrIp(
-      record.address,
-      `${cleanHost} -> ${record.address}`,
-      { allowLocalhost: options.allowLocalhost },
-    );
-  }
+  const checks = records.map(({ address }) =>
+    assertSafeHostOrIp(address, `${cleanHost} -> ${address}`, { allowLocalhost: options.allowLocalhost }),
+  );
+  return { url: parsed, isLoopback: checks.every(({ isLoopback }) => isLoopback) };
+}
 
-  return parsed;
+export async function assertSafeResolvedUrl(rawUrl: string, options: SafeUrlOptions = {}): Promise<URL> {
+  return (await resolveSafeUrl(rawUrl, options)).url;
 }
 
 export function isTransientHttpStatus(statusCode: number): boolean {
@@ -388,7 +398,7 @@ async function tryHeadlessFallback(
     });
     return { result };
   } catch (err) {
-    if (err instanceof UnsafeUrlError) {
+    if (err instanceof UnsafeUrlError || err instanceof NoProxyError) {
       throw err;
     }
     return {
@@ -479,6 +489,7 @@ async function fetchFollowingSafeRedirects(
   lookupImpl: DnsLookupFn | undefined,
   fetchFn: typeof fetch,
   checkUrl: UrlCheck | undefined,
+  storageState?: PlaywrightStorageState,
 ): Promise<{ response: Response; finalUrl: string }> {
   const initialOrigin = new URL(initialUrl).origin;
   let currentUrl = initialUrl;
@@ -488,8 +499,9 @@ async function fetchFollowingSafeRedirects(
 
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
     checkUrl?.(currentUrl);
-    await assertSafeResolvedUrl(currentUrl, { allowLocalhost, lookupImpl });
-    if (new URL(currentUrl).origin !== initialOrigin) {
+    const { url, isLoopback } = await resolveSafeUrl(currentUrl, { allowLocalhost, lookupImpl });
+    const isInitialOrigin = url.origin === initialOrigin;
+    if (!isInitialOrigin) {
       currentHeaders = stripHeadersForCrossOrigin(currentHeaders, customHeaderKeys);
       if (currentMethod === 'POST') {
         currentMethod = 'GET';
@@ -497,13 +509,16 @@ async function fetchFollowingSafeRedirects(
       }
     }
 
-    const response = await fetchFn(currentUrl, {
-      method: currentMethod,
-      headers: currentHeaders,
-      ...(currentMethod === 'POST' && currentBody !== undefined ? { body: currentBody } : {}),
-      redirect: 'manual',
-      signal,
-    });
+    const hasLogin = carriesLogin(currentHeaders, isInitialOrigin ? storageState : undefined);
+    const response = await throughPool({ url, isLoopback, hasLogin }, (proxy) =>
+      (proxy ? proxyFetch(proxy) : fetchFn)(currentUrl, {
+        method: currentMethod,
+        headers: currentHeaders,
+        ...(currentMethod === 'POST' && currentBody !== undefined ? { body: currentBody } : {}),
+        redirect: 'manual',
+        signal,
+      }),
+    );
 
     const location = response.headers.get('location');
     if (REDIRECT_STATUS_CODES.has(response.status) && location) {
@@ -543,17 +558,19 @@ export async function fetchBytes(
     maxBytes: number;
   },
 ): Promise<{ url: string; statusCode: number; bytes: Buffer; truncated: boolean }> {
-  const { response, finalUrl } = await fetchFollowingSafeRedirects(
-    url,
-    'GET',
-    undefined,
-    { 'user-agent': USER_AGENT, accept: '*/*' },
-    new Set(),
-    AbortSignal.timeout(options.timeoutMs ?? 12000),
-    options.allowLocalhost,
-    options.lookupImpl,
-    options.fetchImpl ?? globalThis.fetch,
-    options.checkUrl,
+  const { response, finalUrl } = await inRun(() =>
+    fetchFollowingSafeRedirects(
+      url,
+      'GET',
+      undefined,
+      { 'user-agent': USER_AGENT, accept: '*/*' },
+      new Set(),
+      AbortSignal.timeout(options.timeoutMs ?? 12000),
+      options.allowLocalhost,
+      options.lookupImpl,
+      options.fetchImpl ?? globalThis.fetch,
+      options.checkUrl,
+    ),
   );
   return { url: finalUrl, statusCode: response.status, ...(await readUpTo(response, options.maxBytes)) };
 }
@@ -562,6 +579,26 @@ export async function fetchPage(
   rawUrl: string,
   options: FetchOptions = {},
 ): Promise<FetchResult> {
+  const startedAt = Date.now();
+  try {
+    return await inRun(() => visitPage(rawUrl, options));
+  } catch (err) {
+    if (!(err instanceof NoProxyError)) throw err;
+    return {
+      ok: false,
+      url: rawUrl,
+      statusCode: 0,
+      contentType: '',
+      html: '',
+      headers: {},
+      durationMs: Date.now() - startedAt,
+      transientError: true,
+      error: err.message,
+    };
+  }
+}
+
+async function visitPage(rawUrl: string, options: FetchOptions): Promise<FetchResult> {
   const startedAt = Date.now();
   options.checkUrl?.(rawUrl);
   const parsedUrl = await assertSafeResolvedUrl(rawUrl, {
@@ -604,7 +641,7 @@ export async function fetchPage(
       }
       headlessNotice = headless.notice;
     } catch (err) {
-      if (err instanceof UnsafeUrlError) {
+      if (err instanceof UnsafeUrlError || err instanceof NoProxyError) {
         throw err;
       }
       headlessNotice = `Headless fetch failed (${err instanceof Error ? err.message : String(err)}); fell back to HTTP fetch.`;
@@ -641,6 +678,7 @@ export async function fetchPage(
         options.lookupImpl,
         fetchFn,
         options.checkUrl,
+        options.storageState,
       );
 
       const statusCode = response.status;
@@ -673,7 +711,7 @@ export async function fetchPage(
         ...(headlessNotice ? { headlessNotice } : {}),
       };
     } catch (err) {
-      if (err instanceof UnsafeUrlError) {
+      if (err instanceof UnsafeUrlError || err instanceof NoProxyError) {
         throw err;
       }
       if (err instanceof ResponseTooLargeError) {

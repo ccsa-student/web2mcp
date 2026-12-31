@@ -3,10 +3,12 @@ import type { CapturedApiEndpoint, RecordingStatus, SiteBlueprint } from '../../
 import { GrowthError } from '../growth/siteGrower.js';
 import { resolveSessionContext } from '../healing/authGuard.js';
 import { toolResponseCache } from '../healing/responseCache.js';
+import { mayRequest, NoProxyError, proxyForPage, windowProxy } from '../proxy/proxyPool.js';
+import type { Proxy } from '../proxy/proxyList.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import { cookieMatchesDomain, type PlaywrightStorageState, type SessionVault } from '../store/sessionVault.js';
 import { addSuggestions, coversApi, groupApiCalls, listAddresses } from './apiPatterns.js';
-import { assertSafeResolvedUrl } from './fetcher.js';
+import { resolveSafeUrl } from './fetcher.js';
 import {
   callKey,
   isLoginAddress,
@@ -99,13 +101,14 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
     hosts: string[],
     window: VisibleBrowser,
     allowLocalhost: boolean | undefined,
+    proxy: Proxy | undefined,
   ): Promise<Recording> {
     const { context, browser, page } = window;
     const startedAt = Date.now();
     const answers = new Map<string, Answer>();
     const unused = new Map<string, RecordingStatus['unused'][number]>();
     const otherHosts = new Map<string, number>();
-    const safeHosts = new Map<string, Promise<boolean>>();
+    const safeHosts = new Map<string, Promise<{ isLoopback: boolean } | undefined>>();
     const unread = new Map<string, SeenCall>();
     const reads: Promise<void>[] = [];
     const waiting: (() => void)[] = [];
@@ -205,18 +208,19 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       if (verdict.kind === 'api') reads.push(readSoon(call, request));
     };
 
-    const isSafe = (url: string) => {
-      if (!URL.canParse(url)) return false;
-      const { origin } = new URL(url);
+    const checkHost = (origin: string) => {
       const known = safeHosts.get(origin);
-      if (known) return known;
-      if (safeHosts.size >= LIMITS.checkedHosts) return false;
-      const check = assertSafeResolvedUrl(origin, { allowLocalhost }).then(
-        () => true,
-        () => false,
-      );
+      if (known || safeHosts.size >= LIMITS.checkedHosts) return known;
+      const check = resolveSafeUrl(origin, { allowLocalhost }).catch(() => undefined);
       safeHosts.set(origin, check);
       return check;
+    };
+
+    const isSafe = async (address: string) => {
+      if (!URL.canParse(address)) return false;
+      const url = new URL(address);
+      const host = await checkHost(url.origin);
+      return host !== undefined && mayRequest(proxy, { url, isLoopback: host.isLoopback }, false);
     };
 
     const readLogin = async () => {
@@ -328,11 +332,14 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
     if (problem) throw new GrowthError(409, problem);
     const settings = await store.getSettings();
     const allowLocalhost = site.allowLocalhost ?? options.allowLocalhost ?? settings.allowLocalhost;
-    await assertSafeResolvedUrl(site.url, { allowLocalhost });
+    const target = await resolveSafeUrl(site.url, { allowLocalhost });
     const { storageState } = await resolveSessionContext(sessionVault, site);
     let window: VisibleBrowser;
+    const proxy = await proxyForPage({ ...target, hasLogin: true }).catch((err: unknown) => {
+      throw err instanceof NoProxyError ? new GrowthError(409, err.message) : err;
+    });
     try {
-      window = await openBrowser({ storageState });
+      window = await openBrowser({ storageState, proxy: proxy && windowProxy(proxy, target.isLoopback) });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw new GrowthError(409, message.split('\n')[0].slice(0, LIMITS.message));
@@ -342,7 +349,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       throw new GrowthError(409, 'web2mcp is shutting down');
     }
     recording?.takeLogin();
-    recording = await record(site, hosts, window, allowLocalhost);
+    recording = await record(site, hosts, window, allowLocalhost, proxy);
     return recording.status();
   }
 

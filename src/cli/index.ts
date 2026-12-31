@@ -5,11 +5,12 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
-import { headersForSameHost } from '../server/discovery/fetcher.js';
+import { headersForSameHost, resolveSafeUrl } from '../server/discovery/fetcher.js';
 import { openVisibleBrowser } from '../server/discovery/visibleBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
+import { proxyForPage, useProxies, windowProxy } from '../server/proxy/proxyPool.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
 import { resolveDefaultDataDir } from '../server/store/dataDir.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
@@ -151,6 +152,7 @@ async function main(): Promise<void> {
   const positionals = getPositionalArgs(cmdArgs, valueFlags);
   const dataDir = resolveExplicitDataDir(argv);
   const store = createBlueprintStore(dataDir ?? resolveDefaultDataDir());
+  useProxies({ store });
 
   switch (command) {
     case 'serve': {
@@ -250,7 +252,14 @@ async function main(): Promise<void> {
       }
 
       const siteId = matchedSite ? matchedSite.id : deriveSlugFromUrl(targetUrl);
-      const { context, page, close } = await openVisibleBrowser().catch((err: unknown) => {
+      const isLoopback = await resolveSafeUrl(targetUrl, { allowLocalhost: true }).then(
+        (resolved) => resolved.isLoopback,
+        () => false,
+      );
+      const proxy = await proxyForPage({ url: new URL(targetUrl), isLoopback, hasLogin: true });
+      const { context, page, close } = await openVisibleBrowser({
+        proxy: proxy && windowProxy(proxy, isLoopback),
+      }).catch((err: unknown) => {
         console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
         process.exit(1);
       });
@@ -715,7 +724,7 @@ async function main(): Promise<void> {
         dryRun,
         allowLocalhost: site.allowLocalhost,
       });
-      console.log(JSON.stringify(result, null, 2));
+      console.log(JSON.stringify({ ...result, exits: undefined }, null, 2));
       if (!result.ok) {
         process.exit(2);
       }

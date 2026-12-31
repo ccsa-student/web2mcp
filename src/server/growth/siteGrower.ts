@@ -20,6 +20,7 @@ import {
 } from '../healing/authGuard.js';
 import { toolResponseCache } from '../healing/responseCache.js';
 import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
+import { inRun } from '../proxy/proxyPool.js';
 import type { DiscoverSiteFn } from '../routes/apiRouter.js';
 import type { StudioEventBus } from '../routes/eventBus.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
@@ -487,28 +488,30 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
 
   async function searchScripts(slug: string, hosts: string[] = []): Promise<SiteBlueprint> {
     const { id } = await loadSite(slug);
-    return enqueue(id, async () => {
-      const site = await loadSite(id);
-      const deadline = Date.now() + SCRIPT_LIMITS.totalMs;
-      const { allowLocalhost } = await readOptionsFor(site);
-      const { hasSession } = await resolveSessionContext(sessionVault, site);
-      const { findings, ...search } = await readSiteScripts(await loadPages(site, deadline), {
-        siteUrl: site.url,
-        hosts,
-        signedIn: hasSession || hasLoginHeader(site),
-        deadline,
-        allowLocalhost,
-      });
-      if (search.files === 0 && search.skippedFiles > 0) {
-        throw new GrowthError(409, 'None of the scripts could be read');
-      }
-      return change(
-        id,
-        `Searched the scripts of ${site.name}`,
-        (latest) => addScriptApis(latest, findings, { searchedAt: timestamp(), ...search }),
-        { createRevision: false },
-      );
-    });
+    return enqueue(id, () =>
+      inRun(async () => {
+        const site = await loadSite(id);
+        const deadline = Date.now() + SCRIPT_LIMITS.totalMs;
+        const { allowLocalhost } = await readOptionsFor(site);
+        const { hasSession } = await resolveSessionContext(sessionVault, site);
+        const { findings, ...search } = await readSiteScripts(await loadPages(site, deadline), {
+          siteUrl: site.url,
+          hosts,
+          signedIn: hasSession || hasLoginHeader(site),
+          deadline,
+          allowLocalhost,
+        });
+        if (search.files === 0 && search.skippedFiles > 0) {
+          throw new GrowthError(409, 'None of the scripts could be read');
+        }
+        return change(
+          id,
+          `Searched the scripts of ${site.name}`,
+          (latest) => addScriptApis(latest, findings, { searchedAt: timestamp(), ...search }),
+          { createRevision: false },
+        );
+      }),
+    );
   }
 
   async function refreshRules(site: SiteBlueprint): Promise<SiteBlueprint | undefined> {

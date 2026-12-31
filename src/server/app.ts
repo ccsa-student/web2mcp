@@ -22,6 +22,7 @@ import {
   type McpNotificationHub,
   type McpToolExecutor,
 } from './mcp/mcpServerFactory.js';
+import { useProxies, withExits } from './proxy/proxyPool.js';
 import {
   createSecurityBundle,
   type SecurityMiddlewareOptions,
@@ -89,24 +90,26 @@ export function createDefaultToolExecutor(
   return async (site, toolName, params, opts) => {
     const isDryRun = opts?.dryRun === true;
     const settings = await store.getSettings();
-    return executeTool({
-      blueprint: site,
-      toolName,
-      params,
-      store: isDryRun ? undefined : store,
-      sessionVault: effectiveVault,
-      autoHeal: opts?.autoHeal ?? true,
-      dryRun: isDryRun,
-      disableLlm: opts?.disableLlm,
-      skipCache: opts?.skipCache,
-      allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
-      llmConfig: opts?.disableLlm ? undefined : settings.llm,
-      fetchOptions: {
-        timeoutMs: settings.defaultTimeoutMs,
-        maxRetries: settings.maxRetries,
-        checkUrl: opts?.checkUrl,
-      },
-    });
+    return withExits(() =>
+      executeTool({
+        blueprint: site,
+        toolName,
+        params,
+        store: isDryRun ? undefined : store,
+        sessionVault: effectiveVault,
+        autoHeal: opts?.autoHeal ?? true,
+        dryRun: isDryRun,
+        disableLlm: opts?.disableLlm,
+        skipCache: opts?.skipCache,
+        allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
+        llmConfig: opts?.disableLlm ? undefined : settings.llm,
+        fetchOptions: {
+          timeoutMs: settings.defaultTimeoutMs,
+          maxRetries: settings.maxRetries,
+          checkUrl: opts?.checkUrl,
+        },
+      }),
+    );
   };
 }
 
@@ -130,6 +133,10 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
   const store =
     options.store ?? createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
   const sessionVault = options.sessionVault ?? createSessionVault(store.dataDir);
+  const stopProxies = useProxies({
+    store,
+    labOrigin: options.baseUrl && new URL(options.baseUrl).origin,
+  });
   const notificationHub = options.notificationHub ?? createMcpNotificationHub();
   const eventBus = options.eventBus ?? createStudioEventBus();
   const discoverSiteFn = options.discoverSiteFn ?? discoverSite;
@@ -294,6 +301,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
       await recorder.close();
       eventBus.closeAll();
       await closeHeadlessBrowser();
+      await stopProxies();
     },
   };
 }

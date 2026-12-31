@@ -3,6 +3,7 @@ import { liveTools } from '../../shared/siteTree.js';
 import { discoverSite } from '../discovery/discoverSite.js';
 import { createSiteGrower } from '../growth/siteGrower.js';
 import { executeTool } from '../healing/healingEngine.js';
+import { withExits } from '../proxy/proxyPool.js';
 import { createBlueprintStore, type BlueprintStore } from '../store/blueprintStore.js';
 import { createSessionVault, type SessionVault } from '../store/sessionVault.js';
 import {
@@ -35,22 +36,24 @@ export function createStdioToolExecutor(
   const effectiveVault = sessionVault ?? createSessionVault(store.dataDir);
   return async (site, toolName, params, opts) => {
     const settings = await store.getSettings();
-    return executeTool({
-      blueprint: site,
-      toolName,
-      params,
-      store: opts?.dryRun ? undefined : store,
-      sessionVault: effectiveVault,
-      autoHeal: opts?.autoHeal ?? true,
-      dryRun: opts?.dryRun,
-      allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost,
-      llmConfig: settings.llm,
-      fetchOptions: {
-        timeoutMs: settings.defaultTimeoutMs,
-        maxRetries: settings.maxRetries,
-        checkUrl: opts?.checkUrl,
-      },
-    });
+    return withExits(() =>
+      executeTool({
+        blueprint: site,
+        toolName,
+        params,
+        store: opts?.dryRun ? undefined : store,
+        sessionVault: effectiveVault,
+        autoHeal: opts?.autoHeal ?? true,
+        dryRun: opts?.dryRun,
+        allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost,
+        llmConfig: settings.llm,
+        fetchOptions: {
+          timeoutMs: settings.defaultTimeoutMs,
+          maxRetries: settings.maxRetries,
+          checkUrl: opts?.checkUrl,
+        },
+      }),
+    );
   };
 }
 

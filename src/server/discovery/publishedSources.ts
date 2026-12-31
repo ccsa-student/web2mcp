@@ -5,6 +5,7 @@ import type { CapturedApiEndpoint, RobotsRule, SiteBlueprint } from '../../share
 import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
 import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
+import { inRun } from '../proxy/proxyPool.js';
 import { parseApiSpec, type ApiFindings } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
 import { dropScriptRepeats, knownApis } from './scriptApis.js';
@@ -39,7 +40,7 @@ const SPEC_PATHS = [
   '/openapi/v1.json',
 ];
 
-export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl'> & {
+export type ReadOptions = Pick<FetchOptions, 'timeoutMs' | 'allowLocalhost' | 'fetchImpl' | 'lookupImpl' | 'checkUrl'> & {
   respectRobots?: boolean;
 };
 
@@ -210,19 +211,20 @@ export async function readRobots(origin: string, options: ReadOptions): Promise<
   }
 }
 
-export async function readPublished(
+export function readPublished(origin: string, options: ReadOptions): Promise<PublishedFindings | undefined> {
+  return inRun(() => readFiles(origin, options));
+}
+
+async function readFiles(
   origin: string,
-  { fetchImpl = fetch, respectRobots, ...rest }: ReadOptions,
+  { respectRobots, ...rest }: ReadOptions,
 ): Promise<PublishedFindings | undefined> {
   let requests = 0;
-  const options: ReadOptions = {
-    ...rest,
-    fetchImpl: async (...request) => {
-      requests += 1;
-      if (requests > LIMITS.requests) throw new Error('Too many requests');
-      return fetchImpl(...request);
-    },
+  const countRequest = () => {
+    requests += 1;
+    if (requests > LIMITS.requests) throw new Error('Too many requests');
   };
+  const options: ReadOptions = { ...rest, checkUrl: countRequest };
   const deadline = Date.now() + LIMITS.totalMs;
   const robots = await readRobots(origin, options);
   if (!robots && respectRobots) return undefined;
@@ -237,7 +239,10 @@ export async function readPublished(
         ...options,
         timeoutMs,
         maxBytes,
-        checkUrl: (address) => address === url || checkUrl(address),
+        checkUrl: (address) => {
+          countRequest();
+          if (address !== url) checkUrl(address);
+        },
       });
       return file.statusCode < 300 && onSite(file.url, origin) ? file.bytes : undefined;
     } catch {

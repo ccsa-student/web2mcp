@@ -32,29 +32,67 @@ export async function startLocalProxy({
     socket.on('error', () => socket.destroy()).on('close', () => sockets.delete(socket));
   };
 
-  const server = http.createServer((_req, res) => res.writeHead(405).end());
+  const note = (target: string) => {
+    tunnels.push(target);
+    onTunnel?.(target);
+  };
+  const problemOf = (req: http.IncomingMessage) => {
+    if (expected && req.headers['proxy-authorization'] !== expected) return 407;
+    return proxy.mode === 'bad gateway' ? 502 : undefined;
+  };
+
+  const server = http.createServer((req, res) => {
+    if (proxy.mode === 'silent') return;
+    const problem = problemOf(req);
+    if (problem || !URL.canParse(req.url!)) {
+      res.writeHead(problem ?? 400, { 'proxy-authenticate': 'Basic realm="proxy"' }).end();
+      return;
+    }
+    const { hostname, port: sitePort, pathname, search } = new URL(req.url!);
+    const target = `${hostname}:${sitePort || 80}`;
+    const { 'proxy-authorization': _, 'proxy-connection': __, ...headers } = req.headers;
+    const forwarded = http.request(
+      {
+        host: routes[target] ? '127.0.0.1' : hostname,
+        port: routes[target] ?? (sitePort || 80),
+        path: pathname + search,
+        method: req.method,
+        headers,
+        agent: false,
+      },
+      (answer) => {
+        res.writeHead(answer.statusCode!, answer.headers);
+        answer.pipe(res);
+      },
+    );
+    note(target);
+    forwarded.on('error', () => res.destroy());
+    req.pipe(forwarded);
+  });
   server.on('connection', track);
   server.on('connect', (req: http.IncomingMessage, client: net.Socket, head: Buffer) => {
     const target = req.url!;
-    const refuse = (status: string) => client.end(`HTTP/1.1 ${status}\r\ncontent-length: 0\r\n\r\n`);
+    const refuse = (status: number) =>
+      client.end(
+        `HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nproxy-authenticate: Basic realm="proxy"\r\ncontent-length: 0\r\n\r\n`,
+      );
     if (proxy.mode === 'silent') return;
-    if (expected && req.headers['proxy-authorization'] !== expected) return refuse('407 Proxy Authentication Required');
-    if (proxy.mode === 'bad gateway') return refuse('502 Bad Gateway');
+    const problem = problemOf(req);
+    if (problem) return refuse(problem);
     const { hostname, port: targetPort } = new URL(`tunnel://${target}`);
     const upstream = routes[target]
       ? net.connect(routes[target], '127.0.0.1')
       : net.connect(Number(targetPort), hostname.replace(/^\[|\]$/g, ''));
     track(upstream);
     upstream.once('connect', () => {
-      tunnels.push(target);
-      onTunnel?.(target);
+      note(target);
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       upstream.write(head);
       client.pipe(upstream).pipe(client);
     });
     upstream.on('close', () => client.destroy());
     client.on('close', () => upstream.destroy());
-    upstream.once('error', () => client.writable && refuse('502 Bad Gateway'));
+    upstream.once('error', () => client.writable && refuse(502));
   });
 
   const listen = (at: number) =>

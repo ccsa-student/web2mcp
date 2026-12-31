@@ -40,9 +40,12 @@ export class NoProxyError extends Error {
   }
 }
 
-export interface Target {
+interface Address {
   url: URL;
   isLoopback: boolean;
+}
+
+export interface Target extends Address {
   hasLogin: boolean;
 }
 
@@ -164,15 +167,15 @@ function dropUnlisted(proxies: Proxy[]): void {
   }
 }
 
-export function isLab({ origin, pathname }: URL): boolean {
+function isLab({ origin, pathname }: URL): boolean {
   return origin === source?.labOrigin && pathname.startsWith('/lab/');
 }
 
-function mayServe(proxy: Proxy, { url, isLoopback }: Pick<Target, 'url' | 'isLoopback'>): boolean {
+function mayServe(proxy: Proxy, { url, isLoopback }: Address): boolean {
   return !isLoopback || (proxy.isLoopback && isLab(url));
 }
 
-async function proxiesFor(target: Target): Promise<Proxy[] | undefined> {
+async function proxiesFor(target: Address): Promise<Proxy[] | undefined> {
   const settings = source && (await readSettings(source));
   if (!settings) return undefined;
   const proxies = toProxies(settings.list);
@@ -244,25 +247,33 @@ export function proxyForPage(target: Target): Promise<Proxy | undefined> {
   });
 }
 
-export function playwrightProxy({ server, username, password = '' }: Proxy, isLocalDirect: boolean) {
-  return {
-    server,
-    ...(username ? { username, password } : {}),
-    ...(isLocalDirect ? { bypass: LOCAL_HOSTS } : {}),
-  };
+export interface PlaywrightProxy {
+  server: string;
+  username?: string;
+  password?: string;
+  bypass?: string;
+}
+
+export function pageProxy({ server, username, password = '' }: Proxy): PlaywrightProxy {
+  const escaped = (text: string) => text.replaceAll('%', '%25');
+  return { server, ...(username ? { username: escaped(username), password: escaped(password) } : {}) };
+}
+
+export function windowProxy({ server, username, password = '' }: Proxy, isLab: boolean): PlaywrightProxy {
+  return { server, ...(username ? { username, password } : {}), ...(isLab ? {} : { bypass: LOCAL_HOSTS }) };
 }
 
 export async function mayRequest(
   proxy: Proxy | undefined,
-  target: Target,
-  isMainNavigation: boolean,
+  target: Address,
+  isTopLevel: boolean,
 ): Promise<boolean> {
   if (proxy) return mayServe(proxy, target);
-  return !isMainNavigation || (await proxiesFor(target)) === undefined;
+  return !isTopLevel || (await proxiesFor(target)) === undefined;
 }
 
 export async function testProxies(
-  target: Pick<Target, 'url' | 'isLoopback'>,
+  target: Address,
 ): Promise<{ id: string; ms: number; problem?: ProxyProblem }[]> {
   const settings = source && (await readSettings(source));
   const queue = toProxies(settings?.list ?? []).filter((proxy) => mayServe(proxy, target));

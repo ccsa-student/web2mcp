@@ -3,9 +3,12 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
+import { mayRequest, pageProxy, proxyForPage, type PlaywrightProxy } from '../proxy/proxyPool.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import {
   assertSafeResolvedUrl,
+  carriesLogin,
+  resolveSafeUrl,
   stripHeadersForCrossOrigin,
   UnsafeUrlError,
   type DnsLookupFn,
@@ -105,7 +108,7 @@ export interface PlaywrightRequest {
   postData?(): string | null;
   postDataBuffer?(): Buffer | null;
   isNavigationRequest(): boolean;
-  frame(): unknown;
+  frame(): { parentFrame(): unknown };
 }
 
 export interface PlaywrightApiResponse {
@@ -188,6 +191,7 @@ export interface PlaywrightBrowser {
     extraHTTPHeaders?: Record<string, string>;
     ignoreHTTPSErrors?: boolean;
     storageState?: PlaywrightStorageState;
+    proxy?: PlaywrightProxy;
   }): Promise<PlaywrightContext>;
   close(): Promise<void>;
 }
@@ -731,6 +735,14 @@ function shortBodyHash(body: string): string {
   return crypto.createHash('sha256').update(body).digest('hex').slice(0, 12);
 }
 
+function frameOf(request: PlaywrightRequest): { parentFrame(): unknown } | undefined {
+  try {
+    return request.frame();
+  } catch {
+    return undefined;
+  }
+}
+
 export async function withPooledPlaywrightPage<T>(
   opts: PooledPageOptions,
   runner: (session: PooledPageSession) => Promise<T>,
@@ -740,6 +752,22 @@ export async function withPooledPlaywrightPage<T>(
     Object.keys(opts.headers ?? {}).map((k) => k.toLowerCase()),
   );
 
+  const safety = { allowLocalhost: opts.allowLocalhost, lookupImpl: opts.lookupImpl };
+  const proxy = await proxyForPage({
+    ...(await resolveSafeUrl(opts.initialUrl.href, safety)),
+    hasLogin: carriesLogin(opts.headers, opts.storageState),
+  });
+  const assertAllowed = async (rawUrl: string, isTopLevel: boolean) => {
+    const target = await resolveSafeUrl(rawUrl, safety);
+    if (await mayRequest(proxy, target, isTopLevel)) return;
+    const { hostname } = target.url;
+    throw new UnsafeUrlError(
+      proxy
+        ? `Blocked localhost address "${hostname}" on a page opened through a proxy.`
+        : `This page leads to ${hostname}, which must go through a proxy.`,
+    );
+  };
+
   const browser = await getOrLaunchBrowser();
   activeContexts++;
   clearIdleTimer();
@@ -748,9 +776,10 @@ export async function withPooledPlaywrightPage<T>(
   let page: PlaywrightPage | null = null;
 
   try {
-    context = await browser.newContext(
-      opts.storageState ? { storageState: opts.storageState } : {},
-    );
+    context = await browser.newContext({
+      ...(opts.storageState ? { storageState: opts.storageState } : {}),
+      ...(proxy ? { proxy: pageProxy(proxy) } : {}),
+    });
     page = await context.newPage();
 
     let ssrfNavigationError: UnsafeUrlError | null = null;
@@ -778,17 +807,16 @@ export async function withPooledPlaywrightPage<T>(
     await context.route('**/*', async (route) => {
       const req = route.request();
       const reqUrl = req.url();
-      const isMainNavigation = req.isNavigationRequest() && req.frame() === mainFrame;
+      const frame = frameOf(req);
+      const isMainNavigation = req.isNavigationRequest() && frame === mainFrame;
+      const isTopLevel = req.isNavigationRequest() && !frame?.parentFrame();
       if (isSafeInlineUrl(reqUrl)) {
         await route.continue();
         return;
       }
       try {
         if (isMainNavigation) opts.checkUrl?.(reqUrl);
-        await assertSafeResolvedUrl(reqUrl, {
-          allowLocalhost: opts.allowLocalhost,
-          lookupImpl: opts.lookupImpl,
-        });
+        await assertAllowed(reqUrl, isTopLevel);
       } catch (err) {
         if (err instanceof UnsafeUrlError && isMainNavigation && !ssrfNavigationError) {
           ssrfNavigationError = err;
@@ -816,10 +844,7 @@ export async function withPooledPlaywrightPage<T>(
 
       try {
         for (let hop = 0; hop <= MAX_NAV_REDIRECT_HOPS; hop++) {
-          await assertSafeResolvedUrl(hopUrl, {
-            allowLocalhost: opts.allowLocalhost,
-            lookupImpl: opts.lookupImpl,
-          });
+          await assertAllowed(hopUrl, isTopLevel);
           hopHeaders = buildHeadersForUrl(hopUrl, hopHeaders);
           const res = await route.fetch({
             url: hopUrl,
@@ -837,10 +862,7 @@ export async function withPooledPlaywrightPage<T>(
               return;
             }
             const nextUrl = new URL(location, hopUrl).toString();
-            await assertSafeResolvedUrl(nextUrl, {
-              allowLocalhost: opts.allowLocalhost,
-              lookupImpl: opts.lookupImpl,
-            });
+            await assertAllowed(nextUrl, isTopLevel);
             if (isMainNavigation) {
               pendingRedirectUrl = nextUrl;
               await route.abort('aborted');

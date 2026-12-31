@@ -10,6 +10,7 @@ import { collectPageLinks, type PageLink } from '../growth/linkPatterns.js';
 import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
+import { inRun } from '../proxy/proxyPool.js';
 import { isRepeatable } from './apiPatterns.js';
 import {
   compactSampleItems,
@@ -154,7 +155,11 @@ function scoreDiscoveryPass(
   return score;
 }
 
-export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
+export function discoverSite(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
+  return inRun(() => discover(options));
+}
+
+async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
   const explicitUseHeadless = options.useHeadless ?? options.renderJs;
 
   let fetched = await fetchPage(options.url, {

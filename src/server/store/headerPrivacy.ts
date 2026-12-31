@@ -114,7 +114,7 @@ export function shareableApis(apis?: CapturedApiEndpoint[]): CapturedApiEndpoint
 }
 
 export function hideInResult(site: SiteBlueprint, result: ExecutionResult): ExecutionResult {
-  return hideHeaders(site, { ...result, capturedApis: shareableApis(result.capturedApis) });
+  return hideHeaders(site, { ...result, exits: undefined, capturedApis: shareableApis(result.capturedApis) });
 }
 
 export function hideInError(site: SiteBlueprint, err: unknown): string {

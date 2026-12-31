@@ -1,3 +1,4 @@
+import type { PlaywrightProxy } from '../proxy/proxyPool.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import { detectHeadlessEnvironment, type PlaywrightRoute } from './headlessBrowser.js';
 
@@ -55,8 +56,9 @@ export function windowProblem(
 
 export async function openVisibleBrowser({
   storageState,
+  proxy,
   headless = false,
-}: { storageState?: PlaywrightStorageState; headless?: boolean } = {}): Promise<VisibleBrowser> {
+}: { storageState?: PlaywrightStorageState; proxy?: PlaywrightProxy; headless?: boolean } = {}): Promise<VisibleBrowser> {
   const { playwrightAvailable, browserPath } = detectHeadlessEnvironment();
   if (!playwrightAvailable) throw new Error('playwright-core is not available.');
   const moduleName = 'playwright-core';
@@ -73,7 +75,7 @@ export async function openVisibleBrowser({
   });
   const close = () => browser.close().catch(() => undefined);
   try {
-    const context = await browser.newContext({ storageState, viewport: null, serviceWorkers: 'block' });
+    const context = await browser.newContext({ storageState, proxy, viewport: null, serviceWorkers: 'block' });
     context.on('dialog', () => undefined);
     return { browser, context, page: await context.newPage(), close };
   } catch (err) {
