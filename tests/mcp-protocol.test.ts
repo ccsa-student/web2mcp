@@ -1254,9 +1254,7 @@ describe('Agent growth over MCP', () => {
     expect(await load()).toEqual(before);
   });
 
-  it('a stdio server picks up a tool approved by another process', async () => {
-    await edit(() => ({ agentGrowth: 'auto' }));
-    await createSessionVault(dataDir).saveSession(home.id, { cookies: [], origins: [] });
+  async function connectOverStdio() {
     const moduleUrl = (file: string) => pathToFileURL(path.resolve('dist', 'server', file)).href;
     const script = `
       import { runStdioMcp } from ${JSON.stringify(moduleUrl('mcp/stdioRunner.js'))};
@@ -1269,15 +1267,21 @@ describe('Agent growth over MCP', () => {
       args: ['--input-type=module', '-e', script],
       stderr: 'pipe',
     });
-    let stderr = '';
-    transport.stderr!.on('data', (chunk) => (stderr += chunk));
+    const output = { stderr: '' };
+    transport.stderr!.on('data', (chunk) => (output.stderr += chunk));
     const client = new Client({ name: 'test', version: '1.0.0' });
     const protocolErrors = vi.fn();
     client.onerror = protocolErrors;
     const listChanged = countListChanges(client);
     await client.connect(transport);
     closers.push(() => client.close());
+    return { client, listChanged, protocolErrors, output };
+  }
 
+  it('a stdio server picks up a tool approved by another process', async () => {
+    await edit(() => ({ agentGrowth: 'auto' }));
+    await createSessionVault(dataDir).saveSession(home.id, { cookies: [], origins: [] });
+    const { client, listChanged, protocolErrors, output } = await connectOverStdio();
     const { answer } = await explore(client, '/cat/{slug}');
     expect(answer).toMatchObject({ state: 'pending', tools: ['list_cat'] });
     const before = await toolNames(client);
@@ -1288,7 +1292,7 @@ describe('Agent growth over MCP', () => {
     await fsp.writeFile(sitesFile, '[]');
     await new Promise((resolve) => setTimeout(resolve, 300));
     await fsp.writeFile(sitesFile, 'broken');
-    await vi.waitFor(() => expect(stderr).toContain('could not reload'), 5000);
+    await vi.waitFor(() => expect(output.stderr).toContain('could not reload'), 5000);
     expect(await toolNames(client)).toEqual(before);
     expect(listChanged).not.toHaveBeenCalled();
     await fsp.writeFile(sitesFile, saved);
@@ -1298,5 +1302,196 @@ describe('Agent growth over MCP', () => {
     expect(await toolNames(client)).toEqual([...before, 'list_cat']);
     expect((await call(client, 'list_cat', { slug: 'c' })).answer).toMatchObject({ ok: true, itemCount: 6 });
     expect(protocolErrors).not.toHaveBeenCalled();
+  });
+
+  const invoke = async (baseUrl: string, address: string, body: unknown) => {
+    const response = await fetch(`${baseUrl}/api/${address}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  describe('with addresses that perform an action', () => {
+    const REFUSED = 'This address performs an action, so it was not opened';
+    const pathTool = (name: string, address: string, defaultValue = 'a'): ToolSpec => ({
+      ...home.tools.find(({ kind }) => kind === 'collection')!,
+      id: `tool_${name}`,
+      name,
+      urlTemplate: web.baseUrl + address,
+      params: [
+        { name: 'slug', type: 'string', description: '', required: false, defaultValue, in: 'path' },
+        ...['q', 'category', 'action'].map((key) => ({
+          name: key,
+          type: 'string' as const,
+          description: '',
+          required: false,
+          in: 'query' as const,
+          queryParamName: key,
+        })),
+      ],
+    });
+    const detail = () => home.tools.find(({ params }) => params.some((param) => param.in === 'url'))!.name;
+
+    async function openAll() {
+      await edit(({ tools }) => ({
+        tools: [
+          ...tools,
+          pathTool('open_account', '/account/{slug}'),
+          pathTool('open_register', '/register/{slug}'),
+          pathTool('open_logout', '/account/{slug}', 'logout'),
+        ],
+      }));
+      const { client, baseUrl } = await connectOverHttp();
+      const codeMode = (await connect({ codeMode: true })).client;
+      const inCode = async (name: string, params: object) =>
+        (await call(codeMode, 'execute_code', { code: `return site.${name}(${JSON.stringify(params)})` })).answer.result;
+      return { client, baseUrl, inCode };
+    }
+
+    it('refuses them everywhere before anything is sent', async () => {
+      const { client, baseUrl, inCode } = await openAll();
+      const before = await load();
+      const typed = [
+        ...['logout', 'Delete', 'logout.php', 'delete/5', 'sign-out', 'log%6Fut', 'unfollow', 'close'].map((slug) => ({ slug })),
+        { action: 'delete' },
+        { action: 'logout' },
+      ].map((params) => ['open_account', params] as const);
+      const addresses = ['/logout', '/delete/5', '/item/5/like', '/item/%64elete', '/x/logout.php?a=1', '/#/logout', '/item?action=delete&id=5'].map(
+        (address) => [detail(), { url: web.baseUrl + address }] as const,
+      );
+      for (const [name, params] of [...typed, ...addresses]) {
+        const answers = [
+          (await call(client, name, params)).answer,
+          await inCode(name, params),
+          (await invoke(baseUrl, `v1/${SLUG}/${name}`, params)).body,
+          (await invoke(baseUrl, `sites/${SLUG}/tools/${name}/invoke`, { params })).body,
+        ];
+        for (const answer of answers) expect(answer, JSON.stringify(params)).toMatchObject({ ok: false, error: REFUSED });
+      }
+      expect(await invoke(baseUrl, `v1/${SLUG}/open_account`, { slug: 'logout' })).toMatchObject({
+        status: 403,
+        body: { errorKind: 'invalid_input' },
+      });
+      expect(web.total()).toBe(0);
+      expect(await load()).toEqual(before);
+    });
+
+    it('refuses one that was found by a query', async () => {
+      const page = await (await fetch(web.baseUrl)).text();
+      web.overrides.set('/', { html: page.replaceAll('/item/5"', '/delete/5"') });
+      web.requests.clear();
+      const { client } = await openAll();
+      const { answer } = await call(client, detail(), { query: 'Item number 5' });
+      expect(answer).toMatchObject({ ok: false, error: REFUSED });
+      expect(Object.fromEntries(web.requests)).toEqual({ '/': 1 });
+    });
+
+    it('opens addresses and inputs that only contain such a word', async () => {
+      const { client, baseUrl } = await openAll();
+      const allowed: [string, Record<string, string>, string][] = [
+        ['open_account', { slug: 'vote-2026-results' }, '/account/vote-2026-results'],
+        ['open_account', { slug: 'flag-of-france' }, '/account/flag-of-france'],
+        ['open_account', { slug: 'Cancel_culture' }, '/account/Cancel_culture'],
+        ['open_account', { slug: 'clearwater' }, '/account/clearwater'],
+        ['open_account', { q: 'delete' }, '/account/a'],
+        ['open_account', { category: 'register' }, '/account/a'],
+        ['open_account', { action: 'view' }, '/account/a'],
+        ['open_register', { slug: 'b' }, '/register/b'],
+        ['open_logout', {}, '/account/logout'],
+        [detail(), { url: `${web.baseUrl}/archive/2024/flag-of-france` }, '/archive/2024/flag-of-france'],
+        [detail(), { url: `${web.baseUrl}/item/5?q=delete` }, '/item/5'],
+      ];
+      for (const [name, params, address] of allowed) {
+        for (const run of [() => call(client, name, params), () => invoke(baseUrl, `v1/${SLUG}/${name}`, params)]) {
+          web.requests.clear();
+          await run();
+          expect(web.requests.get(address), JSON.stringify(params)).toBeGreaterThan(0);
+        }
+      }
+    });
+  });
+
+  describe('with robots rules that were never read', () => {
+    const NOT_READ = "The site's robots.txt could not be read. Agents can try again after an hour.";
+    const detail = () => home.tools.find(({ params }) => params.some((param) => param.in === 'url'))!.name;
+    const open = (client: Client, address: string) => call(client, detail(), { url: web.baseUrl + address });
+    const robotsReads = () => web.requests.get('/robots.txt') ?? 0;
+
+    beforeEach(async () => {
+      await store.updateSettings({ respectRobots: true });
+      await edit(() => ({ published: undefined }));
+      web.overrides.set('/robots.txt', { html: 'User-agent: *\nDisallow: /cat/', type: 'text/plain' });
+    });
+
+    it('reads them once for parallel calls of agents and keeps them', async () => {
+      const { client } = await connect();
+      const other = (await connect({ codeMode: true })).client;
+      const code = `return site.${detail()}({ url: '${web.baseUrl}/cat/c' })`;
+      const answers = await Promise.all([
+        open(client, '/cat/a').then(({ answer }) => answer),
+        open(client, '/cat/b').then(({ answer }) => answer),
+        call(other, 'execute_code', { code }).then(({ answer }) => answer.result),
+      ]);
+      for (const answer of answers) expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('asks robots not to open') });
+      expect(Object.fromEntries(web.requests)).toEqual({ '/robots.txt': 1 });
+      expect((await load()).published).toEqual({ robotsReadAt: expect.any(String), rules: [{ allow: false, path: '/cat/' }] });
+      await open(client, '/item/3');
+      expect(web.requests.get('/item/3')).toBe(1);
+      expect(robotsReads()).toBe(1);
+    });
+
+    it('reads them when discovery could not', async () => {
+      await edit(() => ({ published: { robotsReadAt: new Date(0).toISOString(), readAt: new Date().toISOString(), rules: [] } }));
+      const { client } = await connect();
+      expect((await open(client, '/cat/a')).answer.error).toContain('asks robots not to open');
+      expect(Object.fromEntries(web.requests)).toEqual({ '/robots.txt': 1 });
+    });
+
+    it('refuses for an hour when they cannot be read', async () => {
+      let clock = Date.now();
+      const { executeToolFn } = options;
+      const slow = createSiteGrower({ store, discoverSiteFn: discoverSite, executeToolFn, pauseMs: 0, now: () => clock });
+      web.overrides.set('/robots.txt', { status: 503 });
+      const { client } = await connect({ grower: slow });
+      const before = await load();
+      for (const { isError, answer } of [
+        ...(await Promise.all([open(client, '/item/3'), open(client, '/item/4')])),
+        await open(client, '/item/3'),
+      ]) {
+        expect(isError).toBe(true);
+        expect(answer).toMatchObject({ ok: false, error: NOT_READ });
+      }
+      expect(Object.fromEntries(web.requests)).toEqual({ '/robots.txt': 1 });
+      expect(await load()).toEqual(before);
+
+      web.overrides.delete('/robots.txt');
+      clock += 3_600_001;
+      await open(client, '/item/3');
+      expect(Object.fromEntries(web.requests)).toEqual({ '/robots.txt': 2, '/item/3': 1 });
+    });
+
+    it('asks for nothing with the setting off, and nothing for the user', async () => {
+      const { client, webApp, baseUrl } = await connectOverHttp();
+      const params = { url: `${web.baseUrl}/cat/a` };
+      await invoke(baseUrl, `v1/${SLUG}/${detail()}`, params);
+      await invoke(baseUrl, `sites/${SLUG}/tools/${detail()}/invoke`, { params });
+      await invoke(baseUrl, `sites/${SLUG}/check`, {});
+      await webApp.grower.grow(SLUG, '/cat/{slug}', 'user');
+      expect(web.requests.get('/cat/a')).toBeGreaterThan(2);
+      await store.updateSettings({ respectRobots: false });
+      await open(client, '/cat/b');
+      expect(web.requests.get('/cat/b')).toBe(1);
+      expect(robotsReads()).toBe(0);
+    });
+
+    it('reads them once in a stdio server too', async () => {
+      const { client } = await connectOverStdio();
+      const answers = await Promise.all([open(client, '/cat/a'), open(client, '/cat/b')]);
+      for (const { answer } of answers) expect(answer.error).toContain('asks robots not to open');
+      expect(Object.fromEntries(web.requests)).toEqual({ '/robots.txt': 1 });
+      expect((await load()).published?.rules).toEqual([{ allow: false, path: '/cat/' }]);
+    });
   });
 });

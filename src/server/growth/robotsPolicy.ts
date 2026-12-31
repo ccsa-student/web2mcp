@@ -38,8 +38,18 @@ function isDisallowedByDefault(rules: RobotsRule[] | undefined, tool: ToolSpec |
 
 export const isRobotsError = (error = ''): boolean => error.includes('robots.txt');
 
-export function respectingRobots(executeToolFn: McpToolExecutor, store: BlueprintStore): McpToolExecutor {
-  return async (site, toolName, params, options) => {
+function wereRulesRead({ published }: SiteBlueprint): boolean {
+  return published !== undefined && Date.parse(published.robotsReadAt) > 0;
+}
+
+export function respectingRobots(
+  executeToolFn: McpToolExecutor,
+  store: BlueprintStore,
+  readRules?: (siteId: string) => Promise<SiteBlueprint>,
+): McpToolExecutor {
+  return async (stored, toolName, params, options) => {
+    const { respectRobots } = await store.getSettings();
+    const site = respectRobots && readRules && !wereRulesRead(stored) ? await readRules(stored.id) : stored;
     const rules = await respectedRules(store, site);
     const tool = site.tools.find(({ name }) => name === toolName);
     const checkUrl = rules && !isDisallowedByDefault(site.published?.rules, tool) ? robotsCheck(site.origin, rules) : undefined;

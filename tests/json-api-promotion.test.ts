@@ -11,6 +11,7 @@ import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import {
   closeHeadlessBrowser,
   getHeadlessEnvironmentStatus,
+  UnsafeUrlError,
 } from '../src/server/discovery/fetcher.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { LAB_GADGETS } from '../src/server/lab/driftLabRouter.js';
@@ -152,6 +153,27 @@ describe('V2 Direct JSON API Promotion, Multi-Tier JSON Self-Healing & MCP Strea
     webApp.setLabVersion('spa', 'v3');
     const oldEndpointProbe = await fetch(`${baseUrl}/lab/spa/api/catalog`);
     expect(oldEndpointProbe.status).toBe(404);
+
+    const opened: string[] = [];
+    const note = ({ url }: http.IncomingMessage) => void opened.push(url!);
+    server.prependListener('request', note);
+    for (const closed of ['/lab/spa', '/lab/spa/api/v2/items']) {
+      opened.length = 0;
+      const refused = await executeTool({
+        blueprint: afterV2,
+        toolName: apiTool!.name,
+        dryRun: true,
+        allowLocalhost: true,
+        fetchOptions: {
+          checkUrl: (url) => {
+            if (new URL(url).pathname === closed) throw new UnsafeUrlError('Not allowed');
+          },
+        },
+      });
+      expect(opened.includes('/lab/spa')).toBe(closed !== '/lab/spa');
+      expect(refused.url).not.toContain('/api/v2/items');
+    }
+    server.off('request', note);
 
     const v3Heal = (await executeTool({
       blueprint: afterV2,

@@ -13,6 +13,7 @@ import {
   UnsafeUrlError,
   type DnsLookupFn,
   type FetchOptions,
+  type UrlCheck,
 } from '../discovery/fetcher.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
@@ -91,6 +92,7 @@ export interface ExecuteJsonApiToolArgs {
     headlessAdapter?: FetchOptions['headlessAdapter'];
     fetchImpl?: typeof fetch;
     lookupImpl?: DnsLookupFn;
+    checkUrl?: UrlCheck;
     llmConfig?: LlmProviderConfig;
     llmFetchImpl?: typeof fetch;
     isFilteredSearch?: boolean;
@@ -239,6 +241,7 @@ export async function executeJsonApiTool(
         headlessAdapter: args.fetchOptions?.headlessAdapter,
         fetchImpl: args.fetchOptions?.fetchImpl,
         lookupImpl: args.fetchOptions?.lookupImpl,
+        checkUrl: args.fetchOptions?.checkUrl,
         llmConfig: args.llmConfig,
         llmFetchImpl: args.llmFetchImpl,
         isFilteredSearch: allowEmptySearch,

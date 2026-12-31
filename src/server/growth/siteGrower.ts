@@ -75,6 +75,7 @@ export interface GrowResult {
 export interface SiteGrower {
   start(slug: string, by?: GrownBy): Promise<SiteBlueprint>;
   readPublished(slug: string): Promise<SiteBlueprint>;
+  readRules(siteId: string): Promise<SiteBlueprint>;
   searchScripts(slug: string, hosts?: string[]): Promise<SiteBlueprint>;
   grow(slug: string, branch: string, by: GrownBy): Promise<GrowResult>;
   approve(slug: string, branchId: string): Promise<GrowResult>;
@@ -318,6 +319,8 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
   const inFlight = new Map<string, Promise<GrowResult>>();
   const removed = new Set<string>();
   const failedMappings = new Map<string, number>();
+  const rulesReads = new Map<string, Promise<SiteBlueprint | undefined>>();
+  const failedRules = new Map<string, number>();
 
   const keyOf = (site: SiteBlueprint, branch: SiteBranch) => `${site.id}/${branch.id}`;
   const pause = () => new Promise((resolve) => setTimeout(resolve, pauseMs));
@@ -516,14 +519,34 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     );
   }
 
-  async function refreshRules(site: SiteBlueprint): Promise<SiteBlueprint | undefined> {
+  function refreshRules(siteId: string): Promise<SiteBlueprint | undefined> {
+    const running = rulesReads.get(siteId) ?? refreshOnce(siteId).finally(() => rulesReads.delete(siteId));
+    rulesReads.set(siteId, running);
+    return running;
+  }
+
+  async function refreshOnce(siteId: string): Promise<SiteBlueprint | undefined> {
+    const site = await loadSite(siteId);
+    if (hasFreshRules(site)) return site;
     const robots = await readRobots(site.origin, await readOptionsFor(site));
-    if (!robots) return undefined;
+    if (!robots) {
+      failedRules.set(siteId, now());
+      return undefined;
+    }
     const { rules, rulesCut } = robots;
     return change(site.id, `Read robots.txt of ${site.name}`, (latest) => ({
       ...latest,
       published: { ...latest.published, robotsReadAt: timestamp(), rules, rulesCut },
     }));
+  }
+
+  async function readRules(siteId: string): Promise<SiteBlueprint> {
+    const mayRead = !isWithinHour(failedRules.get(siteId) ?? -Infinity);
+    const site = mayRead ? await refreshRules(siteId) : undefined;
+    if (!site) {
+      throw new GrowthError(429, "The site's robots.txt could not be read. Agents can try again after an hour.");
+    }
+    return site;
   }
 
   function needsExploring(
@@ -623,8 +646,11 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     const results: ExecutionResult[] = [];
     for (const { sample } of pages) {
       await pause();
-      const params = paramsForSample(branch.pattern, sample);
-      results.push(await executeToolFn({ ...site, tools }, main.name, params, CHECK_OPTIONS));
+      const values = paramsForSample(branch.pattern, sample);
+      const params = main.params.map((param) => ({ ...param, defaultValue: values[param.name] ?? param.defaultValue }));
+      results.push(
+        await executeToolFn({ ...site, tools: [{ ...main, params }, ...tools.slice(1)] }, main.name, values, CHECK_OPTIONS),
+      );
     }
     const blocked = results.find(
       ({ validation, errorKind }) =>
@@ -709,7 +735,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     if (!needsExploring(site, branch, by, rules)) return { site, branch };
     try {
       if (by === 'agent' && rules && !hasFreshRules(site)) {
-        return (await refreshRules(site))
+        return (await refreshRules(siteId))
           ? await exploreAndSave(siteId, branchId, by)
           : await saveOutcome(site, branch, by, { state: 'failed', error: 'robots.txt could not be read' });
       }
@@ -755,6 +781,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     start,
     grow,
     readPublished: readAgain,
+    readRules,
     searchScripts,
 
     approve: (slug, branchId) =>

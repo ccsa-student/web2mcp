@@ -14,6 +14,7 @@ const ACTION_WORD =
   '(add[-_]?to[-_]?cart|upvote|downvote|vote|log[-_]?out|log[-_]?in|sign[-_]?out|sign[-_]?in|sign[-_]?up|register|delete|remove|unsubscribe|cart|basket|check[-_]?out|flag|hide|fave|submit|reply)';
 const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_.].*)?$`, 'i');
 const ACTION_QUERY = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
+const BARE_ACTION = new RegExp(`^${ACTION_WORD}$`, 'i');
 const SIBLINGS_TO_COLLAPSE = 5;
 const MAX_SEGMENTS = 30;
 
@@ -205,6 +206,10 @@ export function isActionLink(url: string): boolean {
     pathname.split('/').some((segment) => ACTION_SEGMENT.test(segment)) ||
     [...searchParams].flat().some((part) => ACTION_QUERY.test(part))
   );
+}
+
+export function isBareAction(word: string): boolean {
+  return BARE_ACTION.test(word);
 }
 
 export function isPagerLink({ text }: PageLink): boolean {

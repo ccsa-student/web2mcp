@@ -1,7 +1,7 @@
 import { unescape } from 'node:querystring';
 import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
 import type { CapturedApiEndpoint, SiteBlueprint, ToolParam, ToolSpec } from '../../shared/types.js';
-import { isActionLink } from '../growth/linkPatterns.js';
+import { isActionLink, isBareAction } from '../growth/linkPatterns.js';
 import { toSnakeCaseIdentifier } from './apiPromoter.js';
 import {
   isHarmless,
@@ -120,6 +120,28 @@ export function isWriteCall({ sourceMode, urlTemplate, params }: ToolSpec, value
     if (SEARCH_KEY.test(key)) return isWriteParam(key, value);
     return isActionKey(key) && (hasWriteWord(value) || /^\d+$/.test(String(defaultValue)));
   });
+}
+
+function wordsInAddress(text: string): string[] {
+  const parts = unescape(unescape(text)).toLowerCase().split(/[/\\?&=;#]/);
+  return parts.map((part) => part.trim().replace(/\.\w*$/, ''));
+}
+
+export function isActionCall({ sourceMode, kind, urlTemplate, params }: ToolSpec, url: string): boolean {
+  if (sourceMode === 'json_api' || kind === 'action' || !URL.canParse(url)) return false;
+  const defaults = params.map(({ defaultValue = '' }) => defaultValue);
+  const known = wordsInAddress([urlTemplate.replace(/^\w+:\/\/[^/?#]*/, ''), ...defaults].join('/'));
+  const { pathname, hash, searchParams } = new URL(url);
+  const segments = unescape(unescape(pathname + hash)).split(/[/\\]/).map((part) => wordsInAddress(part)[0]).filter(Boolean);
+  const isAction = (word: string, at: number) =>
+    isBareAction(word) || (WRITE_WORDS.has(word) && (at === segments.length - 1 || !NOUNS.includes(word)));
+  return (
+    segments.some((word, at) => isAction(word, at) && !known.includes(word)) ||
+    [...searchParams].some(([key, value]) => {
+      const [word] = wordsInAddress(value);
+      return isActionKey(key) && (isBareAction(word) || hasWriteWord(value)) && !known.includes(word);
+    })
+  );
 }
 
 export function isWriteLike(url: string, readTemplate?: string): boolean {

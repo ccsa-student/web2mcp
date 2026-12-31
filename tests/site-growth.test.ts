@@ -788,6 +788,41 @@ describe('site growth', () => {
     });
   });
 
+  it('explores a branch whose example page is named like an action', async () => {
+    web.overrides.set('/cat/release', { html: redesignedList('Release', [1, 2, 3, 4, 5]).replaceAll('/item/', '/note/') });
+    await edit(({ tree }) => ({
+      tree: tree!.map((branch) =>
+        branch.pattern === '/cat/{slug}'
+          ? { ...branch, samples: ['release', 'update'].map((name) => `${web.baseUrl}/cat/${name}`) }
+          : branch,
+      ),
+    }));
+    web.overrides.set('/cat/update', web.overrides.get('/cat/release')!);
+    expect((await createGrower().grow(SLUG, '/cat/{slug}', 'user')).branch).toMatchObject({ state: 'pending' });
+  });
+
+  it('rolls back branches and tools, but neither agent growth nor the files that were read', async () => {
+    const grower = createGrower();
+    await edit(() => ({ agentGrowth: 'auto' }));
+    const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+    const { version } = (await grower.approve(SLUG, branch.id)).site;
+    await grower.remove(SLUG, branch.id);
+    const published = { robotsReadAt: '2026-12-31T12:00:00.000Z', rules: [{ allow: false, path: '/x' }] };
+    await edit(() => ({ agentGrowth: 'off', published }));
+
+    const { blueprint } = (await store.rollbackSite(home.id, version))!;
+    expect(blueprint).toMatchObject({ agentGrowth: 'off', published });
+    expect(await load()).toEqual(blueprint);
+    expect(findBranch(blueprint.tree!, branch.id)).toMatchObject({ state: 'live' });
+    expect((await createDefaultToolExecutor(store)(blueprint, 'list_cat', { slug: 'c' })).ok).toBe(true);
+    await expect(grower.grow(SLUG, '/item/{slug}', 'agent')).rejects.toEqual(rejection(409));
+
+    await edit(() => ({ agentGrowth: undefined, published: undefined }));
+    const { blueprint: again } = (await store.rollbackSite(home.id, version))!;
+    expect(again).not.toHaveProperty('agentGrowth');
+    expect(again).not.toHaveProperty('published');
+  });
+
   it('refuses agents before mapping when growth is off', async () => {
     const { version } = (await edit(() => ({ tree: undefined, agentGrowth: 'off' })))!;
     await expect(createGrower().grow(SLUG, '/cat/{slug}', 'agent')).rejects.toEqual(rejection(409));

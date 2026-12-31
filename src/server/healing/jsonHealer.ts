@@ -7,7 +7,7 @@ import type {
 } from '../../shared/types.js';
 import { isRepeatable } from '../discovery/apiPatterns.js';
 import { probeCapturedApiDirectHttp } from '../discovery/apiPromoter.js';
-import { getSameOriginHeaders, type DnsLookupFn, type HeadlessAdapter } from '../discovery/fetcher.js';
+import { getSameOriginHeaders, type DnsLookupFn, type HeadlessAdapter, type UrlCheck } from '../discovery/fetcher.js';
 import {
   detectHeadlessEnvironment,
   fetchWithHeadlessBrowser,
@@ -51,6 +51,7 @@ export interface Tier25RediscoveryOptions {
   headlessAdapter?: HeadlessAdapter;
   fetchImpl?: typeof fetch;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
 }
 
 export interface Tier25RediscoveryResult extends JsonHealTierResult {
@@ -382,6 +383,7 @@ export async function runTier25EndpointRediscovery(
         allowLocalhost: options.allowLocalhost,
         storageState: options.storageState,
         lookupImpl: options.lookupImpl,
+        checkUrl: options.checkUrl,
       });
       capturedApis = res.capturedApis;
     }
@@ -452,6 +454,7 @@ export async function runTier25EndpointRediscovery(
         timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
         fetchImpl: options.fetchImpl,
         lookupImpl: options.lookupImpl,
+        checkUrl: options.checkUrl,
       });
     } catch {
       continue;

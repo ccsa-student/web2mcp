@@ -10,7 +10,7 @@ import type {
   ToolHealthSummary,
   ToolSpec,
 } from '../../shared/types.js';
-import { isWriteCall } from '../discovery/apiPatterns.js';
+import { isActionCall, isWriteCall } from '../discovery/apiPatterns.js';
 import {
   fetchPage,
   getSameOriginHeaders,
@@ -334,6 +334,9 @@ async function executeToolInternal(
     throw new UnsafeUrlError('This value looks like it changes data, so nothing was called');
   }
   const targetUrl = buildToolRequestUrl(tool, effectiveParams);
+  if (isActionCall(tool, targetUrl)) {
+    throw new UnsafeUrlError('This address performs an action, so it was not opened');
+  }
   const settings = store ? await store.getSettings() : undefined;
   const effectiveLlmConfig = options.disableLlm ? undefined : (options.llmConfig ?? settings?.llm);
   const allowLocalhost =

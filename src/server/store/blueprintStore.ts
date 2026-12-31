@@ -745,6 +745,8 @@ export function createBlueprintStore(
         const restored: SiteBlueprint = {
           ...deepClone(target.blueprint),
           id: current.id,
+          agentGrowth: current.agentGrowth,
+          published: current.published,
           version: maxVersion + 1,
           updatedAt: now,
         };

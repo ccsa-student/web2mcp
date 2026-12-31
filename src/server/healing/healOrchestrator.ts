@@ -14,7 +14,7 @@ import type {
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
-import type { DnsLookupFn, FetchOptions } from '../discovery/fetcher.js';
+import type { DnsLookupFn, FetchOptions, UrlCheck } from '../discovery/fetcher.js';
 import { extractStructuredData } from '../discovery/structuredExtractor.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
@@ -76,6 +76,7 @@ export interface HealJsonToolDirectOptions {
   headlessAdapter?: FetchOptions['headlessAdapter'];
   fetchImpl?: typeof fetch;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
   isFilteredSearch?: boolean;
@@ -522,6 +523,7 @@ export async function healToolOnJson(
       headlessAdapter: options.headlessAdapter,
       fetchImpl: options.fetchImpl,
       lookupImpl: options.lookupImpl,
+      checkUrl: options.checkUrl,
     });
     if (tier25.capturedApis && tier25.capturedApis.length > 0) {
       rediscoveredApis = tier25.capturedApis;

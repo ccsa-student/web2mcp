@@ -276,8 +276,8 @@ export function syncSiteTools(
   }
 }
 
-function agentExecutor({ executeToolFn, store }: McpServerFactoryOptions): McpToolExecutor {
-  return hidingHeaders(respectingRobots(executeToolFn, store));
+function agentExecutor({ executeToolFn, store, grower }: McpServerFactoryOptions): McpToolExecutor {
+  return hidingHeaders(respectingRobots(executeToolFn, store, grower?.readRules));
 }
 
 async function runSiteTool(

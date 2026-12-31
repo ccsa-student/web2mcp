@@ -17,6 +17,7 @@ import {
   fetchPage,
   getSameOriginHeaders,
   type DnsLookupFn,
+  type UrlCheck,
 } from './fetcher.js';
 import { getRegexHintForType, inferValueType, matchesValueType } from './fingerprint.js';
 import { filterSafeRequestHeaders } from './headlessBrowser.js';
@@ -35,6 +36,7 @@ export interface DirectHttpProbeOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   lookupImpl?: DnsLookupFn;
+  checkUrl?: UrlCheck;
 }
 
 export interface DirectHttpProbeResult {
@@ -443,6 +445,7 @@ export async function probeCapturedApiDirectHttp(
     maxRetries: 0,
     fetchImpl: opts.fetchImpl,
     lookupImpl: opts.lookupImpl,
+    checkUrl: opts.checkUrl,
   });
 
   const isLogin = method === 'GET' && isRedirectedToAuthUrl(api.url, fetched.url);
