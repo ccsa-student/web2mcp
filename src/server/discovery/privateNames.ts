@@ -34,6 +34,8 @@ const CHOICE_NAMES = setOf(
     'lang language locale currency format',
 );
 const LONGEST_NAME = 100;
+const DATE = /\d{4}[-_./]\d{1,2}[-_./]\d{1,2}|\d{1,2}[-_./]\d{1,2}[-_./]\d{4}/;
+const ONLY_NUMBERS = /^(?=.*\d)[\d_().:/-]+$/;
 
 export function wordsOf(text: string): string[] {
   const words = text
@@ -72,7 +74,9 @@ function isAboutPerson(name: string): boolean {
 export function isDataName(name: string): boolean {
   return (
     name.length > LONGEST_NAME ||
-    /[@+\s]|%40|\d{4}|^\d+$/.test(name) ||
+    /[@+\s]|%40|\d{5}/.test(name) ||
+    DATE.test(name) ||
+    ONLY_NUMBERS.test(name) ||
     (isIdSegment(name) && name.length === 36) ||
     isToken(name)
   );

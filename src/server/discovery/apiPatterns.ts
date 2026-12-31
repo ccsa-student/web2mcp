@@ -59,7 +59,12 @@ const WORD_ENDING =
 const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
 const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
 const SEARCH_KEY = /^(q|query|search)$/i;
-const READING_WORDS = 'search find list query queries filter browse lookup suggest autocomplete get'.split(' ');
+const READING_VERBS = 'search find query filter browse lookup suggest autocomplete'.split(' ');
+const KEPT_WORDS = new Set(
+  ('saved stored recent last my personal shared custom named default favorite favourite new history alert alerts preset ' +
+    'presets log logs subscription subscriptions').split(' '),
+);
+const KIND_KEY = /^(event|type|kind)([-_]?(type|name))?$/i;
 const GRAPHQL_SEGMENT = /^(graphql|gql)$/i;
 const GRAPHQL_KEY = /^(operationName|extensions|variables|persistedQuery)$/i;
 const STORED_QUERY_KEY = /^(doc|document|query)_?id$/i;
@@ -113,8 +118,7 @@ export function isWriteCall({ sourceMode, urlTemplate, params }: ToolSpec, value
     }
     if (place !== 'query') return false;
     if (SEARCH_KEY.test(key)) return isWriteParam(key, value);
-    if (isActionKey(key)) return hasWriteWord(value) || /^\d+$/.test(String(defaultValue));
-    return isWriteParam('', onlyWord(value));
+    return isActionKey(key) && (hasWriteWord(value) || /^\d+$/.test(String(defaultValue)));
   });
 }
 
@@ -198,18 +202,42 @@ export function isGraphqlAddress(url: string): boolean {
   );
 }
 
-function hasReadingAddress(url: string): boolean {
-  const { pathname, searchParams } = new URL(url);
-  const actions = [...searchParams].flatMap(([key, value]) => (isActionKey(key) ? value : []));
-  return wordsOf([pathname, ...actions].join('/')).some((word) => READING_WORDS.includes(word)) && !isWriteLike(url);
+function isReadingName(name: string): boolean {
+  const words = wordsOf(name);
+  const [first = ''] = words;
+  if (words.some((word) => KEPT_WORDS.has(word))) return false;
+  if (words.length === 1) return ['list', 'get', 'queries', ...READING_VERBS].includes(first);
+  const isPhrase = /^(list|get)$/.test(first) || (READING_VERBS.includes(first) && /^[A-Z]?[a-z]+[A-Z]/.test(name));
+  return isPhrase || READING_VERBS.includes(words.at(-1)!);
 }
 
-export function isRepeatable({ method, url, requestBody = '' }: CapturedApiEndpoint): boolean {
-  if (method.toUpperCase() === 'GET') return true;
+function hasReadingAddress(url: string): boolean {
+  const segments = new URL(url).pathname.split('/').filter(Boolean).map((segment) => splitEnding(unescape(segment))[0]);
+  const fixed = segments.filter((segment, at) => !isValueSegment(segment, segments.slice(Math.max(0, at - 3), at)));
+  const name = fixed.at(-1) ?? '';
+  const isListChange = name === 'list' && name !== segments.at(-1);
+  return isReadingName(name) && !isListChange && !isWriteLike(url);
+}
+
+function isReadingAddress(url: string): boolean {
+  if (isWriteLike(url)) return false;
+  if (!isGraphqlAddress(url)) return true;
+  const { searchParams } = new URL(url);
+  const documents = ['query', 'document'].flatMap((key) => searchParams.getAll(key));
+  return (
+    documents.length > 0 && documents.every(isReadOnlyQuery) && !searchParams.getAll('operationName').some(hasWriteWord)
+  );
+}
+
+export function isRepeatable({ method: rawMethod, url, requestBody = '' }: CapturedApiEndpoint): boolean {
+  const method = rawMethod.toUpperCase();
+  if (method !== 'POST') return method === 'GET' && isReadingAddress(url);
   let isChange = false;
+  let isDoubtful = false;
   const check = (key: string, value: unknown) => {
     const text = typeof value === 'object' ? '' : String(value);
     isChange ||= /\bmutation\b/i.test(`${key} ${text}`) || (isActionKey(key) && hasWriteWord(text));
+    isDoubtful ||= (KIND_KEY.test(key) && hasWriteWord(text)) || (text === 'true' && asksForChange(key));
     return value;
   };
   const isJson = /^\s*[[{]/.test(requestBody);
@@ -231,7 +259,7 @@ export function isRepeatable({ method, url, requestBody = '' }: CapturedApiEndpo
         Object.keys(entry).some((key) => GRAPHQL_KEY.test(key) || STORED_QUERY_KEY.test(key)),
     );
   if (isChange) return false;
-  if (!isGraphql) return hasReadingAddress(url);
+  if (!isGraphql) return !isDoubtful && hasReadingAddress(url);
   return (
     isJson &&
     entries.every(

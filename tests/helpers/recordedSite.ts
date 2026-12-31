@@ -84,6 +84,14 @@ export async function startRecordedSite(): Promise<RecordedSite> {
     } else if (pathname.startsWith('/api/orders/')) {
       if (cookie.includes(LOGIN)) json({ id, item: 'Lamp', note: 'MARKER-ANSWER' });
       else json({ error: 'Sign in first' }, 401);
+    } else if (pathname === '/any/shown') {
+      const lamp = { id: 1, name: 'Lamp' };
+      const answers = [
+        { groups: { lamps: [lamp] } },
+        { groups: { MARKER: [lamp] } },
+        { groups: { lamps: [{ ...lamp, MARKER: 1 }] }, paging: { MARKER: { next: '/any/shown?page=2' } } },
+      ];
+      json(answers[requests.filter(({ path }) => path === '/any/shown').length - 1]);
     } else if (pathname === '/any/keyed') {
       json({ MARKERKEY: ITEMS });
     } else if (pathname === '/api/items' || pathname.startsWith('/any/')) {

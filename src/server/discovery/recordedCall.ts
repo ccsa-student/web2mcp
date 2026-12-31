@@ -16,7 +16,13 @@ import {
   type ApiCall,
   type ApiPattern,
 } from './apiPatterns.js';
-import { PREFERRED_COLLECTION_KEYS } from './apiPromoter.js';
+import {
+  findResponsePaginationPaths,
+  MAX_FIELDS,
+  PREFERRED_COLLECTION_KEYS,
+  resolvePathAllowingRoot,
+  usefulFieldsOf,
+} from './apiPromoter.js';
 import { analyzeJsonPayload, isJsonContentType, shouldIgnoreCapturedUrl } from './headlessBrowser.js';
 import { isDataName, isHarmless, isPagingName, isPlainName, isSecretName } from './privateNames.js';
 
@@ -41,7 +47,8 @@ export interface RecordedCall extends ApiCall {
   variables?: Values;
   itemsJsonPath?: string;
   itemCount?: number;
-  sampleKeys?: string[];
+  fields: { items: string[]; root: string[] };
+  pagePaths: string[];
 }
 
 export type Verdict =
@@ -190,7 +197,11 @@ export function summarizeCall(call: SeenCall, answer: unknown): RecordedCall | {
   if (problem) return { unused: problem };
   const { path, content } = contentOf(answer);
   const isList = Array.isArray(content);
-  const { itemsJsonPath = isList ? path : undefined, itemCountHint, sampleKeys } = analyzeJsonPayload(answer);
+  const { itemsJsonPath = isList ? path : undefined, itemCountHint } = analyzeJsonPayload(answer);
+  const fieldsAt = (place: string) => {
+    const items = [resolvePathAllowingRoot(answer, place)].flat().filter(isObject).slice(0, LIMITS.listItems);
+    return usefulFieldsOf(items).slice(0, MAX_FIELDS).map(({ jsonPath }) => jsonPath);
+  };
   const names = Object.keys(Object((isList ? content[0] : content) ?? {})).sort();
   const parsed = call.method === 'POST' ? parseBody(call.body) : undefined;
   const graphql = parsed && readGraphql(parsed);
@@ -205,7 +216,8 @@ export function summarizeCall(call: SeenCall, answer: unknown): RecordedCall | {
     ...graphql,
     ...(itemsJsonPath ? { itemsJsonPath } : {}),
     ...(itemCountHint === undefined ? {} : { itemCount: itemCountHint }),
-    ...(sampleKeys ? { sampleKeys } : {}),
+    fields: { items: fieldsAt(itemsJsonPath ?? '$'), root: fieldsAt('$') },
+    pagePaths: Object.values(findResponsePaginationPaths(answer)),
     ...(names.length >= 3 ? { shape: JSON.stringify([isList, ...names.slice(0, LIMITS.shapeNames)]) } : {}),
     isList,
   };
@@ -269,10 +281,11 @@ export function toSuggestion(pattern: ApiPattern<RecordedCall>): CapturedApiEndp
   if (params.filter(({ required }) => required).length > PATTERN_LIMITS.params) return { unused: 'needs too many values' };
 
   const example = calls.find(({ itemCount }) => itemCount) ?? calls[0];
-  const { itemsJsonPath = '$', itemCount, sampleKeys } = example;
+  const { itemsJsonPath = '$', itemCount, pagePaths } = example;
   const endsInValue = /\{id\d*\}(\.json)?\/?$/.test(pattern.url.split('?')[0]);
   const listName = itemsJsonPath.split('.').at(-1)!.toLowerCase();
   const isItem = endsInValue && !PREFERRED_COLLECTION_KEYS.has(listName);
+  const fields = isItem ? example.fields.root : example.fields.items;
   const leftOut = [...new Set([...secrets, ...calls.flatMap(({ sentNames }) => sentNames)])];
   return {
     ...described,
@@ -281,7 +294,8 @@ export function toSuggestion(pattern: ApiPattern<RecordedCall>): CapturedApiEndp
     source: 'recorded',
     itemsJsonPath: isItem ? '$' : itemsJsonPath,
     ...(itemCount === undefined || isItem ? {} : { itemCountHint: itemCount }),
-    ...(sampleKeys && !(isItem && itemsJsonPath !== '$') ? { sampleKeys } : {}),
+    ...(fields.length > 0 ? { sampleKeys: fields } : {}),
+    ...(pagePaths.length > 0 && itemCount !== undefined && !isItem ? { pagePaths } : {}),
     ...(document === undefined
       ? {}
       : {

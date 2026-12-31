@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { APIS_PER_SOURCE, findApiTool, suggestedApis } from '../../shared/capturedApis';
 import { isDisallowed } from '../../shared/robots';
 import type { ApiSource, CapturedApiEndpoint, SiteBlueprint, ToolParam } from '../../shared/types';
-import { api as client } from '../api/client';
+import { api as client, ApiError } from '../api/client';
 import { ActionButton } from './BranchDetails';
 import { ErrorBanner, type ToastMessage } from './ui';
 
@@ -72,6 +72,20 @@ const QueryText: React.FC<{ body: string }> = ({ body }) => {
   );
 };
 
+const FieldNames: React.FC<{ api: CapturedApiEndpoint }> = ({ api: { sampleKeys, itemsJsonPath, pagePaths = [] } }) => {
+  const place = itemsJsonPath && itemsJsonPath !== '$' ? `, found in ${itemsJsonPath}` : '';
+  if (!sampleKeys) return <p>Fields are chosen when you add it, because the recorded answer had none{place}</p>;
+  return (
+    <details>
+      <summary className="cursor-pointer rounded text-[#505967] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60">
+        Fields ({sampleKeys.length}){place}
+      </summary>
+      <p className="mt-1 font-mono text-[#1C1D1F]">{sampleKeys.join(', ')}</p>
+      {pagePaths.length > 0 && <p>Next page from {pagePaths.join(', ')}</p>}
+    </details>
+  );
+};
+
 const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: ApiSource; onRemoved: () => void }> = ({
   site,
   api,
@@ -106,7 +120,14 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
     try {
       await task();
     } catch (err) {
-      setError({ title: failureTitle, message: err instanceof Error ? err.message : 'Unexpected error' });
+      const message = err instanceof Error ? err.message : 'Unexpected error';
+      const isGone = source === 'recorded' && err instanceof ApiError && err.status === 404;
+      const left = isGone ? await client.getRecording(site.slug).catch(() => undefined) : undefined;
+      if (left) {
+        onToast('error', failureTitle, message);
+        onRemoved();
+        onRecordedChange(left.suggestions);
+      } else setError({ title: failureTitle, message });
     } finally {
       setBusy(undefined);
     }
@@ -175,6 +196,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
               </dl>
             </details>
           )}
+          {source === 'recorded' && <FieldNames api={api} />}
           {api.requestBody && <QueryText body={api.requestBody} />}
         </div>
         <form

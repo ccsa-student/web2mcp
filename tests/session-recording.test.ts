@@ -14,6 +14,7 @@ import {
   describePattern,
   groupApiCalls,
   isReadOnlyQuery,
+  isRepeatable,
   isWriteLike,
   type ApiCall,
 } from '../src/server/discovery/apiPatterns.js';
@@ -80,6 +81,9 @@ const entry = (path: string, change: Partial<CapturedApiEndpoint> = {}): Capture
   ...change,
 });
 const siteWith = (capturedApis?: CapturedApiEndpoint[]) => ({ slug: 'shop', capturedApis, tools: [] as ToolSpec[] }) as SiteBlueprint;
+
+const MOVED_ON =
+  'the page moved on before the answer could be read; stay on the page a moment and record again';
 
 describe('API patterns', () => {
   it('merges numbered addresses', () => {
@@ -178,6 +182,36 @@ describe('API patterns', () => {
     ['/api?action=list', '/api?action=stats', {}, false],
   ])('knows what is already there: %s and %s %j', (known, api, change, expected) => {
     expect(coversApi(get(known), { ...get(api), ...change })).toBe(expected);
+  });
+
+  it.each<[boolean, string, string, unknown?]>([
+    ...['/api/items', '/api/items?page=2', '/api/search?q=how+to+delete', `/graphql?query=${encodeURIComponent('{ items { id } }')}`].map(
+      (path): [boolean, string, string] => [true, 'GET', path],
+    ),
+    ...[
+      ...['/api/items/5/delete', '/api/rpc?action=delete&id=5', '/api/cart/add?id=5', '/logout', '/graphql', '/graphql?id=5'],
+      ...['/graphql?query=mutation{deleteAll}', '/graphql?query={a}&query=mutation{deleteAll}', '/graphql?query={a}&operationName=DeleteAll'],
+    ].map((path): [boolean, string, string] => [false, 'GET', path]),
+    ...[
+      ...['search', 'search/', 'search.json', 'items/query', 'product-search', 'product_lookup', 'getItems', 'get-items', 'list', 'listUsers'],
+      ...['searchProducts', 'search/{id}', 'autocomplete', 'users/search'],
+    ].map((path): [boolean, string, string] => [true, 'POST', `/api/${path}`]),
+    ...[
+      ...['mailing-list', 'wish-list/5', 'shopping-list/items', 'list/5/items', 'list/5', 'price-list/order', 'saved-search', 'savedSearch'],
+      ...['recent-search', 'my-search', 'search-alerts', 'searchAlerts', 'searchHistory', 'browse-history', 'query-saved', 'widget', 'orders'],
+      ...['todo-get', 'search/delete', 'orders?action=search'],
+    ].map((path): [boolean, string, string] => [false, 'POST', `/api/${path}`]),
+    [true, 'POST', '/api/search', { q: 'delete', type: 'product', kind: 'lamp', in_stock: true }],
+    [false, 'POST', '/api/search', { type: 'delete', id: 5 }],
+    [false, 'POST', '/api/search', { event: 'purchase' }],
+    [false, 'POST', '/api/search', { filter: { eventType: 'cancel' } }],
+    [false, 'POST', '/api/search', { q: 'lamp', save: true }],
+    [false, 'POST', '/api/search', 'q=lamp&type=delete'],
+    [false, 'PUT', '/api/search', { q: 'lamp' }],
+  ])('repeats only what clearly reads: %s %s %s %j', (isRead, method, path, body = { q: 'lamp' }) => {
+    const requestBody = typeof body === 'string' ? body : JSON.stringify(body);
+    const api = { ...get(path), method, statusCode: 200, contentType: 'application/json' };
+    expect(isRepeatable(method === 'GET' ? api : { ...api, requestBody })).toBe(isRead);
   });
 
   it('adds suggestions once', () => {
@@ -408,6 +442,20 @@ describe('recorded calls', () => {
     expect(at('/api/status', { up: true, alerts: [] })).toBe('$');
   });
 
+  it('names the fields and places a tool would hold', () => {
+    const item = { id: 1, owner: { name: 'Jane' }, tags: ['x'], none: null };
+    const answer = { groups: { lamps: [item, { id: 2, extra: 1 }] }, paging: { next: '/api/groups?page=2' } };
+    expect(suggest([seen('/api/groups')], answer)).toMatchObject({
+      itemsJsonPath: 'groups.lamps',
+      sampleKeys: ['id', 'owner.name', 'tags', 'extra'],
+      pagePaths: ['paging.next'],
+    });
+    const single = suggest([seen('/api/shops/3')], { name: 'Lamp shop', tags: [{ id: 1 }, { id: 2 }] });
+    expect(single).toMatchObject({ itemsJsonPath: '$', sampleKeys: ['name'] });
+    expect(single).not.toHaveProperty('pagePaths');
+    expect(suggest([seen('/api/find')], { data: { items: [] } })).not.toHaveProperty('sampleKeys');
+  });
+
   it.each([
     [{ access_token: 'abcdefgh1' }, true],
     [{ user: { accesstoken: 'abcdefgh1' } }, true],
@@ -419,13 +467,19 @@ describe('recorded calls', () => {
     [{ list: [1, 2, 3, { 'a@x.test': 1 }, {}, {}] }, true],
     [Object.fromEntries(Array.from({ length: 6000 }, (_, at) => [`field${at}x`, at])), true],
     [{ ['x'.repeat(200)]: 1 }, true],
-    [{ 'user-8812': {} }, true],
+    [{ 'user-88125': {} }, true],
     [{ '1990-04-12': {} }, true],
     [{ '+447700': {} }, true],
     [{ 'jane%40x.test': {} }, true],
     [{ nextPageToken: 'abcdefgh1', items: [] }, false],
     [{ nextToken: 'abcdefgh1', max_tokens: 5, author: 'Jane Doe the first' }, false],
     [{ address_1: 'x', addressLine1Formatted: 'x', thumbnail320x240Url: 'x' }, false],
+    [{ image_1920: 'x', iso_3166_1: 'GB', revenue2024: 1 }, false],
+    [{ user48151: {} }, true],
+    [{ 'visits_1990-04-12': 1 }, true],
+    [{ 'visits_12.4.1990': 1 }, true],
+    [{ '0771-234-5678': {} }, true],
+    [{ '2024-01': 1 }, true],
   ])('refuses telling answers: %.60j', (answer, isRefused) => {
     expect('unused' in summarizeCall(seen('/api/a'), answer)).toBe(isRefused);
   });
@@ -661,7 +715,7 @@ describe('recording a session', () => {
     }, names);
     await page().goto(`${web.url}/login`);
     const { recording: result, suggestions: found } = await stop();
-    const lost = result.unused.filter(({ reason }) => reason === 'the page moved on before the answer could be read');
+    const lost = result.unused.filter(({ reason }) => reason === MOVED_ON);
     const seenPaths = [...lost.map(({ path: address }) => address), ...found.map(({ url }) => new URL(url).pathname)];
     expect(seenPaths.sort()).toEqual([...names, '/api/items']);
   });
@@ -686,7 +740,7 @@ describe('recording a session', () => {
     for (const address of ['/any/wa', '/any/wa', '/api/items/2', '/api/items/3']) await send(address);
     expect((await stop()).recording).toMatchObject({
       apis: 2,
-      unused: [{ method: 'GET', path: '/any/wa', reason: 'the page moved on before the answer could be read' }],
+      unused: [{ method: 'GET', path: '/any/wa', reason: MOVED_ON }],
     });
   });
 
@@ -917,6 +971,18 @@ describe('recording a session', () => {
     expect(JSON.parse(web.requests[0].body)).toMatchObject({ query: SEARCH_QUERY, variables: { text: 'Desk' } });
   });
 
+  it('saves only the fields and places it showed', async () => {
+    await start();
+    await send('/any/shown');
+    const api = (await stop()).suggestions.find(({ url }) => url.endsWith('/shown'))!;
+    expect(api).toMatchObject({ itemsJsonPath: 'groups.lamps', sampleKeys: ['id', 'name'] });
+    expect(await add(api)).toMatchObject({ status: 422, body: { error: 'The answer does not look like the recorded one. Record again.' } });
+    const { status, body } = await add(api);
+    expect(status).toBe(201);
+    expect(body.tool.fields.map(({ jsonPath }: { jsonPath: string }) => jsonPath)).toEqual(['id', 'name']);
+    expect(JSON.stringify(body.tool)).not.toContain('MARKER');
+  });
+
   it('refuses to add a change', async () => {
     const post = (change: object, body: object) =>
       entry('/graphql', { method: 'POST', url: `${web.url}/graphql`, isGraphql: true, requestBody: JSON.stringify(body), ...change });
@@ -961,8 +1027,7 @@ describe('recording a session', () => {
     for (const op of ['delete', '4', 'x']) expect(await sent('mode', { op })).toEqual([]);
     expect(await sent('mode', { op: '3' })).toContain('/any/mode?op=3');
     expect(await sent('mode', {})).toContain('/any/mode?op=3');
-    for (const type of ['delete', 'Delete ', 'delete_all']) expect(await sent('lamps', { type })).toEqual([]);
-    for (const type of ['blue', 'Clear glass']) expect((await sent('lamps', { type })).length).toBeGreaterThan(0);
+    for (const type of ['blue', 'Clear glass', 'transfer', 'Grant']) expect((await sent('lamps', { type })).length).toBeGreaterThan(0);
     for (const word of [
       ...['delete', 'Delete', 'delete ', 'delete.json', '%64elete', 'delete/', 'delete;x=1', 'delete?x=1', 'deleteAll', 'delete_all'],
       ...['run', 'refund'],
@@ -1163,6 +1228,7 @@ describe('recording a session', () => {
       requestBody: JSON.stringify(body),
       ...item,
     });
+    const changes = ['/api/items/5/delete', '/api/rpc?action=delete&id=5', '/api/cart/add?id=5', '/logout', '/graphql?query=mutation{deleteAll}'];
     const captured = () => [
       post('/graphql', { query: BUY }),
       post('/graphql', [{ query: BUY }]),
@@ -1194,6 +1260,9 @@ describe('recording a session', () => {
       post('/api/orders?list=4', { item: 3 }),
       post('/api/messages', { text: 'hello' }),
       post('/api', { action: 'list' }),
+      post('/api/mailing-list', { email: 'a@x.test' }),
+      post('/api/search', { type: 'delete', id: 5 }),
+      ...changes.map((address) => ({ ...post(address, {}), method: 'GET', requestBody: undefined })),
       post('/api/search', { query: 'lamp' }),
       post('/graphql', { query: ITEMS_QUERY }),
     ];
@@ -1209,6 +1278,7 @@ describe('recording a session', () => {
       ['/api/search', { query: 'lamp' }],
       ['/graphql', { query: ITEMS_QUERY }],
     ];
+    const sentChanges = () => web.requests.filter(({ path: address }) => changes.includes(address));
     const sent = () =>
       web.requests.filter(({ method }) => method === 'POST').map(({ path: address, body }) => [address, JSON.parse(body)]);
 
@@ -1216,6 +1286,13 @@ describe('recording a session', () => {
       const tool = { name: 'list', method: 'POST', urlTemplate: `${web.url}/old`, params: [], fields: [] } as unknown as ToolSpec;
       await runTier25EndpointRediscovery({ siteUrl: `${web.url}/`, tool, allowLocalhost: true, headlessAdapter });
       expect(sent()).toEqual(expected);
+      await runTier25EndpointRediscovery({
+        siteUrl: `${web.url}/`,
+        tool: { ...tool, method: 'GET' },
+        allowLocalhost: true,
+        headlessAdapter,
+      });
+      expect(sentChanges()).toEqual([]);
     });
 
     it('in first discovery', async () => {
@@ -1223,6 +1300,7 @@ describe('recording a session', () => {
       expect(new Set(sent().map((request) => JSON.stringify(request)))).toEqual(
         new Set(expected.map((request) => JSON.stringify(request))),
       );
+      expect(sentChanges()).toEqual([]);
     });
   });
 

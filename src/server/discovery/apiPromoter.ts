@@ -92,6 +92,8 @@ export const PREFERRED_COLLECTION_KEYS = new Set([
   'books',
 ]);
 
+export const MAX_FIELDS = 12;
+
 const GENERIC_PATH_SEGMENTS = new Set([
   'api',
   'v1',
@@ -354,7 +356,7 @@ export function findJsonItemsArray(payload: unknown): JsonItemsArrayMatch | null
   return all[0] ?? null;
 }
 
-function resolvePathAllowingRoot(source: unknown, pathExpr: string): unknown {
+export function resolvePathAllowingRoot(source: unknown, pathExpr: string): unknown {
   const trimmed = pathExpr.trim();
   if (!trimmed || trimmed === '$' || trimmed === '.') {
     return source;
@@ -599,6 +601,22 @@ function collectItemLeafFields(items: Record<string, unknown>[]): LeafFieldSumma
   return summaries;
 }
 
+export function usefulFieldsOf(items: Record<string, unknown>[]): LeafFieldSummary[] {
+  return collectItemLeafFields(items)
+    .filter((leaf) => leaf.coverage >= 0.3)
+    .map((leaf) => ({
+      leaf,
+      isPrimary: splitIdentifierTokens(leaf.jsonPath).some((token) => PRIMARY_SEMANTIC_TOKENS.has(token)),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.isPrimary) - Number(a.isPrimary) ||
+        b.leaf.coverage - a.leaf.coverage ||
+        a.leaf.jsonPath.split('.').length - b.leaf.jsonPath.split('.').length,
+    )
+    .map(({ leaf }) => leaf);
+}
+
 function inferJsonFieldValueType(leaf: LeafFieldSummary): ValueType {
   const tokens = splitIdentifierTokens(leaf.jsonPath);
   const allStrings = leaf.stringValues;
@@ -825,7 +843,7 @@ const NEXT_URL_RESPONSE_KEYS = new Set([
   'nextpage',
 ]);
 
-function findResponsePaginationPaths(payload: unknown): {
+export function findResponsePaginationPaths(payload: unknown): {
   cursorJsonPath?: string;
   nextUrlJsonPath?: string;
 } {
@@ -1167,24 +1185,16 @@ export async function promoteCapturedApiToTool(
   if (api.source !== 'recorded') updatedApi.sampleItems = compactSampleItems(probe.items, 3, 240);
   updatedApi.sampleKeys = Object.keys(probe.items[0]).slice(0, 12);
 
-  const leafSummaries = collectItemLeafFields(probe.items)
-    .filter((leaf) => leaf.coverage >= 0.3)
-    .sort((a, b) => {
-      const aPrimary = splitIdentifierTokens(a.jsonPath).some((t) =>
-        PRIMARY_SEMANTIC_TOKENS.has(t),
-      )
-        ? 1
-        : 0;
-      const bPrimary = splitIdentifierTokens(b.jsonPath).some((t) =>
-        PRIMARY_SEMANTIC_TOKENS.has(t),
-      )
-        ? 1
-        : 0;
-      if (bPrimary !== aPrimary) return bPrimary - aPrimary;
-      if (b.coverage !== a.coverage) return b.coverage - a.coverage;
-      return a.jsonPath.split('.').length - b.jsonPath.split('.').length;
-    })
-    .slice(0, 12);
+  const isRecorded = api.source === 'recorded';
+  const shown = isRecorded ? api.sampleKeys : undefined;
+  const leafSummaries = usefulFieldsOf(probe.items)
+    .filter(({ jsonPath }) => !shown || shown.includes(jsonPath))
+    .slice(0, MAX_FIELDS);
+
+  if (isRecorded && (probe.itemsPath !== api.itemsJsonPath || (shown && leafSummaries.length === 0))) {
+    const reason = 'The answer does not look like the recorded one. Record again.';
+    throw new ApiPromotionError(reason, probe.statusCode, updatedApi);
+  }
 
   if (leafSummaries.length === 0) {
     const reason = 'Captured JSON array items contain no extractable scalar fields';
@@ -1245,13 +1255,15 @@ export async function promoteCapturedApiToTool(
         requestBodyTemplate.query.trim().length > 0),
   );
 
+  const hasNewPaging =
+    shown && Object.values(findResponsePaginationPaths(probe.payload)).some((path) => !api.pagePaths?.includes(path));
   const jsonPagination = probe.single
     ? undefined
     : detectJsonPagination(
         updatedApi,
         requestBodyTemplate,
         isGraphql,
-        probe.payload,
+        hasNewPaging ? undefined : probe.payload,
         probe.responseHeaders,
         probe.items.length,
       );

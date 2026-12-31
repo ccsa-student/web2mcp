@@ -1481,6 +1481,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         const item = found('/api/items/{id}');
         await visible(item.getByText('Recorded', { exact: true }));
         await visible(item.getByText('Agents can see this address and the example', { exact: true }));
+        await item.getByText('Fields (3)', { exact: true }).click();
+        await visible(item.getByText('id, name, price', { exact: true }));
+        await visible(found('/api/items').getByText('Fields (3), found in items', { exact: true }));
         await visible(page.getByText('Kept until web2mcp restarts. Add what you need.', { exact: true }));
         expect((await webApp.store.getSite(slug))!.capturedApis).toBeUndefined();
         await item.getByRole('button', { name: 'Add as tool' }).click();
@@ -1599,7 +1602,14 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await visible(lamps);
         expect(await panel().count()).toBe(0);
         expect(await desks.count()).toBe(0);
-        for (const row of [lamps, found('/api/items')]) await row.getByRole('button', { name: 'Remove this suggestion' }).click();
+        const items = found('/api/items');
+        const [api] = webApp.recorder.suggestions(slug).filter(({ method }) => method === 'GET');
+        webApp.recorder.removeSuggestion(slug, api);
+        await items.getByRole('button', { name: 'Add as tool' }).click();
+        await visible(page.getByRole('status').getByText('This suggestion no longer exists'));
+        await hidden(items);
+        expect(errors.splice(0)).toEqual([expect.stringContaining('404')]);
+        for (const row of [lamps]) await row.getByRole('button', { name: 'Remove this suggestion' }).click();
         await visible(page.getByRole('region', { name: 'Suggested APIs' }).getByText('Nothing left to add'));
         expect(await focused()).toBe('Suggested APIs');
       }, 60000);

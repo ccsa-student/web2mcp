@@ -178,6 +178,7 @@ export interface CapturedApiEndpoint {
   itemCountHint?: number;
   sampleKeys?: string[];
   itemsJsonPath?: string;
+  pagePaths?: string[];
   queryParams?: string[];
   sampleItems?: Record<string, unknown>[];
   directHttpVerified?: boolean;

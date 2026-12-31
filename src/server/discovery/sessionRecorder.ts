@@ -254,7 +254,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       });
       for (const call of unread.values()) {
         const isFound = found.some((api) => coversApi({ ...api, operation: api.graphqlOperationName }, { ...call, operation: operationOf(call) }));
-        if (!isFound) addUnused(call, 'the page moved on before the answer could be read');
+        if (!isFound) addUnused(call, 'the page moved on before the answer could be read; stay on the page a moment and record again');
       }
       const outcome: Partial<RecordingStatus> = { state: 'finished', endedBy, apis: found.length };
       try {

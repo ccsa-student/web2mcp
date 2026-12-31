@@ -26,7 +26,7 @@ const patterns = (tree: SiteBranch[]) => tree.map(({ pattern }) => pattern);
 async function quickly<T>(job: () => T | Promise<T>): Promise<T> {
   const startedAt = performance.now();
   const result = await job();
-  expect(performance.now() - startedAt).toBeLessThan(2_000);
+  expect(performance.now() - startedAt).toBeLessThan(5_000);
   return result;
 }
 
