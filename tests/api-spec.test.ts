@@ -349,7 +349,8 @@ describe('reading an API spec', () => {
 
     it('cuts text before cleaning it', () => {
       const parameters = [query('q', { description: 'a '.repeat(1_000_000) })];
-      const { apis } = quickly(spec(share(200, { get: { ...json(), parameters } })));
+      const { apis, unused } = quickly(spec(share(200, { get: { ...json(), parameters } })));
+      expect([apis.length, unused]).toEqual([40, 160]);
       expect(apis[0].params![0].description.length).toBeLessThanOrEqual(300);
     });
 

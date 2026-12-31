@@ -504,8 +504,8 @@ describe('recorded calls', () => {
     const wide = { ['k'.repeat(900_000)]: Object.fromEntries(Array.from({ length: 50_000 }, (_, at) => [`a${at}`, [{}]])) };
     expect(summarizeCall(seen('/api/a'), { a: { b: { c: wide } } })).toHaveProperty('unused');
     for (const filler of ['\n', '#', '"', '\\"""', '{ ', 'query ', '} {', 'a:']) {
-      const document = `{ a ${filler.repeat(Math.floor(15_000 / filler.length))} }`;
-      expect(judgeCall(graphql(document), B, [])).toBeDefined();
+      const document = `{ a ${filler.repeat(Math.floor(15_000 / (JSON.stringify(filler).length - 2)))} }`;
+      expect(judgeCall(graphql(document), B, [])).not.toEqual(unused('request over 16 KB'));
     }
     const names2000 = Array.from({ length: 2000 }, (_, at) => seen(`/api/a?p${at}=1&${names}`));
     expect(suggested(seen('/api/a'), ...names2000).queryParams).toHaveLength(20);
@@ -1211,9 +1211,11 @@ describe('recording a session', () => {
       }));
     }, undefined);
     const askedAt = performance.now();
-    expect((await finished()).calls).toBeLessThanOrEqual(2_000);
+    await finished();
     expect(performance.now() - askedAt).toBeLessThan(1_000);
     const { recording: result, suggestions: found } = await stop();
+    expect(result.calls).toBe(2_000);
+    expect(found).toHaveLength(2);
     expect(result.unused.length).toBeLessThanOrEqual(50);
     expect(JSON.stringify(found).length).toBeLessThan(50_000);
   }, 60_000);

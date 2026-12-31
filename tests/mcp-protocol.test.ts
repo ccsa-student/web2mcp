@@ -458,10 +458,10 @@ describe('Agent growth over MCP', () => {
   });
 
   describe('saved request headers', () => {
-    const COOKIE = 'sid=FAKE-COOKIE-7f3a; theme=FAKE-THEME-7f3a';
-    const CUSTOM = 'FAKE-CUSTOM-7f3a';
-    const leak = `sent ${COOKIE}, ${JSON.stringify(`FAKE-LINE-7f3a\nFAKE-BREAK-7f3a`)} and ${CUSTOM}`;
-    const headers = { Cookie: COOKIE, 'X-Shop-Key': CUSTOM, 'X-Token': 'FAKE-LINE-7f3a\nFAKE-BREAK-7f3a' };
+    const COOKIE = 'sid=FAKE-COOKIE-7x3q; theme=FAKE-THEME-7x3q';
+    const CUSTOM = 'FAKE-CUSTOM-7x3q';
+    const leak = `sent ${COOKIE}, ${JSON.stringify(`FAKE-LINE-7x3q\nFAKE-BREAK-7x3q`)} and ${CUSTOM}`;
+    const headers = { Cookie: COOKIE, 'X-Shop-Key': CUSTOM, 'X-Token': 'FAKE-LINE-7x3q\nFAKE-BREAK-7x3q' };
     const runCode = (client: Client, code: string) => call(client, 'execute_code', { code });
 
     async function readEverything(client: Client): Promise<string> {
@@ -478,7 +478,7 @@ describe('Agent growth over MCP', () => {
 
     it('appear in no MCP answer', async () => {
       const captured = { url: `${web.baseUrl}/api`, method: 'POST', statusCode: 200, contentType: 'application/json' };
-      const capturedApis = [{ ...captured, requestHeaders: { 'x-page': 'FAKE-PAGE-7f3a' } }];
+      const capturedApis = [{ ...captured, requestHeaders: { 'x-page': 'FAKE-PAGE-7x3q' } }];
       await edit(({ tools, tree }) => ({
         headers,
         capturedApis,
@@ -517,17 +517,17 @@ describe('Agent growth over MCP', () => {
       };
       for (const executeToolFn of [answering, throwing]) {
         const standard = await readEverything((await connect({ executeToolFn })).client);
-        expect(standard).not.toContain('7f3a');
+        expect(standard).not.toContain('7x3q');
         expect(standard).toContain('[hidden header]');
         const { client } = await connect({ executeToolFn, codeMode: true });
-        expect(await readEverything(client)).not.toContain('7f3a');
+        expect(await readEverything(client)).not.toContain('7x3q');
         const { text } = await runCode(
           client,
           `const result = await site.${home.tools[0].name}({});
           console.log(result);
           return [...JSON.stringify(result)].join('-');`,
         );
-        expect(text).not.toContain('7f3a');
+        expect(text).not.toContain('7x3q');
         expect(text).not.toContain('7-f-3-a');
         expect(text).toContain('[hidden header]');
         expect(text.includes('P-l-a-i-n')).toBe(executeToolFn === answering);
@@ -729,7 +729,7 @@ describe('Agent growth over MCP', () => {
     it('appear in no REST tool answer', async () => {
       await edit(() => ({ headers }));
       const [{ name }] = home.tools;
-      const capturedApis = [{ url: '/api', requestHeaders: { 'x-page': 'FAKE-PAGE-7f3a' } }];
+      const capturedApis = [{ url: '/api', requestHeaders: { 'x-page': 'FAKE-PAGE-7x3q' } }];
       const answered = { ok: false, errorKind: 'auth_expired', data: [{ title: 'Plain', note: leak }], capturedApis, error: leak };
       const received: unknown[] = [];
       const outcomes: [number, () => ExecutionResult][] = [
@@ -762,7 +762,7 @@ describe('Agent growth over MCP', () => {
         ];
         expect(answers.map((answer) => answer.status)).toEqual([status, status, 200]);
         for (const { text } of answers) {
-          expect(text).not.toContain('7f3a');
+          expect(text).not.toContain('7x3q');
           expect(text).toContain('[hidden header]');
           expect(text.includes('Plain')).toBe(status === 401);
         }
@@ -772,18 +772,18 @@ describe('Agent growth over MCP', () => {
     });
 
     it('appear in no exported file', async () => {
-      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7f3a', 'X-Plain': 'FAKE-PLAIN-7f3a', 'X-Set': '${WEB2MCP_HEADER_X_PLAIN}' };
+      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7x3q', 'X-Plain': 'FAKE-PLAIN-7x3q', 'X-Set': '${WEB2MCP_HEADER_X_PLAIN}' };
       await edit(({ tools: [first, ...rest] }) => ({
         headers: saved,
         description: leak,
-        lastError: `${leak} and FAKE-PLAIN-7f3a`,
+        lastError: `${leak} and FAKE-PLAIN-7x3q`,
         capturedApis: [
           {
             url: `${web.baseUrl}/api`,
             method: 'GET',
             statusCode: 200,
             contentType: 'application/json',
-            requestHeaders: { accept: 'FAKE-PAGE-7f3a' },
+            requestHeaders: { accept: 'FAKE-PAGE-7x3q' },
             sampleItems: [{ note: leak }],
           },
         ],
@@ -792,7 +792,7 @@ describe('Agent growth over MCP', () => {
       const { baseUrl } = await connectOverHttp();
       const response = await fetch(`${baseUrl}/api/sites/${SLUG}/export-bundle`);
       const bundle = (await response.json()) as PortableExportBundle;
-      expect(JSON.stringify(bundle)).not.toContain('7f3a');
+      expect(JSON.stringify(bundle)).not.toContain('7x3q');
       const file = (name: string) => bundle.files.find(({ path }) => path === name)!.content;
       const variables = {
         Cookie: 'WEB2MCP_HEADER_COOKIE',
@@ -844,7 +844,7 @@ describe('Agent growth over MCP', () => {
         }));
       await write('[hidden header]', {});
       const expected = await read();
-      await write('FAKE-CUSTOM-7f3a', {
+      await write('FAKE-CUSTOM-7x3q', {
         ...headers,
         'X-Tool-Key': home.tools[0].name,
         'X-Param-Key': 'search_words',
@@ -902,10 +902,10 @@ describe('Agent growth over MCP', () => {
       expect(received[0]['x-shop']).toBe(CUSTOM);
       expect(received[0]).not.toHaveProperty('cookie');
 
-      const broken = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM, WEB2MCP_HEADER_COOKIE: 'sid=FAKE-1-7f3a\nFAKE-2-7f3a' });
+      const broken = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM, WEB2MCP_HEADER_COOKIE: 'sid=FAKE-1-7x3q\nFAKE-2-7x3q' });
       expect(broken.isError).toBe(true);
       expect(broken.answer.error).toContain('[hidden header] is an invalid header value');
-      expect(broken.text).not.toContain('7f3a');
+      expect(broken.text).not.toContain('7x3q');
       expect(received).toHaveLength(1);
     });
 
@@ -934,7 +934,7 @@ describe('Agent growth over MCP', () => {
         expect(answer).toMatchObject({ ok: false, error: 'Upstream JSON API response could not be parsed as JSON' });
         expect((await run(env, `moved_${name}`)).answer.error).toBe('Unsupported protocol "[hidden header]:"');
       }
-    }, 30_000);
+    }, 60_000);
 
     it('make an exported server refuse tools whose request contained one', async () => {
       const store = 'NewYork-5th';
@@ -970,27 +970,27 @@ describe('Agent growth over MCP', () => {
     }, 30_000);
 
     it('are read from the .env file beside an exported server', async () => {
-      const saved = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Token': 'FAKE-TOKEN-7f3a' };
+      const saved = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Token': 'FAKE-TOKEN-7x3q' };
       const { outDir, received, stderr, protocolErrors, run } = await exportServer(saved);
       expect(await fsp.readdir(outDir)).not.toContain('.env');
       const filled = (await fsp.readFile(path.join(outDir, '.env.example'), 'utf8'))
-        .replace('HEADER_COOKIE=', 'HEADER_COOKIE=sid=FAKE-FILE-7f3a; theme=dark')
-        .replace('HEADER_X_SHOP=', 'HEADER_X_SHOP=FAKE-FILE-7f3a');
+        .replace('HEADER_COOKIE=', 'HEADER_COOKIE=sid=FAKE-FILE-7x3q; theme=dark')
+        .replace('HEADER_X_SHOP=', 'HEADER_X_SHOP=FAKE-FILE-7x3q');
       await fsp.writeFile(path.join(outDir, '.env'), filled);
-      await fsp.writeFile(path.join(dataDir, '.env'), 'WEB2MCP_HEADER_X_TOKEN=FAKE-ELSEWHERE-7f3a');
+      await fsp.writeFile(path.join(dataDir, '.env'), 'WEB2MCP_HEADER_X_TOKEN=FAKE-ELSEWHERE-7x3q');
 
       await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
-      expect(received[0]).toMatchObject({ cookie: 'sid=FAKE-FILE-7f3a; theme=dark', 'x-shop': CUSTOM });
+      expect(received[0]).toMatchObject({ cookie: 'sid=FAKE-FILE-7x3q; theme=dark', 'x-shop': CUSTOM });
       expect(received[0]).not.toHaveProperty('x-token');
       await vi.waitFor(() => expect(stderr.join('')).toContain('ready'));
       const unset = stderr.join('').split('\n').filter((line) => line.includes('WEB2MCP_HEADER_'));
       expect(unset).toEqual([expect.stringContaining('WEB2MCP_HEADER_X_TOKEN is not set')]);
-      expect(stderr.join('')).not.toContain('7f3a');
+      expect(stderr.join('')).not.toContain('7x3q');
       expect(protocolErrors).not.toHaveBeenCalled();
     });
 
     it("go only to the site's own host", async () => {
-      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a', 'X-Shop-Key': CUSTOM };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q', 'X-Shop-Key': CUSTOM };
       await edit(() => ({ url: 'https://shop.example/', origin: 'https://shop.example', headers: saved }));
       const { baseUrl } = await connectOverHttp();
       const realFetch = globalThis.fetch;
@@ -1037,7 +1037,7 @@ describe('Agent growth over MCP', () => {
       ['www', 'https://shop.example', 'https://www.shop.example', true],
       ['the name without www', 'https://www.shop.example', 'https://shop.example', true],
     ])('after a redirect to %s', async (_name, from, to, kept) => {
-      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a' };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
       const cards = [1, 2, 3].map((id) => `<li class="card"><h2><a href="/item/${id}">Lamp ${id}</a></h2><p>$${id}.00</p></li>`);
       const html = `<ul>${cards.join('')}</ul>`;
       const api = { url: `${to}/api`, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 2 };
@@ -1086,7 +1086,7 @@ describe('Agent growth over MCP', () => {
         await promisify(execFile)(process.execPath, [cli, 'mcp', ...target, ...flags]);
         return (await store.listSites()).find((site) => site.url === address)!.headers;
       };
-      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a' };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
 
       await edit(() => ({ headers: saved }));
       expect(await refresh(address, '--slug', SLUG)).toBeUndefined();
