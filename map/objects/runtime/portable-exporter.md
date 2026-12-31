@@ -23,9 +23,10 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 - Emitted files: `blueprint.json`, `package.json`, `server.mjs` (line-1 shebang, zero non-shebang comments, `--stdio` default & `--http [--port 4321]` with `/mcp`, `/health`, timing-safe `WEB2MCP_API_TOKEN`), `Dockerfile` (omitted when `includeDocker: false`), `.env.example`, `README.md`
 - Contents: only live tools ([site-tree.md](../blueprint/site-tree.md)); no tree, suggestions, sessions or proxies. `server.mjs` reads the `.env` file next to it, needs Node 20.12 or newer and leaves out a header whose variable is not set
 - Browser ZIP packing: `src/web/utils/zipBuilder.ts` (`buildZipBytes`, `buildZipBlob`) packs `bundle.files` client-side in zero-dependency pure-TS STORE-mode ZIP (CRC-32, UTF-8 flag `0x0800`) for one-click `web2mcp-<slug>.zip` downloads in `ExportPackageModal.tsx`
+- Reading pages: `server.mjs` carries its own copy of the rules in `src/server/healing/contractValidator.ts` and `src/server/discovery/structuredExtractor.ts`; a change there belongs in both, and `tests/export-parity.test.ts` compares them
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:13-100`, `src/server/export/portableExporter.ts:1957-2041`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
+Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:13-100`, `src/server/export/portableExporter.ts:2120-2204`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
 
 ## Connected to
 
@@ -36,7 +37,7 @@ Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
+- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/export-parity.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/store/sessionVault.ts`
 
 ## Surfaces
@@ -51,4 +52,4 @@ Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/
 
 - Process: [../../processes/serve-mcp-and-api.md](../../processes/serve-mcp-and-api.md)
 - Source: `src/server/export/portableExporter.ts`
-- Tests: `tests/pillar3-ux.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
+- Tests: `tests/pillar3-ux.test.ts`, `tests/export-parity.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`

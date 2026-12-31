@@ -619,26 +619,20 @@ async function safeFetch(rawUrl, options = {}) {
 }
 
 function resolveJsonPath(source, pathExpr) {
-  if (source === null || source === undefined) return undefined;
-  const trimmed = (pathExpr || '').trim();
-  if (!trimmed || trimmed === '$' || trimmed === '.') return source;
-  const cleaned = trimmed.replace(/^\\$\\.?/, '');
-  if (!cleaned) return source;
-  const segments = cleaned.split('.').filter(Boolean);
-  let curr = source;
+  const segments = (pathExpr || '')
+    .trim()
+    .replace(/^\\$/, '')
+    .replace(/\\[(\\d+)\\]/g, '.$1')
+    .split('.')
+    .filter(Boolean);
+  let curr = source ?? undefined;
   for (const seg of segments) {
-    if (curr === null || curr === undefined) return undefined;
-    const arrMatch = /^([^\\[]+)\\[(\\d+)\\]$/.exec(seg);
-    if (arrMatch) {
-      curr = curr[arrMatch[1]];
-      if (!Array.isArray(curr)) return undefined;
-      curr = curr[Number.parseInt(arrMatch[2], 10)];
-    } else if (/^\\d+$/.test(seg) && Array.isArray(curr)) {
-      curr = curr[Number.parseInt(seg, 10)];
-    } else if (typeof curr === 'object') {
-      curr = curr[seg];
+    if (typeof curr !== 'object' || curr === null) return undefined;
+    if (Array.isArray(curr) && !/^\\d+$/.test(seg)) {
+      const values = curr.map((item) => (Object(item) === item ? item[seg] : undefined)).filter((v) => v !== undefined);
+      curr = values.length > 0 ? values : undefined;
     } else {
-      return undefined;
+      curr = curr[seg];
     }
   }
   return curr;
@@ -681,12 +675,24 @@ function resolveUrlMaybe(val, baseUrl) {
   }
 }
 
+function normalizeDate(text) {
+  const iso = /^\\d{4}-\\d{2}-\\d{2}/.exec(text);
+  if (iso) return iso[0];
+  const candidate = text.split(/\\s*[·|•—–]\\s*/)[0].replace(/(\\b[A-Za-z]{3})\\./g, '$1').trim();
+  const date = new Date(candidate);
+  const year = date.getFullYear();
+  if (!/\\b\\d{4}\\b/.test(candidate) || !(year >= 1990 && year <= 2100)) return text;
+  return [year, date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+}
+
 function applyTransform(raw, field, baseUrl) {
   const trimmed = String(raw || '').replace(/\\s+/g, ' ').trim();
   if (!trimmed) return undefined;
   if (field.transform === 'url' || field.valueType === 'url' || field.valueType === 'image') {
     return resolveUrlMaybe(trimmed, baseUrl);
   }
+  if (field.valueType === 'email') return trimmed.replace(/^mailto:/i, '').split('?')[0].trim();
+  if (field.transform === 'date') return normalizeDate(trimmed);
   if (field.transform === 'lowercase') return trimmed.toLowerCase();
   if (field.transform === 'uppercase') return trimmed.toUpperCase();
   if (field.transform === 'number') {
@@ -812,35 +818,97 @@ function applyClientFilters(items, tool, params = {}) {
   return filtered;
 }
 
-function extractStructured($) {
-  const jsonLdBlocks = [];
-  $('script[type="application/ld+json"]').each((_, el) => {
-    const raw = $(el).text().trim();
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          if (item && typeof item === 'object') jsonLdBlocks.push(item);
-        }
-      } else if (parsed && typeof parsed === 'object') {
-        jsonLdBlocks.push(parsed);
-      }
-    } catch {
-      void 0;
+const JSON_LD_ORDER = [
+  ['newsarticle', 'blogposting', 'techarticle', 'article', 'pressrelease', 'report'],
+  ['person', 'profilepage', 'product', 'softwareapplication'],
+  [],
+  ['webpage', 'collectionpage', 'organization', 'corporation', 'website', 'breadcrumblist', 'searchaction'],
+];
+
+function isObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseJsonText(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function jsonLdRank(block) {
+  const types = [block['@type']].flat().map((type) => String(type).toLowerCase().trim());
+  const rank = JSON_LD_ORDER.findIndex((names) => types.some((type) => names.includes(type)));
+  return rank < 0 ? 2 : rank;
+}
+
+function collectJsonLd(parsed) {
+  if (Array.isArray(parsed)) return parsed.flatMap(collectJsonLd);
+  if (!isObject(parsed)) return [];
+  const graph = parsed['@graph'];
+  return [...(Array.isArray(graph) ? collectJsonLd(graph) : []), parsed];
+}
+
+function linkJsonLd(blocks) {
+  const byId = new Map(
+    blocks.filter((block) => typeof block['@id'] === 'string').map((block) => [block['@id'].trim(), block]),
+  );
+  const follow = (value) => {
+    if (Array.isArray(value)) return value.map(follow);
+    const isReference = isObject(value) && Object.keys(value).join() === '@id';
+    return (isReference && byId.get(String(value['@id']).trim())) || value;
+  };
+  for (const block of blocks) {
+    for (const key of ['author', 'publisher', 'creator', 'mainEntity', 'image']) {
+      if (block[key] !== undefined) block[key] = follow(block[key]);
     }
-  });
+  }
+  for (const { mainEntity } of [...blocks]) {
+    if (isObject(mainEntity) && jsonLdRank(mainEntity) <= 1 && !blocks.includes(mainEntity)) {
+      blocks.unshift(mainEntity);
+    }
+  }
+  return blocks.sort((a, b) => jsonLdRank(a) - jsonLdRank(b));
+}
+
+function readPageData($) {
+  const textOf = (selector) => $(selector).first().text().trim();
+  const inertia = parseJsonText($('[data-page]').first().attr('data-page'));
+  const nuxtText =
+    textOf('script#__NUXT_DATA__') ||
+    $('script')
+      .toArray()
+      .map((el) => /window\\.__NUXT__\\s*=\\s*(\\{[\\s\\S]*?\\});?/.exec($(el).text())?.[1])
+      .find((text) => parseJsonText(text) !== undefined);
+  return inertia ?? parseJsonText(textOf('script#__NEXT_DATA__')) ?? parseJsonText(nuxtText);
+}
+
+function extractStructured($, baseUrl) {
+  const jsonLdBlocks = linkJsonLd(
+    $('script[type="application/ld+json"]')
+      .toArray()
+      .flatMap((el) => collectJsonLd(parseJsonText($(el).text()))),
+  );
   const openGraph = {};
   const metaTags = {};
   $('meta').each((_, el) => {
-    const prop = $(el).attr('property');
-    const name = $(el).attr('name');
-    const content = $(el).attr('content');
+    const [prop, name, content] = ['property', 'name', 'content'].map((key) => $(el).attr(key)?.trim());
     if (!content) return;
-    if (prop && prop.startsWith('og:')) openGraph[prop.slice(3)] = content;
-    if (name) metaTags[name] = content;
+    if (prop?.startsWith('og:')) openGraph[prop] = content;
+    else if (/^(?:twitter|article):/.test(prop)) metaTags[prop.toLowerCase()] = content;
+    else if (name) metaTags[name.toLowerCase()] = content;
   });
-  return { jsonLdBlocks, openGraph, metaTags };
+  const feeds = $('link[rel="alternate"][href]')
+    .toArray()
+    .map((el) => ({
+      title: $(el).attr('title')?.trim() || undefined,
+      type: ($(el).attr('type') ?? '').toLowerCase(),
+      href: $(el).attr('href').trim(),
+    }))
+    .filter(({ type, href }) => href && /rss|atom|feed\\+json|xml/.test(type))
+    .map((feed) => ({ ...feed, href: resolveUrlMaybe(feed.href, baseUrl) }));
+  return { jsonLdBlocks, openGraph, metaTags, feeds, pageData: readPageData($) };
 }
 
 const BLOCK_TAGS =
@@ -851,6 +919,16 @@ const JOIN_TEXT_NOISE_RE =
 function readableText($el) {
   const $copy = $el.clone();
   $copy.find('script, style, noscript, template').remove();
+  $copy.find('switch').each((_, el) => {
+    const $options = $copy.find(el).children();
+    const options = $options.toArray();
+    const languageOf = ({ attribs }) => (attribs.systemLanguage ?? attribs.systemlanguage ?? '').trim().toLowerCase();
+    const shown =
+      options.find((option) => /^en(?:-|$)/.test(languageOf(option))) ??
+      options.find((option) => !languageOf(option)) ??
+      options.at(-1);
+    $options.not(shown).remove();
+  });
   $copy.find(BLOCK_TAGS).before(' ').after(' ');
   return $copy.text();
 }
@@ -866,12 +944,31 @@ function joinTextParts(parts) {
   return joined.slice(0, 5000).trimEnd() || undefined;
 }
 
-function extractCssValues($scope, selector, attribute, multiple) {
+function headingAbove($scope, selector) {
+  let $curr = $scope.parent();
+  for (let depth = 0; depth < 5 && $curr.length > 0 && !$curr.is('body, html'); depth++) {
+    const $found = [
+      $curr.prevAll(selector).first(),
+      $curr.prevAll().find(selector).last(),
+      $curr.children(selector).first().not($scope),
+      $curr.find(selector).not($scope).not($scope.find(selector)).first(),
+    ].find(($match) => $match.length > 0);
+    if ($found) return $found;
+    $curr = $curr.parent();
+  }
+  return $scope.slice(0, 0);
+}
+
+function extractCssValues($scope, selector, attribute, multiple, isDate) {
   if (!selector) return [];
   let $matches;
   try {
     if (selector === ':scope' || selector === '.') {
       $matches = $scope;
+    } else if (selector.startsWith('^ ')) {
+      $matches = headingAbove($scope, selector.slice(2).trim());
+    } else if (selector.startsWith('+ ')) {
+      $matches = $scope.next(selector.slice(2).trim());
     } else {
       $matches = $scope.find(selector);
       if ($matches.length === 0 && $scope.is(selector)) {
@@ -884,30 +981,77 @@ function extractCssValues($scope, selector, attribute, multiple) {
   if ($matches.length === 0) return [];
   const results = [];
   const limit = multiple ? $matches.length : 1;
-  for (let i = 0; i < Math.min($matches.length, limit); i++) {
+  for (let i = 0; i < $matches.length && results.length < limit; i++) {
     const $el = $matches.eq(i);
-    const val = attribute ? $el.attr(attribute) || '' : readableText($el);
+    const source = attribute ?? (isDate && $el.is('time[datetime]') ? 'datetime' : undefined);
+    const val = source ? $el.attr(source) || '' : readableText($el);
     const cleaned = val.replace(/\\s+/g, ' ').trim();
     if (cleaned) results.push(cleaned);
   }
   return results;
 }
 
+function formatJsonLdValue(value) {
+  if (typeof value === 'string') return value.replace(/\\s+/g, ' ').trim() || undefined;
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) {
+    return value.map(formatJsonLdValue).filter((part) => part !== undefined).join(', ') || undefined;
+  }
+  const label = ['name', 'headline', 'title', 'url', 'contentUrl', 'value']
+    .map((key) => value?.[key])
+    .find((text) => typeof text === 'string' && text.trim());
+  return label?.replace(/\\s+/g, ' ').trim();
+}
+
+function formatPageValue(value, field, baseUrl) {
+  if (typeof value === 'string') return applyTransform(value, field, baseUrl);
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) {
+    const texts = value
+      .map((item) => {
+        if (!isObject(item)) return typeof item === 'object' ? '' : String(item ?? '').trim();
+        const name = item.full_name ?? item.name ?? item.title ?? item.label;
+        if (typeof name !== 'string' || !name.trim()) return '';
+        const role = typeof item.title === 'string' && name !== item.title ? item.title.trim() : '';
+        return role ? \`\${name.trim()} (\${role})\` : name.trim();
+      })
+      .filter(Boolean);
+    if (texts.length === 0) return undefined;
+    return field.multiple ? texts : texts.join(', ');
+  }
+  const label = value?.full_name ?? value?.name ?? value?.title ?? value?.label;
+  return typeof label === 'string' ? applyTransform(label, field, baseUrl) : undefined;
+}
+
 function extractFieldFromScope($scope, field, structured, baseUrl) {
+  const path = field.jsonPath || field.selector;
+  const isDate = field.valueType === 'date';
+  const readBackup = () => {
+    const [text] = (field.fallbackSelectors || []).flatMap((selector) =>
+      extractCssValues($scope, selector, field.attribute, false, isDate),
+    );
+    return text && applyTransform(text, field, baseUrl);
+  };
   if (field.strategy === 'jsonld') {
-    const pathExpr = field.jsonPath || field.selector;
     for (const block of structured.jsonLdBlocks) {
-      const val = resolveJsonPath(block, pathExpr);
-      if (val !== undefined && val !== null && String(val).trim() !== '') {
-        return typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
+      const val = resolveJsonPath(block, path);
+      if (Array.isArray(val) && field.multiple && field.transform !== 'join_text') {
+        const texts = val.map(formatJsonLdValue).filter((text) => text !== undefined);
+        if (texts.length > 0) return texts;
+        continue;
       }
+      const formatted = formatJsonLdValue(val);
+      if (formatted === undefined) continue;
+      return typeof formatted === 'string' ? applyTransform(formatted, field, baseUrl) : formatted;
     }
-    return undefined;
+    return readBackup();
   }
   if (field.strategy === 'opengraph') {
-    const key = field.jsonPath || field.selector;
-    const val = structured.openGraph[key] ?? structured.metaTags[key];
-    return val ? applyTransform(val, field, baseUrl) : undefined;
+    const val = structured.openGraph[path] ?? structured.metaTags[path];
+    return val ? applyTransform(val, field, baseUrl) : readBackup();
+  }
+  if (field.strategy === 'hydration') {
+    return formatPageValue(resolveJsonPath(structured.pageData, path), field, baseUrl);
   }
   if (field.strategy === 'regex') {
     try {
@@ -918,7 +1062,7 @@ function extractFieldFromScope($scope, field, structured, baseUrl) {
       return undefined;
     }
   }
-  const rawValues = extractCssValues($scope, field.selector, field.attribute, field.multiple);
+  const rawValues = extractCssValues($scope, field.selector, field.attribute, field.multiple, isDate);
   if (rawValues.length === 0) return undefined;
   if (field.transform === 'join_text') return joinTextParts(rawValues);
   if (field.multiple) {
@@ -927,8 +1071,21 @@ function extractFieldFromScope($scope, field, structured, baseUrl) {
   return applyTransform(rawValues[0], field, baseUrl);
 }
 
+function dedupeItems(items, params) {
+  if (params.dedupe === false) return items;
+  const clean = (text) => text.replace(/\\s+/g, ' ').trim().toLowerCase();
+  const byKey = new Map();
+  for (const item of items) {
+    const url = typeof item.url === 'string' ? item.url.trim().toLowerCase() : '';
+    const label = [item.title, item.name, item.headline].find((text) => typeof text === 'string') ?? '';
+    const key = JSON.stringify(url ? [url, clean(label)] : item);
+    if (!byKey.has(key)) byKey.set(key, item);
+  }
+  return [...byKey.values()];
+}
+
 function extractHtmlToolData($, tool, baseUrl, params = {}) {
-  const structured = extractStructured($);
+  const structured = extractStructured($, baseUrl);
   if (tool.kind === 'structured') {
     const record = {};
     for (const field of tool.fields || []) {
@@ -940,10 +1097,12 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
       openGraph: structured.openGraph,
       metaTags: structured.metaTags,
       jsonLd: structured.jsonLdBlocks,
+      feeds: structured.feeds,
     };
     const hasContent =
       Object.keys(record).length > 0 ||
       Object.keys(structured.openGraph).length > 0 ||
+      Object.keys(structured.metaTags).length > 0 ||
       structured.jsonLdBlocks.length > 0;
     return { data: payload, items: hasContent ? [record] : [], rawItemCount: hasContent ? 1 : 0 };
   }
@@ -981,11 +1140,13 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
       const $item = $(el);
       const record = {};
       let hasAny = false;
+      const isAbove = (field) => field.selector.startsWith('^ ');
+      const hasOnlyAbove = (tool.fields || []).every(isAbove);
       for (const field of tool.fields || []) {
         const val = extractFieldFromScope($item, field, structured, baseUrl);
         if (val !== undefined && val !== '') {
           record[field.name] = val;
-          hasAny = true;
+          hasAny ||= hasOnlyAbove || !isAbove(field);
         }
       }
       if (hasAny) rawItems.push(record);
@@ -1002,11 +1163,8 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
     }
     if (hasAny) rawItems.push(record);
   }
-  return {
-    data: applyClientFilters(rawItems, tool, params),
-    items: rawItems,
-    rawItemCount: rawItems.length,
-  };
+  const items = dedupeItems(rawItems, params);
+  return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 
 function isLikelyMaintenanceHtml(html, $) {
@@ -1515,9 +1673,13 @@ function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
       const expr = field.jsonPath || field.selector;
       if (!expr) continue;
       const val = resolveJsonPath(node, expr);
-      if (val === undefined || val === null) continue;
-      const extracted = typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
-      if (extracted !== undefined && extracted !== '') {
+      const values = [val]
+        .flat()
+        .filter((entry) => ['string', 'number', 'boolean'].includes(typeof entry))
+        .map((entry) => (typeof entry === 'string' ? applyTransform(entry, field, baseUrl) : entry))
+        .filter((entry) => entry !== undefined && entry !== '');
+      const extracted = Array.isArray(val) && field.multiple && values.length > 0 ? values : values[0];
+      if (extracted !== undefined) {
         record[field.name] = extracted;
         hasAny = true;
       }
@@ -1527,7 +1689,8 @@ function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
   if (tool.kind === 'detail') {
     return { data: rawItems[0] ?? null, items: rawItems.slice(0, 1), rawItemCount: rawItems.length > 0 ? 1 : 0 };
   }
-  return { data: applyClientFilters(rawItems, tool, params), items: rawItems, rawItemCount: rawItems.length };
+  const items = dedupeItems(rawItems, params);
+  return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 
 function findObjectArrays(payload, prefix = '', depth = 0, out = []) {
