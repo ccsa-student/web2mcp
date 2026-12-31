@@ -89,6 +89,7 @@ interface PlaywrightPage {
   waitForResponse(matches: (response: { url(): string }) => boolean): Promise<{ text(): Promise<string> }>;
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
   waitForTimeout(timeout: number): Promise<void>;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
   route(url: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
   evaluate<T>(fn: () => T): Promise<Awaited<T>>;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<Buffer>;
@@ -2303,6 +2304,24 @@ describe('Requests in Studio', () => {
     await visible(second.getByText('Accepted.', { exact: true }));
     expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'accepted', 'waiting']);
     expect(topAfter).toBe(topBefore);
+  }, 60000);
+
+  it('sends nothing when Clear log is double clicked', async () => {
+    await tab(/Requests/);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const declined = card((await ask('Ada')).id);
+    await ask('Bob');
+    await visible(card((await ask('Cid')).id));
+    await button("Don't send", declined).click();
+    await visible(declined.getByText('Declined.', { exact: true }));
+    const clear = button('Clear log');
+    await clear.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await clear.boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await hidden(clear);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await page.waitForTimeout(500);
+    expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'waiting']);
   }, 60000);
 
   it('keeps every Send in place when an earlier result arrives', async () => {

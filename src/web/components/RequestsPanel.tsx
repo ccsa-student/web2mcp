@@ -68,7 +68,7 @@ export const RequestsPanel: React.FC<RequestsPanelProps> = ({ requests, onChange
       ))}
       {finished.length > 0 && (
         <section aria-label="Log">
-          <div className="flex items-center justify-between gap-3 border-b border-[#E4E7EC] pb-2">
+          <div className="flex items-center gap-3 border-b border-[#E4E7EC] pb-2">
             <h2 className="text-sm font-medium text-[#1C1D1F]">Log</h2>
             <ActionButton label="Clear log" onClick={() => void clearLog()} />
           </div>
