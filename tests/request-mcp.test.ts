@@ -225,6 +225,29 @@ describe('AI apps', () => {
     expect(JSON.stringify(answer)).not.toMatch(/Ada|shop\.test/);
   });
 
+  it.each([
+    `${SHOP}/order?name=Ada Miller`,
+    `${SHOP}/order?name=Adä`,
+    `${SHOP}?name=Ada`,
+    'https://Shop.test/order?name=Ada',
+    `${SHOP}/order?name=Ada&key=key-4711-abcdef`,
+  ])('are not shown the asked address, typed as %s', async (page) => {
+    await edit({
+      headers: { 'X-Api-Key': 'key-4711-abcdef' },
+      tools: [tool('book', { effect: 'changes', params: [{ ...note, name: 'page', in: 'url' }] })],
+    });
+    execute.mockImplementation(
+      async (_site, _tool, params) =>
+        ({ ok: false, url: params.page, error: 'Not found', data: { url: params.page } }) as unknown as ExecutionResult,
+    );
+    const client = await connect();
+    const { request } = (await call(client, 'book', { page })).answer;
+    await send(request);
+    const { answer } = await check(client, request);
+    expect(answer).toMatchObject({ state: 'not_sent', data: {} });
+    expect(JSON.stringify(answer)).not.toMatch(/Ad|shop\.test/i);
+  });
+
   it('learn nothing about requests of other sites', async () => {
     const other = await store.saveSite({ ...siteWith(placeOrder), id: 'site_other', slug: 'other' });
     const { id } = await desk.propose(other, 'place_order', { note: 'Ada' }, { origin: 'Claude' });

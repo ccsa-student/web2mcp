@@ -315,6 +315,10 @@ function agentExecutor({ executeToolFn, store, grower }: McpServerFactoryOptions
   return hidingHeaders(respectingRobots(executeToolFn, store, grower?.readRules));
 }
 
+function standardForm(value: unknown): unknown {
+  return typeof value === 'string' && URL.canParse(value) ? new URL(value).href : value;
+}
+
 function requestAnswer(site: SiteBlueprint, request: ActionRequest): CallToolResult {
   const { id, state, url: asked, answerUrl, data, note, error: details } = hideHeaders(site, request);
   const error = details?.split('\n')[0].replaceAll(asked, 'the page');
@@ -325,7 +329,7 @@ function requestAnswer(site: SiteBlueprint, request: ActionRequest): CallToolRes
   const payload = { ok, request: id, state, message, error, note, url: answerUrl, data };
   const text = JSON.stringify(
     payload,
-    (key, value) => (key === 'capturedApis' || value === asked ? undefined : value),
+    (key, value) => (key === 'capturedApis' || standardForm(value) === standardForm(asked) ? undefined : value),
     2,
   );
   return { isError: !ok, content: [{ type: 'text', text }] };
