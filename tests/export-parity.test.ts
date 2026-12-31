@@ -1,29 +1,41 @@
 import * as cheerio from 'cheerio';
 import { describe, expect, it } from 'vitest';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
+import { executeTool } from '../src/server/healing/healingEngine.js';
+import { LAB_PRODUCTS, renderShopDetailHtml, renderShopListHtml } from '../src/server/lab/driftLabRouter.js';
 import { extractJsonToolData, extractToolData } from '../src/server/healing/contractValidator.js';
 import type { FieldRecipe, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 
 const PAGE = 'https://shop.example/lamps';
 const NOW = '2026-12-31T12:00:00.000Z';
 
-function loadExport() {
-  const site: SiteBlueprint = {
-    id: 'site_1',
-    slug: 'shop',
-    name: 'Shop',
-    url: PAGE,
-    origin: 'https://shop.example',
-    description: '',
-    status: 'healthy',
-    version: 1,
-    tools: [],
-    createdAt: NOW,
-    updatedAt: NOW,
-  };
-  const { content } = buildPortableExportBundle(site).files.find(({ path }) => path === 'server.mjs')!;
-  const source = content.slice(content.indexOf('const PRICE_RE'), content.indexOf('function computeDiffs('));
-  return new Function('cheerio', `${source} return { extractHtmlToolData, extractJsonToolData };`)(cheerio);
+const siteWith = (tools: ToolSpec[], rest: Partial<SiteBlueprint> = {}): SiteBlueprint => ({
+  id: 'site_1',
+  slug: 'shop',
+  name: 'Shop',
+  url: PAGE,
+  origin: 'https://shop.example',
+  description: '',
+  status: 'healthy',
+  version: 1,
+  tools,
+  createdAt: NOW,
+  updatedAt: NOW,
+  ...rest,
+});
+
+function loadExport(site = siteWith([]), safeFetch?: () => Promise<unknown>) {
+  const { files } = buildPortableExportBundle(site);
+  const contentOf = (name: string) => files.find(({ path }) => path === name)!.content;
+  const code = contentOf('server.mjs');
+  const rules = code.slice(code.indexOf('const PRICE_RE'), code.indexOf('function logStderr('));
+  const functions = code.slice(code.indexOf('function resolveJsonPath('), code.indexOf('function buildZodInputShape('));
+  return new Function(
+    'cheerio',
+    'blueprint',
+    'safeFetch',
+    `${rules}${functions} return { blueprint, executeTool, extractHtmlToolData, extractJsonToolData };`,
+  )(cheerio, JSON.parse(contentOf('blueprint.json')), safeFetch);
 }
 
 const server = loadExport();
@@ -173,5 +185,172 @@ describe('An exported server reads pages as the app does', () => {
     const expected = [{ name: 'Lamp', tags: ['a', 'b'], tag: 'a', sizes: [4, 5], size: 5 }];
     expect(extractJsonToolData(answer, read, PAGE).data).toEqual(expected);
     expect(server.extractJsonToolData(answer, read, PAGE).data).toEqual(expected);
+  });
+});
+
+describe('An exported server repairs tools as the app does', () => {
+  const lost = (name: string, valueType: FieldRecipe['valueType'], sampleValues: string[], rest: Partial<FieldRecipe> = {}) =>
+    field(name, {
+      selector: `.old-${name}`,
+      valueType,
+      required: true,
+      fingerprint: {
+        valueType,
+        lengthMin: 3,
+        lengthMax: 30,
+        lengthAvg: 10,
+        semanticTokens: [name],
+        preferredTags: [],
+        attributeHints: [],
+        structuralDepth: 1,
+        sampleValues,
+      },
+      ...rest,
+    });
+  const title = lost('title', 'text', ['Desk lamp', 'Floor lamp']);
+  const price = lost('price', 'price', ['$10.00', '$20.00']);
+  const detail = tool([title, price]);
+  const products = (rest: Partial<ToolSpec> = {}) =>
+    tool([title, price], { kind: 'collection', containerSelector: '.old', ...rest });
+  const api = (rest: Partial<ToolSpec> = {}) => products({ sourceMode: 'json_api', itemsJsonPath: 'old', ...rest });
+
+  const names = ['Desk lamp', 'Floor lamp', 'Wall lamp', 'Night lamp'];
+  const rows = names.map((name, index) => ({ title: name, price: `$${index + 1}0.00` }));
+  const page = (body: string) => `<html><body><main>${body}</main></body></html>`;
+  const cards = (items = rows) =>
+    page(
+      items
+        .map((row) => `<div class="card_x9K2p"><h3 class="title_a1B2c">${row.title}</h3><span>${row.price}</span></div>`)
+        .join(''),
+    );
+  const published = jsonLd({ '@type': 'Product', name: 'Desk lamp', offers: { price: '$10.00' } });
+
+  async function runBoth(
+    recipe: ToolSpec,
+    body: string,
+    { params = {}, rest = {}, finalUrl = PAGE }: { params?: Record<string, unknown>; rest?: Partial<SiteBlueprint>; finalUrl?: string } = {},
+  ) {
+    const site = siteWith([recipe], { useHeadless: false, ...rest });
+    const type = recipe.sourceMode === 'json_api' ? 'application/json' : 'text/html';
+    const inApp = await executeTool({
+      blueprint: site,
+      toolName: recipe.name,
+      params,
+      fetchOptions: {
+        maxRetries: 0,
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async (input) =>
+          String(input) === finalUrl
+            ? new Response(body, { headers: { 'content-type': type } })
+            : new Response(null, { status: 302, headers: { location: finalUrl } }),
+      },
+    });
+    const copy = loadExport(site, async () => ({ ok: true, statusCode: 200, url: finalUrl, body }));
+    const inExport = await copy.executeTool(0, params);
+    const event = inApp.healed ? inApp.healEvent : undefined;
+    return {
+      app: {
+        ok: inApp.ok,
+        tier: event?.winningTier,
+        diffs: event?.diffs.map(({ toolName: _, ...diff }) => diff),
+        data: inApp.data,
+      },
+      exported: { ok: inExport.ok, tier: inExport.healTier, diffs: inExport.diffs, data: inExport.data },
+      saved: copy.blueprint.tools[0] as ToolSpec,
+    };
+  }
+
+  const [boots] = LAB_PRODUCTS;
+  const shopFields = [
+    lost('title', 'text', LAB_PRODUCTS.map((product) => product.title)),
+    lost('price', 'price', LAB_PRODUCTS.map((product) => product.priceText)),
+  ];
+
+  it.each<[string, ToolSpec, string, number, unknown]>([
+    ['with JSON-LD', detail, published, 1, rows[0]],
+    [
+      'with a page tag',
+      tool([title, { ...price, fallbackSelectors: ['i'] }]),
+      '<meta property="og:title" content="Desk lamp"><i>$10.00</i>',
+      1,
+      rows[0],
+    ],
+    [
+      'with backup selectors',
+      products({
+        containerFallbackSelectors: ['.gone', 'div'],
+        fields: [
+          { ...title, fallbackSelectors: ['h3'] },
+          { ...price, fallbackSelectors: ['h3', 'span'] },
+        ],
+      }),
+      cards(),
+      1,
+      rows,
+    ],
+    ['after new class names', products(), cards(), 2, rows],
+    [
+      'after cards became a table',
+      products({ fields: shopFields }),
+      renderShopListHtml('v3', LAB_PRODUCTS),
+      2,
+      LAB_PRODUCTS.map((product) => ({ title: product.title, price: product.priceText })),
+    ],
+    ['on a single page', detail, page('<h1 class="title">Desk lamp</h1><p class="price">$10.00</p><p>Free delivery</p>'), 2, rows[0]],
+    [
+      'on a practice product page',
+      tool([shopFields[0], lost('sku', 'text', [boots.id])]),
+      renderShopDetailHtml('v2', boots),
+      1,
+      { title: boots.title, sku: boots.id },
+    ],
+    [
+      'after the rows of a JSON API moved',
+      api({
+        containerFallbackSelectors: ['page.rows'],
+        fields: [title, price].map((entry) => ({ ...entry, fallbackSelectors: [entry.name] })),
+      }),
+      JSON.stringify({ page: { rows } }),
+      1,
+      rows,
+    ],
+    [
+      'after the keys of a JSON API changed',
+      api(),
+      JSON.stringify({ shop: { stock: rows.map((row) => ({ info: { headline: row.title }, cost: row.price })) } }),
+      2,
+      rows,
+    ],
+  ])('%s', async (_, recipe, body, tier, data) => {
+    const { app, exported, saved } = await runBoth(recipe, body);
+    expect(app).toMatchObject({ ok: true, tier, data });
+    expect(exported).toEqual(app);
+    expect(saved.fields[0].selector).not.toBe(recipe.fields[0].selector);
+  });
+
+  it.each<[string, ToolSpec, string, Parameters<typeof runBoth>[2]]>([
+    ['during maintenance', products(), `${cards()}<p>The shop is under maintenance</p>`, {}],
+    ['during maintenance of a JSON API', api(), JSON.stringify({ maintenance: true, rows }), {}],
+    ['on a page that asks for a password', detail, `${published}<input type="password">`, {}],
+    ['after a redirect to a login', detail, published, { finalUrl: 'https://shop.example/login' }],
+    ['when most items are gone', products({ baselineSampleCount: 40 }), cards(), {}],
+    ['when every row has the same text', products(), cards(rows.map((row) => ({ ...row, title: 'Desk lamp' }))), {}],
+    ['when repairs are off', products(), cards(), { rest: { healPolicy: 'off' } }],
+    ['when repairs need approval', products(), cards(), { rest: { healPolicy: 'propose' } }],
+  ])('not %s', async (_, recipe, body, options) => {
+    const { app, exported, saved } = await runBoth(recipe, body, options);
+    expect(app).toMatchObject({ ok: false, tier: undefined });
+    expect(exported).toMatchObject({ ok: false, tier: undefined });
+    expect(saved).toEqual(recipe);
+  });
+
+  it.each<[string, ToolSpec, string]>([
+    ['page', products({ kind: 'search' }), cards()],
+    ['JSON API', api(), JSON.stringify({ old: [], suggestions: rows })],
+  ])('not after a search without matches on a %s', async (_, recipe, body) => {
+    const { app, exported, saved } = await runBoth(recipe, body, { params: { query: 'sofa' } });
+    expect(app).toEqual({ ok: true, tier: undefined, diffs: undefined, data: [] });
+    expect(exported).toEqual(app);
+    expect(saved).toEqual(recipe);
   });
 });

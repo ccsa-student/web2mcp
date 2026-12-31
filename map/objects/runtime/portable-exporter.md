@@ -24,9 +24,10 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 - Contents: only live tools ([site-tree.md](../blueprint/site-tree.md)); no tree, suggestions, sessions or proxies. `server.mjs` reads the `.env` file next to it, needs Node 20.12 or newer and leaves out a header whose variable is not set
 - Browser ZIP packing: `src/web/utils/zipBuilder.ts` (`buildZipBytes`, `buildZipBlob`) packs `bundle.files` client-side in zero-dependency pure-TS STORE-mode ZIP (CRC-32, UTF-8 flag `0x0800`) for one-click `web2mcp-<slug>.zip` downloads in `ExportPackageModal.tsx`
 - Reading pages: `server.mjs` carries its own copy of the rules in `src/server/healing/contractValidator.ts` and `src/server/discovery/structuredExtractor.ts`; a change there belongs in both, and `tests/export-parity.test.ts` compares them
+- Repairs: `server.mjs` also carries its own copy of Tier 1 and Tier 2 from `src/server/healing/` (word lists and patterns are inserted from there), checked by the same test. It has no Tier 2.5 or Tier 3, and repairs only when the heal policy is `auto`
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:13-100`, `src/server/export/portableExporter.ts:2120-2204`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
+Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:33-120`, `src/server/export/portableExporter.ts:2398-2482`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
 
 ## Connected to
 

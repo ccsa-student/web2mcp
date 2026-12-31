@@ -2,6 +2,26 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
+import { PREFERRED_COLLECTION_KEYS } from '../discovery/apiPromoter.js';
+import { AUTH_PATH_RE } from '../healing/authGuard.js';
+import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
+import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
+import {
+  CSS_MODULE_INFIX_HASH_RE,
+  DOUBLE_UNDERSCORE_HASH_RE,
+  HASHED_CLASS_PATTERNS,
+  HASHED_SUFFIX_RE,
+  UTILITY_CLASS_PATTERNS,
+  VITE_CSS_MODULE_RE,
+} from '../healing/selectorUtils.js';
+import {
+  SEMANTIC_SYNONYM_GROUPS,
+  STRICT_CURRENCY_SYMBOL_RE,
+  STRICT_PRICE_SYMBOL_RE,
+} from '../healing/sharedScoring.js';
+import { JSONLD_FIELD_PATHS, OG_FIELD_KEYS } from '../healing/tier1Fallback.js';
+import { GENERIC_STRUCTURAL_TAG_TOKENS, SKIP_LANDMARKS } from '../healing/tier2Synthesizer.js';
+import { PAGINATION_AND_SORT_PARAMS } from '../healing/toolUrlBuilder.js';
 import { HIDDEN, hideHeaders, shareableApis } from '../store/headerPrivacy.js';
 
 export interface PortableExportOptions {
@@ -306,49 +326,26 @@ const NUMBER_RE = /^[+-]?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s*\\/\\s*\\d+(?:\\
 const BOOLEAN_RE = /^(?:true|false|yes|no)$/i;
 const PLAIN_NUMBER_RE = /^[+-]?\\d+(?:\\.\\d+)?$/;
 
-const MAINTENANCE_PATTERNS = [
-  /\\bunder\\s+maintenance\\b/i,
-  /\\bscheduled\\s+maintenance\\b/i,
-  /\\btemporarily\\s+unavailable\\b/i,
-  /\\bservice\\s+unavailable\\b/i,
-  /\\bwe(?:'ll|\\s+will)\\s+be\\s+right\\s+back\\b/i,
-  /\\bsite\\s+is\\s+down\\b/i,
-  /\\b503\\s+service\\b/i,
-];
-
-const UTILITY_CLASS_PATTERNS = [
-  /^(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)(?:-|$)/,
-  /^(w|h|min-w|max-w|min-h|max-h)-/,
-  /^(flex|grid|block|inline|inline-block|inline-flex|hidden|relative|absolute|fixed|sticky|clearfix|float|position|align|truncate|cursor|pointer|select|hover|focus|none|btn|button|muted|active|selected|primary|secondary|default|small|large|bold|normal|light|dark|left|right|center|top|bottom|width|height|margin|padding|border|rounded|shadow|overflow|box|wrap|wrapper|inner|outer|row|col|view|strong)$/,
-  /^(items|justify|content|self|gap|space|color|float|position|align|text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow|cursor|select|flex|grid|outline|ring)-/,
-  /^(sm|md|lg|xl|2xl|hover|focus|active|dark):/,
-];
-
-const HASHED_CLASS_PATTERNS = [
-  /^sc-[a-zA-Z0-9]{5,}$/,
-  /^css-[a-z0-9]{5,}$/,
-  /^jsx-[0-9]{5,}$/,
-  /^_[a-zA-Z0-9]{6,}$/,
-  /^[a-zA-Z]{1,3}[0-9a-f]{5,}$/,
-];
-
-const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
-const HASHED_SUFFIX_RE = /^([a-zA-Z][a-zA-Z0-9-]{1,40})_([a-zA-Z0-9]{4,14})$/;
-const SKIP_LANDMARKS = new Set(['nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript']);
-
-const SYNONYM_GROUPS = [
-  ['title', 'name', 'heading', 'headline', 'role', 'position', 'product', 'item', 'label'],
-  ['price', 'cost', 'amount', 'amt', 'fee', 'rate', 'salary', 'compensation', 'pay'],
-  ['description', 'desc', 'summary', 'copy', 'excerpt', 'snippet', 'details', 'bio'],
-  ['category', 'cat', 'dept', 'department', 'tag', 'badge', 'genre', 'type', 'team'],
-  ['rating', 'score', 'stars', 'rank', 'review'],
-  ['stock', 'availability', 'status', 'inventory'],
-  ['company', 'employer', 'org', 'organization', 'brand', 'vendor', 'author'],
-  ['location', 'city', 'region', 'place', 'office', 'remote'],
-  ['url', 'link', 'href', 'anchor', 'permalink'],
-  ['image', 'img', 'thumb', 'thumbnail', 'photo', 'media', 'avatar', 'picture'],
-  ['date', 'time', 'posted', 'published', 'updated', 'created'],
-];
+const MAINTENANCE_PATTERNS = [${MAINTENANCE_PATTERNS.join(', ')}];
+const UTILITY_CLASS_PATTERNS = [${UTILITY_CLASS_PATTERNS.join(', ')}];
+const HASHED_CLASS_PATTERNS = [${HASHED_CLASS_PATTERNS.join(', ')}];
+const CSS_MODULE_INFIX_HASH_RE = ${CSS_MODULE_INFIX_HASH_RE};
+const VITE_CSS_MODULE_RE = ${VITE_CSS_MODULE_RE};
+const DOUBLE_UNDERSCORE_HASH_RE = ${DOUBLE_UNDERSCORE_HASH_RE};
+const HASHED_SUFFIX_RE = ${HASHED_SUFFIX_RE};
+const STRICT_PRICE_SYMBOL_RE = ${STRICT_PRICE_SYMBOL_RE};
+const STRICT_CURRENCY_SYMBOL_RE = ${STRICT_CURRENCY_SYMBOL_RE};
+const AUTH_PATH_RE = ${AUTH_PATH_RE};
+const SKIP_LANDMARKS = new Set(${JSON.stringify([...SKIP_LANDMARKS])});
+const GENERIC_TAG_TOKENS = new Set(${JSON.stringify([...GENERIC_STRUCTURAL_TAG_TOKENS])});
+const PREFERRED_COLLECTION_KEYS = new Set(${JSON.stringify([...PREFERRED_COLLECTION_KEYS])});
+const PAGINATION_AND_SORT_PARAMS = new Set(${JSON.stringify([...PAGINATION_AND_SORT_PARAMS])});
+const COMMON_ITEMS_PATHS = ${JSON.stringify(COMMON_ITEMS_PATHS)};
+const JSONLD_FIELD_PATHS = ${JSON.stringify(JSONLD_FIELD_PATHS)};
+const OG_FIELD_KEYS = ${JSON.stringify(OG_FIELD_KEYS)};
+const SYNONYMS = new Map(
+  ${JSON.stringify(SEMANTIC_SYNONYM_GROUPS)}.flatMap((group) => group.map((word) => [word, group])),
+);
 
 function logStderr(message) {
   process.stderr.write(\`[web2mcp-\${blueprint.slug}] \${message}\\n\`);
@@ -1177,53 +1174,40 @@ function isLikelyMaintenanceHtml(html, $) {
   return false;
 }
 
-function validateItems(tool, items, isJson) {
+function checkedFields({ fields }) {
+  const required = fields.filter((field) => field.required);
+  return required.length > 0 ? required : fields;
+}
+
+function validateItems(tool, items) {
+  const itemCount = items.length;
   if (tool.kind === 'structured') {
-    return { valid: items.length > 0, requiredCoverage: items.length > 0 ? 1 : 0, typeAccuracy: 1 };
+    return { valid: itemCount > 0, itemCount, requiredCoverage: itemCount > 0 ? 1 : 0, typeAccuracy: 1 };
   }
-  const minItems = tool.kind === 'detail' ? 1 : (tool.minItems ?? 1);
-  if (items.length < minItems) {
-    return { valid: false, requiredCoverage: 0, typeAccuracy: 0 };
+  if (itemCount < (tool.kind === 'detail' ? 1 : tool.minItems ?? 1)) {
+    return { valid: false, itemCount, requiredCoverage: 0, typeAccuracy: 0 };
   }
-  const reqFields = (tool.fields || []).filter((f) => f.required);
-  const checkedFields = reqFields.length > 0 ? reqFields : (tool.fields || []);
-  let reqHits = 0;
-  const reqTotal = checkedFields.length * items.length;
-  for (const field of checkedFields) {
-    let fieldHits = 0;
-    for (const item of items) {
-      const val = item[field.name];
-      if (val !== undefined && val !== null && String(val).trim().length > 0) {
-        fieldHits++;
-        reqHits++;
-      }
-    }
-    if (fieldHits === 0) {
-      return { valid: false, requiredCoverage: reqTotal > 0 ? reqHits / reqTotal : 0, typeAccuracy: 0 };
-    }
-  }
-  const requiredCoverage = reqTotal > 0 ? reqHits / reqTotal : 1;
-  let typedChecks = 0;
-  let typedPasses = 0;
-  for (const field of tool.fields || []) {
-    for (const item of items) {
-      const val = item[field.name];
-      if (val === undefined || val === null) continue;
-      const strVal = Array.isArray(val) ? val.map(String).join(' ') : String(val).trim();
-      if (!strVal) continue;
-      typedChecks++;
-      const ok =
-        matchesValueType(strVal, field.valueType) ||
-        (field.valueType === 'number' && PLAIN_NUMBER_RE.test(strVal)) ||
-        (isJson && field.valueType === 'price' && PLAIN_NUMBER_RE.test(strVal));
-      if (ok) typedPasses++;
-    }
-  }
-  const typeAccuracy = typedChecks > 0 ? typedPasses / typedChecks : 1;
+  const textsOf = ({ name }) => items.map((item) => String([item[name] ?? ''].flat().join(' ')).trim()).filter(Boolean);
+  const hits = checkedFields(tool).map((field) => textsOf(field).length);
+  const requiredCoverage =
+    hits.length > 0 ? hits.reduce((sum, count) => sum + count, 0) / (hits.length * itemCount) : 1;
+  const checks = tool.fields.flatMap((field) => {
+    const { valueType, transform, fingerprint } = field;
+    const longest = fingerprint.lengthMax > 0 ? Math.max(400, fingerprint.lengthMax * 8) : 2000;
+    const maxLength = transform === 'join_text' ? 6000 : longest;
+    const allowsPlainNumber = valueType === 'number' || (tool.sourceMode === 'json_api' && valueType === 'price');
+    return textsOf(field).map(
+      (text) =>
+        text.length <= maxLength &&
+        (matchesValueType(text, valueType) || (allowsPlainNumber && PLAIN_NUMBER_RE.test(text))),
+    );
+  });
+  const typeAccuracy = checks.length > 0 ? checks.filter(Boolean).length / checks.length : 1;
   return {
-    valid: requiredCoverage >= 0.7 && typeAccuracy >= 0.7,
-    requiredCoverage,
-    typeAccuracy,
+    valid: !hits.includes(0) && requiredCoverage >= 0.7 && typeAccuracy >= 0.7,
+    itemCount,
+    requiredCoverage: round(requiredCoverage),
+    typeAccuracy: round(typeAccuracy),
   };
 }
 
@@ -1237,34 +1221,30 @@ function looksLikeRandomHash(token) {
   return isHex || (hasDigit && hasLetter) || (hasMixedCase && token.length >= 6);
 }
 
-function isHashedClass(cls) {
-  const trimmed = (cls || '').trim();
-  if (!trimmed) return false;
-  if (HASHED_CLASS_PATTERNS.some((re) => re.test(trimmed))) return true;
-  const dbl = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
-  if (dbl && looksLikeRandomHash(dbl[2])) return true;
-  const suf = HASHED_SUFFIX_RE.exec(trimmed);
-  if (suf && looksLikeRandomHash(suf[2])) return true;
-  const dash = /^([a-zA-Z][a-zA-Z0-9-]{2,40})-([a-zA-Z0-9]{5,12})$/.exec(trimmed);
-  if (dash && looksLikeRandomHash(dash[2])) return true;
-  return false;
-}
-
-function isUtilityClass(cls) {
-  return UTILITY_CLASS_PATTERNS.some((re) => re.test((cls || '').trim()));
+function cssModuleParts(cls) {
+  const match = CSS_MODULE_INFIX_HASH_RE.exec(cls.trim());
+  return match && looksLikeRandomHash(match[2]) ? [match[1], match[3]] : undefined;
 }
 
 function stripHashedSuffix(cls) {
-  const trimmed = (cls || '').trim();
-  if (!trimmed) return null;
-  if (HASHED_CLASS_PATTERNS.some((re) => re.test(trimmed))) return null;
-  const dbl = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
-  if (dbl && looksLikeRandomHash(dbl[2])) return dbl[1];
-  const suf = HASHED_SUFFIX_RE.exec(trimmed);
-  if (suf && looksLikeRandomHash(suf[2])) return suf[1];
-  const dash = /^([a-zA-Z][a-zA-Z0-9-]{2,40})-([a-zA-Z0-9]{5,12})$/.exec(trimmed);
-  if (dash && looksLikeRandomHash(dash[2])) return dash[1];
-  return trimmed;
+  const name = cls.trim();
+  if (HASHED_CLASS_PATTERNS.some((re) => re.test(name))) return null;
+  const parts = cssModuleParts(name);
+  if (parts) return parts.join('__');
+  const vite = VITE_CSS_MODULE_RE.exec(name);
+  if (vite && (vite[3] || looksLikeRandomHash(vite[2]))) return \`\${vite[1]}_\`;
+  const suffixed = [DOUBLE_UNDERSCORE_HASH_RE, HASHED_SUFFIX_RE, /^([a-zA-Z][a-zA-Z0-9-]{2,40})-([a-zA-Z0-9]{5,12})$/]
+    .map((re) => re.exec(name))
+    .find((match) => match && looksLikeRandomHash(match[2]));
+  return suffixed ? suffixed[1] : name;
+}
+
+function isHashedClass(cls) {
+  return stripHashedSuffix(cls) !== cls.trim();
+}
+
+function isUtilityClass(cls) {
+  return UTILITY_CLASS_PATTERNS.some((re) => re.test(cls.trim()));
 }
 
 function splitTokens(raw) {
@@ -1276,18 +1256,6 @@ function splitTokens(raw) {
     .trim()
     .split(/\\s+/)
     .filter((tok) => tok.length >= 2 && !looksLikeRandomHash(tok) && !/^\\d+$/.test(tok));
-}
-
-function expandSynonyms(tokens) {
-  const out = new Set(tokens);
-  for (const tok of tokens) {
-    for (const group of SYNONYM_GROUPS) {
-      if (group.includes(tok)) {
-        for (const syn of group) out.add(syn);
-      }
-    }
-  }
-  return Array.from(out);
 }
 
 function jaccard(a, b) {
@@ -1316,345 +1284,550 @@ function cssEscape(value) {
   return String(value).replace(/([^a-zA-Z0-9_-])/g, '\\\\$1');
 }
 
+function expandSynonyms(tokens) {
+  const words = tokens.map((token) => token.toLowerCase());
+  return [...new Set([...words, ...words.flatMap((word) => SYNONYMS.get(word) ?? [])])];
+}
+
+function tokenSimilarity(tokens, known, synonymWeight) {
+  return Math.max(jaccard(tokens, known), jaccard(expandSynonyms(tokens), expandSynonyms(known)) * synonymWeight);
+}
+
+function lengthSimilarity(values, { lengthMin, lengthMax, lengthAvg }, minScale, maxScale) {
+  if (lengthAvg <= 0) return 0.5;
+  const average = values.reduce((sum, value) => sum + value.length, 0) / values.length;
+  const ratio = Math.min(average, lengthAvg) / Math.max(average, lengthAvg);
+  const isInBounds = average >= lengthMin * minScale && average <= Math.max(lengthMax * maxScale, lengthMax + 40);
+  return isInBounds ? Math.min(1, ratio * 0.8 + 0.2) : ratio * 0.7;
+}
+
+function sampleOverlap(values, sampleValues, wordWeight = 0.85) {
+  const clean = (list) => list.map((text) => text.toLowerCase().trim()).filter(Boolean);
+  const samples = clean(sampleValues);
+  const found = clean(values);
+  if (samples.length === 0 || found.length === 0) return 0;
+  const exact = found.filter((value) => samples.includes(value)).length;
+  if (exact > 0) return Math.min(1, exact / Math.min(samples.length, found.length));
+  return jaccard(samples.flatMap(splitTokens), found.flatMap(splitTokens)) * wordWeight;
+}
+
+function hasEvidence({ valueType, fingerprint }, tokens, known, values) {
+  const synonyms = new Set(expandSynonyms(known));
+  if (tokens.some((token) => token.length >= 2 && synonyms.has(token.toLowerCase()))) return true;
+  if (sampleOverlap(values, fingerprint.sampleValues) >= 0.3) return true;
+  const symbol = { price: STRICT_PRICE_SYMBOL_RE, currency: STRICT_CURRENCY_SYMBOL_RE }[valueType];
+  return Boolean(symbol) && values.filter((value) => symbol.test(value.trim())).length / values.length >= 0.6;
+}
+
+function inferValueType(values, attribute, tag) {
+  if (tag === 'img' || attribute === 'src' || values.every((value) => IMAGE_URL_RE.test(value))) return 'image';
+  if (attribute === 'href') return 'url';
+  if (tag === 'time' || attribute === 'datetime') return 'date';
+  const shares = { email: 0.8, price: 0.7, date: 0.7, boolean: 0.85, currency: 0.85, number: 0.8, url: 0.85 };
+  const fits = ([type, share]) => values.filter((value) => matchesValueType(value, type)).length / values.length >= share;
+  return Object.entries(shares).find(fits)?.[0] ?? 'text';
+}
+
+function scoreAsText(inferred, known, misfits, misfitScore, numberScore) {
+  if (misfits.includes(inferred)) return misfitScore;
+  if (inferred !== 'number' && inferred !== 'date') return 1;
+  const numeric = ['rating', 'score', 'stars', 'count', 'year', 'date', 'sku', 'id', 'stock', 'rank'];
+  return known.some((token) => numeric.includes(token)) ? 0.85 : numberScore;
+}
+
+function assignFields(fields, candidates, score, minScore, keysOf) {
+  const pairs = fields
+    .flatMap((field, index) => candidates.map((candidate) => ({ index, candidate, score: score(field, candidate) })))
+    .filter((pair) => pair.score >= minScore)
+    .sort((a, b) => b.score - a.score);
+  const matches = new Map();
+  const used = new Set();
+  for (const pair of pairs) {
+    const keys = keysOf(pair.candidate);
+    if (matches.has(pair.index) || keys.some((key) => used.has(key))) continue;
+    matches.set(pair.index, pair);
+    for (const key of keys) used.add(key);
+  }
+  const indexes = [...fields.keys()];
+  const required = indexes.filter((index) => fields[index].required);
+  const counted = required.length > 0 ? required : indexes;
+  const average = counted.reduce((sum, index) => sum + (matches.get(index)?.score ?? 0), 0) / Math.max(1, counted.length);
+  return { matches, average };
+}
+
+function countBonus({ baselineSampleCount: baseline = 0 }, count) {
+  return baseline > 0 ? (0.08 * Math.min(count, baseline)) / Math.max(count, baseline) : 0.04;
+}
+
+function round(value) {
+  return Math.round(value * 1000) / 1000;
+}
+
+function checkRepair(tool, repaired, { items }, rate) {
+  const check = validateItems(repaired, items);
+  if (!check.valid || computeDiffs(tool, repaired).length === 0) return undefined;
+  return { tool: repaired, items, confidence: rate(check) };
+}
+
+function pickBestRepair(repairs) {
+  return repairs.filter(Boolean).sort((a, b) => b.confidence - a.confidence)[0];
+}
+
+function keepsShape(tool, { items, confidence }, isFiltered) {
+  const baseline = tool.baselineSampleCount ?? 0;
+  const isList = tool.kind !== 'detail' && tool.kind !== 'structured';
+  const isCollapsed =
+    (baseline >= 10 && items.length <= 1 && confidence < 0.9) || (baseline >= 8 && items.length / baseline < 0.15);
+  if (isList && !isFiltered && isCollapsed) return false;
+  if (items.length < 4) return true;
+  const clean = (value) => String(value).replace(/\\s+/g, ' ').trim().toLowerCase();
+  return checkedFields(tool).every(({ name, valueType, fingerprint }) => {
+    if (valueType === 'boolean' || valueType === 'currency') return true;
+    const samples = new Set(fingerprint.sampleValues.map(clean).filter(Boolean));
+    const values = items.map((item) => clean([item[name] ?? ''].flat().join(', '))).filter(Boolean);
+    return samples.size < 2 || values.length < 4 || new Set(values).size > 1;
+  });
+}
+
+function findRepair(tool, attempts, isFiltered) {
+  for (const [index, attempt] of attempts.entries()) {
+    const repair = attempt();
+    if (repair && keepsShape(tool, repair, isFiltered)) return { tool: repair.tool, tier: index + 1 };
+  }
+  return undefined;
+}
+
 function extractElTokens($, el) {
-  const tokens = new Set();
-  const add = (val) => {
-    for (const tok of splitTokens(val)) tokens.add(tok);
-  };
   const tag = getElTag(el);
-  if (tag && !['div', 'span', 'p'].includes(tag)) tokens.add(tag);
-  for (const cls of getElClasses(el)) {
-    if (isUtilityClass(cls)) continue;
-    const clean = stripHashedSuffix(cls);
-    if (clean) add(clean);
+  const attrs = el.attribs ?? {};
+  const classTokens = (node) =>
+    getElClasses(node)
+      .filter((cls) => !isUtilityClass(cls))
+      .flatMap((cls) => splitTokens(stripHashedSuffix(cls)));
+  const texts = ['id', 'itemprop', 'role', 'aria-label', 'name', 'title', 'alt', 'placeholder'].map((key) => attrs[key]);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith('data-')) texts.push(key.slice(5), value.length <= 60 ? value : '');
   }
-  const attrs = el.attribs || {};
-  add(attrs.id);
-  add(attrs.itemprop);
-  add(attrs['aria-label']);
-  add(attrs.role);
-  add(attrs.title);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k.startsWith('data-')) {
-      add(k.slice(5));
-      if (v && v.length <= 50) add(v);
-    }
-  }
+  const parent = el.parent;
+  const isOnlyChild = ['div', 'span', 'p', 'dd', 'li'].includes(getElTag(parent)) && $(parent).children().length === 1;
+  const hasOwnClass = getElClasses(el).some((cls) => !isUtilityClass(cls) && !isHashedClass(cls));
   if (tag === 'td') {
-    const colIdx = $(el).index();
+    const column = $(el).index();
     const $table = $(el).closest('table');
-    if ($table.length > 0 && colIdx >= 0) {
-      const $th = $table.find('thead th').eq(colIdx);
-      if ($th.length > 0) add($th.text());
-    }
+    const $head = $table.children('thead').find('th').eq(column);
+    const $header =
+      $head.length > 0 ? $head : $table.children('tbody').children('tr').first().children('th').eq(column);
+    texts.push($header.text(), $header.attr('data-field'), $header.attr('data-col'));
   }
-  return Array.from(tokens);
+  if (tag === 'dd') texts.push($(el).prev('dt').text());
+  const $prev = $(el).prev();
+  const label = $prev.text().trim();
+  if (label.length <= 32 && ($prev.is('label, dt') || $prev.attr('class')?.toLowerCase().includes('label'))) {
+    texts.push(label);
+  }
+  return [
+    ...new Set([
+      ...(['div', 'span', 'p'].includes(tag) ? [] : [tag]),
+      ...classTokens(el),
+      ...(isOnlyChild && !hasOwnClass ? classTokens(parent) : []),
+      ...texts.flatMap(splitTokens),
+    ]),
+  ];
+}
+
+function selectAll($, selector, rootEl) {
+  try {
+    return (rootEl ? $(rootEl).find(selector) : $(selector)).toArray();
+  } catch {
+    return [];
+  }
+}
+
+function markerSelectors({ attribs = {} }) {
+  return ['data-testid', 'itemprop', 'data-field']
+    .filter((name) => attribs[name])
+    .map((name) => \`[\${name}="\${attribs[name]}"]\`);
+}
+
+function preferredClass(el) {
+  const names = getElClasses(el).filter((cls) => !isHashedClass(cls) && !isUtilityClass(cls));
+  const isMeaningful = (cls) =>
+    !/^(?:heading|display|text|title|body|caption|label)-\\d+$/i.test(cls) &&
+    /__|title|headline|name|date|time|author|category|summary|desc|excerpt|price|meta|role|byline/i.test(cls);
+  return names.find(isMeaningful) ?? names[0];
+}
+
+function stablePrefix(el) {
+  return getElClasses(el)
+    .filter((cls) => !isUtilityClass(cls) && isHashedClass(cls))
+    .map(stripHashedSuffix)
+    .find((name) => name?.length >= 3);
+}
+
+function modulePartsSelector([start, end]) {
+  return \`[class*="\${start}__"][class*="__\${end}"]\`;
+}
+
+function stableClassSelector(el) {
+  const parts = getElClasses(el).filter((cls) => !isUtilityClass(cls)).map(cssModuleParts).find(Boolean);
+  if (parts) return modulePartsSelector(parts);
+  const prefix = stablePrefix(el);
+  return prefix && \`[class*="\${prefix}"]\`;
 }
 
 function buildElementSelector($, el, rootEl) {
   const tag = getElTag(el) || '*';
-  const attrs = el.attribs || {};
-  const candidates = [];
-  if (attrs['data-testid']) candidates.push(\`[data-testid="\${attrs['data-testid']}"]\`);
-  if (attrs.itemprop) candidates.push(\`[itemprop="\${attrs.itemprop}"]\`);
-  if (attrs['data-field']) candidates.push(\`[data-field="\${attrs['data-field']}"]\`);
-  if (attrs['aria-label']) candidates.push(\`\${tag}[aria-label="\${attrs['aria-label']}"]\`);
+  const { id, role, 'aria-label': label } = el.attribs ?? {};
+  const cls = preferredClass(el);
+  const stable = stableClassSelector(el);
+  const candidates = [
+    ...markerSelectors(el),
+    !rootEl && id && !isHashedClass(id) && \`#\${cssEscape(id)}\`,
+    cls && \`\${tag}.\${cssEscape(cls)}\`,
+    cls && \`.\${cssEscape(cls)}\`,
+    stable && \`\${tag}\${stable}\`,
+    stable,
+    role && \`\${tag}[role="\${role}"]\`,
+    !rootEl && label && label.length <= 24 && \`\${tag}[aria-label="\${label}"]\`,
+    tag === 'td' && \`td:nth-child(\${$(el).index() + 1})\`,
+    ['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a', 'p', 'strong', 'em'].includes(tag) && tag,
+  ].filter(Boolean);
+  const countMatches = (selector) => {
+    const nodes = selectAll($, selector, rootEl);
+    return nodes.includes(el) ? nodes.length : 0;
+  };
+  const isUnique = (selector) => countMatches(selector) === 1;
+  const nested = [];
+  if (el.parent?.type === 'tag' && el.parent !== rootEl) {
+    const parentClass = preferredClass(el.parent);
+    const parentPrefix = stablePrefix(el.parent);
+    const suffix = parentClass ? \`.\${cssEscape(parentClass)}\` : parentPrefix ? \`[class*="\${parentPrefix}"]\` : '';
+    nested.push(...candidates.slice(0, 5).map((selector) => \`\${getElTag(el.parent)}\${suffix} > \${selector}\`));
+  }
+  const best = candidates.find(isUnique) ?? nested.find(isUnique) ?? candidates.find(countMatches);
+  if (best) return best;
+  const steps = [];
+  for (let node = el; node?.type === 'tag' && node !== rootEl && steps.length < 6; node = node.parent) {
+    const name = getElTag(node);
+    const siblings = $(node.parent).children(name).toArray();
+    steps.unshift(siblings.length > 1 ? \`\${name}:nth-of-type(\${siblings.indexOf(node) + 1})\` : name);
+  }
+  return steps.join(' > ');
+}
 
-  for (const cls of getElClasses(el)) {
-    if (isUtilityClass(cls)) continue;
-    if (!isHashedClass(cls)) {
-      candidates.push(\`\${tag}.\${cssEscape(cls)}\`);
-      candidates.push(\`.\${cssEscape(cls)}\`);
-    } else {
+function buildFallbackSelectors($, el, primary, rootEl) {
+  const tag = getElTag(el);
+  const classSelectors = getElClasses(el)
+    .filter((cls) => !isUtilityClass(cls))
+    .flatMap((cls) => {
+      if (!isHashedClass(cls)) return [\`.\${cssEscape(cls)}\`, \`\${tag}.\${cssEscape(cls)}\`];
+      const parts = cssModuleParts(cls);
+      if (parts) return [\`\${tag}\${modulePartsSelector(parts)}\`, modulePartsSelector(parts)];
       const prefix = stripHashedSuffix(cls);
-      if (prefix && prefix.length >= 3) {
-        candidates.push(\`\${tag}[class*="\${prefix}"]\`);
-        candidates.push(\`[class*="\${prefix}"]\`);
-      }
-    }
-  }
-  if (tag === 'td') {
-    const idx = $(el).index() + 1;
-    if (idx > 0) candidates.push(\`td:nth-child(\${idx})\`);
-  }
-  if (['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a', 'p'].includes(tag)) {
-    candidates.push(tag);
-  }
-  for (const cand of candidates) {
-    try {
-      const nodes = (rootEl ? $(rootEl).find(cand) : $(cand)).toArray();
-      if (nodes.includes(el) && nodes.length === 1) return cand;
-    } catch {
-      void 0;
-    }
-  }
-  for (const cand of candidates) {
-    try {
-      const nodes = (rootEl ? $(rootEl).find(cand) : $(cand)).toArray();
-      if (nodes.includes(el) && nodes.length > 0) return cand;
-    } catch {
-      void 0;
-    }
-  }
-  return tag;
+      return prefix?.length >= 3 ? [\`[class*="\${prefix}"]\`, \`\${tag}[class*="\${prefix}"]\`] : [];
+    });
+  const candidates = [
+    ...markerSelectors(el),
+    ...classSelectors,
+    tag === 'td' && \`td:nth-child(\${$(el).index() + 1})\`,
+    ['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a'].includes(tag) && tag,
+  ];
+  const isUsable = (selector) => selector && selector !== primary && selectAll($, selector, rootEl).includes(el);
+  return [...new Set(candidates.filter(isUsable))].slice(0, 5);
 }
 
 function tryTier1HtmlHeal($, tool, baseUrl) {
-  const containerCands = Array.from(
-    new Set([tool.containerSelector, ...(tool.containerFallbackSelectors || [])].filter(Boolean)),
-  );
-  const containersToTry = containerCands.length > 0 ? containerCands : [undefined];
-  for (const containerSel of containersToTry) {
-    const candidateTool = JSON.parse(JSON.stringify(tool));
-    if (containerSel) candidateTool.containerSelector = containerSel;
-    for (const field of candidateTool.fields || []) {
-      const sels = Array.from(new Set([field.selector, ...(field.fallbackSelectors || [])].filter(Boolean)));
-      for (const sel of sels) {
-        const probe = { ...candidateTool, fields: [{ ...field, selector: sel }] };
-        const ext = extractHtmlToolData($, probe, baseUrl, {});
-        if (ext.items.length > 0 && ext.items.some((it) => it[field.name] !== undefined)) {
-          field.selector = sel;
-          break;
-        }
-      }
-    }
-    const ext = extractHtmlToolData($, candidateTool, baseUrl, {});
-    const val = validateItems(candidateTool, ext.items, false);
-    if (val.valid) {
-      return { healed: true, tier: 1, updatedTool: candidateTool };
-    }
+  const structured = extractStructured($, baseUrl);
+  const minItems = tool.minItems ?? 1;
+  const isList = tool.kind === 'collection' || tool.kind === 'search';
+  let { containerSelector } = tool;
+  if (isList && selectAll($, containerSelector).length < minItems) {
+    containerSelector =
+      (tool.containerFallbackSelectors ?? []).find((selector) => selectAll($, selector).length >= minItems) ??
+      containerSelector;
   }
-  return { healed: false };
+  const containers = selectAll($, containerSelector);
+  const scopes = isList ? containers : tool.kind === 'detail' ? [containers[0] ?? $.root()[0]] : [];
+  const isReadable = (field) => {
+    const texts = scopes
+      .map((scope) => String(extractFieldFromScope($(scope), field, structured, baseUrl) ?? '').trim())
+      .filter(Boolean);
+    const fitting = texts.filter((text) => matchesValueType(text, field.valueType));
+    return texts.length > 0 && texts.length / scopes.length >= 0.7 && fitting.length / texts.length >= 0.7;
+  };
+  const fits = (value, { valueType }) => matchesValueType(String([value].flat()[0] ?? ''), valueType);
+  const findPublished = (field) => {
+    const path = [field.jsonPath, ...(JSONLD_FIELD_PATHS[field.name] ?? [field.name])].find(
+      (candidate) =>
+        candidate && structured.jsonLdBlocks.some((block) => fits(resolveJsonPath(block, candidate), field)),
+    );
+    if (path) return { ...field, strategy: 'jsonld', selector: path, jsonPath: path };
+    const key = (OG_FIELD_KEYS[field.name] ?? []).find((candidate) =>
+      fits(structured.openGraph[candidate] ?? structured.metaTags[candidate], field),
+    );
+    return key && { ...field, strategy: 'opengraph', selector: key, jsonPath: key };
+  };
+  let usesPublished = false;
+  const fields = tool.fields.map((field) => {
+    if (isReadable(field)) return field;
+    const fallback = field.fallbackSelectors.map((selector) => ({ ...field, selector })).find(isReadable);
+    if (fallback || !['detail', 'structured'].includes(tool.kind)) return fallback ?? field;
+    const published = findPublished(field);
+    usesPublished ||= Boolean(published);
+    return published ?? field;
+  });
+  const repaired = { ...tool, containerSelector, fields };
+  const extraction = extractHtmlToolData($, repaired, baseUrl);
+  return checkRepair(tool, repaired, extraction, () => (usesPublished ? 0.86 : 0.93));
+}
+
+function isInSkippedLandmark({ parent }) {
+  if (!parent) return false;
+  const isSkipped =
+    SKIP_LANDMARKS.has(getElTag(parent)) ||
+    ['navigation', 'banner', 'contentinfo'].includes(parent.attribs?.role?.toLowerCase());
+  return isSkipped || isInSkippedLandmark(parent);
+}
+
+function buildGroupSelector($, elements) {
+  const [first] = elements;
+  const tag = getElTag(first);
+  const names = getElClasses(first).filter((cls) => !isUtilityClass(cls));
+  const shared = names.filter(
+    (cls) => !isHashedClass(cls) && elements.every((el) => getElClasses(el).includes(cls)),
+  );
+  let candidates;
+  if (tag === 'tr') {
+    const table = buildElementSelector($, $(first).closest('table')[0]);
+    const isInBody = getElTag(first.parent) === 'tbody';
+    candidates = [
+      ...shared.slice(0, 1).map((cls) => \`tr.\${cssEscape(cls)}\`),
+      isInBody ? \`\${table} > tbody > tr\` : \`\${table} > tr\`,
+      isInBody ? \`\${table} tbody tr\` : \`\${table} tr\`,
+    ];
+  } else {
+    const prefixes = names
+      .filter(isHashedClass)
+      .map(stripHashedSuffix)
+      .filter(
+        (prefix) =>
+          prefix?.length >= 3 &&
+          elements.every((el) => getElClasses(el).some((cls) => stripHashedSuffix(cls) === prefix)),
+      );
+    const markers = ['data-testid', 'data-role', 'data-type', 'itemtype', 'role'].filter(
+      (name) => first.attribs[name] && elements.every((el) => el.attribs[name] === first.attribs[name]),
+    );
+    candidates = [
+      ...shared.map((cls) => \`.\${cssEscape(cls)}\`),
+      ...prefixes.map((prefix) => \`[class*="\${prefix}"]\`),
+      ...markers.map((name) => \`[\${name}="\${first.attribs[name]}"]\`),
+    ].flatMap((selector) => [\`\${tag}\${selector}\`, selector]);
+    if (first.parent?.type === 'tag') candidates.push(\`\${buildElementSelector($, first.parent)} > \${tag}\`);
+    candidates.push(tag);
+  }
+  const covering = candidates
+    .map((selector) => ({ selector, nodes: selectAll($, selector) }))
+    .filter(({ nodes }) => elements.every((el) => nodes.includes(el)))
+    .sort((a, b) => a.nodes.length - b.nodes.length);
+  return covering[0]?.selector ?? candidates[0];
 }
 
 function collectContainerGroups($) {
-  const groups = [];
-  const seen = new Set();
-  const isSkipped = (el) => {
-    let curr = el;
-    while (curr) {
-      if (curr.type === 'tag' && SKIP_LANDMARKS.has(getElTag(curr))) return true;
-      curr = curr.parent;
-    }
-    return false;
-  };
+  const groups = new Map();
   const register = (elements) => {
-    if (elements.length < 2) return;
-    const first = elements[0];
-    const tag = getElTag(first);
-    let selector = '';
-    const classes = getElClasses(first).filter((c) => !isUtilityClass(c));
-    for (const cls of classes) {
-      if (!isHashedClass(cls) && elements.every((el) => getElClasses(el).includes(cls))) {
-        selector = \`\${tag}.\${cssEscape(cls)}\`;
-        break;
-      }
-      const prefix = stripHashedSuffix(cls);
-      if (
-        prefix &&
-        prefix.length >= 3 &&
-        prefix !== cls &&
-        elements.every((el) => getElClasses(el).some((c) => stripHashedSuffix(c) === prefix))
-      ) {
-        selector = \`\${tag}[class*="\${prefix}"]\`;
-        break;
-      }
+    const selector = buildGroupSelector($, elements);
+    if (!groups.has(selector)) groups.set(selector, { selector, elements });
+  };
+  const bucketsOf = (elements, extra) => {
+    const buckets = new Map();
+    for (const el of elements) {
+      const names = getElClasses(el)
+        .filter((cls) => !isUtilityClass(cls))
+        .map(stripHashedSuffix)
+        .filter(Boolean);
+      const key = \`\${extra(el)}|\${names.sort().slice(0, 2).join('.')}\`;
+      buckets.set(key, [...(buckets.get(key) ?? []), el]);
     }
-    if (!selector && tag === 'tr') selector = 'table tbody tr';
-    if (!selector) {
-      const parent = first.parent;
-      if (parent && parent.type === 'tag') {
-        selector = \`\${buildElementSelector($, parent)} > \${tag}\`;
-      } else {
-        selector = tag;
-      }
-    }
-    if (!selector || seen.has(selector)) return;
-    seen.add(selector);
-    groups.push({ selector, elements });
+    return [...buckets.values()].filter((bucket) => bucket.length >= 2);
   };
 
-  $('table').each((_, tableEl) => {
-    if (isSkipped(tableEl)) return;
-    const rows = $(tableEl).find('tbody > tr').toArray();
-    const dataRows = rows.filter((tr) => $(tr).children('td').length >= 2);
-    if (dataRows.length >= 2) register(dataRows);
-  });
+  for (const table of $('table').toArray()) {
+    if (isInSkippedLandmark(table)) continue;
+    const bodyRows = $(table).children('tbody').children('tr').toArray();
+    const rows = bodyRows.length >= 2 ? bodyRows : $(table).children('tr').toArray();
+    const dataRows = rows.filter((row) => {
+      const $cells = $(row).children('td');
+      return $cells.length >= 2 && $cells.find('table').length === 0;
+    });
+    bucketsOf(dataRows, (row) => $(row).children('td').length).forEach(register);
+  }
 
-  $('body, main, section, div, ul, ol').each((_, parentEl) => {
-    if (isSkipped(parentEl)) return;
-    const children = $(parentEl)
-      .children()
+  for (const parent of $('body, main, section, div, ul, ol').toArray()) {
+    if (isInSkippedLandmark(parent)) continue;
+    const children = $(parent)
+      .children('article, li, div, section')
       .toArray()
-      .filter((c) => c.type === 'tag' && ['article', 'li', 'div', 'section'].includes(getElTag(c)));
-    if (children.length < 2) return;
-    const buckets = new Map();
-    for (const child of children) {
-      if ($(child).text().replace(/\\s+/g, ' ').trim().length < 8) continue;
-      const tag = getElTag(child);
-      const sig = getElClasses(child)
-        .filter((c) => !isUtilityClass(c))
-        .map((c) => stripHashedSuffix(c) || '')
-        .filter(Boolean)
-        .sort()
-        .slice(0, 2)
-        .join('.');
-      const key = \`\${tag}|\${sig}\`;
-      const list = buckets.get(key) || [];
-      list.push(child);
-      buckets.set(key, list);
+      .filter((child) => $(child).text().replace(/\\s+/g, ' ').trim().length >= 8);
+    for (const elements of bucketsOf(children, getElTag)) {
+      const isThinLink = (el) =>
+        $(el).children().length === 1 && $(el).children('a').length === 1 && $(el).text().trim().length < 35;
+      if (elements.every(isThinLink)) continue;
+      register(elements);
+      let inner = elements;
+      const childrenOf = (el) => $(el).children().not('script, style');
+      for (let depth = 0; depth < 3 && inner.every((el) => childrenOf(el).length === 1); depth++) {
+        inner = inner.map((el) => childrenOf(el)[0]);
+        register(inner);
+      }
     }
-    for (const elems of buckets.values()) {
-      if (elems.length >= 2) register(elems);
+  }
+  return [...groups.values()];
+}
+
+function collectElementCandidates($, scopes, isList) {
+  const candidates = new Map();
+  const add = (el, attribute) => {
+    const selector = buildElementSelector($, el, isList ? scopes[0] : undefined);
+    const key = \`\${selector}|\${attribute ?? 'text'}\`;
+    if (candidates.has(key)) return;
+    const values = scopes
+      .map((scope) => $(selectAll($, selector, isList ? scope : undefined)[0]))
+      .map(($match) => (attribute ? $match.attr(attribute) ?? '' : $match.text()).replace(/\\s+/g, ' ').trim())
+      .filter(Boolean);
+    const sample = \`\${attribute ?? 'text'}::\${values.slice(0, 3).join('||')}\`;
+    candidates.set(key, { el, selector, attribute, values, coverage: values.length / scopes.length, keys: [key, sample] });
+  };
+  const inline = 'strong, em, b, i, small, mark, abbr, br, script, style';
+  const $all = $(scopes[0]).find('h1, h2, h3, h4, h5, h6, a[href], img[src], time, td, dd, p, span, strong, em, small, div');
+  for (const el of $all.toArray()) {
+    const { src, href, datetime } = el.attribs;
+    const isLeaf = $(el).is('img, time, a, h1, h2, h3, h4, h5, h6, td, dd') || $(el).children().not(inline).length === 0;
+    if (!isLeaf) continue;
+    if (getElTag(el) === 'img') {
+      if (src) add(el, 'src');
+      continue;
     }
+    if (getElTag(el) === 'a' && href && !/^(?:#|javascript:)/.test(href)) add(el, 'href');
+    if (getElTag(el) === 'time' && datetime) add(el, 'datetime');
+    add(el);
+  }
+  return [...candidates.values()].filter(({ values }) => values.length > 0);
+}
+
+function scoreTag(tag, preferred) {
+  const families = {
+    heading: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+    block: ['p', 'div', 'section', 'article', 'blockquote'],
+    inline: ['span', 'strong', 'em', 'b', 'i', 'small', 'mark', 'label'],
+    cell: ['td', 'th', 'dd'],
+  };
+  const familyOf = (name) => Object.keys(families).find((family) => families[family].includes(name)) ?? name;
+  const family = familyOf(tag);
+  const known = preferred.map(familyOf);
+  if (preferred.length === 0) return 0.5;
+  if (preferred.includes(tag)) return 1;
+  if (family === 'cell' || known.includes('cell')) return 0.65;
+  if (known.includes(family)) return 0.75;
+  if ((family === 'heading' && known.includes('a')) || (tag === 'a' && known.includes('heading'))) return 0.7;
+  return 0.25;
+}
+
+function depthOf(el, rootEl) {
+  let depth = 0;
+  for (let node = el.parent; node && depth < 32; node = node.parent) {
+    if (node === rootEl) return depth + 1;
+    if (node.type === 'tag') depth++;
+  }
+  return depth;
+}
+
+function scoreElement($, field, { el, attribute, values, coverage }, rootEl) {
+  const { valueType, fingerprint } = field;
+  const isText = valueType === 'text';
+  const isLinkValue = attribute === 'href' || attribute === 'src';
+  const linkAttribute = { url: 'href', image: 'src' }[valueType];
+  if (linkAttribute ? attribute !== linkAttribute : isLinkValue) return 0;
+  const typeRatio = values.filter((value) => matchesValueType(value, valueType)).length / values.length;
+  if (coverage < 0.4 || (!isText && typeRatio < 0.6)) return 0;
+
+  const tokens = extractElTokens($, el);
+  const known = [...new Set([...fingerprint.semanticTokens, ...splitTokens(field.name)])];
+  const semantic = (list) => list.filter((token) => !GENERIC_TAG_TOKENS.has(token));
+  if (!hasEvidence(field, semantic(tokens), semantic(known), values)) return 0;
+
+  const tag = getElTag(el);
+  const typeScore = isText
+    ? scoreAsText(inferValueType(values, attribute, tag), known, ['price', 'url', 'image', 'email'], 0.15, 0.35)
+    : typeRatio;
+  let tagScore = scoreTag(tag, fingerprint.preferredTags);
+  if (field.attribute) tagScore = attribute === field.attribute ? Math.min(1, tagScore + 0.2) : tagScore * 0.4;
+  const base =
+    typeScore * 0.35 +
+    tokenSimilarity(tokens, known, 0.92) * 0.3 +
+    lengthSimilarity(values, fingerprint, 0.5, 2) * 0.15 +
+    tagScore * 0.12 +
+    (1 / (1 + Math.abs(depthOf(el, rootEl) - fingerprint.structuralDepth))) * 0.08;
+  return Math.min(1, base * (0.75 + 0.25 * coverage) + sampleOverlap(values, fingerprint.sampleValues, 0.8) * 0.18);
+}
+
+function matchFields($, tool, scopes, isList) {
+  const rootEl = isList ? scopes[0] : undefined;
+  const { matches, average } = assignFields(
+    tool.fields,
+    collectElementCandidates($, scopes, isList),
+    (field, candidate) => scoreElement($, field, candidate, rootEl),
+    0.35,
+    ({ keys }) => keys,
+  );
+  const fields = tool.fields.map((field, index) => {
+    const match = matches.get(index)?.candidate;
+    if (!match) return field;
+    const { el, selector, attribute } = match;
+    const fallbacks = [...buildFallbackSelectors($, el, selector, rootEl), ...field.fallbackSelectors];
+    return {
+      ...field,
+      strategy: attribute ? 'attribute' : 'css',
+      selector,
+      ...(attribute ? { attribute } : {}),
+      fallbackSelectors: [...new Set(fallbacks)].slice(0, 5),
+    };
   });
-  return groups;
+  return { fields, average };
 }
 
 function tryTier2HtmlHeal($, html, tool, baseUrl) {
-  if (isLikelyMaintenanceHtml(html, $) || tool.kind === 'structured') {
-    return { healed: false };
+  if (isLikelyMaintenanceHtml(html, $)) return undefined;
+  const check = (repaired, rate) => checkRepair(tool, repaired, extractHtmlToolData($, repaired, baseUrl), rate);
+  let repair;
+  if (tool.kind === 'detail') {
+    const scope = $('main')[0] ?? $('article')[0] ?? $('body')[0];
+    const { fields, average } = matchFields($, tool, [scope], false);
+    if (average < 0.45) return undefined;
+    repair = check({ ...tool, fields }, ({ requiredCoverage, typeAccuracy }) =>
+      Math.min(0.95, round(average * 0.6 + requiredCoverage * 0.25 + typeAccuracy * 0.15)),
+    );
+  } else if (tool.kind === 'collection' || tool.kind === 'search') {
+    const baseline = tool.baselineSampleCount ?? 0;
+    const closeness = ({ elements: { length } }) =>
+      baseline > 0 ? Math.min(length, baseline) / Math.max(length, baseline) : Math.min(1, length / 5);
+    const groups = collectContainerGroups($)
+      .sort((a, b) => closeness(b) - closeness(a))
+      .slice(0, 12);
+    repair = pickBestRepair(
+      groups.map(({ selector, elements }) => {
+        const { fields, average } = matchFields($, tool, elements, true);
+        if (average < 0.42) return undefined;
+        const repaired = { ...tool, containerSelector: selector, fields };
+        return check(repaired, ({ requiredCoverage, typeAccuracy, itemCount }) =>
+          Math.min(
+            0.97,
+            round(average * 0.58 + requiredCoverage * 0.22 + typeAccuracy * 0.12 + countBonus(tool, itemCount)),
+          ),
+        );
+      }),
+    );
   }
-  const groups =
-    tool.kind === 'detail'
-      ? [{ selector: tool.containerSelector || 'main', elements: [$('main').first()[0] || $('article').first()[0] || $('body')[0]].filter(Boolean) }]
-      : collectContainerGroups($);
-
-  let best = null;
-  for (const group of groups.slice(0, 12)) {
-    const firstScope = group.elements[0];
-    if (!firstScope) continue;
-    const isCollection = tool.kind !== 'detail';
-    const descendants = $(firstScope)
-      .find('h1, h2, h3, h4, h5, h6, a[href], img[src], time, td, dd, p, span, strong, em, small, div')
-      .toArray();
-
-    const pool = [];
-    const seenKeys = new Set();
-    const evalEl = (el, attribute) => {
-      const sel = buildElementSelector($, el, isCollection ? firstScope : undefined);
-      const key = \`\${sel}|\${attribute || 'text'}\`;
-      if (!sel || seenKeys.has(key)) return;
-      seenKeys.add(key);
-      const values = [];
-      let hits = 0;
-      for (const scope of group.elements) {
-        try {
-          const $m = isCollection ? $(scope).find(sel).first() : $(sel).first();
-          if ($m.length > 0) {
-            const raw = attribute ? $m.attr(attribute) || '' : $m.text();
-            const cleaned = raw.replace(/\\s+/g, ' ').trim();
-            if (cleaned) {
-              hits++;
-              values.push(cleaned);
-            }
-          }
-        } catch {
-          void 0;
-        }
-      }
-      if (values.length === 0) return;
-      pool.push({
-        selector: sel,
-        attribute,
-        el,
-        values,
-        coverage: hits / group.elements.length,
-        tokens: extractElTokens($, el),
-        tag: getElTag(el),
-        valueSig: \`\${attribute || 'text'}::\${values.slice(0, 3).join('||')}\`,
-      });
-    };
-
-    for (const el of descendants) {
-      const tag = getElTag(el);
-      const blockKids = $(el)
-        .children()
-        .toArray()
-        .filter((c) => c.type === 'tag' && !['strong', 'em', 'b', 'i', 'small', 'mark', 'br'].includes(getElTag(c)));
-      const isLeaf = ['img', 'time', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'dd'].includes(tag) || blockKids.length === 0;
-      if (!isLeaf) continue;
-      if (tag === 'img') {
-        if (el.attribs?.src) evalEl(el, 'src');
-        continue;
-      }
-      if (tag === 'a') {
-        if (el.attribs?.href && !el.attribs.href.startsWith('#')) evalEl(el, 'href');
-        evalEl(el, undefined);
-        continue;
-      }
-      if (tag === 'time' && el.attribs?.datetime) evalEl(el, 'datetime');
-      evalEl(el, undefined);
-    }
-
-    const pairs = [];
-    for (let fIdx = 0; fIdx < (tool.fields || []).length; fIdx++) {
-      const field = tool.fields[fIdx];
-      const fp = field.fingerprint || {};
-      const fpTokens = expandSynonyms([
-        ...(fp.semanticTokens || []),
-        ...splitTokens(field.name),
-        ...splitTokens(field.selector),
-      ]);
-      for (let cIdx = 0; cIdx < pool.length; cIdx++) {
-        const cand = pool[cIdx];
-        if (field.valueType === 'url' && cand.attribute !== 'href') continue;
-        if (field.valueType === 'image' && cand.attribute !== 'src') continue;
-        if (field.valueType !== 'url' && field.valueType !== 'image' && (cand.attribute === 'href' || cand.attribute === 'src')) {
-          continue;
-        }
-        const typeHits = cand.values.filter((v) => matchesValueType(v, field.valueType)).length;
-        const typeRatio = typeHits / cand.values.length;
-        if (field.valueType !== 'text' && typeRatio < 0.6) continue;
-        const candTokens = expandSynonyms(cand.tokens);
-        const tokenSim = jaccard(candTokens, fpTokens);
-        const tagScore = (fp.preferredTags || []).includes(cand.tag) ? 1 : 0.4;
-        const sampleSet = new Set((fp.sampleValues || []).map((s) => s.toLowerCase()));
-        const sampleHits = cand.values.filter((v) => sampleSet.has(v.toLowerCase())).length;
-        const sampleScore = sampleSet.size > 0 ? sampleHits / cand.values.length : 0;
-        const score = (typeRatio * 0.35 + tokenSim * 0.35 + tagScore * 0.15 + sampleScore * 0.15) * (0.7 + 0.3 * cand.coverage);
-        if (score >= 0.32) {
-          pairs.push({ fIdx, cIdx, score });
-        }
-      }
-    }
-
-    pairs.sort((a, b) => b.score - a.score);
-    const assigned = new Map();
-    const usedCand = new Set();
-    const usedValueSigs = new Set();
-    for (const pair of pairs) {
-      const cand = pool[pair.cIdx];
-      if (assigned.has(pair.fIdx) || usedCand.has(pair.cIdx) || usedValueSigs.has(cand.valueSig)) continue;
-      assigned.set(pair.fIdx, cand);
-      usedCand.add(pair.cIdx);
-      usedValueSigs.add(cand.valueSig);
-    }
-
-    const candidateTool = JSON.parse(JSON.stringify(tool));
-    if (isCollection) candidateTool.containerSelector = group.selector;
-    candidateTool.fields = (candidateTool.fields || []).map((field, idx) => {
-      const m = assigned.get(idx);
-      if (!m) return field;
-      return {
-        ...field,
-        strategy: m.attribute ? 'attribute' : 'css',
-        selector: m.selector,
-        ...(m.attribute ? { attribute: m.attribute } : {}),
-      };
-    });
-
-    const ext = extractHtmlToolData($, candidateTool, baseUrl, {});
-    const val = validateItems(candidateTool, ext.items, false);
-    if (!val.valid) continue;
-
-    const totalScore = val.requiredCoverage * 0.6 + val.typeAccuracy * 0.4;
-    if (!best || totalScore > best.score) {
-      best = { score: totalScore, updatedTool: candidateTool };
-    }
-  }
-
-  return best ? { healed: true, tier: 2, updatedTool: best.updatedTool } : { healed: false };
+  return repair?.confidence >= 0.45 ? repair : undefined;
 }
 
 function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
@@ -1693,88 +1866,210 @@ function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
   return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 
-function findObjectArrays(payload, prefix = '', depth = 0, out = []) {
-  if (depth > 5 || !payload || typeof payload !== 'object') return out;
-  if (Array.isArray(payload)) {
-    const objs = payload.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
-    if (objs.length > 0) out.push({ path: prefix || '$', items: objs });
-    return out;
-  }
-  for (const [k, v] of Object.entries(payload)) {
-    findObjectArrays(v, prefix ? \`\${prefix}.\${k}\` : k, depth + 1, out);
-  }
-  return out;
+function findObjectArrays(payload) {
+  const found = [];
+  const walk = (node, path, depth) => {
+    if (depth > 6 || typeof node !== 'object' || node === null) return;
+    if (!Array.isArray(node)) {
+      for (const [key, value] of Object.entries(node)) walk(value, path ? \`\${path}.\${key}\` : key, depth + 1);
+      return;
+    }
+    const items = node.filter(isObject);
+    if (items.length > 0 && items.length >= Math.ceil(node.length * 0.5)) found.push({ path: path || '$', items });
+  };
+  walk(payload, '', 0);
+  const rank = ({ path, items }) => {
+    const keys = path === '$' ? [] : path.split('.');
+    const sample = items.slice(0, 5);
+    const averageKeys = sample.reduce((sum, item) => sum + Object.keys(item).length, 0) / sample.length;
+    return (
+      (items.length >= 2 ? 100 : 20) +
+      (path === '$' ? 35 : 0) +
+      (PREFERRED_COLLECTION_KEYS.has(keys.at(-1)?.toLowerCase()) ? 45 : 0) +
+      Math.min(40, items.length * 3) +
+      Math.min(30, averageKeys * 4) -
+      keys.length * 8
+    );
+  };
+  return found.sort((a, b) => rank(b) - rank(a));
 }
 
-function tryTier2JsonHeal(jsonPayload, tool, baseUrl) {
-  const arrays = findObjectArrays(jsonPayload);
-  for (const arr of arrays) {
-    const sample = arr.items.slice(0, 20);
-    const keySet = new Set();
-    for (const item of sample) {
-      for (const k of Object.keys(item)) keySet.add(k);
-    }
-    const keys = Array.from(keySet);
-    const candidateTool = JSON.parse(JSON.stringify(tool));
-    candidateTool.itemsJsonPath = arr.path;
-    const usedKeys = new Set();
-    candidateTool.fields = (candidateTool.fields || []).map((field) => {
-      const fpTokens = expandSynonyms([
-        ...(field.fingerprint?.semanticTokens || []),
-        ...splitTokens(field.name),
-        ...splitTokens(field.jsonPath || field.selector),
-      ]);
-      let bestKey = null;
-      let bestScore = 0;
-      for (const k of keys) {
-        if (usedKeys.has(k)) continue;
-        const vals = sample.map((it) => it[k]).filter((v) => v !== undefined && v !== null).map(String);
-        if (vals.length === 0) continue;
-        const typeHits = vals.filter(
-          (v) => matchesValueType(v, field.valueType) || ((field.valueType === 'number' || field.valueType === 'price') && PLAIN_NUMBER_RE.test(v)),
-        ).length;
-        const typeRatio = typeHits / vals.length;
-        if (field.valueType !== 'text' && typeRatio < 0.6) continue;
-        const tokenSim = jaccard(expandSynonyms(splitTokens(k)), fpTokens);
-        const score = typeRatio * 0.4 + tokenSim * 0.6;
-        if (score > bestScore) {
-          bestScore = score;
-          bestKey = k;
-        }
-      }
-      if (bestKey && bestScore >= 0.35) {
-        usedKeys.add(bestKey);
-        return { ...field, jsonPath: bestKey, selector: bestKey };
-      }
-      return field;
+function hasRows(payload, depth = 0) {
+  if (depth > 6 || typeof payload !== 'object' || payload === null) return false;
+  if (Array.isArray(payload)) return payload.some((entry) => isObject(entry) && Object.keys(entry).length > 0);
+  return Object.values(payload).some((value) => hasRows(value, depth + 1));
+}
+
+function isMaintenanceJson(payload) {
+  if (Array.isArray(payload)) return false;
+  if (!isObject(payload) || [payload.maintenance, payload.offline, payload.unavailable].includes(true)) return true;
+  const isDown = (text) =>
+    typeof text === 'string' &&
+    [/\\b(?:maintenance|unavailable|offline|down)\\b/i, ...MAINTENANCE_PATTERNS].some((re) => re.test(text));
+  const { errors, data } = payload;
+  if (Array.isArray(errors) && (data ?? null) === null && errors.some((entry) => isDown(entry?.message))) return true;
+  const notices = ['status', 'state', 'message', 'error', 'detail', 'notice'];
+  return notices.some((key) => isDown(payload[key])) && !hasRows(payload);
+}
+
+function isEmptyJson(payload) {
+  return isMaintenanceJson(payload) || !hasRows(payload);
+}
+
+function matchesJsonType(text, valueType) {
+  return (
+    matchesValueType(text, valueType) ||
+    ((valueType === 'number' || valueType === 'price') && PLAIN_NUMBER_RE.test(text.trim()))
+  );
+}
+
+function tryTier1JsonHeal(payload, tool, baseUrl) {
+  if (isEmptyJson(payload)) return undefined;
+  const paths = [tool.itemsJsonPath, ...(tool.containerFallbackSelectors ?? []), ...COMMON_ITEMS_PATHS];
+  for (const itemsJsonPath of new Set(paths.filter(Boolean))) {
+    const rows = resolveJsonPath(payload, itemsJsonPath);
+    const items = Array.isArray(rows) ? rows.filter(isObject) : [];
+    if (items.length < Math.max(1, tool.minItems ?? 1)) continue;
+    const isReadable = (path, { valueType }) => {
+      const texts = items
+        .map((item) => String([resolveJsonPath(item, path) ?? ''].flat().join(' ')).trim())
+        .filter(Boolean);
+      const fitting = texts.filter((text) => matchesJsonType(text, valueType));
+      return texts.length > 0 && texts.length / items.length >= 0.6 && fitting.length / texts.length >= 0.7;
+    };
+    const fields = tool.fields.map((field) => {
+      const current = field.jsonPath || field.selector;
+      const path = [current, ...field.fallbackSelectors].find((option) => option && isReadable(option, field));
+      if (!path) return field;
+      const others = field.fallbackSelectors.filter((option) => option !== path);
+      const fallbackSelectors =
+        path === current ? field.fallbackSelectors : [...new Set([current, ...others])].slice(0, 5);
+      return { ...field, strategy: 'json_api', jsonPath: path, selector: path, fallbackSelectors };
     });
-    const ext = extractJsonToolData(jsonPayload, candidateTool, baseUrl, {});
-    const val = validateItems(candidateTool, ext.items, true);
-    if (val.valid) {
-      return { healed: true, tier: 2, updatedTool: candidateTool };
-    }
+    const repaired = { ...tool, itemsJsonPath, fields };
+    const extraction = extractJsonToolData(payload, repaired, baseUrl);
+    const repair = checkRepair(tool, repaired, extraction, ({ requiredCoverage, typeAccuracy }) =>
+      Math.min(0.95, round(0.6 + requiredCoverage * 0.25 + typeAccuracy * 0.1)),
+    );
+    if (repair) return repair;
   }
-  return { healed: false };
+  return undefined;
+}
+
+function keyTokens(path) {
+  const last = path.split('.').at(-1).toLowerCase().trim();
+  return [...new Set([...splitTokens(path), ...(last.length >= 2 ? [last] : [])])];
+}
+
+function collectLeaves(items) {
+  const leaves = new Map();
+  const isPlain = (value) => ['string', 'number', 'boolean'].includes(typeof value);
+  const walk = (node, prefix, depth) => {
+    for (const [key, value] of Object.entries(node)) {
+      const path = prefix ? \`\${prefix}.\${key}\` : key;
+      const isList = Array.isArray(value) && value.length > 0 && value.every(isPlain);
+      if (isObject(value) && depth < 4) walk(value, path, depth + 1);
+      if (!isPlain(value) && !isList) continue;
+      const text = isList ? value.join(', ') : String(value).replace(/\\s+/g, ' ').trim();
+      if (!text && !isList) continue;
+      const leaf = leaves.get(path) ?? { path, raw: [], values: [], tokens: keyTokens(path) };
+      leaf.raw.push(value);
+      leaf.values.push(text);
+      leaves.set(path, leaf);
+    }
+  };
+  const sample = items.slice(0, 30);
+  for (const item of sample) walk(item, '', 0);
+  return [...leaves.values()].map((leaf) => ({ ...leaf, coverage: leaf.values.length / sample.length }));
+}
+
+function scoreLeaf(field, { raw, values, tokens, coverage }) {
+  const { valueType, fingerprint } = field;
+  const isText = valueType === 'text';
+  const shareOf = (test) => values.filter(test).length / values.length;
+  const typeRatio = shareOf((value) => matchesJsonType(value, valueType));
+  if (coverage < 0.4 || (!isText && typeRatio < 0.6)) return 0;
+
+  const known = [
+    ...new Set([
+      ...fingerprint.semanticTokens,
+      ...keyTokens(field.name),
+      ...keyTokens(field.jsonPath || field.selector),
+    ]),
+  ];
+  if (!hasEvidence(field, tokens, known, values)) return 0;
+
+  const inferred = ['boolean', 'number'].find((type) => raw.every((value) => typeof value === type));
+  const misfits = ['price', 'url', 'image', 'email', 'boolean'];
+  const typeScore = isText
+    ? scoreAsText(inferred ?? inferValueType(values), known, misfits, 0.12, 0.3)
+    : typeRatio;
+  let hintBonus = 0;
+  try {
+    const hint = fingerprint.regexHint && new RegExp(fingerprint.regexHint, 'i');
+    if (hint) hintBonus = shareOf((value) => hint.test(value)) * 0.08;
+  } catch {
+    void 0;
+  }
+  const base =
+    typeScore * 0.34 +
+    tokenSimilarity(tokens, known, 0.94) * 0.36 +
+    lengthSimilarity(values, fingerprint, 0.45, 2.2) * 0.14 +
+    sampleOverlap(values, fingerprint.sampleValues) * 0.16 +
+    hintBonus;
+  return Math.min(1, base * (0.72 + 0.28 * coverage));
+}
+
+function tryTier2JsonHeal(payload, tool, baseUrl) {
+  if (isEmptyJson(payload)) return undefined;
+  const repairs = findObjectArrays(payload)
+    .slice(0, 10)
+    .filter(({ items }) => items.length >= (tool.minItems ?? 1))
+    .map(({ path: itemsJsonPath, items }) => {
+      const { matches, average } = assignFields(tool.fields, collectLeaves(items), scoreLeaf, 0.34, ({ path }) => [path]);
+      if (average < 0.38) return undefined;
+      const fields = tool.fields.map((field, index) => {
+        const path = matches.get(index)?.candidate.path;
+        if (!path) return field;
+        const previous = field.jsonPath || field.selector;
+        const fallbackSelectors =
+          previous && previous !== path
+            ? [...new Set([previous, ...field.fallbackSelectors])].slice(0, 5)
+            : field.fallbackSelectors;
+        return { ...field, strategy: 'json_api', jsonPath: path, selector: path, fallbackSelectors };
+      });
+      const repaired = { ...tool, itemsJsonPath, fields };
+      const extraction = extractJsonToolData(payload, repaired, baseUrl);
+      return checkRepair(tool, repaired, extraction, ({ requiredCoverage, typeAccuracy, itemCount }) =>
+        Math.min(
+          0.97,
+          round(average * 0.56 + requiredCoverage * 0.24 + typeAccuracy * 0.12 + countBonus(tool, itemCount)),
+        ),
+      );
+    });
+  return pickBestRepair(repairs);
 }
 
 function computeDiffs(before, after) {
+  const isJson = after.sourceMode === 'json_api';
+  const containerOf = (tool) => (isJson ? tool.itemsJsonPath ?? '$' : tool.containerSelector ?? '');
+  const pathOf = (field) => (isJson && field.jsonPath) || field.selector;
   const diffs = [];
-  if ((before.containerSelector || '') !== (after.containerSelector || '')) {
-    diffs.push({ target: 'container', before: before.containerSelector || '', after: after.containerSelector || '' });
+  if (containerOf(before) !== containerOf(after)) {
+    diffs.push({ target: 'container', before: containerOf(before), after: containerOf(after) });
   }
-  if ((before.itemsJsonPath || '') !== (after.itemsJsonPath || '')) {
-    diffs.push({ target: 'container', before: before.itemsJsonPath || '', after: after.itemsJsonPath || '' });
-  }
-  for (let i = 0; i < (after.fields || []).length; i++) {
-    const b = (before.fields || [])[i];
-    const a = (after.fields || [])[i];
-    if (!b || !a) continue;
-    const bSel = b.jsonPath || b.selector;
-    const aSel = a.jsonPath || a.selector;
-    if (bSel !== aSel) {
-      diffs.push({ target: 'field', fieldName: a.name, before: bSel, after: aSel });
-    }
-  }
+  after.fields.forEach((field, index) => {
+    const old = before.fields[index];
+    if (pathOf(old) === pathOf(field) && old.strategy === field.strategy) return;
+    diffs.push({
+      target: 'field',
+      fieldName: field.name,
+      before: pathOf(old),
+      after: pathOf(field),
+      beforeStrategy: old.strategy,
+      afterStrategy: field.strategy,
+    });
+  });
   return diffs;
 }
 
@@ -1799,6 +2094,27 @@ function keepRepair(toolIndex, repaired, params) {
   if (!isOtherPage) blueprint.tools[toolIndex] = repaired;
 }
 
+function hasActiveSearch(tool, params) {
+  const isJson = tool.sourceMode === 'json_api';
+  if (tool.kind !== 'search' && !isJson) return false;
+  const isFilter = (name) =>
+    (isJson && name !== 'url') ||
+    ['query', 'q', 'search'].includes(name) ||
+    tool.params.some((param) => param.name === name && ['query', 'filter', 'body', 'variable'].includes(param.in));
+  return Object.entries(params).some(
+    ([name, value]) =>
+      !PAGINATION_AND_SORT_PARAMS.has(name) &&
+      isFilter(name) &&
+      (typeof value === 'string' ? value.trim() !== '' : isJson && ['number', 'boolean'].includes(typeof value)),
+  );
+}
+
+function isLoginPage($, requestedUrl, finalUrl) {
+  const { pathname } = new URL(finalUrl);
+  const isRedirected = pathname !== new URL(requestedUrl).pathname && AUTH_PATH_RE.test(pathname);
+  return isRedirected || $('input[type="password"]').length > 0;
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
@@ -1807,113 +2123,75 @@ async function executeTool(toolIndex, params = {}) {
       'The address, request body or a default value of this tool contained a saved header value, which was left out of the export. Put it back in blueprint.json in place of ${HIDDEN}.',
     );
   }
+  const isJson = tool.sourceMode === 'json_api';
   const targetUrl = buildToolRequestUrl(tool, params);
-
-  if (tool.sourceMode === 'json_api') {
-    const method = tool.method === 'POST' || tool.isGraphql ? 'POST' : 'GET';
-    const built = method === 'POST' ? buildToolRequestBody(tool, params) : {};
-    const fetched = await safeFetch(targetUrl, {
-      method,
-      body: built.body,
-      accept: 'application/json',
-      headers: built.contentType ? { 'content-type': built.contentType } : {},
-    });
-    if (!fetched.ok) {
-      return {
-        ok: false,
-        toolName: tool.name,
-        url: fetched.url,
-        statusCode: fetched.statusCode,
-        healed: false,
-        error: \`HTTP \${fetched.statusCode}\`,
-        durationMs: Date.now() - startedAt,
-      };
-    }
-    const payload = parseJsonBody(fetched.body);
-    let extraction = extractJsonToolData(payload, tool, fetched.url, params);
-    let validation = validateItems(tool, extraction.items, true);
-    let healed = false;
-    let healTier;
-    let diffs = [];
-    if (!validation.valid && tool.kind !== 'detail') {
-      const recovered = tryTier2JsonHeal(payload, tool, fetched.url);
-      if (recovered.healed && recovered.updatedTool) {
-        diffs = computeDiffs(tool, recovered.updatedTool);
-        keepRepair(toolIndex, recovered.updatedTool, params);
-        extraction = extractJsonToolData(payload, recovered.updatedTool, fetched.url, params);
-        validation = validateItems(recovered.updatedTool, extraction.items, true);
-        healed = true;
-        healTier = recovered.tier;
-      }
-    }
-    return {
-      ok: validation.valid,
-      toolName: tool.name,
-      url: fetched.url,
-      statusCode: fetched.statusCode,
-      sourceMode: 'json_api',
-      itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
-      healed,
-      ...(healTier ? { healTier, diffs } : {}),
-      data: extraction.data,
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  const fetched = await safeFetch(targetUrl);
-  if (!fetched.ok) {
-    return {
-      ok: false,
-      toolName: tool.name,
-      url: fetched.url,
-      statusCode: fetched.statusCode,
-      healed: false,
-      error: \`HTTP \${fetched.statusCode}\`,
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  const $ = cheerio.load(fetched.body);
-  let extraction = extractHtmlToolData($, tool, fetched.url, params);
-  let validation = validateItems(tool, extraction.items, false);
-  let healed = false;
-  let healTier;
-  let diffs = [];
-
-  if (!validation.valid) {
-    const tier1 = tryTier1HtmlHeal($, tool, fetched.url);
-    if (tier1.healed && tier1.updatedTool) {
-      diffs = computeDiffs(tool, tier1.updatedTool);
-      keepRepair(toolIndex, tier1.updatedTool, params);
-      extraction = extractHtmlToolData($, tier1.updatedTool, fetched.url, params);
-      validation = validateItems(tier1.updatedTool, extraction.items, false);
-      healed = true;
-      healTier = 1;
-    } else {
-      const tier2 = tryTier2HtmlHeal($, fetched.body, tool, fetched.url);
-      if (tier2.healed && tier2.updatedTool) {
-        diffs = computeDiffs(tool, tier2.updatedTool);
-        keepRepair(toolIndex, tier2.updatedTool, params);
-        extraction = extractHtmlToolData($, tier2.updatedTool, fetched.url, params);
-        validation = validateItems(tier2.updatedTool, extraction.items, false);
-        healed = true;
-        healTier = 2;
-      }
-    }
-  }
-
-  return {
-    ok: validation.valid,
+  const method = isJson && (tool.method === 'POST' || tool.isGraphql) ? 'POST' : 'GET';
+  const built = method === 'POST' ? buildToolRequestBody(tool, params) : {};
+  const fetched = await safeFetch(
+    targetUrl,
+    isJson
+      ? {
+          method,
+          body: built.body,
+          accept: 'application/json',
+          headers: built.contentType ? { 'content-type': built.contentType } : {},
+        }
+      : {},
+  );
+  const finish = (result) => ({
+    ok: false,
     toolName: tool.name,
     url: fetched.url,
     statusCode: fetched.statusCode,
-    sourceMode: 'html',
-    itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
-    healed,
-    ...(healTier ? { healTier, diffs } : {}),
-    data: extraction.data,
+    healed: false,
+    ...result,
     durationMs: Date.now() - startedAt,
-  };
+  });
+  if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
+
+  const payload = isJson ? parseJsonBody(fetched.body) : undefined;
+  const $ = isJson ? undefined : cheerio.load(fetched.body);
+  const read = (current) =>
+    isJson
+      ? extractJsonToolData(payload, current, fetched.url, params)
+      : extractHtmlToolData($, current, fetched.url, params);
+  let extraction = read(tool);
+  if (!isJson && extraction.items.length === 0 && isLoginPage($, targetUrl, fetched.url)) {
+    return finish({ error: 'The site asked for a login, so nothing was read' });
+  }
+
+  const isFiltered = hasActiveSearch(tool, params);
+  const isEmptyAnswer = () =>
+    isJson
+      ? !isMaintenanceJson(payload) && (hasRows(payload) || JSON.stringify(resolveJsonPath(payload, tool.itemsJsonPath)) === '[]')
+      : !isLikelyMaintenanceHtml(fetched.body, $);
+  const isExpectedEmpty = isFiltered && extraction.items.length === 0 && isEmptyAnswer();
+  let ok = isExpectedEmpty || validateItems(tool, extraction.items).valid;
+  let repair;
+  if (!ok && (blueprint.healPolicy ?? 'auto') === 'auto') {
+    const attempts = isJson
+      ? [
+          () => tryTier1JsonHeal(payload, tool, fetched.url),
+          () => tryTier2JsonHeal(payload, tool, fetched.url),
+        ]
+      : [
+          () => tryTier1HtmlHeal($, tool, fetched.url),
+          () => tryTier2HtmlHeal($, fetched.body, tool, fetched.url),
+        ];
+    repair = findRepair(tool, attempts, isFiltered);
+  }
+  if (repair) {
+    keepRepair(toolIndex, repair.tool, params);
+    extraction = read(repair.tool);
+    ok = true;
+  }
+  return finish({
+    ok,
+    sourceMode: isJson ? 'json_api' : 'html',
+    itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
+    ...(repair ? { healed: true, healTier: repair.tier, diffs: computeDiffs(tool, repair.tool) } : {}),
+    data: extraction.data,
+  });
 }
 
 function buildZodInputShape(params = []) {

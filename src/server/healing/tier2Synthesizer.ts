@@ -62,9 +62,9 @@ interface FieldCandidateMatch {
   sampleEl: Element;
 }
 
-const SKIP_LANDMARKS = new Set(['nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript']);
+export const SKIP_LANDMARKS = new Set(['nav', 'header', 'footer', 'aside', 'script', 'style', 'noscript']);
 
-const GENERIC_STRUCTURAL_TAG_TOKENS = new Set([
+export const GENERIC_STRUCTURAL_TAG_TOKENS = new Set([
   'td',
   'th',
   'tr',

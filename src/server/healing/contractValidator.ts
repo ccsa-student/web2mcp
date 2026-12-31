@@ -22,7 +22,7 @@ export interface ExtractionOutput {
   structured: ExtractedStructuredData;
 }
 
-const MAINTENANCE_PATTERNS = [
+export const MAINTENANCE_PATTERNS = [
   /\bunder\s+maintenance\b/i,
   /\bscheduled\s+maintenance\b/i,
   /\btemporarily\s+unavailable\b/i,

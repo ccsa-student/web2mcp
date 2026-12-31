@@ -1,7 +1,7 @@
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 
-const UTILITY_CLASS_PATTERNS = [
+export const UTILITY_CLASS_PATTERNS = [
   /^(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)(?:-|$)/,
   /^(w|h|min-w|max-w|min-h|max-h)-/,
   /^(f[1-6]|h[1-6]|d)$/,
@@ -20,7 +20,7 @@ const UTILITY_CLASS_PATTERNS = [
   /^(?:transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|aspect|object|inset|top|right|bottom|left|col-span|row-span|line-clamp)-/,
 ];
 
-const HASHED_CLASS_PATTERNS = [
+export const HASHED_CLASS_PATTERNS = [
   /^sc-[a-zA-Z0-9]{5,}$/,
   /^css-[a-z0-9]{5,}$/,
   /^jsx-[0-9]{5,}$/,
@@ -29,11 +29,11 @@ const HASHED_CLASS_PATTERNS = [
   /^mw[A-Za-z0-9_-]{2,8}$/,
 ];
 
-const CSS_MODULE_INFIX_HASH_RE =
+export const CSS_MODULE_INFIX_HASH_RE =
   /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})__([a-zA-Z][a-zA-Z0-9_-]{1,40})$/;
-const VITE_CSS_MODULE_RE = /^(_[a-zA-Z][a-zA-Z0-9]{2,40})_([a-z0-9]{5,10})(?:_(\d+))?$/;
-const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
-const HASHED_SUFFIX_RE = /^([a-zA-Z][a-zA-Z0-9-]{1,40})_([a-zA-Z0-9]{4,14})$/;
+export const VITE_CSS_MODULE_RE = /^(_[a-zA-Z][a-zA-Z0-9]{2,40})_([a-z0-9]{5,10})(?:_(\d+))?$/;
+export const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
+export const HASHED_SUFFIX_RE = /^([a-zA-Z][a-zA-Z0-9-]{1,40})_([a-zA-Z0-9]{4,14})$/;
 
 export function extractCssModuleParts(
   cls: string,
