@@ -1,7 +1,10 @@
 import http from 'node:http';
 import net from 'node:net';
 
+type Mode = 'ok' | 'silent' | 'bad gateway' | 'dropping';
+
 export interface LocalProxyOptions {
+  mode?: Mode;
   port?: number;
   login?: string;
   routes?: Record<string, number>;
@@ -12,7 +15,7 @@ export interface LocalProxy {
   readonly url: string;
   readonly port: number;
   readonly tunnels: string[];
-  mode: 'ok' | 'silent' | 'bad gateway';
+  mode: Mode;
   stop(): Promise<void>;
   start(): Promise<void>;
   close(): Promise<void>;
@@ -23,6 +26,7 @@ export async function startLocalProxy({
   login,
   routes = {},
   onTunnel,
+  mode = 'ok',
 }: LocalProxyOptions = {}): Promise<LocalProxy> {
   const sockets = new Set<net.Socket>();
   const tunnels: string[] = [];
@@ -79,6 +83,10 @@ export async function startLocalProxy({
     if (proxy.mode === 'silent') return;
     const problem = problemOf(req);
     if (problem) return refuse(problem);
+    if (proxy.mode === 'dropping') {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n', () => setTimeout(() => client.destroy(), 5));
+      return;
+    }
     const { hostname, port: targetPort } = new URL(`tunnel://${target}`);
     const upstream = routes[target]
       ? net.connect(routes[target], '127.0.0.1')
@@ -115,7 +123,7 @@ export async function startLocalProxy({
     url: `http://${login ? `${login}@` : ''}127.0.0.1:${used}`,
     port: used,
     tunnels,
-    mode: 'ok',
+    mode,
     stop,
     start: () => listen(used),
     close: stop,

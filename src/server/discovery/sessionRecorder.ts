@@ -308,6 +308,12 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
         const isAllowed = /^(data|blob|about):/i.test(url) || (/^https?:/i.test(url) && (await isSafe(url)));
         await (isAllowed ? route.continue() : route.abort('blockedbyclient')).catch(() => undefined);
       })
+      .then(() =>
+        context.routeWebSocket(/^/, async (socket) => {
+          if (await isSafe(socket.url().replace(/^ws/i, 'http'))) socket.connectToServer();
+          else await socket.close();
+        }),
+      )
       .catch(() => finishQuietly('crash'));
     if (context.pages().length === 0) finishQuietly('window');
     void page

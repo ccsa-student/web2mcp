@@ -3,6 +3,7 @@ import { sha256, type Proxy } from './proxyList.js';
 
 const FIRST_PAUSE_MS = 30_000;
 const LONGEST_PAUSE_MS = 600_000;
+const MOST_DROPS = 3;
 
 export interface ProxyHealth {
   visits: number;
@@ -12,6 +13,8 @@ export interface ProxyHealth {
   pausedAt?: number;
   pausedUntil?: number;
   lastProblem?: ProxyProblem;
+  drops?: number;
+  lastDrop?: object;
 }
 
 type HealthMap = Map<string, ProxyHealth>;
@@ -71,4 +74,16 @@ export function noteFailure(
   failed.failures += 1;
   failed.pausedAt = now;
   failed.pausedUntil = now + Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** (failed.failures - 1));
+}
+
+export function noteAnswer(health: HealthMap, key: string): void {
+  healthOf(health, key).drops = 0;
+}
+
+export function noteDrop(health: HealthMap, key: string, visit: object, now: number): void {
+  const dropped = healthOf(health, key);
+  if (dropped.lastDrop === visit) return;
+  dropped.lastDrop = visit;
+  dropped.drops = (dropped.drops ?? 0) + 1;
+  if (dropped.drops >= MOST_DROPS) noteFailure(health, key, 'dropped', now, now);
 }

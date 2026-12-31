@@ -588,7 +588,7 @@ describe('Searching a site', () => {
     web.replies.set('/', page('/app.js'));
     expect(await call('POST', '/scripts')).toEqual({ status: 409, body: { error: 'None of the scripts could be read' } });
     web.replies.set('/', { status: 500 });
-    expect(await call('POST', '/scripts')).toEqual({ status: 409, body: { error: 'The home page could not be read' } });
+    expect(await call('POST', '/scripts')).toEqual({ status: 409, body: { error: expect.stringMatching(/^The home page could not be read: HTTP 500/) } });
     expect(found(await load())).toEqual(['/api/items']);
   });
 

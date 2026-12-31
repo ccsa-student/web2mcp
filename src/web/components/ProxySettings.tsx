@@ -10,6 +10,7 @@ const PROBLEMS: Record<ProxyProblem, string> = {
   timeout: 'No answer within 5 s',
   login: 'Login refused (407)',
   unreachable: 'Cannot reach this site',
+  dropped: 'Drops its connections',
 };
 const FIELD =
   'w-full min-w-0 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none';

@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Duplex } from 'node:stream';
-import type { Socket } from 'node:net';
-import { Agent, buildConnector, fetch as undiciFetch, Pool } from 'undici';
+import { once } from 'node:events';
+import http from 'node:http';
+import net, { type AddressInfo, type Socket } from 'node:net';
+import { pipeline } from 'node:stream';
+import { buildConnector, Client, fetch as undiciFetch } from 'undici';
 import type {
   ExecutionResult,
   ExitUse,
@@ -9,10 +11,13 @@ import type {
   ProxyProblem,
   ProxySettings,
 } from '../../shared/types.js';
+import { lookupProxyHost } from '../discovery/fetcher.js';
 import { maskApiKey, type BlueprintStore } from '../store/blueprintStore.js';
 import { connectsDirectly, toProxies, type Proxy } from './proxyList.js';
 import {
   isPaused,
+  noteAnswer,
+  noteDrop,
   noteFailure,
   notePick,
   noteTunnel,
@@ -60,19 +65,21 @@ interface Run {
 }
 
 const health = new Map<string, ProxyHealth>();
-const exits = new Map<string, { pool: Pool; agent: Agent }>();
+const open = new Map<string, Set<Socket>>();
 const runs = new AsyncLocalStorage<Run>();
 const startTls = buildConnector({});
+const connectToProxy = buildConnector({
+  timeout: TUNNEL_MS,
+  lookup: (host, options, done) => lookupProxyHost(host, options, done),
+});
 let source: ProxySource | undefined;
 
-export function useProxies(next: ProxySource): () => Promise<void> {
+export function useProxies(next: ProxySource): () => void {
   source = next;
-  return async () => {
+  return () => {
     if (source !== next) return;
     source = undefined;
-    const open = [...exits.values()];
-    exits.clear();
-    await Promise.all(open.flatMap(({ pool, agent }) => [pool.destroy(), agent.destroy()]));
+    dropUnused();
   };
 }
 
@@ -95,54 +102,58 @@ function noteUse(use: ExitUse): void {
   uses.push(use);
 }
 
-async function openTunnel(proxy: Proxy, target: string): Promise<Duplex> {
+function connectOnce(origin: string, connect: buildConnector.connector): Client {
+  let isUsed = false;
+  return new Client(origin, {
+    connect: (options, callback) => {
+      if (isUsed) return callback(new Error('The connection was closed before the request was sent'), null);
+      isUsed = true;
+      connect(options, callback);
+    },
+  });
+}
+
+function keepOpen(key: string, socket: Socket): void {
+  const sockets = open.get(key) ?? new Set();
+  open.set(key, sockets.add(socket));
+  socket.once('close', () => sockets.delete(socket));
+}
+
+async function openTunnel(proxy: Proxy, target: string, signal?: AbortSignal | null): Promise<Socket> {
   const startedAt = Date.now();
   const failed = (problem: ProxyProblem) => {
     noteFailure(health, proxy.key, problem, startedAt, Date.now());
     return new ProxyError(problem);
   };
   const login = Buffer.from(`${proxy.username}:${proxy.password ?? ''}`).toString('base64');
-  const answer = await exitOf(proxy)
-    .pool.connect({
+  const timeout = AbortSignal.timeout(TUNNEL_MS);
+  const client = connectOnce(proxy.server, (options, callback) =>
+    connectToProxy(options, (...[err, socket]) => {
+      if (socket) keepOpen(proxy.key, socket);
+      callback(...([err, socket] as Parameters<typeof callback>));
+    }),
+  );
+  const { statusCode, socket } = await client
+    .connect({
       path: target,
       headers: { host: target, ...(proxy.username ? { 'proxy-authorization': `Basic ${login}` } : {}) },
-      signal: AbortSignal.timeout(TUNNEL_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     .catch((err: Error) => {
-      throw failed(err.name === 'TimeoutError' ? 'timeout' : 'refused');
-    });
-  if (answer.statusCode === 200) {
+      signal?.throwIfAborted();
+      throw failed(/Timeout/.test(err.name) ? 'timeout' : 'refused');
+    })
+    .finally(() => void client.destroy());
+  if (statusCode === 200) {
     noteTunnel(health, proxy.key);
-    return answer.socket;
+    return socket as Socket;
   }
-  discard(answer.socket);
-  throw failed(answer.statusCode === 407 ? 'login' : 'unreachable');
+  discard(socket as Socket);
+  throw failed(statusCode === 407 ? 'login' : 'unreachable');
 }
 
-function discard(socket: Duplex): void {
+function discard(socket: Socket): void {
   socket.on('error', () => undefined).destroy();
-}
-
-function exitOf(proxy: Proxy) {
-  const known = exits.get(proxy.key);
-  if (known) return known;
-  const connect: buildConnector.connector = (options, callback) => {
-    const { protocol, hostname, port } = options;
-    openTunnel(proxy, addressOf({ protocol, hostname, port })).then(
-      (tunnel) => {
-        const socket = tunnel as Socket;
-        if (protocol === 'https:') startTls({ ...options, httpSocket: socket }, callback);
-        else callback(null, socket);
-      },
-      (err: Error) => callback(err, null),
-    );
-  };
-  const exit = {
-    pool: new Pool(proxy.server, { connect: { timeout: TUNNEL_MS } }),
-    agent: new Agent({ connect }),
-  };
-  exits.set(proxy.key, exit);
-  return exit;
 }
 
 function addressOf({ protocol, hostname, port }: Pick<URL, 'protocol' | 'hostname' | 'port'>): string {
@@ -157,13 +168,13 @@ async function readSettings({ store }: ProxySource): Promise<ProxySettings | und
   }
 }
 
-function dropUnlisted(proxies: Proxy[]): void {
-  const listed = new Set(proxies.map(({ key }) => key));
+export function dropUnused({ enabled, list }: Partial<ProxySettings> = {}): void {
+  const listed = new Set(toProxies(list ?? []).map(({ key }) => key));
   for (const key of health.keys()) if (!listed.has(key)) health.delete(key);
-  for (const [key, { pool, agent }] of exits) {
-    if (listed.has(key)) continue;
-    exits.delete(key);
-    void Promise.all([pool.close(), agent.close()]).catch(() => undefined);
+  for (const [key, sockets] of open) {
+    if (enabled && listed.has(key)) continue;
+    open.delete(key);
+    for (const socket of sockets) discard(socket);
   }
 }
 
@@ -177,19 +188,13 @@ function mayServe(proxy: Proxy, { url, isLoopback }: Address): boolean {
 
 async function proxiesFor(target: Address): Promise<Proxy[] | undefined> {
   const settings = source && (await readSettings(source));
-  if (!settings) return undefined;
+  if (!settings?.enabled) return undefined;
+  dropUnused(settings);
   const proxies = toProxies(settings.list);
-  dropUnlisted(proxies);
-  if (!settings.enabled) return undefined;
   if (proxies.length === 0) throw new NoProxyError('The list of proxies is empty.');
   const usable = proxies.filter((proxy) => mayServe(proxy, target));
   if (usable.length > 0 && !connectsDirectly(target.url.hostname, settings.direct)) return usable;
   noteUse({ proxy: 'direct' });
-  return undefined;
-}
-
-function proxyProblem(err: unknown): ProxyProblem | undefined {
-  for (let at = err; at instanceof Error; at = at.cause) if (at instanceof ProxyError) return at.problem;
   return undefined;
 }
 
@@ -226,7 +231,7 @@ export async function throughPool<T>(
       noteUse({ proxy: proxy.label });
       return result;
     } catch (err) {
-      const problem = proxyProblem(err);
+      const problem = err instanceof ProxyError ? err.problem : undefined;
       noteUse({ proxy: proxy.label, problem });
       if (!problem) throw err;
       if (problem === 'unreachable' && target.hasLogin) break;
@@ -236,8 +241,31 @@ export async function throughPool<T>(
 }
 
 export function proxyFetch(proxy: Proxy): typeof fetch {
-  const { agent } = exitOf(proxy);
-  return ((url: string, init: object) => undiciFetch(url, { ...init, dispatcher: agent })) as unknown as typeof fetch;
+  return (async (address: string, init: { signal?: AbortSignal } = {}) => {
+    const url = new URL(address);
+    const visit = runs.getStore() ?? {};
+    const tunnel = await openTunnel(proxy, addressOf(url), init.signal);
+    const before = tunnel.bytesRead - tunnel.readableLength;
+    const client = connectOnce(url.origin, (options, callback) => {
+      if (url.protocol === 'https:') return startTls({ ...options, httpSocket: tunnel }, callback);
+      queueMicrotask(() => {
+        const early = tunnel.read();
+        callback(null, tunnel);
+        if (early) tunnel.unshift(early);
+      });
+    });
+    try {
+      const response = await undiciFetch(url, { ...init, dispatcher: client });
+      noteAnswer(health, proxy.key);
+      void client.close();
+      return response;
+    } catch (err) {
+      discard(tunnel);
+      void client.destroy();
+      if (!init.signal?.aborted && tunnel.bytesRead === before) noteDrop(health, proxy.key, visit, Date.now());
+      throw err;
+    }
+  }) as unknown as typeof fetch;
 }
 
 export function proxyForPage(target: Target): Promise<Proxy | undefined> {
@@ -254,9 +282,40 @@ export interface PlaywrightProxy {
   bypass?: string;
 }
 
-export function pageProxy({ server, username, password = '' }: Proxy): PlaywrightProxy {
-  const escaped = (text: string) => text.replaceAll('%', '%25');
-  return { server, ...(username ? { username: escaped(username), password: escaped(password) } : {}) };
+export interface PageRelay {
+  proxy: PlaywrightProxy;
+  close(): void;
+}
+
+async function connectFor(proxy: Proxy, target: Address): Promise<Socket> {
+  const proxies = await proxiesFor(target);
+  if (proxies) {
+    if (!proxies.some(({ key }) => key === proxy.key)) throw new ProxyError('refused');
+    return openTunnel(proxy, addressOf(target.url));
+  }
+  const { hostname, port } = target.url;
+  const socket = net.connect(Number(port || 80), hostname.replace(/^\[|\]$/g, ''));
+  await once(socket, 'connect');
+  return socket;
+}
+
+export async function openRelay(proxy: Proxy, check: (host: string) => Promise<Address>): Promise<PageRelay> {
+  const inThisRun = AsyncLocalStorage.snapshot();
+  const server = http.createServer((_req, res) => res.writeHead(405).end());
+  server.on('connect', (req, client: Socket) => {
+    client.on('error', () => client.destroy());
+    inThisRun(async () => connectFor(proxy, await check(req.url!))).then(
+      (tunnel) => {
+        client.write('HTTP/1.1 200 Connected\r\n\r\n');
+        pipeline(client, tunnel, client, () => undefined);
+      },
+      () => client.destroy(),
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  return { proxy: { server: `http://127.0.0.1:${port}` }, close: () => void server.close() };
 }
 
 export function windowProxy({ server, username, password = '' }: Proxy, isLab: boolean): PlaywrightProxy {

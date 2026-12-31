@@ -19,6 +19,7 @@ import { readPublished } from '../src/server/discovery/publishedSources.js';
 import { createSessionRecorder } from '../src/server/discovery/sessionRecorder.js';
 import { openVisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
 import { capturePickerSnapshot } from '../src/server/discovery/visualPicker.js';
+import { createSiteGrower } from '../src/server/growth/siteGrower.js';
 import { runTier25EndpointRediscovery } from '../src/server/healing/jsonHealer.js';
 import { callLlmChatTurn } from '../src/server/healing/tier3LlmHealer.js';
 import { connectsDirectly, parseProxyLines, toProxies } from '../src/server/proxy/proxyList.js';
@@ -63,6 +64,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+const quick = { retryDelayMs: 1, maxRetries: 0 };
+
 function tempDir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-proxies-'));
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
@@ -89,15 +92,20 @@ interface Seen {
 
 type Answer = { status?: number; type?: string; body?: string; headers?: Record<string, string> };
 
-async function startSite(answer: (req: Seen) => Answer | undefined = () => undefined): Promise<{ port: number; requests: Seen[] }> {
+async function startSite(answer: (req: Seen) => Answer | undefined = () => undefined): Promise<{ port: number; requests: Seen[]; upgrades: string[] }> {
   const requests: Seen[] = [];
+  const upgrades: string[] = [];
   const server = http.createServer((req, res) => {
     const seen = { method: req.method!, url: req.url!, headers: req.headers, remotePort: req.socket.remotePort };
     requests.push(seen);
     const { status = 200, type = 'text/html', body = PAGE, headers } = answer(seen) ?? {};
     res.writeHead(status, { 'content-type': type, ...headers }).end(body);
   });
-  return { port: await listen(server), requests };
+  server.on('upgrade', (req, socket) => {
+    upgrades.push(req.headers.host!.split(':')[0] + req.url);
+    socket.end();
+  });
+  return { port: await listen(server), requests, upgrades };
 }
 
 const PAGE = `<html><head><title>Lamp shop</title></head><body><ul>${['Lamp', 'Desk', 'Chair', 'Shelf']
@@ -175,10 +183,17 @@ describe('Proxy pool', () => {
       'http://h:0',
       `h:1:u:${'SECRET'.repeat(90)}`,
       'ftp://SECRET:1',
+      'http://[::]:1',
+      'http://[::ffff:100.100.100.200]:1',
+      'http://[64:ff9b::a9fe:a9fe]:1',
+      'http://[::169.254.169.254]:1',
+      '100.100.100.200:1',
+      '168.63.129.16:1',
+      '192.0.0.192:1',
     ].join('\n');
     const result = parseProxyLines(text) as { errors: { line: number; reason: string }[] };
     expect(result).not.toHaveProperty('proxies');
-    expect(result.errors.map(({ line }) => line)).toEqual([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(result.errors.map(({ line }) => line)).toEqual([1, ...Array.from({ length: 17 }, (_, at) => at + 3)]);
     expect(result.errors[0].reason).toBe('SOCKS is not supported');
     expect(result.errors.every(({ reason }) => reason.length > 0)).toBe(true);
     expect(JSON.stringify(result)).not.toContain('SECRET');
@@ -351,6 +366,16 @@ describe('Proxy pool', () => {
       expect(text).not.toContain('private-path');
     });
 
+    it('never connects to a name that leads to a cloud metadata address', async () => {
+      vi.spyOn(dns, 'lookup').mockImplementation(((_: string, options: dns.LookupAllOptions, done: Function) =>
+        options.all ? done(null, [{ address: '64:ff9b::a9fe:a9fe', family: 6 }]) : done(null, '169.254.169.254', 4)) as never);
+      const emit = vi.spyOn(net.Socket.prototype, 'emit');
+      const attempts = () => emit.mock.calls.filter(([event]: unknown[]) => event === 'connectionAttempt');
+      pool(settingsWith(parsed('metadata.example:80')));
+      await expect(visit('http://shop.example/')).rejects.toThrow('No proxy works');
+      expect(attempts()).toEqual([]);
+    });
+
     it('never goes out when the settings cannot be read', async () => {
       cleanups.push(
         useProxies({
@@ -374,7 +399,6 @@ describe('Visits through the pool', () => {
   const at = ({ port }: Site, host = 'shop.example', rest = '/') => `http://${host}:${port}${rest}`;
   const counts = (proxies: LocalProxy[]) => proxies.map(({ tunnels }) => tunnels.length);
   const stopAll = (proxies: LocalProxy[]) => Promise.all(proxies.map((proxy) => proxy.stop()));
-  const quick = { retryDelayMs: 1, maxRetries: 0 };
   const ran = async (ok = true) => ({ ok }) as ExecutionResult;
   const session = { cookies: [], origins: [] };
 
@@ -449,7 +473,7 @@ describe('Visits through the pool', () => {
     await expect(runActionTool({ url, steps: [] })).rejects.toThrow('No proxy works');
     const healed = await runTier25EndpointRediscovery({ siteUrl: url, tool: {} } as never);
     expect(healed.attempt.reason).toContain('No proxy works');
-    expect(await readPublished(new URL(url).origin, {})).toMatchObject({ pages: [] });
+    await expect(readPublished(new URL(url).origin, {})).rejects.toThrow('No proxy works');
     pool({ enabled: true, direct: [], list: [] });
     expect((await fetchPage(url)).error).toBe('The list of proxies is empty.');
     expect(site.requests).toEqual([]);
@@ -688,7 +712,7 @@ describe('Visits through the pool', () => {
   }, 60000);
 
   it("records at the login's exit", async () => {
-    const site = await startSite();
+    const site: Site = await startSite(() => ({ body: `${PAGE}<script>${openSockets(site.port, 'ws')}</script>` }));
     const proxies = await startProxies(3);
     const store = createBlueprintStore(tempDir());
     pool(undefined);
@@ -703,6 +727,7 @@ describe('Visits through the pool', () => {
     cleanups.push(recorder.close);
     await recorder.start(id);
     await vi.waitFor(() => expect(site.requests.length).toBeGreaterThan(seen), 10000);
+    await vi.waitFor(() => expect(site.upgrades).toEqual(['shop.example/ws']), 10000);
     const recorded = counts(proxies);
     expect(recorded.filter((count) => count > 0)).toHaveLength(1);
     await recorder.stop(id);
@@ -716,6 +741,130 @@ describe('Visits through the pool', () => {
       message: expect.stringContaining('No proxy works'),
     });
   }, 40000);
+
+  async function speakFirst(text: string): Promise<{ port: number; connections: number }> {
+    const speaker = { port: 0, connections: 0 };
+    const server = net.createServer((socket) => {
+      speaker.connections += 1;
+      socket.on('error', () => undefined).resume().end(text);
+    });
+    speaker.port = await listen(server);
+    return speaker;
+  }
+  const silence = () => new Promise((resolve) => setTimeout(resolve, 700));
+  const busy = 'HTTP/1.1 429 Too Many Requests\r\ncontent-length: 4\r\nconnection: close\r\n\r\nbusy';
+
+  it('connects once to a site that speaks first', async () => {
+    const proxies = await startProxies(1);
+    pool(settingsWith(listOf(proxies)));
+    for (const [text, statusCode] of [[busy, 429], ['220 mail ready\r\n', 0]] as const) {
+      const site = await speakFirst(text);
+      const page = await fetchPage(`http://shop.example:${site.port}/`, { ...quick, timeoutMs: 3000 });
+      expect(page).toMatchObject({ ok: false, statusCode });
+      expect(page.durationMs).toBeLessThan(1500);
+      await silence();
+      expect(site.connections).toBe(1);
+    }
+    const site = await speakFirst(busy);
+    await fetchPage(`https://shop.example:${site.port}/`, quick);
+    await silence();
+    expect(site.connections).toBe(1);
+  }, 20000);
+
+  it('connects once to a proxy that sends its own page', async () => {
+    const own = 'HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: 5\r\n\r\nLogin';
+    for (const text of [own, 'HTTP/1.1 200 OK\r\n\r\n', '220 mail ready\r\n']) {
+      for (const scheme of ['http', 'https']) {
+        const speaker = await speakFirst(text);
+        pool(settingsWith(parsed(`127.0.0.1:${speaker.port}`)));
+        expect((await fetchPage(`${scheme}://shop.example/`, { ...quick, timeoutMs: 3000 })).ok).toBe(false);
+        await silence();
+        expect(speaker.connections).toBe(1);
+      }
+    }
+  }, 30000);
+
+  it('pauses a proxy that drops every connection, not after one visit', async () => {
+    const site = await startSite();
+    const [dropping] = await startProxies(1, { mode: 'dropping' });
+    const settings = settingsWith(listOf([dropping]));
+    pool(settings);
+    const visit = () => fetchPage(at(site), { retryDelayMs: 1, maxRetries: 2 });
+    for (let count = 0; count < 2; count++) {
+      expect((await visit()).ok).toBe(false);
+      expect(healthOf(settings)[0].pausedUntil).toBeUndefined();
+    }
+    await visit();
+    expect(healthOf(settings)[0]).toMatchObject({ lastProblem: 'dropped', pausedUntil: expect.any(String) });
+    expect((await visit()).error).toMatch(/^No proxy works right now/);
+    dropping.mode = 'ok';
+    const [sound] = await startProxies(1);
+    const other = settingsWith(listOf([sound]));
+    pool(other);
+    const cut = await listen(net.createServer((socket) => socket.destroy()));
+    for (let count = 0; count < 4; count++) {
+      await fetchPage(`http://shop.example:${cut}/`, quick);
+      if (count % 2) expect((await fetchPage(at(site), quick)).ok).toBe(true);
+    }
+    expect(healthOf(other)[0].pausedUntil).toBeUndefined();
+  }, 20000);
+
+  const openSockets = (port: number, name: string) =>
+    ['shop.example', '127.0.0.1', 'local.example'].map((host) => `new WebSocket('ws://${host}:${port}/${name}')`).join(';');
+
+  it('checks the WebSockets of a page and sends them through its proxy', async () => {
+    const site: Site = await startSite(({ url }) => {
+      const open = openSockets(site.port, url === '/worker.js' ? 'worker' : 'page');
+      return url === '/worker.js'
+        ? { type: 'text/javascript', body: open }
+        : { body: `<p>shop</p><script>${open};new Worker('/worker.js')</script>` };
+    });
+    const [proxy] = await startProxies(1, { login: 'demo:50%25%é' });
+    pool(settingsWith(parsed(`127.0.0.1:${proxy.port}:demo:50%25%é`)));
+    const page = await fetchPage(at(site), { useHeadless: true, allowLocalhost: true, scrollPasses: 1, maxRetries: 0 });
+    expect(page).toMatchObject({ ok: true, renderedWithHeadless: true });
+    expect([...site.upgrades].sort()).toEqual(['shop.example/page', 'shop.example/worker']);
+  }, 40000);
+
+  it('follows a page to a host that connects directly', async () => {
+    const next = await startSite();
+    const site = await startSite(() => ({ status: 302, headers: { location: at(next, 'next.example') } }));
+    const proxies = await startProxies(1);
+    pool(settingsWith(listOf(proxies), ['next.example']));
+    const visited = await withExits(async () => {
+      const page = await fetchPage(at(site), { useHeadless: true });
+      expect(page).toMatchObject({ ok: true, renderedWithHeadless: true, url: at(next, 'next.example') });
+      return ran(true);
+    });
+    expect(visited.exits!.map(({ proxy }) => proxy)).toEqual([`1 · 127.0.0.1:${proxies[0].port}`, 'direct']);
+    expect(new Set(proxies[0].tunnels)).toEqual(new Set([`shop.example:${site.port}`]));
+  }, 30000);
+
+  it('says that no proxy works when a site is mapped, grown or searched', async () => {
+    const site = await startSite(({ url }) => (url === '/' ? { body: PAGE.replace('<ul>', '<a href="/lamps">Lamps</a><ul>') } : undefined));
+    const proxies = await startProxies(1);
+    const store = createBlueprintStore(tempDir());
+    const grower = createSiteGrower({
+      store,
+      discoverSiteFn: discoverSite,
+      executeToolFn: createDefaultToolExecutor(store),
+      pauseMs: 1,
+    });
+    pool(undefined);
+    const found = await discoverSite({ url: at(site), useHeadless: false });
+    const { id } = await store.saveSite({ ...found, tree: undefined }, { reason: 'test', source: 'discovery' });
+    const mapped = await store.saveSite({ ...found, id: 'mapped', slug: 'mapped' }, { reason: 'test', source: 'discovery' });
+    await grower.start(mapped.id);
+    const before = JSON.stringify(await store.getSite(mapped.id));
+    pool(settingsWith(listOf(proxies)));
+    await stopAll(proxies);
+    const works = /No proxy works right now \(1 paused\)/;
+    await expect(grower.start(id)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(works) });
+    await expect(grower.searchScripts(mapped.id)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(works) });
+    await expect(grower.readPublished(mapped.id)).rejects.toThrow(works);
+    expect(JSON.stringify(await store.getSite(mapped.id))).toBe(before);
+    expect((await grower.grow(mapped.id, '/lamps', 'user')).branch).toMatchObject({ state: 'failed', error: expect.stringMatching(works) });
+  }, 30000);
 
   it('counts requests for published files through a proxy too', async () => {
     let next = 0;
@@ -801,6 +950,40 @@ describe('Proxies in Studio', () => {
       proxies: [],
     });
   });
+
+  it('closes the connections of a visit that ends early and of a proxy that is no longer used', async () => {
+    const open = new Set<net.Socket>();
+    const port = await listen(
+      net.createServer((socket) => {
+        open.add(socket);
+        socket.on('error', () => undefined).on('close', () => open.delete(socket));
+        socket.once('data', () => socket.write('HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\npart'));
+      }),
+    );
+    const { call } = await startStudio();
+    const [proxy] = await startProxies(1);
+    const text = `127.0.0.1:${proxy.port}`;
+    const { id } = (await call('POST', '/api/proxies', { text })).json.proxies[0];
+    await call('PUT', '/api/proxies', { enabled: true });
+    const url = `http://shop.example:${port}/`;
+    const closed = () => vi.waitFor(() => expect(open.size).toBe(0), 1000);
+    expect((await fetchPage(url, { ...quick, timeoutMs: 300 })).error).toContain('timed out');
+    await closed();
+    const leave = async (change: () => Promise<{ status: number }>) => {
+      const visit = fetchPage(url, { ...quick, timeoutMs: 5000 });
+      await vi.waitFor(() => expect(open.size).toBe(1));
+      expect((await change()).status).toBe(200);
+      await closed();
+      expect((await visit).ok).toBe(false);
+    };
+    await leave(() => call('PUT', '/api/proxies', { enabled: false }));
+    await call('PUT', '/api/proxies', { enabled: true });
+    await leave(async () => {
+      await call('POST', '/api/proxies', { text: 'spare.example:1' });
+      return call('DELETE', `/api/proxies/${id}`);
+    });
+    expect(proxy.tunnels).toHaveLength(3);
+  }, 20000);
 
   it('never shows a secret', async () => {
     const printed: string[] = [];

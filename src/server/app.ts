@@ -301,7 +301,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
       await recorder.close();
       eventBus.closeAll();
       await closeHeadlessBrowser();
-      await stopProxies();
+      stopProxies();
     },
   };
 }

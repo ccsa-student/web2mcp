@@ -56,7 +56,7 @@ import { isLoopbackHost, type SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
 import { MOST_PROXIES, parseProxyLines, readDirectHost } from '../proxy/proxyList.js';
-import { proxyOverview, testProxies } from '../proxy/proxyPool.js';
+import { dropUnused, NoProxyError, proxyOverview, testProxies } from '../proxy/proxyPool.js';
 import { hideHeaders, hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
 import type { PlaywrightStorageState, SessionVault } from '../store/sessionVault.js';
 import type { WatchdogScheduler } from '../watchdog/scheduler.js';
@@ -241,8 +241,10 @@ function growthHandler(
       }
       await fn(req, res);
     } catch (err) {
-      if (!(err instanceof GrowthError || err instanceof UnsafeUrlError)) throw err;
-      res.status(err instanceof GrowthError ? err.statusCode : 403).json({ error: err.message });
+      const isRefused = err instanceof GrowthError || err instanceof NoProxyError || err instanceof UnsafeUrlError;
+      if (!isRefused) throw err;
+      const status = err instanceof GrowthError ? err.statusCode : err instanceof NoProxyError ? 409 : 403;
+      res.status(status).json({ error: err.message });
     }
   });
 }
@@ -1455,6 +1457,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       if (list.length > MOST_PROXIES) throw new GrowthError(409, `The list holds at most ${MOST_PROXIES} proxies.`);
       return { ...current, list };
     });
+    dropUnused(proxies);
     res.json(proxyOverview(proxies));
   }));
 
@@ -1474,6 +1477,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         direct: direct ? [...new Set(direct as string[])] : current.direct,
       };
     });
+    dropUnused(proxies);
     res.json(proxyOverview(proxies));
   }));
 
@@ -1484,6 +1488,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       if (current.enabled && list.length === 0) throw new GrowthError(409, 'Switch proxies off first.');
       return { ...current, list };
     });
+    dropUnused(proxies);
     res.json(proxyOverview(proxies));
   }));
 

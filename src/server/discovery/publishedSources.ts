@@ -5,7 +5,7 @@ import type { CapturedApiEndpoint, RobotsRule, SiteBlueprint } from '../../share
 import { isActionLink, pageAddress } from '../growth/linkPatterns.js';
 import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { addSitemapPages } from '../growth/treeBuilder.js';
-import { inRun } from '../proxy/proxyPool.js';
+import { inRun, NoProxyError } from '../proxy/proxyPool.js';
 import { parseApiSpec, type ApiFindings } from './apiSpec.js';
 import { fetchBytes, type FetchOptions } from './fetcher.js';
 import { dropScriptRepeats, knownApis } from './scriptApis.js';
@@ -206,7 +206,8 @@ export async function readRobots(origin: string, options: ReadOptions): Promise<
     });
     if (statusCode >= 500) return undefined;
     return statusCode < 300 ? parseRobots(bytes.toString('utf8'), truncated) : { rules: [], sitemaps: [] };
-  } catch {
+  } catch (err) {
+    if (err instanceof NoProxyError) throw err;
     return undefined;
   }
 }
@@ -245,7 +246,8 @@ async function readFiles(
         },
       });
       return file.statusCode < 300 && onSite(file.url, origin) ? file.bytes : undefined;
-    } catch {
+    } catch (err) {
+      if (err instanceof NoProxyError) throw err;
       return undefined;
     }
   };

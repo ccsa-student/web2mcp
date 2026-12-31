@@ -419,7 +419,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       throw new GrowthError(409, 'The page needs sign-in');
     }
     const tree = createTree(found.url, links);
-    const findings = await readPublished(site.origin, await readOptionsFor(site));
+    const findings = await readPublished(site.origin, await readOptionsFor(site)).catch(() => undefined);
     return change(site.id, `Mapped ${site.name}`, (latest) => {
       if (latest.tree) return null;
       const mapped = { ...latest, tree };
@@ -481,7 +481,9 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
         checkUrl: stayOn(site),
       }).catch(() => undefined);
       if (page?.ok && new URL(page.url).origin === site.origin) pages.push(page);
-      else if (pages.length === 0) throw new GrowthError(409, 'The home page could not be read');
+      else if (pages.length === 0) {
+        throw new GrowthError(409, `The home page could not be read${page?.error ? `: ${page.error}` : ''}`);
+      }
     }
     return pages;
   }
@@ -705,12 +707,12 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     const branch = requireBranch(site, branchId);
     const rules = await respectedRules(store, site);
     if (!needsExploring(site, branch, by, rules)) return { site, branch };
-    if (by === 'agent' && rules && !hasFreshRules(site)) {
-      return (await refreshRules(site))
-        ? exploreAndSave(siteId, branchId, by)
-        : saveOutcome(site, branch, by, { state: 'failed', error: 'robots.txt could not be read' });
-    }
     try {
+      if (by === 'agent' && rules && !hasFreshRules(site)) {
+        return (await refreshRules(site))
+          ? await exploreAndSave(siteId, branchId, by)
+          : await saveOutcome(site, branch, by, { state: 'failed', error: 'robots.txt could not be read' });
+      }
       return await saveOutcome(site, branch, by, await explore(site, branch, by));
     } catch (err) {
       if (err instanceof GrowthError) throw err;

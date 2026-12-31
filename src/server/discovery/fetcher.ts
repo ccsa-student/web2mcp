@@ -86,7 +86,11 @@ const ALWAYS_BLOCKED_HOSTS = new Set([
   '169.254.170.2',
   'fd00:ec2::254',
   '[fd00:ec2::254]',
+  '100.100.100.200',
+  '168.63.129.16',
+  '192.0.0.192',
   '0.0.0.0',
+  '::',
 ]);
 
 function isIpv4InPrivateOrLinkLocalRange(host: string): {
@@ -215,9 +219,16 @@ function assertSafeHostOrIp(
   return { isLoopback: false };
 }
 
+function ipv4Within(address: string): string {
+  if (!net.isIPv6(address)) return address;
+  const short = new URL(`http://[${address}]`).hostname.slice(1, -1);
+  const [, high, low] = /^(?:::(?:ffff:(?:0:)?)?|64:ff9b::)([\da-f]{1,4}):([\da-f]{1,4})$/.exec(short) ?? [];
+  if (!low) return short;
+  return [high, low].flatMap((pair) => [parseInt(pair, 16) >> 8, parseInt(pair, 16) & 255]).join('.');
+}
+
 export function assertSafeProxyHost(host: string): void {
-  const bareHost = host.toLowerCase().replace(/^\[|\]$|\.$/g, '');
-  const address = extractIpv4FromMappedIpv6(bareHost) ?? bareHost;
+  const address = ipv4Within(host.toLowerCase().replace(/^\[|\]$|\.$/g, ''));
   if (
     ALWAYS_BLOCKED_HOSTS.has(address) ||
     isIpv4InPrivateOrLinkLocalRange(address).isLinkLocal ||
@@ -226,6 +237,18 @@ export function assertSafeProxyHost(host: string): void {
     throw new UnsafeUrlError('Blocked metadata or link-local proxy address');
   }
 }
+
+export const lookupProxyHost: net.LookupFunction = (host, options, done) => {
+  dns.lookup(host, options, (err, found, family) => {
+    try {
+      const addresses = Array.isArray(found) ? found.map(({ address }) => address) : [found];
+      if (!err) addresses.forEach(assertSafeProxyHost);
+    } catch (unsafe) {
+      return done(unsafe as Error, found, family);
+    }
+    return done(err, found, family);
+  });
+};
 
 export class UnsafeUrlError extends Error {
   constructor(message: string) {
@@ -522,6 +545,7 @@ async function fetchFollowingSafeRedirects(
 
     const location = response.headers.get('location');
     if (REDIRECT_STATUS_CODES.has(response.status) && location) {
+      void response.body?.cancel().catch(() => undefined);
       if (hop >= MAX_REDIRECT_HOPS) {
         throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`);
       }

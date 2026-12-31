@@ -478,7 +478,7 @@ export interface ProxySettings {
   list: StoredProxy[];
 }
 
-export type ProxyProblem = 'refused' | 'timeout' | 'login' | 'unreachable';
+export type ProxyProblem = 'refused' | 'timeout' | 'login' | 'unreachable' | 'dropped';
 
 export interface ExitUse {
   proxy: string;

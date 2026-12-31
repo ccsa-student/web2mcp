@@ -85,6 +85,7 @@ const EXIT_PROBLEMS: Record<ProxyProblem, string> = {
   timeout: 'did not answer',
   login: 'refused the login',
   unreachable: 'could not reach the site',
+  dropped: 'dropped the connection',
 };
 
 function describeExits(exits: ExitUse[]): string {

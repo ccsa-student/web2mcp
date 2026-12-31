@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
-import { mayRequest, pageProxy, proxyForPage, type PlaywrightProxy } from '../proxy/proxyPool.js';
+import { mayRequest, openRelay, proxyForPage, type PageRelay, type PlaywrightProxy } from '../proxy/proxyPool.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import {
   assertSafeResolvedUrl,
@@ -175,11 +175,18 @@ export interface PlaywrightPage {
   close(): Promise<void>;
 }
 
+export interface PlaywrightSocket {
+  url(): string;
+  connectToServer(): unknown;
+  close(): Promise<void>;
+}
+
 export interface PlaywrightContext {
   route(
     pattern: string,
     handler: (route: PlaywrightRoute) => Promise<void> | void,
   ): Promise<void>;
+  routeWebSocket(pattern: RegExp, handler: (socket: PlaywrightSocket) => Promise<void>): Promise<void>;
   newPage(): Promise<PlaywrightPage>;
   close(): Promise<void>;
 }
@@ -759,7 +766,7 @@ export async function withPooledPlaywrightPage<T>(
   });
   const assertAllowed = async (rawUrl: string, isTopLevel: boolean) => {
     const target = await resolveSafeUrl(rawUrl, safety);
-    if (await mayRequest(proxy, target, isTopLevel)) return;
+    if (await mayRequest(proxy, target, isTopLevel)) return target;
     const { hostname } = target.url;
     throw new UnsafeUrlError(
       proxy
@@ -774,12 +781,25 @@ export async function withPooledPlaywrightPage<T>(
 
   let context: PlaywrightContext | null = null;
   let page: PlaywrightPage | null = null;
+  let relay: PageRelay | undefined;
 
   try {
+    relay =
+      proxy &&
+      (await openRelay(proxy, (host) => {
+        const url = `http://${host}/`;
+        return assertAllowed(new URL(url).host === opts.initialUrl.host ? opts.initialUrl.href : url, false);
+      }));
     context = await browser.newContext({
       ...(opts.storageState ? { storageState: opts.storageState } : {}),
-      ...(proxy ? { proxy: pageProxy(proxy) } : {}),
+      ...(relay ? { proxy: relay.proxy } : {}),
     });
+    await context.routeWebSocket(/^/, (socket) =>
+      assertAllowed(socket.url().replace(/^ws/i, 'http'), false).then(
+        () => void socket.connectToServer(),
+        () => socket.close(),
+      ),
+    );
     page = await context.newPage();
 
     let ssrfNavigationError: UnsafeUrlError | null = null;
@@ -1115,6 +1135,7 @@ export async function withPooledPlaywrightPage<T>(
     if (context) {
       await context.close().catch(() => undefined);
     }
+    relay?.close();
     activeContexts = Math.max(0, activeContexts - 1);
     scheduleIdleClose();
   }

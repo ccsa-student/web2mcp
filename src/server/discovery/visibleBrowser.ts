@@ -1,6 +1,6 @@
 import type { PlaywrightProxy } from '../proxy/proxyPool.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
-import { detectHeadlessEnvironment, type PlaywrightRoute } from './headlessBrowser.js';
+import { detectHeadlessEnvironment, type PlaywrightRoute, type PlaywrightSocket } from './headlessBrowser.js';
 
 export interface VisibleRequest {
   url(): string;
@@ -22,6 +22,7 @@ export interface VisibleContext {
   on(event: 'page', listener: (page: VisiblePage) => void): void;
   on(event: 'dialog', listener: () => void): void;
   route(pattern: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
+  routeWebSocket(pattern: RegExp, handler: (socket: PlaywrightSocket) => Promise<void>): Promise<void>;
   newPage(): Promise<VisiblePage>;
   pages(): VisiblePage[];
   cookies(): Promise<PlaywrightStorageState['cookies']>;

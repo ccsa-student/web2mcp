@@ -233,7 +233,7 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
   options.onPage?.({ url: fetched.url, links });
   const headers = headersForSameHost(options.url, fetched.url, options.headers);
   const now = new Date().toISOString();
-  const reading = options.readPublished ? readPublished(parsedUrl.origin, options) : undefined;
+  const reading = options.readPublished ? readPublished(parsedUrl.origin, options).catch(() => undefined) : undefined;
 
   const fragmentHtmlByUrl = new Map<
     string,
