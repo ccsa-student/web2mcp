@@ -3,7 +3,14 @@ import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from './types.js';
 export const APIS_PER_SOURCE = 40;
 
 export function suggestedApis({ capturedApis = [] }: SiteBlueprint): CapturedApiEndpoint[] {
-  return capturedApis.filter(({ source }) => source);
+  return capturedApis.filter(({ source, dismissed }) => source && !dismissed);
+}
+
+export function isSameAddress(api: CapturedApiEndpoint, other: CapturedApiEndpoint): boolean {
+  const [[path, query], [otherPath, otherQuery]] = [api, other].map(({ url }) => url.split('?'));
+  const sent = new URLSearchParams(otherQuery);
+  const isSent = ([name, value]: [string, string]) => sent.get(name) === value;
+  return api.method === other.method && path === otherPath && [...new URLSearchParams(query)].every(isSent);
 }
 
 function queryOf(body = ''): unknown {

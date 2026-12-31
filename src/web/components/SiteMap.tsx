@@ -8,6 +8,7 @@ import {
   subtreeIds,
   TREE_LIMITS,
 } from '../../shared/siteTree';
+import { findApiTool, suggestedApis } from '../../shared/capturedApis';
 import type { AgentGrowthPolicy, CapturedApiEndpoint, SiteBlueprint, SiteBranch } from '../../shared/types';
 import { api, type BranchResponse } from '../api/client';
 import { ActionButton, BranchDetails, exploredBranches } from './BranchDetails';
@@ -140,6 +141,13 @@ function publishedText({ published }: SiteBlueprint): string {
   return found.filter(Boolean).join(' · ') || 'No robots rules, sitemap or API description found';
 }
 
+function foundInScripts(site: SiteBlueprint): string {
+  const count = suggestedApis(site).filter((api) => api.source === 'script' && !findApiTool(site, api)).length;
+  const files = site.scripts?.files ?? 0;
+  const place = files > 0 ? countOf(files, 'script') : 'the pages';
+  return count > 0 ? `${countOf(count, 'API')} found in ${place}` : `No new API addresses in ${place}`;
+}
+
 interface SiteMapProps {
   site: SiteBlueprint | null;
   requestedBranchId: string | null;
@@ -164,7 +172,9 @@ export const SiteMap: React.FC<SiteMapProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const suggestionsRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLButtonElement>(null);
   const [recorded, setRecorded] = useState<Record<string, CapturedApiEndpoint[]>>({});
+  const [approvedHosts, setApprovedHosts] = useState<Record<string, string[]>>({});
   const [failure, setFailure] = useState<{ siteId: string; title: string; message: string } | null>(null);
 
   useEffect(() => {
@@ -287,6 +297,14 @@ export const SiteMap: React.FC<SiteMapProps> = ({
       return { site: updated, notice: ['success', 'Checked published files', publishedText(updated)] };
     });
 
+  const scriptsKey = `${site.id}/scripts`;
+  const searchScripts = (hosts: string[] = []) =>
+    void run(scriptsKey, 'Searching…', 'Scripts could not be searched', async () => {
+      const updated = await api.searchScripts(site.slug, hosts);
+      setApprovedHosts((known) => ({ ...known, [site.id]: hosts }));
+      return { site: updated, notice: ['success', foundInScripts(updated)] };
+    });
+
   const enableCodeMode = () =>
     void run(site.id, 'Saving…', 'Saving failed', async () => ({
       site: await api.updateSite(site.slug, { mcpCodeMode: true }),
@@ -362,6 +380,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
           <p className="min-w-0 flex-1 basis-full font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere] sm:basis-0">
             {publishedText(site)}
+            {site.scripts && ` · ${countOf(site.scripts.files, 'script')}`}
           </p>
           <RecordingPanel
             key={site.id}
@@ -375,7 +394,32 @@ export const SiteMap: React.FC<SiteMapProps> = ({
             busy={busy[publishedKey]}
             onClick={checkPublished}
           />
+          <ActionButton
+            label={busy[scriptsKey] ?? 'Search scripts'}
+            busy={busy[scriptsKey]}
+            buttonRef={searchRef}
+            onClick={() => searchScripts()}
+          />
         </div>
+        {site.scripts && site.scripts.otherHosts.length > 0 && (
+          <ul className="space-y-2">
+            {site.scripts.otherHosts.map(({ host, files }) => (
+              <li key={host} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-[#505967]">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {countOf(files, 'file')} on {host} {files === 1 ? 'was' : 'were'} not read
+                </span>
+                <ActionButton
+                  label={files === 1 ? 'Read it too' : 'Read them too'}
+                  busy={busy[scriptsKey]}
+                  onClick={() => {
+                    searchRef.current?.focus();
+                    searchScripts([...(approvedHosts[site.id] ?? []), host]);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
         {failureBanner}
         {live > MANY_TOOLS && !site.mcpCodeMode && (
           <CodeModeHint

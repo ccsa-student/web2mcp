@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
 import {
   closeHeadlessBrowser,
@@ -1296,6 +1296,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         }),
       );
     };
+    const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
     const suggestion = (address: string) => page.locator(`[data-api="GET ${web.baseUrl}${address}"]`);
     const checkFiles = async () => {
       await page.getByRole('button', { name: 'Check published files' }).click();
@@ -1397,6 +1398,158 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await assertNoHorizontalOverflow(page, 'mobile 390x844 Suggested APIs with an error');
       expect(errors.splice(0)).toHaveLength(1);
     }, 60000);
+
+    describe('scripts', () => {
+      const addressOf = ({ hostname, port }: URL) => `http://${hostname}:${port}/cdn.js`;
+      const publishScript = (source: string, ...tags: string[]) => {
+        const files = ['/app.js', ...tags].map((file) => `<script src="${file}"></script>`).join('');
+        web.overrides.set('/', { html: `<html><head>${files}</head><body>Shop</body></html>` });
+        web.overrides.set('/app.js', { html: source, type: 'text/javascript' });
+      };
+      const addShop = (slug: string) => addSite(slug, { name: 'Lamp shop', tools: [], tree: home.tree!.slice(0, 2) });
+      const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+      const toast = (text: string) => page.getByRole('status').getByText(text, { exact: true });
+      const SCRIPT = 'fetch(`/api/products/${id}`); load("/api/reviews"); http.post("/api/orders")';
+
+      it('searches scripts and adds an API', async () => {
+        publishScript(SCRIPT);
+        web.overrides.set('/api/products/1', { html: '{"id":1,"name":"Blue lamp"}', type: 'application/json' });
+        web.overrides.set('/api/reviews', { status: 405 });
+        await addShop('map-scripts');
+        await openMap('map-scripts');
+        await press('Search scripts');
+        await visible(toast('2 APIs found in 1 script'));
+        await visible(page.getByText('Published files not checked yet · 1 script', { exact: true }));
+        await visible(page.getByText('Suggested APIs (2)'));
+        await visible(page.getByText('1 more is not used: it changes data or needs something we cannot send'));
+
+        const product = suggestion('/api/products/{id}');
+        await visible(product.getByText('Found in scripts', { exact: true }));
+        await visible(product.getByText('Fields are chosen when you add it, because a script does not show the answer'));
+        await visible(product.getByText('Agents can see this address and the example'));
+        expect(await product.locator('input').inputValue()).toBe('');
+        expect(await product.getByText(/Method not stated/).count()).toBe(0);
+
+        const review = suggestion('/api/reviews');
+        await visible(review.getByText('Method not stated in the script. It will be tried as a read (GET).'));
+        await review.getByRole('button', { name: 'Add as tool' }).click();
+        await visible(review.getByRole('alert').getByText(/HTTP 405.*so it was tried as a read/));
+        expect(errors.splice(0)).toEqual([expect.stringContaining('422')]);
+
+        await product.locator('input').fill('1');
+        await product.getByRole('button', { name: 'Add as tool' }).click();
+        await visible(product.getByText('get_products_api', { exact: true }));
+        expect(await product.getByRole('button', { name: 'Dismiss' }).count()).toBe(0);
+        await product.getByRole('button', { name: 'Open' }).click();
+        await visible(page.getByRole('heading', { name: 'get_products_api', exact: true }));
+        await visible(page.getByText('Blue lamp', { exact: true }).first());
+      }, 60000);
+
+      it('says when nothing new was found and why a search failed', async () => {
+        publishScript('go()');
+        await addShop('map-scripts-none');
+        await openMap('map-scripts-none');
+        await press('Search scripts');
+        await visible(toast('No new API addresses in 1 script'));
+        web.overrides.set('/app.js', { status: 404 });
+        await press('Search scripts');
+        await visible(page.getByRole('alert').getByText('None of the scripts could be read'));
+        expect(errors.splice(0)).toEqual([expect.stringContaining('409')]);
+      }, 60000);
+
+      it('dismisses and restores', async () => {
+        publishScript(`${SCRIPT}; fetch("/api/brands")`, 'https://cdn.lamp-shop.example/vendor.js', 'https://cdn.lamp-shop.example/app.js');
+        const { slug } = await addShop('map-dismiss');
+        const recorded = { url: `${web.baseUrl}/api/seen`, method: 'GET', statusCode: 200, contentType: 'application/json', source: 'recorded' as const };
+        const twin = { ...recorded, url: `${web.baseUrl}/api/reviews?sort=new` };
+        const suggestions = vi.spyOn(webApp.recorder, 'suggestions').mockReturnValue([recorded, twin]);
+        try {
+          await openMap(slug);
+          await press('Search scripts');
+          await visible(page.getByText('Suggested APIs (4)'));
+          expect(await suggestion('/api/reviews').count()).toBe(0);
+          expect(await suggestion('/api/seen').getByRole('button', { name: 'Dismiss' }).count()).toBe(0);
+          await visible(suggestion('/api/seen').getByRole('button', { name: 'Remove this suggestion' }));
+          const product = suggestion('/api/products/{id}');
+          expect(await product.getByRole('button', { name: 'Remove this suggestion' }).count()).toBe(0);
+          await product.getByRole('button', { name: 'Dismiss' }).click();
+          await hidden(product);
+          await visible(page.getByText('Suggested APIs (3)'));
+          expect(await suggestion('/api/seen').evaluate((element) => element === document.activeElement)).toBe(true);
+
+          await press('Search scripts');
+          await visible(toast('2 APIs found in 1 script'));
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          await selectSite(slug);
+          await openTab('Map');
+          await page.getByText('Dismissed (1)', { exact: true }).click();
+          await visible(page.getByText('GET /api/products/{id}', { exact: true }));
+          expect(await product.count()).toBe(0);
+          await visible(page.getByText('2 files on cdn.lamp-shop.example were not read', { exact: true }));
+          await visible(page.getByRole('button', { name: 'Read them too', exact: true }));
+          await page.getByRole('button', { name: 'Restore', exact: true }).evaluate((element) => element.scrollIntoView());
+          await saveShot(page, 'feature-3-desktop.png');
+          await press('Restore');
+          await visible(product);
+          await hidden(page.getByText('Dismissed (1)', { exact: true }));
+          expect(await focusedLabel()).toBe('Suggested APIs');
+        } finally {
+          suggestions.mockRestore();
+        }
+      }, 60000);
+
+      it('offers files on another host', async () => {
+        const cdns = await Promise.all([startCyclicSite(), startCyclicSite()]);
+        try {
+          const files = cdns.map(({ baseUrl: address }) => addressOf(new URL(address)));
+          const hosts = files.map((file) => new URL(file).host);
+          cdns.forEach(({ overrides }, at) =>
+            overrides.set('/cdn.js', { html: `fetch("/api/${['partner', 'other'][at]}")`, type: 'text/javascript' }),
+          );
+          publishScript('fetch("/api/own")', ...files);
+          await addShop('map-cdn');
+          await openMap('map-cdn');
+          await press('Search scripts');
+          const line = (at: number) => page.getByRole('listitem').filter({ hasText: `1 file on ${hosts[at]} was not read` });
+          await visible(line(0));
+          await visible(line(1));
+          expect(cdns.map((cdn) => cdn.total())).toEqual([0, 0]);
+          await line(0).getByRole('button', { name: 'Read it too' }).click();
+          await visible(suggestion('/api/partner'));
+          await hidden(line(0));
+          expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Search scripts');
+          expect(await suggestion('/api/other').count()).toBe(0);
+          await line(1).getByRole('button', { name: 'Read it too' }).click();
+          await visible(suggestion('/api/other'));
+          expect(await suggestion('/api/partner').count()).toBe(1);
+          await press('Search scripts');
+          await visible(line(0));
+        } finally {
+          await Promise.all(cdns.map((cdn) => cdn.close()));
+        }
+      }, 60000);
+
+      it('fits 390x844', async () => {
+        const long = `/api/${'x-'.repeat(57)}x`;
+        publishScript(`fetch("${long}"); fetch("${long}/more"); ${SCRIPT}`, 'https://assets.a-rather-long-name-for-a-host.example/app.js');
+        await addShop('map-scripts-mobile');
+        await webApp.grower.searchScripts('map-scripts-mobile');
+        const api = { apiUrl: `${web.baseUrl}${long}/more`, method: 'GET', dismissed: true };
+        await fetch(`${baseUrl}/api/sites/map-scripts-mobile/apis`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(api),
+        });
+        await openSite('map-scripts-mobile', { width: 390, height: 844 });
+        await page.getByLabel('Open navigation').click();
+        await page.locator('aside nav').getByRole('button', { name: 'Map', exact: true }).click();
+        await visible(suggestion(long));
+        await page.getByText('Dismissed (1)', { exact: true }).click();
+        await visible(page.getByRole('button', { name: 'Restore', exact: true }));
+        await assertNoHorizontalOverflow(page, 'mobile 390x844 scripts');
+        await saveShot(page, 'feature-3-mobile.png');
+      }, 60000);
+    });
 
     describe('recording', () => {
       let shop: RecordedSite;

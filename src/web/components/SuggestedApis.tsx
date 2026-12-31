@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { APIS_PER_SOURCE, findApiTool, suggestedApis } from '../../shared/capturedApis';
+import { APIS_PER_SOURCE, findApiTool, isSameAddress, suggestedApis } from '../../shared/capturedApis';
 import { isDisallowed } from '../../shared/robots';
 import type { ApiSource, CapturedApiEndpoint, SiteBlueprint, ToolParam } from '../../shared/types';
 import { api as client, ApiError } from '../api/client';
@@ -72,9 +72,12 @@ const QueryText: React.FC<{ body: string }> = ({ body }) => {
   );
 };
 
-const FieldNames: React.FC<{ api: CapturedApiEndpoint }> = ({ api: { sampleKeys, itemsJsonPath, pagePaths = [] } }) => {
+const FieldNames: React.FC<{ api: CapturedApiEndpoint }> = ({
+  api: { source, sampleKeys, itemsJsonPath, pagePaths = [] },
+}) => {
   const place = itemsJsonPath && itemsJsonPath !== '$' ? `, found in ${itemsJsonPath}` : '';
-  if (!sampleKeys) return <p>Fields are chosen when you add it, because the recorded answer had none{place}</p>;
+  const reason = source === 'script' ? 'a script does not show the answer' : 'the recorded answer had none';
+  if (!sampleKeys) return <p>Fields are chosen when you add it, because {reason}{place}</p>;
   return (
     <details>
       <summary className="cursor-pointer rounded text-[#505967] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60">
@@ -146,6 +149,13 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
       onToast('success', `Added ${findApiTool(updated, api)?.name ?? 'the tool'}`, api.url);
     });
 
+  const dismiss = () =>
+    void run('Dismissing…', 'Not dismissed', async () => {
+      const updated = await client.setApiDismissed(site.slug, api, true);
+      onRemoved();
+      onSiteUpdated(updated);
+    });
+
   const remove = () =>
     void run('Removing…', 'Not removed', async () => {
       const left = await client.removeSuggestion(site.slug, api);
@@ -196,7 +206,8 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
               </dl>
             </details>
           )}
-          {source === 'recorded' && <FieldNames api={api} />}
+          {source !== 'published' && <FieldNames api={api} />}
+          {api.methodGuessed && <p>Method not stated in the script. It will be tried as a read (GET).</p>}
           {api.requestBody && <QueryText body={api.requestBody} />}
         </div>
         <form
@@ -210,7 +221,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
             <ActionButton label="Open" onClick={() => onOpenTool(tool.name)} />
           ) : (
             <>
-              {source === 'recorded' && (
+              {(source === 'recorded' || (source === 'script' && required.length > 0)) && (
                 <p className="basis-full text-[11.5px] leading-relaxed text-[#505967] sm:text-right">
                   Agents can see this address and the example
                 </p>
@@ -224,21 +235,67 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
                 />
               ))}
               <ActionButton type="submit" label={busy ?? 'Add as tool'} busy={busy} />
+              {source !== 'recorded' && <ActionButton label="Dismiss" busy={busy} onClick={dismiss} />}
             </>
           )}
-          <button
-            type="button"
-            aria-label="Remove this suggestion"
-            aria-disabled={busy !== undefined}
-            onClick={remove}
-            className="rounded p-1 text-[#707781] transition hover:bg-[#FFF1F2] hover:text-[#9F1239] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60 aria-disabled:opacity-60"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
+          {source === 'recorded' && (
+            <button
+              type="button"
+              aria-label="Remove this suggestion"
+              aria-disabled={busy !== undefined}
+              onClick={remove}
+              className="rounded p-1 text-[#707781] transition hover:bg-[#FFF1F2] hover:text-[#9F1239] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60 aria-disabled:opacity-60"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
+          )}
         </form>
       </div>
       {error && <ErrorBanner {...error} onDismiss={() => setError(null)} />}
     </li>
+  );
+};
+
+const DismissedApis: React.FC<SuggestedApisProps & { apis: CapturedApiEndpoint[] }> = ({
+  site,
+  apis,
+  sectionRef,
+  onSiteUpdated,
+  onToast,
+}) => {
+  const [busy, setBusy] = useState<string>();
+  const restore = async (api: CapturedApiEndpoint) => {
+    if (busy) return;
+    setBusy(api.url);
+    try {
+      onSiteUpdated(await client.setApiDismissed(site.slug, api, false));
+      sectionRef.current?.focus();
+    } catch (err) {
+      onToast('error', 'Not restored', err instanceof Error ? err.message : 'Unexpected error');
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  return (
+    <details className="border-t border-[#E4E7EC] pt-3 text-[11.5px] text-[#707781]">
+      <summary className="cursor-pointer rounded text-[#505967] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60">
+        Dismissed ({apis.length})
+      </summary>
+      <ul className="mt-2 space-y-2">
+        {apis.map((api) => (
+          <li key={`${api.source} ${api.method} ${api.url}`} className="flex min-w-0 items-center justify-between gap-4">
+            <span className="min-w-0 font-mono [overflow-wrap:anywhere]">
+              {api.method} {api.url.replace(site.origin, '')}
+            </span>
+            <ActionButton
+              label={busy === api.url ? 'Restoring…' : 'Restore'}
+              busy={busy}
+              onClick={() => void restore(api)}
+            />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 };
 
@@ -255,8 +312,11 @@ function unusedText(unused: number, isCut = false): string {
 export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
   const { site, recorded, sectionRef } = props;
   const [showAll, setShowAll] = useState(false);
-  const apis = [...suggestedApis(site), ...recorded];
-  const unused = site.published?.unusedApis ?? 0;
+  const isRecorded = (api: CapturedApiEndpoint) => recorded.some((other) => isSameAddress(api, other));
+  const stored = suggestedApis(site).filter((api) => api.source !== 'script' || !isRecorded(api));
+  const apis = [...stored, ...recorded];
+  const dismissed = (site.capturedApis ?? []).filter((api) => api.dismissed);
+  const unused = (site.published?.unusedApis ?? 0) + (site.scripts?.unusedApis ?? 0);
   const listRef = useRef<HTMLUListElement>(null);
   const [removed, setRemoved] = useState<{ siteId: string; at: number }>();
 
@@ -271,7 +331,7 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
     (next ?? sectionRef.current)?.focus();
   }, [removed]);
 
-  if (apis.length === 0 && removed?.siteId !== site.id) return null;
+  if (apis.length === 0 && dismissed.length === 0 && removed?.siteId !== site.id) return null;
 
   return (
     <section
@@ -284,7 +344,7 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
         <h2 className="text-sm font-medium text-[#1C1D1F]">Suggested APIs ({apis.length})</h2>
         {unused > 0 && (
           <p className="text-[11px] leading-relaxed text-[#707781]">
-            {unusedText(unused, site.published?.apisCut)}
+            {unusedText(unused, site.published?.apisCut || site.scripts?.apisCut)}
           </p>
         )}
       </div>
@@ -306,6 +366,7 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
         ))}
       </ul>
       {!showAll && apis.length > FIRST && <ActionButton label="Show all" onClick={() => setShowAll(true)} />}
+      {dismissed.length > 0 && <DismissedApis {...props} apis={dismissed} />}
     </section>
   );
 };
