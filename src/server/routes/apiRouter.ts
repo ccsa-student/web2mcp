@@ -802,6 +802,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     res.json(recordingOf(req.params.slug));
   });
 
+  router.delete('/sites/:slug/recording', growthHandler(deps, async (req, res) => {
+    deps.recorder.dismiss(req.params.slug);
+    res.json(recordingOf(req.params.slug));
+  }));
+
   router.post('/sites/:slug/recording/stop', growthHandler(deps, async (req, res) => {
     await deps.recorder.stop(req.params.slug);
     res.json(recordingOf(req.params.slug));

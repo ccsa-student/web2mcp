@@ -823,6 +823,47 @@ describe('recording a session', () => {
     expect(await vault.loadSession('site_shop')).toBeUndefined();
   });
 
+  it('asks about a login only after one', async () => {
+    const isAsked = async () => (await stop()).recording.askAboutLogin;
+    await start();
+    await page().goto(`${web.url}/signin`);
+    await page().fill('[name=password]', 'x');
+    await page().click('button');
+    await page().waitForSelector('li');
+    expect(await isAsked()).toBe(true);
+
+    await start();
+    await page().goto(`${web.url}/logout`);
+    await page().waitForSelector('li');
+    expect(await isAsked()).toBe(false);
+
+    await store.mutateSite('shop', (site) => ({ ...site, url: `${web.url}/renewing` }), {});
+    await start();
+    for (let visit = 0; visit < 2; visit++) {
+      await page().goto(`${web.url}/renewing`);
+      await page().waitForSelector('li');
+    }
+    await page().goto(`${web.url}/login`);
+    expect(await isAsked()).toBe(false);
+
+    await start();
+    await page().goto(`${web.url}/auth/back`);
+    await page().waitForSelector('li');
+    expect(await isAsked()).toBe(true);
+  });
+
+  it('forgets a finished result but not its suggestions', async () => {
+    await start();
+    expect((await recording('DELETE')).status).toBe(409);
+    await signIn();
+    const { suggestions: found } = await stop();
+    expect(await recording('DELETE')).toEqual({ status: 200, body: { recording: null, suggestions: found } });
+    expect((await recording('GET')).body).toEqual({ recording: null, suggestions: found });
+    expect((await recording('POST', '/login', { save: true })).status).toBe(404);
+    expect(await vault.loadSession('site_shop')).toBeUndefined();
+    expect((await recording('DELETE')).status).toBe(404);
+  });
+
   const login = {
     cookies: [{ name: 'sid', value: 'MARKER-COOKIE', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true }],
     origins: [],

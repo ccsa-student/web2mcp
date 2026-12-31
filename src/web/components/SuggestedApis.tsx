@@ -17,6 +17,7 @@ const SOURCE_LABELS: Record<ApiSource, string> = {
 
 interface SuggestedApisProps {
   site: SiteBlueprint;
+  sectionRef: React.RefObject<HTMLElement>;
   recorded: CapturedApiEndpoint[];
   onRecordedChange: (recorded: CapturedApiEndpoint[]) => void;
   onSiteUpdated: (site: SiteBlueprint) => void;
@@ -71,10 +72,11 @@ const QueryText: React.FC<{ body: string }> = ({ body }) => {
   );
 };
 
-const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: ApiSource }> = ({
+const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: ApiSource; onRemoved: () => void }> = ({
   site,
   api,
   source,
+  onRemoved,
   onRecordedChange,
   onSiteUpdated,
   onToast,
@@ -126,6 +128,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   const remove = () =>
     void run('Removing…', 'Not removed', async () => {
       const left = await client.removeSuggestion(site.slug, api);
+      onRemoved();
       onSiteUpdated(left.site);
       onRecordedChange(left.suggestions);
     });
@@ -228,20 +231,33 @@ function unusedText(unused: number, isCut = false): string {
 }
 
 export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
-  const { site, recorded } = props;
+  const { site, recorded, sectionRef } = props;
   const [showAll, setShowAll] = useState(false);
   const apis = [...suggestedApis(site), ...recorded];
   const unused = site.published?.unusedApis ?? 0;
   const listRef = useRef<HTMLUListElement>(null);
+  const [removed, setRemoved] = useState<{ siteId: string; at: number }>();
 
   useEffect(() => {
     if (showAll) (listRef.current?.children[FIRST] as HTMLElement | undefined)?.focus();
   }, [showAll]);
 
-  if (apis.length === 0) return null;
+  useEffect(() => {
+    if (!removed) return;
+    const rows = listRef.current?.children ?? [];
+    const next = (rows[removed.at] ?? rows[rows.length - 1]) as HTMLElement | undefined;
+    (next ?? sectionRef.current)?.focus();
+  }, [removed]);
+
+  if (apis.length === 0 && removed?.siteId !== site.id) return null;
 
   return (
-    <section aria-label="Suggested APIs" className="min-w-0 border-t border-[#E4E7EC] pt-4">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      aria-label="Suggested APIs"
+      className="min-w-0 scroll-mt-20 border-t border-[#E4E7EC] pt-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="text-sm font-medium text-[#1C1D1F]">Suggested APIs ({apis.length})</h2>
         {unused > 0 && (
@@ -255,13 +271,15 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
           Kept until web2mcp restarts. Add what you need.
         </p>
       )}
+      {apis.length === 0 && <p className="mt-1 text-xs leading-relaxed text-[#505967]">Nothing left to add</p>}
       <ul ref={listRef} className="divide-y divide-[#E4E7EC]">
-        {(showAll ? apis : apis.slice(0, FIRST)).map((api) => (
+        {(showAll ? apis : apis.slice(0, FIRST)).map((api, at) => (
           <ApiRow
             key={`${site.id} ${api.method} ${api.url} ${api.graphqlOperationName ?? ''}`}
             {...props}
             api={api}
             source={api.source!}
+            onRemoved={() => setRemoved({ siteId: site.id, at })}
           />
         ))}
       </ul>

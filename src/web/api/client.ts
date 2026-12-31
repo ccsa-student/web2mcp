@@ -543,6 +543,10 @@ export const api = {
     return requestJson(recordingPath(slug));
   },
 
+  async dismissRecording(slug: string): Promise<RecordingAnswer> {
+    return requestJson(recordingPath(slug), { method: 'DELETE' });
+  },
+
   async stopRecording(slug: string): Promise<RecordingAnswer> {
     return requestJson(`${recordingPath(slug)}/stop`, { method: 'POST' });
   },

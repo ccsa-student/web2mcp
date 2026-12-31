@@ -44,8 +44,10 @@ export const ActionButton: React.FC<{
   tone?: 'primary' | 'plain' | 'danger';
   type?: 'button' | 'submit';
   onClick?: () => void;
-}> = ({ label, busy, tone = 'plain', type = 'button', onClick }) => (
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}> = ({ label, busy, tone = 'plain', type = 'button', onClick, buttonRef }) => (
   <button
+    ref={buttonRef}
     type={type}
     aria-disabled={busy !== undefined}
     onClick={onClick}

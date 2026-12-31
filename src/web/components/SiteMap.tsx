@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Loader2, Network } from 'lucide-react';
 import {
   branchName,
@@ -163,6 +163,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
   const busy = useSyncExternalStore(subscribeBusy, () => busyLabels);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const suggestionsRef = useRef<HTMLElement>(null);
   const [recorded, setRecorded] = useState<Record<string, CapturedApiEndpoint[]>>({});
   const [failure, setFailure] = useState<{ siteId: string; title: string; message: string } | null>(null);
 
@@ -340,6 +341,11 @@ export const SiteMap: React.FC<SiteMapProps> = ({
 
   const live = liveTools(site).length;
 
+  const showSuggestions = () => {
+    suggestionsRef.current?.scrollIntoView({ block: 'start' });
+    suggestionsRef.current?.focus({ preventScroll: true });
+  };
+
   const showRecorded = (apis: CapturedApiEndpoint[]) => setRecorded((known) => ({ ...known, [site.id]: apis }));
 
   return (
@@ -357,7 +363,13 @@ export const SiteMap: React.FC<SiteMapProps> = ({
           <p className="min-w-0 flex-1 basis-full font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere] sm:basis-0">
             {publishedText(site)}
           </p>
-          <RecordingPanel key={site.id} site={site} onSuggestions={showRecorded} onToast={onToast} />
+          <RecordingPanel
+            key={site.id}
+            site={site}
+            onSuggestions={showRecorded}
+            onShowSuggestions={recorded[site.id]?.length ? showSuggestions : undefined}
+            onToast={onToast}
+          />
           <ActionButton
             label={busy[publishedKey] ?? 'Check published files'}
             busy={busy[publishedKey]}
@@ -385,6 +397,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
         </div>
         <SuggestedApis
           site={site}
+          sectionRef={suggestionsRef}
           recorded={recorded[site.id] ?? []}
           onRecordedChange={showRecorded}
           onSiteUpdated={onSiteUpdated}

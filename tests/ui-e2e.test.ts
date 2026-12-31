@@ -1438,6 +1438,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       const record = async () => {
         await press('Record');
         await visible(panel().getByText('Use the site in the window that opened. Nothing you do there is repeated.'));
+        expect(await focused()).toBe('Stop');
         await visible(shown.locator('li').first());
       };
       const signIn = async () => {
@@ -1446,6 +1447,11 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await shown.locator('button').click();
         await visible(shown.locator('li').first());
       };
+      const focused = () =>
+        page.evaluate(() => {
+          const { activeElement: element } = document;
+          return element?.getAttribute('aria-label') ?? element?.getAttribute('data-api') ?? element?.textContent ?? '';
+        });
       const reopen = async () => {
         await page.reload({ waitUntil: 'domcontentloaded' });
         await selectSite(slug);
@@ -1470,6 +1476,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await visible(panel().getByText('POST /api/orders'));
         await visible(panel().getByText('may change data'));
 
+        await panel().getByRole('button', { name: '2 new', exact: true }).click();
+        expect(await focused()).toBe('Suggested APIs');
         const item = found('/api/items/{id}');
         await visible(item.getByText('Recorded', { exact: true }));
         await visible(item.getByText('Agents can see this address and the example', { exact: true }));
@@ -1497,8 +1505,12 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await signIn();
         await press('Stop');
         await visible(panel().getByText("Save this window's login for 127.0.0.1?", { exact: true }));
+        await openTab('Playground');
+        await openTab('Map');
+        await visible(panel().getByRole('button', { name: 'Save login' }));
         await press('Save login');
         await hidden(panel().getByText(/Save this window's login/));
+        expect(await focused()).toMatch(/^Recording finished/);
         expect((await webApp.sessionVault.getSessionStatus(id)).hasSession).toBe(true);
         await reopen();
         await visible(panel().getByText(/^Recording finished/));
@@ -1514,7 +1526,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await signIn();
         await press('Stop');
         await visible(panel().getByText('It replaces the one saved now.'));
-        await press('Discard');
+        await webApp.recorder.answerLogin(slug, false);
         await hidden(panel().getByText(/Save this window's login/));
       }, 60000);
 
@@ -1578,9 +1590,18 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         expect(await desks.getByRole('button', { name: 'Open' }).count()).toBe(0);
         await desks.getByRole('button', { name: 'Remove this suggestion' }).click();
         await hidden(desks);
+        expect(await focused()).toBe(`POST ${shop.url}/graphql`);
+        await press('Dismiss');
+        await hidden(panel());
+        expect(await focused()).toBe('Record');
+        await visible(lamps);
         await reopen();
         await visible(lamps);
+        expect(await panel().count()).toBe(0);
         expect(await desks.count()).toBe(0);
+        for (const row of [lamps, found('/api/items')]) await row.getByRole('button', { name: 'Remove this suggestion' }).click();
+        await visible(page.getByRole('region', { name: 'Suggested APIs' }).getByText('Nothing left to add'));
+        expect(await focused()).toBe('Suggested APIs');
       }, 60000);
 
       it('fits 390x844', async () => {

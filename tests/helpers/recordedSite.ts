@@ -56,9 +56,17 @@ export async function startRecordedSite(): Promise<RecordedSite> {
     };
     const { pathname } = new URL(path, 'http://site.test');
     const id = Number(pathname.split('/').at(-1));
-    if (pathname === '/login' && method === 'POST') {
+    if (pathname === '/signin' && method === 'POST') {
+      res.writeHead(302, { location: '/', 'set-cookie': 'readable=MARKER-COOKIE; Path=/' }).end();
+    } else if (pathname === '/logout') {
+      res.writeHead(302, { location: '/', 'set-cookie': 'readable=; Path=/' }).end();
+    } else if (pathname === '/auth/back') {
+      res.writeHead(302, { location: '/', 'set-cookie': 'visit=MARKER-COOKIE; HttpOnly; Path=/' }).end();
+    } else if (pathname === '/renewing') {
+      res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': `visit=${requests.length}; HttpOnly; Path=/` }).end(PAGE);
+    } else if (pathname === '/login' && method === 'POST') {
       res.writeHead(302, { location: '/', 'set-cookie': `${LOGIN}; HttpOnly; Path=/` }).end();
-    } else if (pathname === '/' || pathname === '/login') {
+    } else if (['/', '/login', '/signin'].includes(pathname)) {
       res.writeHead(200, { 'content-type': 'text/html' }).end(pathname === '/' ? PAGE : SIGN_IN);
     } else if (pathname === '/graphql') {
       const { query = '', variables = {} } = JSON.parse(body) as { query: string; variables?: { text?: string } };

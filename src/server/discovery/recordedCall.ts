@@ -53,6 +53,7 @@ const LIMITS = { address: 2_000, segments: 30, body: 16_384, answerDepth: 8, ans
 const TRACKING = /^(collect|beacon|telemetry|analytics|track|tracking|metrics|pixel|rum|log|logs|ads)$/i;
 const LOGIN =
   /^(login|log-in|signin|sign-in|signup|sign-up|register|logout|signout|sign-out|auth|oauth2?|sso|saml|openid|token|sessions?|password|otp|mfa|2fa|csrf|captcha)([-_.]|$)/i;
+const LOGOUT = /^(logout|signout|sign-out)([-_.]|$)/i;
 const USUAL_HEADER =
   /^(:.*|accept.*|user-agent|sec-.*|referer|origin|host|cookie|content-.*|connection|cache-control|pragma|priority|dnt|if-.*)$/i;
 const NAME = /^[_a-z]\w{0,99}$/i;
@@ -66,6 +67,12 @@ export function isRecordedHost(url: string, siteUrl: string, extraHosts: string[
   const base = site.hostname.replace(/^www\./, '');
   const isOwn = port === site.port && (hostname === base || hostname.endsWith(`.${base}`));
   return isOwn || extraHosts.includes(host);
+}
+
+export function isLoginAddress(url: string, siteUrl: string, extraHosts: string[]): boolean {
+  if (!/^https?:/i.test(url) || !URL.canParse(url) || !isRecordedHost(url, siteUrl, extraHosts)) return false;
+  const segments = new URL(url).pathname.split('/').map(decodeSegment);
+  return segments.some((segment) => LOGIN.test(segment)) && !segments.some((segment) => LOGOUT.test(segment));
 }
 
 interface GraphqlCall {

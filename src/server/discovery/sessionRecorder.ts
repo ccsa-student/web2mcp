@@ -9,6 +9,7 @@ import { addSuggestions, coversApi, groupApiCalls, listAddresses } from './apiPa
 import { assertSafeResolvedUrl } from './fetcher.js';
 import {
   callKey,
+  isLoginAddress,
   isRecordedHost,
   judgeCall,
   operationOf,
@@ -53,6 +54,7 @@ export interface SessionRecorder {
   status(slug: string): RecordingStatus | undefined;
   stop(slug: string): Promise<RecordingStatus>;
   answerLogin(slug: string, save: boolean): Promise<RecordingStatus>;
+  dismiss(slug: string): void;
   suggestions(slug: string): CapturedApiEndpoint[];
   removeSuggestion(slug: string, api: CapturedApiEndpoint): void;
   forget(slug: string): Promise<void>;
@@ -96,7 +98,6 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
     site: SiteBlueprint,
     hosts: string[],
     window: VisibleBrowser,
-    savedLogin: PlaywrightStorageState | undefined,
     allowLocalhost: boolean | undefined,
   ): Promise<Recording> {
     const { context, browser, page } = window;
@@ -111,6 +112,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
     let reading = 0;
     let calls = 0;
     let hasSignedIn = false;
+    let firstCookies: Set<string> | undefined;
     let login: PlaywrightStorageState | undefined;
     let ending: Promise<void> | undefined;
     let result: Partial<RecordingStatus> = {};
@@ -170,7 +172,15 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       else reading -= 1;
     };
 
+    const noticeLogin = async (request: VisibleRequest) => {
+      if (hasSignedIn || request.resourceType() !== 'document') return;
+      if (!isLoginAddress(request.url(), site.url, hosts)) return;
+      const status = (await request.response())?.status() ?? 0;
+      if (request.method() === 'POST' || (status >= 300 && status < 400)) hasSignedIn = true;
+    };
+
     const watch = (request: VisibleRequest) => {
+      void noticeLogin(request).catch(() => undefined);
       if (ending || calls >= LIMITS.calls || !/^(fetch|xhr)$/.test(request.resourceType())) return;
       const call: SeenCall = {
         method: request.method().toUpperCase(),
@@ -190,7 +200,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
         return;
       }
       calls += 1;
-      if (verdict.kind === 'login' && call.method === 'POST') hasSignedIn = true;
+      if (call.method === 'POST' && isLoginAddress(call.url, site.url, hosts)) hasSignedIn = true;
       if (verdict.kind === 'unused') addUnused(call, verdict.reason);
       if (verdict.kind === 'api') reads.push(readSoon(call, request));
     };
@@ -217,13 +227,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       const origins = state.origins.filter(
         ({ origin }) => URL.canParse(origin) && isRecordedHost(origin, site.url, hosts),
       );
-      const isNew = cookies.some(
-        (cookie) =>
-          cookie.httpOnly &&
-          !savedLogin?.cookies.some(
-            (old) => old.name === cookie.name && old.value === cookie.value && cookieMatchesDomain(old.domain, hostname),
-          ),
-      );
+      const isNew = cookies.some(({ httpOnly, name }) => httpOnly && firstCookies && !firstCookies.has(name));
       if ((!hasSignedIn && !isNew) || cookies.length + origins.length === 0) return undefined;
       return { cookies, origins: JSON.stringify(origins).length > LIMITS.loginLength ? [] : origins };
     };
@@ -302,7 +306,12 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       })
       .catch(() => finishQuietly('crash'));
     if (context.pages().length === 0) finishQuietly('window');
-    page.goto(site.url, { waitUntil: 'commit' }).catch(() => undefined);
+    void page
+      .goto(site.url)
+      .catch(() => undefined)
+      .then(() => context.cookies())
+      .then((cookies) => (firstCookies = new Set(cookies.map(({ name }) => name))))
+      .catch(() => undefined);
 
     const takeLogin = () => {
       const taken = login;
@@ -333,7 +342,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       throw new GrowthError(409, 'web2mcp is shutting down');
     }
     recording?.takeLogin();
-    recording = await record(site, hosts, window, storageState, allowLocalhost);
+    recording = await record(site, hosts, window, allowLocalhost);
     return recording.status();
   }
 
@@ -374,6 +383,12 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
         toolResponseCache.invalidateSite(found.siteId);
       }
       return found.status();
+    },
+    dismiss(slug) {
+      const found = require(slug);
+      if (found.status().state === 'recording') throw new GrowthError(409, 'Stop the recording first.');
+      found.takeLogin();
+      recording = undefined;
     },
     suggestions: suggestionsOf,
     removeSuggestion(slug, api) {

@@ -23,6 +23,7 @@ export interface VisibleContext {
   route(pattern: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
   newPage(): Promise<VisiblePage>;
   pages(): VisiblePage[];
+  cookies(): Promise<PlaywrightStorageState['cookies']>;
   storageState(): Promise<PlaywrightStorageState>;
   close(): Promise<void>;
 }
