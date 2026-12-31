@@ -400,7 +400,7 @@ export async function executeJsonApiTool(
       },
     );
 
-    if (persistStore) {
+    if (persistStore && !args.approval) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'degraded',
         lastCheckedAt: now,

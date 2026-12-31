@@ -12,6 +12,7 @@ import {
   checkSiteHealth,
   createToolResponseCache,
   executeTool,
+  healToolOnHtml,
   type ExecuteToolOptions,
 } from '../src/server/healing/healingEngine.js';
 import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
@@ -265,9 +266,25 @@ describe('tools that change a site', () => {
     });
 
     it('keeps the status of a site with nothing to check', async () => {
-      const { results } = await check({ ...site(placeOrder), status: 'broken' });
+      const { results } = await check({ ...site(placeOrder), status: 'broken', lastError: 'It moved' });
       for (const result of results) expect(result).toMatchObject({ status: 'broken', toolResults: [] });
-      expect(await store.getSite('shop')).toMatchObject({ status: 'broken' });
+      expect(await store.getSite('shop')).toMatchObject({ status: 'broken', lastError: 'It moved' });
+    });
+
+    it('leaves the status of a site alone when an approved call fails', async () => {
+      const { fetchOptions, approval } = visits({ '/order': { status: 500, body: {} } });
+      for (const order of [listTool('order', { effect: 'changes' }), apiTool('order', { effect: 'changes' })]) {
+        const blueprint = await store.saveSite(site(order));
+        const result = await executeTool({ blueprint, toolName: 'order', store, fetchOptions, approval });
+        expect(result).toMatchObject({ ok: false, statusCode: 500 });
+        expect(await store.getSite('shop')).toMatchObject({ status: 'healthy' });
+      }
+
+      const order = listTool('order', { kind: 'action' });
+      const blueprint = await store.saveSite(site(order));
+      const repair = { blueprint, tool: order, html: '<p>Gone</p>', url: SHOP, triggerReason: 'moved', store };
+      expect(await healToolOnHtml(repair)).toMatchObject({ healed: false });
+      expect(await store.getSite('shop')).toMatchObject({ status: 'healthy' });
     });
 
     it('keeps the label when an old repair is approved', async () => {
@@ -290,26 +307,25 @@ describe('tools that change a site', () => {
       expect(repaired.tools).toMatchObject([{ containerSelector: 'article', effect: 'changes' }]);
     });
 
-    it('keeps the labels of the tools that still exist when a site is rolled back', async () => {
-      const { version } = await store.saveSite(
-        site(listTool('order', { effect: 'reads' }), listTool('removed', { effect: 'reads' })),
-      );
-      await store.mutateSite(
-        'shop',
-        (latest) => ({ ...latest, tools: [listTool('order', { effect: 'changes', containerSelector: 'article' })] }),
-        {},
-      );
-      const { blueprint } = (await store.rollbackSite('shop', version))!;
-      expect(blueprint.tools).toMatchObject([
-        { name: 'order', containerSelector: 'li', effect: 'changes' },
-        { name: 'removed', effect: 'reads' },
-      ]);
+    it.each<{ restored: Partial<ToolSpec>; current?: Partial<ToolSpec>; effect: string }>([
+      { restored: { effect: 'reads' }, current: { effect: 'changes' }, effect: 'changes' },
+      { restored: { effect: 'reads' }, current: { kind: 'action' }, effect: 'changes' },
+      { restored: { effect: 'changes' }, current: { effect: 'reads' }, effect: 'changes' },
+      { restored: { kind: 'action' }, current: { kind: 'action', effect: 'reads' }, effect: 'changes' },
+      { restored: { effect: 'reads' }, current: { effect: 'reads' }, effect: 'reads' },
+      { restored: { effect: 'reads' }, effect: 'reads' },
+    ])('rolls $current back to $restored as $effect', async ({ restored, current, effect }) => {
+      const { version } = await store.saveSite(site(listTool('order', restored)));
+      const tools = current ? [listTool('order', { ...current, containerSelector: 'article' })] : [];
+      await store.mutateSite('shop', (latest) => ({ ...latest, tools }), {});
+      const [order] = (await store.rollbackSite('shop', version))!.blueprint.tools;
+      expect(order.containerSelector).toBe('li');
+      expect(effectOf(order)).toBe(effect);
     });
 
     describe('and a local server', () => {
       let server: http.Server;
       let origin: string;
-      let received: number;
 
       const serve = async (handler: http.RequestListener) => {
         server = http.createServer(handler);
@@ -323,7 +339,7 @@ describe('tools that change a site', () => {
         ['app', createDefaultToolExecutor],
         ['stdio', createStdioToolExecutor],
       ] as const)('passes a yes through the %s executor', async (_, createExecutor) => {
-        received = 0;
+        let received = 0;
         await serve((_req, res) => {
           received++;
           res.writeHead(500).end();
@@ -348,21 +364,24 @@ describe('tools that change a site', () => {
       it('saves the label and refuses a dry run over HTTP', async () => {
         await store.saveSite(site(placeOrder));
         const web = createApp({ store, startWatchdog: false });
-        await serve(web.app);
-        const post = (route: string, body: unknown) =>
-          fetch(`${origin}/api/sites/shop/tools${route}`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          });
+        try {
+          await serve(web.app);
+          const post = (route: string, body: unknown) =>
+            fetch(`${origin}/api/sites/shop/tools${route}`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            });
 
-        const refused = await post('/place_order/invoke', { dryRun: true });
-        expect(refused.status).toBe(409);
-        expect(await refused.json()).toMatchObject({ errorKind: 'needs_approval' });
+          const refused = await post('/place_order/invoke', { dryRun: true });
+          expect(refused.status).toBe(409);
+          expect(await refused.json()).toMatchObject({ errorKind: 'needs_approval' });
 
-        await post('', { tool: { ...placeOrder, effect: 'reads' } });
-        expect((await store.getSite('shop'))!.tools).toMatchObject([{ effect: 'reads' }]);
-        await web.close();
+          await post('', { tool: { ...placeOrder, effect: 'reads' } });
+          expect((await store.getSite('shop'))!.tools).toMatchObject([{ effect: 'reads' }]);
+        } finally {
+          await web.close();
+        }
       });
     });
   });

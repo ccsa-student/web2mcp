@@ -447,7 +447,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       status,
       lastCheckedAt: checkedAt,
       ...(healedAny ? { lastHealedAt: checkedAt } : {}),
-      ...(firstError ? { lastError: firstError } : { lastError: undefined }),
+      ...(total > 0 ? { lastError: firstError } : {}),
     });
 
     if (healedAny || movedAny || status !== previousStatus) {

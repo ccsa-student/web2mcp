@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
+import { effectOf } from '../../shared/requests.js';
 import { pageUrlOf } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
@@ -431,13 +432,15 @@ export async function healToolOnHtml(
 
   if (store) {
     await store.appendHealEvent(failedEvent);
-    await store.updateSiteStatus(blueprint.id, {
-      status: 'broken',
-      lastCheckedAt: now,
-      lastError: lastCanaryRejection
-        ? `Canary rejected heal for "${tool.name}": ${lastCanaryRejection.notes.join('; ')}`
-        : `Self-healing failed for "${tool.name}": ${triggerReason}`,
-    });
+    if (effectOf(tool) === 'reads') {
+      await store.updateSiteStatus(blueprint.id, {
+        status: 'broken',
+        lastCheckedAt: now,
+        lastError: lastCanaryRejection
+          ? `Canary rejected heal for "${tool.name}": ${lastCanaryRejection.notes.join('; ')}`
+          : `Self-healing failed for "${tool.name}": ${triggerReason}`,
+      });
+    }
   }
 
   return {

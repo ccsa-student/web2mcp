@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { isSensitiveHeaderName } from '../../shared/headerNames.js';
+import { effectOf } from '../../shared/requests.js';
 import type {
   AppSettings,
   BlueprintRevision,
@@ -157,9 +158,9 @@ function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function keepEffect(tool: ToolSpec, currentTools: ToolSpec[]): ToolSpec {
-  const current = currentTools.find(({ id }) => id === tool.id);
-  return current ? { ...tool, effect: current.effect } : tool;
+function keepChanges(restoredTools: ToolSpec[], currentTools: ToolSpec[]): ToolSpec[] {
+  const changing = currentTools.filter((tool) => effectOf(tool) === 'changes').map(({ id }) => id);
+  return restoredTools.map((tool) => (changing.includes(tool.id) ? { ...tool, effect: 'changes' } : tool));
 }
 
 export function maskApiKey(apiKey?: string): string | undefined {
@@ -576,7 +577,7 @@ export function createBlueprintStore(
         const toVersion = fromVersion + 1;
         const now = new Date().toISOString();
         const updated = deepClone(current);
-        updated.tools[toolIdx] = deepClone(keepEffect(mutation.tool, current.tools));
+        updated.tools[toolIdx] = deepClone({ ...mutation.tool, effect: current.tools[toolIdx].effect });
 
         if (mutation.capturedApis && mutation.capturedApis.length > 0) {
           const mergedApis = [...(updated.capturedApis ?? [])];
@@ -752,7 +753,7 @@ export function createBlueprintStore(
           id: current.id,
           agentGrowth: current.agentGrowth,
           published: current.published,
-          tools: target.blueprint.tools.map((tool) => keepEffect(tool, current.tools)),
+          tools: keepChanges(target.blueprint.tools, current.tools),
           version: maxVersion + 1,
           updatedAt: now,
         };

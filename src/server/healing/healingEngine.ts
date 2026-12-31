@@ -607,7 +607,7 @@ async function executeToolInternal(
       },
     );
 
-    if (persistStore) {
+    if (persistStore && !options.approval) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'degraded',
         lastCheckedAt: now,
@@ -1013,7 +1013,7 @@ export async function checkSiteHealth(
       status,
       lastCheckedAt: checkedAt,
       ...(healedAny ? { lastHealedAt: checkedAt } : {}),
-      lastError: anyFailed ? firstErr : undefined,
+      ...(toolResults.length > 0 ? { lastError: firstErr } : {}),
     });
   }
 
