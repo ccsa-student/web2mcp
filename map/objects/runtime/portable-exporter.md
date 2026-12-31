@@ -25,7 +25,7 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 - Browser ZIP packing: `src/web/utils/zipBuilder.ts` (`buildZipBytes`, `buildZipBlob`) packs `bundle.files` client-side in zero-dependency pure-TS STORE-mode ZIP (CRC-32, UTF-8 flag `0x0800`) for one-click `web2mcp-<slug>.zip` downloads in `ExportPackageModal.tsx`
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:13-100`, `src/server/export/portableExporter.ts:1933-2017`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
+Citations: `src/shared/types.ts:540-552`, `src/shared/schemas.ts:475-487`, `src/server/export/portableExporter.ts:13-100`, `src/server/export/portableExporter.ts:1957-2041`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1227-1236`, `src/cli/index.ts:426-455`
 
 ## Connected to
 

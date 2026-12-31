@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -12,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { clearPickerSnapshotCache } from '../src/server/discovery/visualPicker.js';
+import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
+import { executeTool } from '../src/server/healing/healingEngine.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import type {
   PickerSelectorPreviewResponse,
@@ -77,6 +80,23 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
   let xssBaseUrl = '';
   const cliScript = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');
   const junctionsToClean: string[] = [];
+  const installedModules = path.resolve(createRequire(import.meta.url).resolve('vitest/package.json'), '..', '..');
+
+  const connectToExport = async (outDir: string) => {
+    const link = path.join(outDir, 'node_modules');
+    await fsp.symlink(installedModules, link, 'junction');
+    junctionsToClean.push(link);
+    const client = new Client({ name: 'p3-standalone-client', version: '1.0.0' });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [path.join(outDir, 'server.mjs'), '--stdio'],
+        cwd: outDir,
+        stderr: 'pipe',
+      }),
+    );
+    return client;
+  };
 
   beforeAll(async () => {
     expect(fs.existsSync(cliScript), 'dist/cli/index.js must be built before running Pillar 3 E2E tests').toBe(true);
@@ -321,19 +341,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
       expect(raw, `CLI export leaked cookie in ${relPath}`).not.toContain('sid=xyz');
     }
 
-    const repoNodeModules = path.resolve(process.cwd(), 'node_modules');
-    const exportNodeModules = path.join(exportOutDir, 'node_modules');
-    await fsp.symlink(repoNodeModules, exportNodeModules, 'junction');
-    junctionsToClean.push(exportNodeModules);
-
-    const standaloneTransport = new StdioClientTransport({
-      command: process.execPath,
-      args: [path.join(exportOutDir, 'server.mjs'), '--stdio'],
-      cwd: exportOutDir,
-      stderr: 'pipe',
-    });
-    const standaloneClient = new Client({ name: 'p3-standalone-client', version: '1.0.0' });
-    await standaloneClient.connect(standaloneTransport);
+    const standaloneClient = await connectToExport(exportOutDir);
 
     try {
       const tools = await standaloneClient.listTools();
@@ -357,6 +365,40 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     } finally {
       await standaloneClient.close();
       webApp.setLabVersion('shop', 'v1');
+    }
+  }, 45000);
+
+  it('reads long descriptions in an export as the app does', async () => {
+    const paragraphs = [
+      'This lamp was designed for reading late at night.',
+      'Tiny note',
+      'It folds flat for travel,<br>and it charges over USB in an hour.',
+      'Subscribe to our newsletter for more lamps like this one.',
+    ];
+    const shop = http.createServer((_req, res) => {
+      res.setHeader('content-type', 'text/html');
+      res.end(`<main><h1>Reading lamp</h1>${paragraphs.map((text) => `<p>${text}</p>`).join('')}</main>`);
+    });
+    await new Promise<void>((resolve) => shop.listen(0, '127.0.0.1', resolve));
+    const { port } = shop.address() as { port: number };
+    const site = await discoverSite({ url: `http://127.0.0.1:${port}/`, allowLocalhost: true, useHeadless: false });
+    const tool = site.tools.find(({ fields }) => fields.some(({ transform }) => transform === 'join_text'))!;
+    const outDir = path.join(tmpRoot, 'description-out');
+    await fsp.mkdir(outDir);
+    for (const file of buildPortableExportBundle(site).files) {
+      await fsp.writeFile(path.join(outDir, file.path), file.content);
+    }
+    const client = await connectToExport(outDir);
+    try {
+      const inApp = await executeTool({ blueprint: site, toolName: tool.name, allowLocalhost: true });
+      const inExport = parseMcpTextPayload((await client.callTool({ name: tool.name, arguments: {} })) as never);
+      expect(inApp.data).toMatchObject({
+        description: `${paragraphs[0]}\n\nIt folds flat for travel, and it charges over USB in an hour.`,
+      });
+      expect(inExport.data).toEqual(inApp.data);
+    } finally {
+      await client.close();
+      await new Promise((resolve) => shop.close(resolve));
     }
   }, 45000);
 

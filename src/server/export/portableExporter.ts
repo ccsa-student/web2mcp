@@ -843,6 +843,29 @@ function extractStructured($) {
   return { jsonLdBlocks, openGraph, metaTags };
 }
 
+const BLOCK_TAGS =
+  'address, article, aside, blockquote, br, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, tbody, td, tfoot, th, thead, tr, ul';
+const JOIN_TEXT_NOISE_RE =
+  /^(?:cookie|cookies|we use cookies|subscribe|sign up|all rights reserved|privacy policy|terms of service|share this|follow us)\\b/i;
+
+function readableText($el) {
+  const $copy = $el.clone();
+  $copy.find('script, style, noscript, template').remove();
+  $copy.find(BLOCK_TAGS).before(' ').after(' ');
+  return $copy.text();
+}
+
+function joinTextParts(parts) {
+  const useful = parts.filter((text) => !JOIN_TEXT_NOISE_RE.test(text));
+  const [kept = []] = [25, 15]
+    .map((minLength) => useful.filter((text) => text.length >= minLength))
+    .filter((texts) => texts.length > 0);
+  const joined = kept
+    .filter((text, at) => text.toLowerCase() !== kept[at - 1]?.toLowerCase())
+    .join('\\n\\n');
+  return joined.slice(0, 5000).trimEnd() || undefined;
+}
+
 function extractCssValues($scope, selector, attribute, multiple) {
   if (!selector) return [];
   let $matches;
@@ -863,7 +886,7 @@ function extractCssValues($scope, selector, attribute, multiple) {
   const limit = multiple ? $matches.length : 1;
   for (let i = 0; i < Math.min($matches.length, limit); i++) {
     const $el = $matches.eq(i);
-    const val = attribute ? $el.attr(attribute) || '' : $el.text();
+    const val = attribute ? $el.attr(attribute) || '' : readableText($el);
     const cleaned = val.replace(/\\s+/g, ' ').trim();
     if (cleaned) results.push(cleaned);
   }
@@ -897,6 +920,7 @@ function extractFieldFromScope($scope, field, structured, baseUrl) {
   }
   const rawValues = extractCssValues($scope, field.selector, field.attribute, field.multiple);
   if (rawValues.length === 0) return undefined;
+  if (field.transform === 'join_text') return joinTextParts(rawValues);
   if (field.multiple) {
     return rawValues.map((v) => applyTransform(v, field, baseUrl)).filter((v) => v !== undefined);
   }
