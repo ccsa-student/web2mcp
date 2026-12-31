@@ -3,8 +3,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ToolSpec } from '../src/shared/types.js';
+import type { SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { generateOpenApiSpec } from '../src/server/openapi/generator.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
 describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
@@ -247,6 +248,28 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     expect(delSiteRes.status).toBe(200);
     const afterDel = await fetch(`${baseUrl}/api/sites/api-shop`);
     expect(afterDel.status).toBe(404);
+  });
+
+  it('describes that a tool which changes the site answers with a request', () => {
+    const tools = [
+      { name: 'list_notes', kind: 'action', effect: 'reads' },
+      { name: 'add_note', kind: 'action' },
+    ].map((tool) => ({ params: [], fields: [], ...tool }));
+    const { paths, components } = generateOpenApiSpec({ slug: 'notes', tools } as unknown as SiteBlueprint);
+    const operation = (name: string) =>
+      paths[`/api/v1/notes/${name}`].post as { 'x-web2mcp-effect': string; responses: Record<string, unknown> };
+
+    const changing = operation('add_note');
+    expect(changing['x-web2mcp-effect']).toBe('changes');
+    expect(Object.keys(changing.responses)).toEqual(['202', '404', '405', '415']);
+    expect(changing.responses['202']).toMatchObject({
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/RequestAnswer' } } },
+    });
+    expect(components.schemas.RequestAnswer).toMatchObject({ required: ['request', 'message', 'statusUrl'] });
+
+    const reading = operation('list_notes');
+    expect(reading['x-web2mcp-effect']).toBe('reads');
+    expect(Object.keys(reading.responses)).toEqual(['200', '404', '405', '415', '502']);
   });
 
   it('leaves respecting robots.txt off until the user switches it on', async () => {

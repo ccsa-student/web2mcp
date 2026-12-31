@@ -1,3 +1,4 @@
+import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { FieldRecipe, SiteBlueprint, ToolParam, ToolSpec, ValueType } from '../../shared/types.js';
 
@@ -218,6 +219,25 @@ export function generateOpenApiSpec(
         'executedAt',
       ],
     },
+    RequestAnswer: {
+      type: 'object',
+      properties: {
+        request: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            state: {
+              type: 'string',
+              enum: ['waiting', 'sending', 'accepted', 'unclear', 'not_sent', 'declined', 'expired'],
+            },
+          },
+          required: ['id', 'state'],
+        },
+        message: { type: 'string' },
+        statusUrl: { type: 'string', format: 'uri-reference' },
+      },
+      required: ['request', 'message', 'statusUrl'],
+    },
   };
 
   for (const tool of liveTools(blueprint)) {
@@ -261,15 +281,40 @@ export function generateOpenApiSpec(
     }
 
     const routePath = `/api/v1/${encodeURIComponent(blueprint.slug)}/${encodeURIComponent(tool.name)}`;
+    const effect = effectOf(tool);
+    const outcomes =
+      effect === 'changes'
+        ? {
+            '202': {
+              description:
+                'Nothing is sent until the user says yes in web2mcp. GET statusUrl until the state is no longer waiting or sending.',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/RequestAnswer' },
+                },
+              },
+            },
+          }
+        : {
+            '200': {
+              description: `Tool execution result for ${tool.name}`,
+              content: {
+                'application/json': {
+                  schema: { $ref: `#/components/schemas/${responseSchemaName}` },
+                },
+              },
+            },
+            '502': {
+              description: 'Upstream execution failed or DOM drift could not be healed',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ExecutionEnvelope' },
+                },
+              },
+            },
+          };
     const responses = {
-      '200': {
-        description: `Tool execution result for ${tool.name}`,
-        content: {
-          'application/json': {
-            schema: { $ref: `#/components/schemas/${responseSchemaName}` },
-          },
-        },
-      },
+      ...outcomes,
       '404': {
         description: 'Site or tool not found',
       },
@@ -278,14 +323,6 @@ export function generateOpenApiSpec(
       },
       '415': {
         description: 'Unsupported media type; use application/json',
-      },
-      '502': {
-        description: 'Upstream execution failed or DOM drift could not be healed',
-        content: {
-          'application/json': {
-            schema: { $ref: '#/components/schemas/ExecutionEnvelope' },
-          },
-        },
       },
     };
 
@@ -318,6 +355,7 @@ export function generateOpenApiSpec(
         description: `Invoke self-healing tool "${tool.name}" on ${blueprint.name} using a JSON body.${modeSuffix}${paramHint}`,
         tags: [blueprint.slug],
         'x-web2mcp-kind': tool.kind,
+        'x-web2mcp-effect': effect,
         'x-web2mcp-method': tool.method,
         'x-web2mcp-source-mode': tool.sourceMode ?? 'html',
         ...(tool.isGraphql ? { 'x-web2mcp-graphql': true } : {}),

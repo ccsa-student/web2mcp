@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { LAB_PRODUCTS, renderShopDetailHtml, renderShopListHtml } from '../src/server/lab/driftLabRouter.js';
@@ -352,5 +352,42 @@ describe('An exported server repairs tools as the app does', () => {
     expect(app).toEqual({ ok: true, tier: undefined, diffs: undefined, data: [] });
     expect(exported).toEqual(app);
     expect(saved).toEqual(recipe);
+  });
+});
+
+describe('An exported server cannot ask the user', () => {
+  it('so it leaves out tools that change the site and says which', () => {
+    const exportOf = (tools: ToolSpec[]) => {
+      const { files } = buildPortableExportBundle(siteWith(tools));
+      const contentOf = (name: string) => files.find(({ path }) => path === name)!.content;
+      const { tools: kept } = JSON.parse(contentOf('blueprint.json')) as SiteBlueprint;
+      return { kept: kept.map(({ name }) => name), readme: contentOf('README.md') };
+    };
+    const reading = [tool([]), tool([], { name: 'show_more', kind: 'action', effect: 'reads' })];
+    const { kept, readme } = exportOf([
+      tool([], { name: 'place_order', kind: 'action' }),
+      ...reading,
+      tool([], { name: 'save_note', effect: 'changes' }),
+    ]);
+    expect(kept).toEqual(['read', 'show_more']);
+    const [before, leftOut] = readme.split('## Left Out');
+    expect(before).not.toMatch(/place_order|save_note/);
+    expect(leftOut.split('## ')[0].match(/`\w+`/g)).toEqual(['`place_order`', '`save_note`']);
+    expect(exportOf(reading).readme).not.toContain('Left Out');
+  });
+
+  it('so it reads an item only by its address when it cannot look it up', async () => {
+    const param = (name: string, place: 'filter' | 'url') =>
+      ({ name, type: 'string', description: '', required: false, in: place }) as const;
+    const names = tool([field('h1', {})], { name: 'names', kind: 'collection', effect: 'changes' });
+    const item = tool([field('h1', {})], {
+      sourceCollectionTool: 'names',
+      params: [param('query', 'filter'), param('url', 'url')],
+    });
+    const safeFetch = vi.fn(async () => ({ ok: true, statusCode: 200, url: `${PAGE}/2`, body: '<h1>Lamp</h1>' }));
+    const { executeTool: run } = loadExport(siteWith([names, item]), safeFetch);
+    await expect(run(0, { query: 'Lamp' })).rejects.toThrow('Pass its address as "url"');
+    expect(safeFetch).not.toHaveBeenCalled();
+    expect(await run(0, { query: 'Lamp', url: `${PAGE}/2` })).toMatchObject({ ok: true, data: { h1: 'Lamp' } });
   });
 });
