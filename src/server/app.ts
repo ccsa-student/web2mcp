@@ -265,6 +265,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
       allowLocalhost: options.allowLocalhost,
       notificationHub,
       grower,
+      requests,
     }),
   );
 
