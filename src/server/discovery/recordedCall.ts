@@ -49,7 +49,7 @@ export type Verdict =
   | { kind: 'otherHost'; host: string }
   | { kind: 'unused'; reason: string };
 
-const LIMITS = { address: 2_000, segments: 30, body: 16_384, answerDepth: 8, answerNames: 5_000, listItems: 3, valueDepth: 5 };
+const LIMITS = { address: 2_000, segments: 30, body: 16_384, answerDepth: 8, answerNames: 5_000, listItems: 3, valueDepth: 5, envelopes: 3, shapeNames: 30 };
 const TRACKING = /^(collect|beacon|telemetry|analytics|track|tracking|metrics|pixel|rum|log|logs|ads)$/i;
 const LOGIN =
   /^(login|log-in|signin|sign-in|signup|sign-up|register|logout|signout|sign-out|auth|oauth2?|sso|saml|openid|token|sessions?|password|otp|mfa|2fa|csrf|captcha)([-_.]|$)/i;
@@ -125,9 +125,13 @@ export function judgeCall(call: SeenCall, siteUrl: string, extraHosts: string[])
   return status >= 200 && status < 300 && isJsonContentType(contentType) ? { kind: 'api' } : { kind: 'ignored' };
 }
 
-export function callKey({ method, url, body }: SeenCall): string {
+export function operationOf({ method, body }: SeenCall): string | undefined {
   const parsed = method === 'POST' ? parseBody(body) : undefined;
-  return `${method} ${url} ${(parsed && readGraphql(parsed)?.operation) ?? ''}`;
+  return parsed && readGraphql(parsed)?.operation;
+}
+
+export function callKey(call: SeenCall): string {
+  return `${call.method} ${call.url} ${operationOf(call) ?? ''}`;
 }
 
 function problemOf(answer: unknown): string | undefined {
@@ -156,10 +160,31 @@ function problemOf(answer: unknown): string | undefined {
   return visit(answer, 0);
 }
 
+const ENVELOPE = ['data', 'result', 'results', 'items', 'payload'];
+
+function contentOf(answer: unknown): { path: string; content: unknown } {
+  const path: string[] = [];
+  let content = answer;
+  while (isObject(content) && !('id' in content) && path.length < LIMITS.envelopes) {
+    const outer: Values = content;
+    const isBare = Object.values(outer).every((value) => value === null || typeof value === 'number' || Array.isArray(value));
+    const name =
+      ENVELOPE.find((key) => typeof outer[key] === 'object' && outer[key] !== null) ??
+      Object.keys(outer).find((key) => Array.isArray(outer[key]) && (isBare || PREFERRED_COLLECTION_KEYS.has(key)));
+    if (name === undefined) break;
+    path.push(name);
+    content = outer[name];
+  }
+  return { path: path.join('.') || '$', content };
+}
+
 export function summarizeCall(call: SeenCall, answer: unknown): RecordedCall | { unused: string } {
   const problem = problemOf(answer);
   if (problem) return { unused: problem };
-  const { itemsJsonPath, itemCountHint, sampleKeys } = analyzeJsonPayload(answer);
+  const { path, content } = contentOf(answer);
+  const isList = Array.isArray(content);
+  const { itemsJsonPath = isList ? path : undefined, itemCountHint, sampleKeys } = analyzeJsonPayload(answer);
+  const names = Object.keys(Object((isList ? content[0] : content) ?? {})).sort();
   const parsed = call.method === 'POST' ? parseBody(call.body) : undefined;
   const graphql = parsed && readGraphql(parsed);
   return {
@@ -174,10 +199,17 @@ export function summarizeCall(call: SeenCall, answer: unknown): RecordedCall | {
     ...(itemsJsonPath ? { itemsJsonPath } : {}),
     ...(itemCountHint === undefined ? {} : { itemCount: itemCountHint }),
     ...(sampleKeys ? { sampleKeys } : {}),
-    ...(sampleKeys && sampleKeys.length >= 3
-      ? { shape: JSON.stringify([itemsJsonPath ?? '$', ...[...sampleKeys].sort()]) }
-      : {}),
+    ...(names.length >= 3 ? { shape: JSON.stringify([isList, ...names.slice(0, LIMITS.shapeNames)]) } : {}),
+    isList,
   };
+}
+
+export function summarizeText(call: SeenCall, text: string): RecordedCall | { unused: string } {
+  try {
+    return summarizeCall(call, JSON.parse(text));
+  } catch {
+    return { unused: 'answer is not valid JSON' };
+  }
 }
 
 const PRIVATE = Symbol('private');
@@ -216,6 +248,7 @@ export function toSuggestion(pattern: ApiPattern<RecordedCall>): CapturedApiEndp
         continue;
       }
       if (typeof value === 'object') return { unused: 'a nested value would have to be saved' };
+      if (params.length >= PATTERN_LIMITS.names) return { unused: 'needs too many values' };
       params.push({
         name: uniqueName(name, params),
         type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'string',
@@ -230,7 +263,7 @@ export function toSuggestion(pattern: ApiPattern<RecordedCall>): CapturedApiEndp
 
   const example = calls.find(({ itemCount }) => itemCount) ?? calls[0];
   const { itemsJsonPath = '$', itemCount, sampleKeys } = example;
-  const endsInValue = /\{id\d*\}(\.json)?$/.test(pattern.url.split('?')[0]);
+  const endsInValue = /\{id\d*\}(\.json)?\/?$/.test(pattern.url.split('?')[0]);
   const listName = itemsJsonPath.split('.').at(-1)!.toLowerCase();
   const isItem = endsInValue && !PREFERRED_COLLECTION_KEYS.has(listName);
   const leftOut = [...new Set([...secrets, ...calls.flatMap(({ sentNames }) => sentNames)])];

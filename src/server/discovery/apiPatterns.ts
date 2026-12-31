@@ -19,6 +19,7 @@ export interface ApiCall {
   url: string;
   operation?: string;
   shape?: string;
+  isList?: boolean;
 }
 
 export interface ApiPattern<T extends ApiCall = ApiCall> {
@@ -251,6 +252,7 @@ export function isReadingCall(api: CapturedApiEndpoint): boolean {
 interface Address {
   origin: string;
   segments: string[];
+  slash: string;
   action: string;
   query: [string, string][];
 }
@@ -265,7 +267,8 @@ function addressOf(url: string): Address {
   const isAction = ([key, value]: [string, string]) => isActionKey(key) && isActionWord(value);
   return {
     origin,
-    segments: pathname.split('/').slice(1),
+    segments: pathname.replace(/\/$/, '').split('/').slice(1),
+    slash: pathname.endsWith('/') ? '/' : '',
     action: pairs.filter(isAction).map((pair) => pair.join('=')).join('&'),
     query: pairs.filter((pair) => !isAction(pair)),
   };
@@ -288,12 +291,18 @@ export function apiShape(url: string): string {
   return [origin, ...maskSegments(segments)].join('/');
 }
 
-function mergeAlike(calls: { call: ApiCall; origin: string; masked: string[] }[]): void {
+function mergeAlike(calls: { call: ApiCall; origin: string; masked: string[] }[], lists: string[]): void {
   const deepest = Math.max(0, ...calls.map(({ masked }) => masked.length));
+  const addressUpTo = (origin: string, masked: string[], at: number) => splitEnding([origin, ...masked.slice(0, at)].join('/'))[0];
+  const knownLists = new Set(lists.map((url) => splitEnding(apiShape(url))[0]));
   for (let at = 1; at < deepest; at++) {
+    for (const { call, origin, masked } of calls) {
+      if (call.isList && masked.length === at) knownLists.add(addressUpTo(origin, masked, at));
+    }
     const families = new Map<string, string[][]>();
     for (const { call, origin, masked } of calls) {
-      if (!call.shape || at >= masked.length) continue;
+      if (!call.shape || at >= masked.length || /^v\d+$/i.test(masked[at])) continue;
+      if (!knownLists.has(addressUpTo(origin, masked, at))) continue;
       const key = JSON.stringify([call.method, origin, masked.length, masked.slice(0, at), call.shape]);
       const members = families.get(key) ?? [];
       members.push(masked);
@@ -311,17 +320,18 @@ function nameSegments(masked: string[]): string[] {
   return masked.map((segment) => segment.replace('{}', () => `{id${++count > 1 ? count : ''}}`));
 }
 
-export function groupApiCalls<T extends ApiCall>(calls: T[]): ApiPattern<T>[] {
+export function groupApiCalls<T extends ApiCall>(calls: T[], lists: string[] = []): ApiPattern<T>[] {
   const read = calls.map((call) => {
     const address = addressOf(call.url);
     return { ...address, call, masked: maskSegments(address.segments) };
   });
-  mergeAlike(read);
+  mergeAlike(read, lists);
   const patterns = new Map<string, ApiPattern<T>>();
-  for (const { call, origin, masked, action } of read) {
+  for (const { call, origin, masked, slash, action } of read) {
     const { method, operation } = call;
-    const url = [origin, ...nameSegments(masked)].join('/') + (action && `?${action}`);
-    const key = JSON.stringify([method, url, operation]);
+    const address = [origin, ...nameSegments(masked)].join('/');
+    const url = address + slash + (action && `?${action}`);
+    const key = JSON.stringify([method, address, action, operation]);
     const pattern = patterns.get(key) ?? { method, url, ...(operation ? { operation } : {}), calls: [] };
     pattern.calls.push(call);
     patterns.set(key, pattern);
@@ -404,6 +414,17 @@ export function coversApi(known: ApiCall, api: ApiCall): boolean {
       return isOpen || segment === second.segments[at];
     })
   );
+}
+
+export function listAddresses(
+  { capturedApis = [], tools }: Pick<SiteBlueprint, 'capturedApis' | 'tools'>,
+  kept: CapturedApiEndpoint[],
+): string[] {
+  const apis = [...kept, ...capturedApis].filter(
+    ({ itemCountHint, itemsJsonPath = '$' }) => itemCountHint !== undefined || itemsJsonPath !== '$',
+  );
+  const lists = tools.filter(({ sourceMode, kind }) => sourceMode === 'json_api' && kind === 'collection');
+  return [...apis.map(({ url }) => url), ...lists.map(({ urlTemplate }) => urlTemplate)].filter((url) => URL.canParse(url));
 }
 
 export function addSuggestions(

@@ -15,6 +15,7 @@ import {
   groupApiCalls,
   isReadOnlyQuery,
   isWriteLike,
+  type ApiCall,
 } from '../src/server/discovery/apiPatterns.js';
 import {
   isRecordedHost,
@@ -26,7 +27,7 @@ import {
 } from '../src/server/discovery/recordedCall.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
-import { openVisibleBrowser, windowProblem, type VisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
+import { openVisibleBrowser, windowProblem, type VisibleBrowser, type VisibleRequest } from '../src/server/discovery/visibleBrowser.js';
 import { capturePickerSnapshot } from '../src/server/discovery/visualPicker.js';
 import { runTier25EndpointRediscovery } from '../src/server/healing/jsonHealer.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
@@ -123,13 +124,27 @@ describe('API patterns', () => {
     expect(apiShape(`${B}/api/items/{itemId}.json`)).toBe(`${B}/api/items/{}.json`);
   });
 
-  it('merges names only when answers look alike', () => {
-    const products = ['/api/products/red-shoe', '/api/products/blue-hat', '/api/products/cap'];
-    expect(urlsOf(products, 'product')).toEqual([`${B}/api/products/{id}`]);
-    expect(urlsOf(products.slice(1), 'product')).toHaveLength(2);
-    expect(urlsOf(products)).toHaveLength(3);
-    const lists = ['/api/users', '/api/orders', '/api/items', '/api/stats', '/api/tags'];
-    expect(groupApiCalls(lists.map((path) => get(path, path)))).toHaveLength(5);
+  it('merges names only below a list and when answers look alike', () => {
+    const products = ['/api/products/red-shoe', '/api/products/blue-hat', '/api/products/cap'].map((path) => get(path, 'product'));
+    const urls = (calls: ApiCall[], lists?: string[]) => groupApiCalls(calls, lists).map(({ url }) => url.slice(B.length));
+    const list = { ...get('/api/products/?page=2'), isList: true };
+    expect(urls([list, ...products])).toEqual(['/api/products/', '/api/products/{id}']);
+    expect(urls(products, [`${B}/api/products?page=1`])).toEqual(['/api/products/{id}']);
+    expect(urls(products, [`${B}/api/products.json`])).toEqual(['/api/products/{id}']);
+    expect(urls(products)).toHaveLength(3);
+    expect(urls([list, ...products.slice(1)])).toHaveLength(3);
+    expect(urls([list, ...products.map(({ shape: _, ...call }) => call)])).toHaveLength(4);
+    const reviews = products.map((call) => ({ ...call, url: `${call.url}/reviews` }));
+    expect(urls([list, ...reviews])).toEqual(['/api/products/', '/api/products/{id}/reviews']);
+    const versions = ['/api/v1/items', '/api/v2/items', '/api/v3/items'].map((path) => get(path, 'item'));
+    expect(urls(versions, [`${B}/api`])).toHaveLength(3);
+  });
+
+  it('sees one address with and without a slash at the end', () => {
+    expect(urlsOf(['/api/items', '/api/items/'])).toEqual([`${B}/api/items`]);
+    expect(urlsOf(['/api/items/3/', '/api/items/4'])).toEqual([`${B}/api/items/{id}/`]);
+    expect(apiShape(`${B}/api/items/`)).toBe(apiShape(`${B}/api/items`));
+    expect(coversApi(get('/api/items/'), get('/api/items'))).toBe(true);
   });
 
   it('accepts placeholders from scripts', () => {
@@ -364,6 +379,22 @@ describe('recorded calls', () => {
     });
   });
 
+  it('keeps apart what only shares an envelope or a kind', () => {
+    const grouped = (answers: [string, unknown][]) =>
+      groupApiCalls(answers.map(([path, answer]) => summarizeCall(seen(path), answer) as RecordedCall)).map(({ url }) =>
+        url.slice(B.length),
+      );
+    const names = ['/api/profile', '/api/settings', '/api/stats', '/api/news'];
+    expect(grouped(names.map((path, at) => [path, { status: 'ok', message: '', data: { [`a${at}`]: 1 } }]))).toEqual(names);
+    const post = { id: 1, date: 'x', slug: 'x', title: {} };
+    const kinds = ['/wp/v2/posts', '/wp/v2/pages', '/wp/v2/media'];
+    expect(grouped(kinds.map((path) => [path, [post, post]]))).toEqual(kinds);
+    const slugs = ['red', 'blue', 'cap'].map((slug): [string, unknown] => [`/wp/v2/posts/${slug}`, { data: post }]);
+    expect(grouped([['/wp/v2/posts', { result: { items: [] }, total: 0 }], ...slugs])).toEqual(['/wp/v2/posts', '/wp/v2/posts/{id}']);
+    const orders = ['a', 'b', 'c'].map((name): [string, unknown] => [`/x/${name}`, { data: { id: 1, total: 2, items: [post] } }]);
+    expect(grouped([['/x', { data: { id: 1, tags: [post] } }], ...orders])).toHaveLength(4);
+  });
+
   it('knows where the items are', () => {
     const at = (path: string, answer: unknown) => (suggest([seen(path)], answer) as CapturedApiEndpoint).itemsJsonPath;
     const tags = { name: 'Lamp', tags: [{ id: 1 }, { id: 2 }] };
@@ -371,6 +402,10 @@ describe('recorded calls', () => {
     expect(at('/api/items/3', tags)).toBe('$');
     expect(at('/api/shops/3', ITEMS)).toBe('items');
     expect(at('/api/status', { up: true })).toBe('$');
+    expect(at('/api/find', { data: { items: [] } })).toBe('data.items');
+    expect(at('/api/find', { data: { lamps: [], total: 0 } })).toBe('data.lamps');
+    expect(at('/api/find', { result: [] })).toBe('result');
+    expect(at('/api/status', { up: true, alerts: [] })).toBe('$');
   });
 
   it.each([
@@ -420,8 +455,8 @@ describe('recorded calls', () => {
     }
     const names2000 = Array.from({ length: 2000 }, (_, at) => seen(`/api/a?p${at}=1&${names}`));
     expect(suggested(seen('/api/a'), ...names2000).queryParams).toHaveLength(20);
-    const calls = Array.from({ length: 2000 }, (_, at) => get(`/${'a/'.repeat(28)}n${at}x`, 'k'.repeat(1000)));
-    expect(groupApiCalls(calls)).toHaveLength(1);
+    const calls = Array.from({ length: 2000 }, (_, at) => ({ ...get(`/${'a/'.repeat(27)}${'n'.repeat(at % 99)}x/b`, 'k'.repeat(1000)), isList: true }));
+    expect(groupApiCalls(calls, calls.map(({ url }) => url))).toHaveLength(99);
     expect(performance.now() - started).toBeLessThan(3000);
   });
 
@@ -618,6 +653,43 @@ describe('recording a session', () => {
     expect(result).toMatchObject({ added: 1, unused: [{ method: 'GET', path: '/api/huge', reason: 'answer too large' }] });
   });
 
+  it('loses no answer silently when the page moves on', async () => {
+    await start();
+    const names = [...'abcdefghijklmnopqrst'].map((letter) => `/any/w${letter}q`);
+    await page().evaluate(async (addresses) => {
+      await Promise.all(addresses.map(async (address) => (await fetch(address)).text()));
+    }, names);
+    await page().goto(`${web.url}/login`);
+    const { recording: result, suggestions: found } = await stop();
+    const lost = result.unused.filter(({ reason }) => reason === 'the page moved on before the answer could be read');
+    const seenPaths = [...lost.map(({ path: address }) => address), ...found.map(({ url }) => new URL(url).pathname)];
+    expect(seenPaths.sort()).toEqual([...names, '/api/items']);
+  });
+
+  it('names an answer it could not read', async () => {
+    const opens = openBrowser;
+    openBrowser = async (options) => {
+      const window = await opens(options);
+      const { context } = window;
+      const listen = context.on.bind(context) as (event: string, listener: (request: VisibleRequest) => void) => void;
+      context.on = ((event: string, listener: (request: VisibleRequest) => void) =>
+        listen(event, (request) => {
+          if (event === 'requestfinished' && /wa|items.2/.test(request.url())) {
+            const response = request.response.bind(request);
+            request.response = async () => ({ ...(await response())!, status: () => 200, headers: () => ({ 'content-type': 'application/json' }), body: () => Promise.reject(new Error('gone')) });
+          }
+          listener(request);
+        })) as typeof context.on;
+      return window;
+    };
+    await start();
+    for (const address of ['/any/wa', '/any/wa', '/api/items/2', '/api/items/3']) await send(address);
+    expect((await stop()).recording).toMatchObject({
+      apis: 2,
+      unused: [{ method: 'GET', path: '/any/wa', reason: 'the page moved on before the answer could be read' }],
+    });
+  });
+
   it('repeats nothing', async () => {
     await start();
     await signIn();
@@ -692,7 +764,7 @@ describe('recording a session', () => {
     }
     await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'MARKER', MARKER: true } });
     const { suggestions: found } = await stop();
-    expect(found.length).toBeGreaterThan(5);
+    expect(found.length).toBeGreaterThan(12);
     expect(JSON.stringify(found)).toContain('MARKER');
     expect((await load()).version).toBe(version);
     const everywhere = async () => {
@@ -788,7 +860,7 @@ describe('recording a session', () => {
   it('adds one operation at a time', async () => {
     await start();
     await send('/graphql', { query: ITEMS_QUERY });
-    await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'Chair' } });
+    await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'red shoes' } });
     const search = (await stop()).suggestions.find(({ graphqlOperationName }) => graphqlOperationName === 'Search')!;
     web.requests.length = 0;
     expect(await add(search)).toMatchObject({ status: 422, body: { error: 'Give an example value for: text' } });
@@ -823,7 +895,7 @@ describe('recording a session', () => {
 
   it('refuses values that change data on later calls', async () => {
     await start();
-    for (const address of ['/rpc?action=list', '/a/mode?op=3', '/jobs/12/last', '/jobs/13/tail', '/jobs/14/head', '/a/b/c/lamps?type=red']) {
+    for (const address of ['/rpc?action=list', '/mode?op=3', '/jobs/12', '/jobs/12/last', '/jobs/13/tail', '/jobs/14/head', '/lamps?type=red']) {
       await send(`/any${address}`);
     }
     const { suggestions: found } = await stop();
@@ -833,7 +905,7 @@ describe('recording a session', () => {
       const asked = Object.fromEntries((api.params ?? []).map(({ name, defaultValue }) => [name, defaultValue ?? values[name] ?? 'log']));
       const { status, body } = await add(api, asked);
       expect(status).toBe(201);
-      tools[['rpc', 'mode', 'jobs', 'lamps'].find((name) => api.url.includes(`/${name}`)) ?? 'items'] = body.tool.name;
+      tools[['rpc', 'mode', 'jobs', 'lamps'].find((name) => api.url.includes(`/${name}`) && !api.url.endsWith('/{id}')) ?? 'other'] = body.tool.name;
       if (api.url.includes('action=list')) expect(body.tool.params.map(({ name }: { name: string }) => name)).not.toContain('action');
     }
     const client = new Client({ name: 'test', version: '1.0.0' });
@@ -846,8 +918,8 @@ describe('recording a session', () => {
     };
     expect(new Set(await sent('rpc', { action: 'delete' }))).not.toContain('/any/rpc?action=delete');
     for (const op of ['delete', '4', 'x']) expect(await sent('mode', { op })).toEqual([]);
-    expect(await sent('mode', { op: '3' })).toContain('/any/a/mode?op=3');
-    expect(await sent('mode', {})).toContain('/any/a/mode?op=3');
+    expect(await sent('mode', { op: '3' })).toContain('/any/mode?op=3');
+    expect(await sent('mode', {})).toContain('/any/mode?op=3');
     for (const type of ['delete', 'Delete ', 'delete_all']) expect(await sent('lamps', { type })).toEqual([]);
     for (const type of ['blue', 'Clear glass']) expect((await sent('lamps', { type })).length).toBeGreaterThan(0);
     for (const word of [

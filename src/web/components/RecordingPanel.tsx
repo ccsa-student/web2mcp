@@ -22,8 +22,11 @@ function progressText({ startedAt, endsAt, calls, apis }: RecordingStatus): stri
   return `Recording ${clock} · ${countOf(calls, 'call')} · ${countOf(apis, 'API')} · stops by itself at ${end}`;
 }
 
-function resultText({ apis, added, alreadyKnown, notKept }: RecordingStatus): string {
-  if (apis === 0) return 'No usable APIs seen. The site may build its pages on the server; use Grow instead.';
+function resultText({ calls, apis, added, alreadyKnown, notKept, otherHosts }: RecordingStatus): string {
+  if (apis === 0) {
+    const isBuiltOnServer = calls === 0 && otherHosts.length === 0;
+    return `No usable APIs seen.${isBuiltOnServer ? ' The site may build its pages on the server; use Grow instead.' : ''}`;
+  }
   const counts = [
     `${added} new`,
     alreadyKnown > 0 && `${alreadyKnown} already known`,

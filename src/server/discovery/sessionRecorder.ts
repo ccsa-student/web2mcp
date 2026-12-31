@@ -5,13 +5,14 @@ import { resolveSessionContext } from '../healing/authGuard.js';
 import { toolResponseCache } from '../healing/responseCache.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import { cookieMatchesDomain, type PlaywrightStorageState, type SessionVault } from '../store/sessionVault.js';
-import { addSuggestions, groupApiCalls } from './apiPatterns.js';
+import { addSuggestions, coversApi, groupApiCalls, listAddresses } from './apiPatterns.js';
 import { assertSafeResolvedUrl } from './fetcher.js';
 import {
   callKey,
   isRecordedHost,
   judgeCall,
-  summarizeCall,
+  operationOf,
+  summarizeText,
   toSuggestion,
   type RecordedCall,
   type SeenCall,
@@ -24,6 +25,7 @@ const BROWSER_MS = 5_000;
 const LIMITS = {
   calls: 2_000,
   answers: 500,
+  atOnce: 20,
   answerBytes: 2_000_000,
   bodyBytes: 16_385,
   address: 2_000,
@@ -103,15 +105,21 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
     const unused = new Map<string, RecordingStatus['unused'][number]>();
     const otherHosts = new Map<string, number>();
     const safeHosts = new Map<string, Promise<boolean>>();
-    let queue = Promise.resolve();
+    const unread = new Map<string, SeenCall>();
+    const reads: Promise<void>[] = [];
+    const waiting: (() => void)[] = [];
+    let reading = 0;
     let calls = 0;
     let hasSignedIn = false;
     let login: PlaywrightStorageState | undefined;
     let ending: Promise<void> | undefined;
     let result: Partial<RecordingStatus> = {};
 
-    const patterns = () =>
-      groupApiCalls([...answers.values()].flatMap(({ call, seen }) => (call ? { ...call, seen } : [])));
+    const patterns = (latest = site) =>
+      groupApiCalls(
+        [...answers.values()].flatMap(({ call, seen }) => (call ? { ...call, seen } : [])),
+        listAddresses(latest, suggestionsOf(site.id)),
+      );
 
     const addUnused = ({ method, url }: Pick<SeenCall, 'method' | 'url'>, reason: string) => {
       const [{ url: pattern }] = groupApiCalls([{ method, url: url.slice(0, LIMITS.address) }]);
@@ -122,12 +130,13 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
 
     const read = async (call: SeenCall, request: VisibleRequest) => {
       const key = callKey(call);
+      const response = answers.has(key) ? undefined : await request.response();
       const known = answers.get(key);
       if (known) known.seen += 1;
-      const response = known || answers.size >= LIMITS.answers ? undefined : await request.response();
-      if (!response) return;
+      if (known || !response) return;
       const answered = { ...call, status: response.status(), contentType: response.headers()['content-type'] ?? '' };
       if (judgeCall(answered, site.url, hosts).kind !== 'api') return;
+      if (answers.size >= LIMITS.answers) return addUnused(call, `more than ${LIMITS.answers} different calls`);
       const answer: Answer = { seen: 1 };
       answers.set(key, answer);
       try {
@@ -136,12 +145,29 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
         const summary =
           !body || body.length > LIMITS.answerBytes
             ? { unused: 'answer too large' }
-            : summarizeCall(answered, JSON.parse(body.toString()));
+            : summarizeText(answered, body.toString());
         if ('unused' in summary) addUnused(call, summary.unused);
         else answer.call = summary;
-      } catch {
+      } catch (err) {
         answers.delete(key);
+        throw err;
       }
+    };
+
+    const readSoon = async (call: SeenCall, request: VisibleRequest) => {
+      const key = callKey(call);
+      if (!answers.has(key)) unread.set(key, call);
+      if (reading < LIMITS.atOnce) reading += 1;
+      else await new Promise<void>((resolve) => waiting.push(resolve));
+      try {
+        await read(call, request);
+        unread.delete(key);
+      } catch {
+        void 0;
+      }
+      const next = waiting.shift();
+      if (next) next();
+      else reading -= 1;
     };
 
     const watch = (request: VisibleRequest) => {
@@ -166,7 +192,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       calls += 1;
       if (verdict.kind === 'login' && call.method === 'POST') hasSignedIn = true;
       if (verdict.kind === 'unused') addUnused(call, verdict.reason);
-      if (verdict.kind === 'api') queue = queue.then(() => read(call, request)).catch(() => undefined);
+      if (verdict.kind === 'api') reads.push(readSoon(call, request));
     };
 
     const isSafe = (url: string) => {
@@ -210,8 +236,9 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
       } catch {
         if (endedBy === 'window') endedBy = 'crash';
       }
-      await within(queue, OPEN_ANSWERS_MS);
-      const seen = patterns().sort(
+      await within(Promise.all(reads), OPEN_ANSWERS_MS);
+      const latest = await store.getSite(site.id).catch(() => undefined);
+      const seen = patterns(latest).sort(
         (a, b) =>
           b.calls.reduce((sum, call) => sum + call.seen, 0) - a.calls.reduce((sum, call) => sum + call.seen, 0),
       );
@@ -221,11 +248,14 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
         addUnused(pattern.calls[0], suggestion.unused);
         return [];
       });
+      for (const call of unread.values()) {
+        const isFound = found.some((api) => coversApi({ ...api, operation: api.graphqlOperationName }, { ...call, operation: operationOf(call) }));
+        if (!isFound) addUnused(call, 'the page moved on before the answer could be read');
+      }
       const outcome: Partial<RecordingStatus> = { state: 'finished', endedBy, apis: found.length };
       try {
         await within(context.close().catch(() => undefined), BROWSER_MS);
         browserExit = window.close();
-        const latest = await store.getSite(site.id);
         if (latest) {
           const { kept, ...counts } = addSuggestions(suggestionsOf(site.id), found, latest);
           setSuggestions(latest, kept);
