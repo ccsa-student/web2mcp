@@ -15,6 +15,7 @@ import {
   healToolOnHtml,
   type ExecuteToolOptions,
 } from '../src/server/healing/healingEngine.js';
+import { executeCodeModeScript } from '../src/server/mcp/codeModeSandbox.js';
 import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
 import { createStdioToolExecutor } from '../src/server/mcp/stdioRunner.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
@@ -74,6 +75,13 @@ const apiTool = (name: string, extra: Partial<ToolSpec> = {}) =>
     fields: [field('title', { strategy: 'json_api', jsonPath: 'title' })],
     ...extra,
   });
+
+const detail = tool('detail', {
+  kind: 'detail',
+  sourceCollectionTool: 'list',
+  params: [{ name: 'url', type: 'string', description: 'Address', required: false, in: 'url' }],
+  fields: [field('title', { selector: 'a' })],
+});
 
 const placeOrder = tool('place_order', {
   kind: 'action',
@@ -173,15 +181,8 @@ describe('tools that change a site', () => {
     { effect: 'changes', seen: [] },
   ] as const)('does not lend a yes to the list behind a detail page ($effect)', async ({ effect, seen }) => {
     const { log, fetchOptions, approval } = visits();
-    const detail = tool('detail', {
-      kind: 'detail',
-      effect: 'changes',
-      sourceCollectionTool: 'list',
-      params: [{ name: 'url', type: 'string', description: 'Address', required: false, in: 'url' }],
-      fields: [field('title', { selector: 'a' })],
-    });
     await executeTool({
-      blueprint: site(detail, listTool('list', { effect })),
+      blueprint: site({ ...detail, effect: 'changes' }, listTool('list', { effect })),
       toolName: 'detail',
       params: { query: 'Desk' },
       fetchOptions,
@@ -335,6 +336,13 @@ describe('tools that change a site', () => {
 
       afterEach(() => new Promise((resolve) => server.close(resolve)));
 
+      const localSite = (...tools: ToolSpec[]): SiteBlueprint => ({
+        ...site(...tools.map((each) => ({ ...each, urlTemplate: `${origin}/${each.name}` }))),
+        url: origin,
+        origin,
+        allowLocalhost: true,
+      });
+
       it.each([
         ['app', createDefaultToolExecutor],
         ['stdio', createStdioToolExecutor],
@@ -344,12 +352,7 @@ describe('tools that change a site', () => {
           received++;
           res.writeHead(500).end();
         });
-        const local = {
-          ...site(apiTool('order', { method: 'POST', effect: 'changes', urlTemplate: `${origin}/order` })),
-          url: origin,
-          origin,
-          allowLocalhost: true,
-        };
+        const local = localSite(apiTool('order', { method: 'POST', effect: 'changes' }));
         const execute = createExecutor(store);
         expect(await execute(local, 'order', {})).toMatchObject({ errorKind: 'needs_approval' });
         expect(received).toBe(0);
@@ -359,6 +362,61 @@ describe('tools that change a site', () => {
           statusCode: 500,
         });
         expect([acts, received]).toEqual([1, 1]);
+      });
+
+      const code = 'await site.list({}); return await site.order({});';
+      it.each<{
+        when: string;
+        relabelled: string;
+        seen: string;
+        run: (local: SiteBlueprint, execute: McpToolExecutor) => Promise<unknown>;
+      }>([
+        {
+          when: 'between two calls of a script',
+          relabelled: 'order',
+          seen: '/list',
+          run: (blueprint, executeToolFn) => executeCodeModeScript({ blueprint, executeToolFn, code }),
+        },
+        {
+          when: 'before a fallback',
+          relabelled: 'list',
+          seen: '/api',
+          run: (local, execute) => execute(local, 'api', {}),
+        },
+        {
+          when: 'before a fallback in a dry run',
+          relabelled: 'list',
+          seen: '/api',
+          run: (local, execute) => execute(local, 'api', {}, { dryRun: true }),
+        },
+        {
+          when: 'while the list behind it loads',
+          relabelled: 'detail',
+          seen: '/list',
+          run: (local, execute) => execute(local, 'detail', { query: 'Desk' }),
+        },
+      ])('does not run a tool set to Changes $when', async ({ relabelled, seen, run }) => {
+        const received: string[] = [];
+        await serve(async (req, res) => {
+          received.push(req.url!);
+          await store.mutateSite(
+            'shop',
+            (latest) => ({
+              ...latest,
+              tools: latest.tools.map((each) => (each.name === relabelled ? { ...each, effect: 'changes' } : each)),
+            }),
+            {},
+          );
+          res.writeHead(req.url === '/api' ? 403 : 200, { 'content-type': 'text/html' }).end(LIST);
+        });
+        for (const createExecutor of [createDefaultToolExecutor, createStdioToolExecutor]) {
+          received.length = 0;
+          const local = await store.saveSite(
+            localSite(listTool('list'), listTool('order'), detail, apiTool('api', { fallbackToolName: 'list' })),
+          );
+          await run(local, createExecutor(store));
+          expect(received).toEqual([seen]);
+        }
       });
 
       it('saves the label and refuses a dry run over HTTP', async () => {
@@ -377,8 +435,11 @@ describe('tools that change a site', () => {
           expect(refused.status).toBe(409);
           expect(await refused.json()).toMatchObject({ errorKind: 'needs_approval' });
 
-          await post('', { tool: { ...placeOrder, effect: 'reads' } });
-          expect((await store.getSite('shop'))!.tools).toMatchObject([{ effect: 'reads' }]);
+          for (const sent of [{ ...placeOrder, effect: 'reads' }, placeOrder]) {
+            const saved = await post('', { tool: sent });
+            expect(await saved.json()).toMatchObject({ tool: { effect: 'reads' } });
+            expect((await store.getSite('shop'))!.tools).toMatchObject([{ effect: 'reads' }]);
+          }
         } finally {
           await web.close();
         }

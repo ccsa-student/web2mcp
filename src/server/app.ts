@@ -95,7 +95,7 @@ export function createDefaultToolExecutor(
         blueprint: site,
         toolName,
         params,
-        store: isDryRun ? undefined : store,
+        store,
         sessionVault: effectiveVault,
         autoHeal: opts?.autoHeal ?? true,
         dryRun: isDryRun,

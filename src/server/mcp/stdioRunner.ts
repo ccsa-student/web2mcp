@@ -41,7 +41,7 @@ export function createStdioToolExecutor(
         blueprint: site,
         toolName,
         params,
-        store: opts?.dryRun ? undefined : store,
+        store,
         sessionVault: effectiveVault,
         autoHeal: opts?.autoHeal ?? true,
         dryRun: opts?.dryRun,

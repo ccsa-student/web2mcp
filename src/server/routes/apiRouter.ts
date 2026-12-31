@@ -636,6 +636,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const index = tools.findIndex((t) => t.name === tool.name || t.id === tool.id);
         existed = index >= 0;
         if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
+        tool = { ...tool, effect: tool.effect ?? tools[index]?.effect };
         tools[existed ? index : tools.length] = tool;
         options.reason =
           reason ?? (existed ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`);

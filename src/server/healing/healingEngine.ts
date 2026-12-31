@@ -218,6 +218,40 @@ function pickBestDetailUrlFromItems(
   return bestMatch;
 }
 
+async function refuseWithoutYes(
+  { approval, blueprint, store }: ExecuteToolOptions,
+  tool: ToolSpec,
+  startedAt: number,
+): Promise<ExecutionResult | undefined> {
+  if (approval) return undefined;
+  const stored = (await store?.getSite(blueprint.id))?.tools.find(({ id }) => id === tool.id);
+  if (effectOf(tool) === 'reads' && (!stored || effectOf(stored) === 'reads')) return undefined;
+
+  const error = `"${tool.name}" changes the site, so it needs the user's yes. Call it as a normal tool, not from code or a check.`;
+  return {
+    ok: false,
+    siteId: blueprint.id,
+    toolName: tool.name,
+    url: tool.urlTemplate,
+    blueprintVersion: blueprint.version,
+    data: null,
+    itemCount: 0,
+    healed: false,
+    validation: {
+      valid: false,
+      failureKind: 'empty_page',
+      itemCount: 0,
+      requiredCoverage: 0,
+      typeAccuracy: 0,
+      issues: [error],
+    },
+    error,
+    errorKind: 'needs_approval',
+    durationMs: Date.now() - startedAt,
+    executedAt: new Date().toISOString(),
+  };
+}
+
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   return executeToolInternal(options, true);
 }
@@ -260,31 +294,8 @@ async function executeToolInternal(
     };
   }
 
-  if (effectOf(tool) === 'changes' && !options.approval) {
-    const error = `"${toolName}" changes the site, so it needs the user's yes. Call it as a normal tool, not from code or a check.`;
-    return {
-      ok: false,
-      siteId: blueprint.id,
-      toolName,
-      url: tool.urlTemplate,
-      blueprintVersion: blueprint.version,
-      data: null,
-      itemCount: 0,
-      healed: false,
-      validation: {
-        valid: false,
-        failureKind: 'empty_page',
-        itemCount: 0,
-        requiredCoverage: 0,
-        typeAccuracy: 0,
-        issues: [error],
-      },
-      error,
-      errorKind: 'needs_approval',
-      durationMs: Date.now() - startedAt,
-      executedAt: now,
-    };
-  }
+  const refused = await refuseWithoutYes(options, tool, startedAt);
+  if (refused) return refused;
 
   const autoHeal =
     effectiveHealPolicy === 'off' ||
@@ -357,6 +368,8 @@ async function executeToolInternal(
             executedAt: now,
           };
         }
+        const refusedSince = await refuseWithoutYes(options, tool, startedAt);
+        if (refusedSince) return refusedSince;
         effectiveParams = { ...params, url: matched.url };
         resolvedFromQuery = true;
       }
