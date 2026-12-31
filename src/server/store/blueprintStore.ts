@@ -562,12 +562,14 @@ export function createBlueprintStore(
         if (mutation.capturedApis && mutation.capturedApis.length > 0) {
           const mergedApis = [...(updated.capturedApis ?? [])];
           const seen = new Set(mergedApis.map((ep) => `${ep.method} ${ep.url}`));
+          let room = 30 - mergedApis.filter(({ source }) => !source).length;
           for (const ep of mutation.capturedApis) {
-            if (mergedApis.length >= 30) break;
+            if (room <= 0) break;
             const key = `${ep.method} ${ep.url}`;
             if (seen.has(key)) continue;
             seen.add(key);
             mergedApis.push(deepClone(ep));
+            room -= 1;
           }
           updated.capturedApis = mergedApis;
         }

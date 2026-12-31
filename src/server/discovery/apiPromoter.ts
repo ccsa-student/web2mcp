@@ -9,8 +9,8 @@ import type {
   ValueType,
 } from '../../shared/types.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
-import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
-import { isWriteLike } from './apiPatterns.js';
+import { buildToolRequestBody, buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
+import { isReadingCall, isWriteLike } from './apiPatterns.js';
 import {
   assertSafeResolvedUrl,
   fetchPage,
@@ -1107,6 +1107,9 @@ export async function promoteCapturedApiToTool(
   api: CapturedApiEndpoint,
   opts: PromoteApiOptions = {},
 ): Promise<PromoteApiResult> {
+  if (api.source && !isReadingCall(api)) {
+    throw new ApiPromotionError('Only reading calls can become tools', 0, api);
+  }
   const missing = (api.params ?? []).filter(
     ({ required, defaultValue = '' }) => required && defaultValue === '',
   );
@@ -1118,7 +1121,16 @@ export async function promoteCapturedApiToTool(
   if (api.source && isWriteLike(url, api.source === 'published' ? api.url : undefined)) {
     throw new ApiPromotionError('This address looks like it changes data, so it was not called', 0, api);
   }
-  const probe = await probeCapturedApiDirectHttp({ ...api, url }, opts);
+  const params = api.params ?? [];
+  const requestBody = params.some((param) => param.in === 'variable')
+    ? buildToolRequestBody({
+        method: 'POST',
+        isGraphql: true,
+        requestBodyTemplate: JSON.parse(api.requestBody!) as Record<string, unknown>,
+        params,
+      }).body
+    : api.requestBody;
+  const probe = await probeCapturedApiDirectHttp({ ...api, url, requestBody }, opts);
 
   const observedQueryParams = new Set<string>(api.queryParams ?? []);
   try {
@@ -1152,7 +1164,7 @@ export async function promoteCapturedApiToTool(
 
   updatedApi.itemsJsonPath = probe.itemsPath;
   updatedApi.itemCountHint = probe.items.length;
-  updatedApi.sampleItems = compactSampleItems(probe.items, 3, 240);
+  if (api.source !== 'recorded') updatedApi.sampleItems = compactSampleItems(probe.items, 3, 240);
   updatedApi.sampleKeys = Object.keys(probe.items[0]).slice(0, 12);
 
   const leafSummaries = collectItemLeafFields(probe.items)
@@ -1185,7 +1197,10 @@ export async function promoteCapturedApiToTool(
   const fields: FieldRecipe[] = leafSummaries.map((leaf, index) => {
     const fieldName = assignUniqueFieldName(leaf.jsonPath, usedFieldNames);
     const valueType = inferJsonFieldValueType(leaf);
-    const fingerprint = buildJsonFieldFingerprint(fieldName, leaf, valueType);
+    const fingerprint = {
+      ...buildJsonFieldFingerprint(fieldName, leaf, valueType),
+      ...(api.source === 'recorded' ? { sampleValues: [] } : {}),
+    };
     const transform =
       valueType === 'url' || valueType === 'image' ? ('url' as const) : undefined;
 
@@ -1249,7 +1264,7 @@ export async function promoteCapturedApiToTool(
     api.graphqlOperationName,
     probe.single && 'get',
   );
-  const params = probe.single
+  const toolParams = probe.single
     ? (api.params ?? [])
     : buildPromotedToolParams(updatedApi, requestBodyTemplate, isGraphql, jsonPagination);
   const now = new Date().toISOString();
@@ -1280,7 +1295,7 @@ export async function promoteCapturedApiToTool(
     ...(isGraphql ? { isGraphql: true } : {}),
     ...(jsonPagination ? { jsonPagination } : {}),
     minItems: 1,
-    params,
+    params: toolParams,
     fields,
     baselineSampleCount: probe.items.length,
     lastVerifiedAt: now,

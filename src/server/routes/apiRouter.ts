@@ -8,6 +8,7 @@ import type {
   HealEvent,
   LabSite,
   SiteBlueprint,
+  ToolParam,
   ToolSpec,
 } from '../../shared/types.js';
 import {
@@ -26,12 +27,18 @@ import {
 import { ApiPromotionError, promoteCapturedApiToTool } from '../discovery/apiPromoter.js';
 import type { DiscoverSiteOptions } from '../discovery/discoverSite.js';
 import { getHeadlessEnvironmentStatus, UnsafeUrlError } from '../discovery/fetcher.js';
+import type { SessionRecorder } from '../discovery/sessionRecorder.js';
 import {
   capturePickerSnapshot,
   previewPickerSelector,
 } from '../discovery/visualPicker.js';
 import { buildPortableExportBundle } from '../export/portableExporter.js';
 import { GrowthError, withFreeNames, type SiteGrower } from '../growth/siteGrower.js';
+import {
+  attachCookieHeader,
+  buildSameOriginSessionCookie,
+  resolveSessionContext,
+} from '../healing/authGuard.js';
 import { toolResponseCache } from '../healing/responseCache.js';
 import { hasCustomUrlOverride, isPatternTool } from '../healing/toolUrlBuilder.js';
 import type { DriftLabController } from '../lab/driftLabRouter.js';
@@ -44,7 +51,7 @@ import {
   type McpNotificationHub,
   type McpToolExecutor,
 } from '../mcp/mcpServerFactory.js';
-import type { SecurityStatus } from '../middleware/security.js';
+import { isLoopbackHost, type SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
 import { hideHeaders, hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
@@ -62,6 +69,7 @@ export interface ApiRouterDeps {
   driftLab: DriftLabController;
   watchdog: WatchdogScheduler;
   grower: SiteGrower;
+  recorder: SessionRecorder;
   notificationHub?: McpNotificationHub;
   eventBus?: StudioEventBus;
   sessionVault?: SessionVault;
@@ -147,8 +155,24 @@ const promoteApiBodySchema = z.object({
   apiUrl: z.string().url(),
   toolName: z.string().min(1).max(120).optional(),
   method: z.string().optional(),
+  operation: z.string().optional(),
   params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });
+
+const removeApiBodySchema = z.object({
+  apiUrl: z.string(),
+  method: z.string(),
+  operation: z.string().optional(),
+});
+
+const startRecordingBodySchema = z.object({
+  hosts: z
+    .array(z.string().max(260).toLowerCase().regex(/^[a-z\d.-]+(:\d{1,5})?$/))
+    .max(3)
+    .default([]),
+});
+
+const answerLoginBodySchema = z.object({ save: z.boolean() });
 
 function resolveBaseUrl(req: Request, fallback?: string): string {
   if (fallback) return fallback.replace(/\/+$/, '');
@@ -546,6 +570,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
     if (existing) {
       toolResponseCache.invalidateSite(existing.id);
+      await deps.recorder.forget(existing.id);
     }
     res.json({ ok: true, deleted: req.params.slug });
   }));
@@ -617,15 +642,19 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
 
     const settings = await deps.store.getSettings();
-    const { apiUrl, toolName, method, params: values = {} } = parsed.data;
+    const { apiUrl, toolName, method, operation, params: values = {} } = parsed.data;
     const isTarget = (entry: CapturedApiEndpoint) =>
-      entry.url === apiUrl && (!method || entry.method.toUpperCase() === method.toUpperCase());
+      entry.url === apiUrl &&
+      (!method || entry.method.toUpperCase() === method.toUpperCase()) &&
+      (!operation || entry.graphqlOperationName === operation);
+    const typed = ({ in: place, type }: ToolParam, value: string | number | boolean) =>
+      place === 'variable' && type === 'number' && value !== '' && Number.isFinite(Number(value)) ? Number(value) : value;
     const existingApi = (site.capturedApis ?? []).find(isTarget);
     const targetApi: CapturedApiEndpoint = existingApi
       ? {
           ...existingApi,
           params: existingApi.params?.map((param) =>
-            Object.hasOwn(values, param.name) ? { ...param, defaultValue: values[param.name] } : param,
+            Object.hasOwn(values, param.name) ? { ...param, defaultValue: typed(param, values[param.name]) } : param,
           ),
         }
       : {
@@ -639,9 +668,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       site.allowLocalhost ??
       (isLocalLabTarget(apiUrl) ? true : settings.allowLocalhost);
 
+    const { sessionKey } = await resolveSessionContext(deps.sessionVault, site);
+    const cookie = await buildSameOriginSessionCookie(deps.sessionVault, sessionKey, apiUrl, site.origin);
+
     try {
       const { tool, updatedApi } = await promoteCapturedApiToTool(targetApi, {
-        headers: site.headers,
+        headers: attachCookieHeader(site.headers ?? {}, cookie),
         siteOrigin: site.origin,
         allowLocalhost,
         timeoutMs: settings.defaultTimeoutMs,
@@ -711,6 +743,60 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       return;
     }
     res.json({ ok: true, deleted: toolName, site: saved });
+  }));
+
+  router.delete('/sites/:slug/apis', growthHandler(deps, async (req, res) => {
+    const parsed = removeApiBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid suggestion', details: parsed.error.flatten() });
+      return;
+    }
+    const { apiUrl, method, operation } = parsed.data;
+    const site = await editSite(
+      deps,
+      req.params.slug,
+      (latest) => {
+        const known = latest.capturedApis ?? [];
+        const capturedApis = known.filter(
+          (api) =>
+            !api.source || api.url !== apiUrl || api.method !== method || api.graphqlOperationName !== operation,
+        );
+        return capturedApis.length === known.length ? null : { ...latest, capturedApis };
+      },
+      { reason: 'Removed a suggested API', source: 'manual' },
+    );
+    if (!site) throw new GrowthError(404, 'This suggestion no longer exists');
+    res.json({ site });
+  }));
+
+  router.post('/sites/:slug/recording', growthHandler(deps, async (req, res) => {
+    if (!isLoopbackHost(req.socket.remoteAddress?.replace(/^::ffff:/, ''))) {
+      throw new GrowthError(409, 'Open Studio on the computer that runs web2mcp');
+    }
+    const parsed = startRecordingBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Name at most 3 hosts, such as api.example.com', details: parsed.error.flatten() });
+      return;
+    }
+    res.json({ recording: await deps.recorder.start(req.params.slug, parsed.data.hosts) });
+  }));
+
+  router.get('/sites/:slug/recording', (req: Request, res: Response) => {
+    res.json({ recording: deps.recorder.status(req.params.slug) ?? null });
+  });
+
+  router.post('/sites/:slug/recording/stop', growthHandler(deps, async (req, res) => {
+    const recording = await deps.recorder.stop(req.params.slug);
+    res.json({ recording, site: await deps.store.getSite(req.params.slug) });
+  }));
+
+  router.post('/sites/:slug/recording/login', growthHandler(deps, async (req, res) => {
+    const parsed = answerLoginBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Say whether to save the login', details: parsed.error.flatten() });
+      return;
+    }
+    res.json({ recording: await deps.recorder.answerLogin(req.params.slug, parsed.data.save) });
   }));
 
   router.post('/sites/:slug/published', growthHandler(deps, async (req, res) => {

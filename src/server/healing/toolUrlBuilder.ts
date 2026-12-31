@@ -178,12 +178,14 @@ export function buildToolRequestUrl(
   return parsed.toString();
 }
 
-export function isPostOrGraphqlTool(tool: ToolSpec): boolean {
+type BodyTool = Pick<ToolSpec, 'method' | 'isGraphql' | 'requestBodyTemplate' | 'params' | 'jsonPagination'>;
+
+export function isPostOrGraphqlTool(tool: Pick<ToolSpec, 'method' | 'isGraphql'>): boolean {
   return tool.method === 'POST' || Boolean(tool.isGraphql);
 }
 
 export function buildToolRequestBody(
-  tool: ToolSpec,
+  tool: BodyTool,
   params: Record<string, unknown> = {},
 ): BuiltRequestBody {
   if (!isPostOrGraphqlTool(tool) && !tool.requestBodyTemplate) {

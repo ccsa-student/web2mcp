@@ -1,5 +1,6 @@
 import type {
   BlueprintRevision,
+  CapturedApiEndpoint,
   CodeModeExecuteResult,
   ExecutionResult,
   HealEvent,
@@ -15,6 +16,7 @@ import type {
   PickerSnapshotResponse,
   PortableExportBundle,
   PublicAppSettings,
+  RecordingStatus,
   SessionStatus,
   SiteBlueprint,
   SiteBranch,
@@ -49,6 +51,7 @@ export interface PromoteCapturedApiPayload {
   apiUrl: string;
   toolName?: string;
   method?: string;
+  operation?: string;
   params?: Record<string, string | number | boolean>;
 }
 
@@ -373,6 +376,10 @@ export function buildCurlSnippet(
   return `curl -sS -X POST "${origin}/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(tool.name)}/invoke" \\\n  -H "Content-Type: application/json" \\\n  -d '${body.replace(/'/g, "'\\''")}'`;
 }
 
+function recordingPath(slug: string): string {
+  return `/api/sites/${encodeURIComponent(slug)}/recording`;
+}
+
 function treePath(slug: string, branchId: string): string {
   return `/api/sites/${encodeURIComponent(slug)}/tree/${encodeURIComponent(branchId)}`;
 }
@@ -519,6 +526,39 @@ export const api = {
   async removeBranch(slug: string, branchId: string): Promise<SiteBlueprint> {
     const { site } = await requestJson<{ site: SiteBlueprint }>(treePath(slug, branchId), {
       method: 'DELETE',
+    });
+    return site;
+  },
+
+  async startRecording(slug: string, hosts: string[] = []): Promise<RecordingStatus> {
+    const { recording } = await requestJson<{ recording: RecordingStatus }>(recordingPath(slug), {
+      method: 'POST',
+      body: JSON.stringify({ hosts }),
+    });
+    return recording;
+  },
+
+  async getRecording(slug: string): Promise<RecordingStatus | null> {
+    const { recording } = await requestJson<{ recording: RecordingStatus | null }>(recordingPath(slug));
+    return recording;
+  },
+
+  async stopRecording(slug: string): Promise<{ recording: RecordingStatus; site: SiteBlueprint }> {
+    return requestJson(`${recordingPath(slug)}/stop`, { method: 'POST' });
+  },
+
+  async answerRecordingLogin(slug: string, save: boolean): Promise<RecordingStatus> {
+    const { recording } = await requestJson<{ recording: RecordingStatus }>(`${recordingPath(slug)}/login`, {
+      method: 'POST',
+      body: JSON.stringify({ save }),
+    });
+    return recording;
+  },
+
+  async removeSuggestion(slug: string, api: CapturedApiEndpoint): Promise<SiteBlueprint> {
+    const { site } = await requestJson<{ site: SiteBlueprint }>(`/api/sites/${encodeURIComponent(slug)}/apis`, {
+      method: 'DELETE',
+      body: JSON.stringify({ apiUrl: api.url, method: api.method, operation: api.graphqlOperationName }),
     });
     return site;
   },

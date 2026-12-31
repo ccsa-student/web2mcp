@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
 import { headersForSameHost } from '../server/discovery/fetcher.js';
-import { detectHeadlessEnvironment } from '../server/discovery/headlessBrowser.js';
+import { openVisibleBrowser } from '../server/discovery/visibleBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
@@ -90,23 +90,6 @@ function normalizeUrlForLookup(rawUrl: string): string {
 function resolveDistCliPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   return path.resolve(currentDir, '..', '..', 'dist', 'cli', 'index.js');
-}
-
-interface LoginBrowserContext {
-  newPage(): Promise<{ goto(url: string, options?: { waitUntil?: string }): Promise<unknown> }>;
-  storageState(): Promise<PlaywrightStorageState>;
-  close(): Promise<void>;
-}
-
-interface LoginBrowser {
-  newContext(): Promise<LoginBrowserContext>;
-  close(): Promise<void>;
-}
-
-interface LoginPlaywrightModule {
-  chromium?: {
-    launch(options: Record<string, unknown>): Promise<LoginBrowser>;
-  };
 }
 
 function resolveExplicitDataDir(args: string[]): string | undefined {
@@ -267,28 +250,11 @@ async function main(): Promise<void> {
       }
 
       const siteId = matchedSite ? matchedSite.id : deriveSlugFromUrl(targetUrl);
-      const env = detectHeadlessEnvironment();
-      if (!env.playwrightAvailable) {
-        console.error('Error: playwright-core is not available.');
+      const { context, page, close } = await openVisibleBrowser().catch((err: unknown) => {
+        console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
         process.exit(1);
-      }
-
-      const moduleName = 'playwright-core';
-      const pw = (await import(moduleName)) as LoginPlaywrightModule;
-      if (!pw?.chromium) {
-        console.error('Error: playwright-core chromium launcher is unavailable.');
-        process.exit(1);
-      }
-
-      const launchOptions: Record<string, unknown> = { headless: false };
-      if (env.browserPath) {
-        launchOptions.executablePath = env.browserPath;
-      }
-
-      const browser = await pw.chromium.launch(launchOptions);
+      });
       try {
-        const context = await browser.newContext();
-        const page = await context.newPage();
         await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
         console.error(`Opened ${targetUrl} in browser. Complete sign-in, then press Enter to save session.`);
         await waitForEnter('');
@@ -307,9 +273,8 @@ async function main(): Promise<void> {
             2,
           ),
         );
-        await context.close().catch(() => undefined);
       } finally {
-        await browser.close().catch(() => undefined);
+        await close();
       }
       return;
     }

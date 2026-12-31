@@ -756,7 +756,8 @@ async function fetchRawHtmlForPicker(options: {
   };
 
   let storageState = options.fetchOptions?.storageState;
-  if (options.sessionVault && options.siteId) {
+  const isOwnPage = URL.canParse(options.url) && new URL(options.url).origin === allowedOrigin;
+  if (options.sessionVault && options.siteId && isOwnPage) {
     const hasCookieHeader = Object.keys(mergedHeaders).some(
       (k) => k.toLowerCase() === 'cookie',
     );

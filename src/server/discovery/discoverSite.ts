@@ -10,6 +10,7 @@ import { collectPageLinks, type PageLink } from '../growth/linkPatterns.js';
 import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
+import { isRepeatable } from './apiPatterns.js';
 import {
   compactSampleItems,
   isNonPrimaryApiCandidate,
@@ -384,6 +385,7 @@ export async function discoverSite(options: DiscoverSiteOptions): Promise<SiteBl
       const apiMethod = api.method.toUpperCase();
       if (apiMethod !== 'GET' && apiMethod !== 'POST') continue;
       if (apiMethod === 'POST' && !api.requestBody) continue;
+      if (!isRepeatable(api)) continue;
       if ((api.itemCountHint ?? 0) < 2) continue;
 
       try {

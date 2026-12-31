@@ -157,7 +157,7 @@ function computeSessionMetadata(
   };
 }
 
-function cookieMatchesDomain(cookieDomain: string, targetHost: string): boolean {
+export function cookieMatchesDomain(cookieDomain: string, targetHost: string): boolean {
   const normalizedCookieDomain = cookieDomain.trim().toLowerCase();
   const normalizedTarget = targetHost.trim().toLowerCase();
   if (!normalizedCookieDomain || !normalizedTarget) {

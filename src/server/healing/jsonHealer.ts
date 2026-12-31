@@ -5,6 +5,7 @@ import type {
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
+import { isRepeatable } from '../discovery/apiPatterns.js';
 import { probeCapturedApiDirectHttp } from '../discovery/apiPromoter.js';
 import { getSameOriginHeaders, type DnsLookupFn, type HeadlessAdapter } from '../discovery/fetcher.js';
 import {
@@ -402,7 +403,7 @@ export async function runTier25EndpointRediscovery(
 
   const expectedMethod = tool.method === 'POST' || tool.isGraphql ? 'POST' : 'GET';
   const matchingEndpoints = capturedApis.filter(
-    (ep) => ep.method.toUpperCase() === expectedMethod,
+    (ep) => ep.method.toUpperCase() === expectedMethod && isRepeatable(ep),
   );
   if (matchingEndpoints.length === 0) {
     return {

@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp, type Web2McpApp } from '../src/server/app.js';
 import {
   addSuggestions,
   apiShape,
@@ -16,7 +24,15 @@ import {
   type RecordedCall,
   type SeenCall,
 } from '../src/server/discovery/recordedCall.js';
-import type { CapturedApiEndpoint, SiteBlueprint } from '../src/shared/types.js';
+import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
+import { openVisibleBrowser, windowProblem, type VisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
+import { capturePickerSnapshot } from '../src/server/discovery/visualPicker.js';
+import { runTier25EndpointRediscovery } from '../src/server/healing/jsonHealer.js';
+import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
+import { createSessionVault, type SessionVault } from '../src/server/store/sessionVault.js';
+import type { CapturedApiEndpoint, RecordingStatus, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
+import { startRecordedSite, type RecordedSite } from './helpers/recordedSite.js';
 
 const B = 'https://shop.test';
 
@@ -350,5 +366,556 @@ describe('recorded calls', () => {
     const calls = Array.from({ length: 2000 }, (_, at) => get(`/${'a/'.repeat(28)}n${at}x`, 'k'.repeat(1000)));
     expect(groupApiCalls(calls)).toHaveLength(1);
     expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
+
+interface DrivenPage {
+  goto(url: string): Promise<unknown>;
+  fill(selector: string, value: string): Promise<void>;
+  click(selector: string): Promise<void>;
+  waitForURL(url: string): Promise<void>;
+  waitForSelector(selector: string): Promise<unknown>;
+  evaluate<T, A>(run: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  close(): Promise<void>;
+}
+
+describe('recording a session', () => {
+  const ITEMS_QUERY = 'query Items { items { id name price } }';
+  const SEARCH_QUERY = 'query Search($text: String) { items(text: $text) { id name price } }';
+  const BUY = 'mutation Buy { buy { ok } }';
+
+  let web: RecordedSite;
+  let partner: RecordedSite;
+  let dataDir: string;
+  let store: BlueprintStore;
+  let vault: SessionVault;
+  let app: Web2McpApp;
+  let server: http.Server;
+  let base: string;
+  let opened: VisibleBrowser;
+  let openBrowser: typeof openVisibleBrowser;
+
+  const page = () => opened.page as unknown as DrivenPage;
+  const load = async () => (await store.getSite('shop'))!;
+  const call = async (method: string, route: string, body?: object) => {
+    const response = await fetch(`${base}/api/${route}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const recording = (method: string, action = '', body?: object) => call(method, `sites/shop/recording${action}`, body);
+  const start = async (body?: object) => {
+    const started = await recording('POST', '', body);
+    expect(started).toMatchObject({ status: 200, body: { recording: { state: 'recording' } } });
+    await page().waitForSelector('li');
+  };
+  const stop = async () => {
+    const stopped = await recording('POST', '/stop');
+    expect(stopped.status).toBe(200);
+    return stopped.body as { recording: RecordingStatus; site: SiteBlueprint };
+  };
+  const send = (address: string, body?: object) =>
+    page().evaluate(
+      async ({ address, body }) => {
+        const init = body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+        await (await fetch(address, init)).text();
+      },
+      { address, body },
+    );
+  const signIn = async (home = web.url) => {
+    await page().goto(`${home}/login`);
+    await page().fill('[name=password]', 'MARKER-PASSWORD');
+    await page().click('button');
+    await page().waitForSelector('li');
+  };
+  const add = (api: Partial<CapturedApiEndpoint>, params?: object) =>
+    call('POST', 'sites/shop/tools/from-api', {
+      apiUrl: api.url,
+      method: api.method,
+      operation: api.graphqlOperationName,
+      params,
+    });
+  const own = () => web.requests.filter(({ agent }) => agent.startsWith('web2mcp/'));
+  const until = async (isDone: () => Promise<boolean>) => {
+    for (let tries = 0; tries < 100 && !(await isDone()); tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await isDone()).toBe(true);
+  };
+  const finished = async () => (await recording('GET')).body.recording as RecordingStatus;
+
+  const listen = async (options: { maxMs?: number; loginWaitMs?: number } = {}) => {
+    app = createApp({
+      store,
+      sessionVault: vault,
+      allowLocalhost: true,
+      openBrowser: (given) => openBrowser(given),
+      recordingLimits: options,
+    });
+    server = http.createServer(app.app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  };
+  const close = async () => {
+    await app.close();
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  };
+  const restart = async (options: { maxMs?: number; loginWaitMs?: number }) => {
+    await close();
+    await listen(options);
+  };
+
+  beforeAll(async () => {
+    [web, partner] = await Promise.all([startRecordedSite(), startRecordedSite()]);
+  });
+
+  beforeEach(async () => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-recording-'));
+    store = createBlueprintStore(dataDir);
+    vault = createSessionVault(dataDir);
+    openBrowser = async (options) => (opened = await openVisibleBrowser({ ...options, headless: true }));
+    const now = new Date().toISOString();
+    await store.saveSite({
+      id: 'site_shop',
+      slug: 'shop',
+      name: 'Shop',
+      url: `${web.url}/`,
+      origin: web.url,
+      description: '',
+      status: 'healthy',
+      version: 1,
+      allowLocalhost: true,
+      tools: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await listen();
+    web.requests.length = 0;
+  });
+
+  afterEach(async () => {
+    await close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  afterAll(async () => {
+    await closeHeadlessBrowser();
+    await Promise.all([web.close(), partner.close()]);
+  });
+
+  it('records what the page calls', async () => {
+    await start();
+    for (const address of ['/api/items/1', '/api/items/2', '/api/hop', '/api/missing']) await send(address);
+    await send('/graphql', { query: ITEMS_QUERY });
+    await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'Lamp' } });
+    await until(async () => (await finished()).apis === 4);
+    const startedAt = performance.now();
+    const { recording: result, site } = await stop();
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
+    expect(result).toMatchObject({ state: 'finished', endedBy: 'studio', apis: 4, added: 4, alreadyKnown: 0, unused: [] });
+    const known = site.capturedApis!.map(({ url, source, graphqlOperationName }) => [url, source, graphqlOperationName]);
+    expect(known).toHaveLength(4);
+    expect(known).toEqual(
+      expect.arrayContaining([
+        [`${web.url}/api/items`, 'recorded', undefined],
+        [`${web.url}/api/items/{id}`, 'recorded', undefined],
+        [`${web.url}/graphql`, 'recorded', 'Items'],
+        [`${web.url}/graphql`, 'recorded', 'Search'],
+      ]),
+    );
+    expect(await load()).toEqual(site);
+  });
+
+  it('counts pop-ups and reads each address once', async () => {
+    await start();
+    await page().evaluate(() => void window.open('/'), undefined);
+    await until(async () => (await finished()).calls >= 2);
+    await send('/api/huge');
+    const { recording: result } = await stop();
+    expect(result).toMatchObject({ added: 1, unused: [{ method: 'GET', path: '/api/huge', reason: 'answer too large' }] });
+  });
+
+  it('repeats nothing', async () => {
+    await start();
+    await signIn();
+    await send('/graphql', { query: BUY });
+    await send('/api/orders', { item: 3 });
+    const { recording: result, site } = await stop();
+    expect(result.unused).toEqual([
+      { method: 'POST', path: '/graphql', reason: 'not clearly a read-only query' },
+      { method: 'POST', path: '/api/orders', reason: 'may change data' },
+    ]);
+    expect(site.capturedApis!.map(({ url }) => url)).toEqual([`${web.url}/api/items`]);
+    const posts = web.requests.filter(({ method }) => method === 'POST').map(({ path: address }) => address);
+    expect(posts).toEqual(['/login', '/graphql', '/api/orders']);
+    expect(own()).toEqual([]);
+  });
+
+  it('leaves no trace of private data', async () => {
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => undefined),
+    );
+    await start();
+    await signIn();
+    await page().fill('[name=note]', 'MARKER-NOTE');
+    await page().click('#order button');
+    await page().fill('[name=q]', 'MARKER-SEARCH');
+    await page().click('#search button');
+    await send('/api/orders/88123');
+    await send('/graphql', { query: SEARCH_QUERY, variables: { text: 'MARKER-VARIABLE' } });
+    await until(async () => (await finished()).apis === 3);
+    const { recording: result, site } = await stop();
+    expect(result.added).toBe(3);
+    expect((await recording('POST', '/login', { save: true })).status).toBe(200);
+    const orders = site.capturedApis!.find(({ url }) => url.includes('/api/orders/'))!;
+    const added = await add(orders);
+    expect(added.status).toBe(201);
+
+    const files = (fs.readdirSync(dataDir, { recursive: true }) as string[])
+      .map((name) => path.join(dataDir, name))
+      .filter((file) => fs.statSync(file).isFile());
+    expect(files.length).toBeGreaterThan(2);
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/shop`)));
+    const seenAnywhere = JSON.stringify([
+      files.map((file) => fs.readFileSync(file, 'utf8')),
+      logged.map(({ mock }) => mock.calls),
+      added.body,
+      await call('GET', 'sites/shop'),
+      await recording('GET'),
+      await client.readResource({ uri: 'site://shop/spec' }),
+      await call('GET', 'sites/shop/export-bundle'),
+    ]);
+    await client.close();
+    for (const spy of logged) spy.mockRestore();
+    expect(web.requests.some(({ body }) => body.includes('MARKER-NOTE'))).toBe(true);
+    expect(seenAnywhere).not.toContain('MARKER');
+  });
+
+  it('saves the login only when told', async () => {
+    await start();
+    await signIn(partner.url.replace('127.0.0.1', 'localhost'));
+    await signIn();
+    expect((await stop()).recording.askAboutLogin).toBe(true);
+    expect(await vault.loadSession('site_shop')).toBeUndefined();
+    expect(await recording('POST', '/login', { save: true })).toMatchObject({
+      status: 200,
+      body: { recording: { askAboutLogin: false } },
+    });
+    const saved = await vault.loadSession('site_shop');
+    expect(saved!.cookies).toMatchObject([{ name: 'sid', domain: '127.0.0.1', httpOnly: true }]);
+    expect((await recording('POST', '/login', { save: true })).status).toBe(409);
+
+    await vault.deleteSession('site_shop');
+    await start();
+    await signIn();
+    expect((await stop()).recording.askAboutLogin).toBe(true);
+    expect((await recording('POST', '/login', { save: false })).body.recording.askAboutLogin).toBe(false);
+    expect(await vault.loadSession('site_shop')).toBeUndefined();
+
+    await restart({ loginWaitMs: 50 });
+    await start();
+    await signIn();
+    await stop();
+    await until(async () => !(await finished()).askAboutLogin);
+    expect(await recording('POST', '/login', { save: true })).toMatchObject({ status: 409 });
+    expect(await vault.loadSession('site_shop')).toBeUndefined();
+  });
+
+  const login = {
+    cookies: [{ name: 'sid', value: 'MARKER-COOKIE', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true }],
+    origins: [],
+  };
+
+  it('opens signed in with a saved login', async () => {
+    await vault.saveSession('site_shop', login);
+    await start();
+    expect(web.requests[0]).toMatchObject({ path: '/', cookie: 'sid=MARKER-COOKIE' });
+    expect((await stop()).recording.askAboutLogin).toBe(false);
+  });
+
+  it('adds a private API as a tool', async () => {
+    const api = suggest([seen(`${web.url}/api/orders/88123`)], { id: 88123 }) as CapturedApiEndpoint;
+    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: [api] }), {});
+    expect(await add(api)).toMatchObject({ status: 422, body: { error: expect.stringContaining('session') } });
+    await vault.saveSession('site_shop', login);
+    web.requests.length = 0;
+    const { status, body } = await add(api);
+    expect(status).toBe(201);
+    expect(web.requests).toMatchObject([{ path: '/api/orders/88123', cookie: 'sid=MARKER-COOKIE' }]);
+    const { fields, params } = body.tool as ToolSpec;
+    expect(params).toMatchObject([{ name: 'id', defaultValue: '88123' }]);
+    expect(fields.length).toBeGreaterThan(0);
+    expect(fields.every(({ fingerprint }) => fingerprint.sampleValues.length === 0)).toBe(true);
+    expect((await load()).capturedApis![0]).not.toHaveProperty('sampleItems');
+  });
+
+  it('adds one operation at a time', async () => {
+    const url = `${web.url}/graphql`;
+    const items = suggest([{ ...graphql(ITEMS_QUERY), url }]) as CapturedApiEndpoint;
+    const search = suggest([{ ...graphql(SEARCH_QUERY, { text: 'red shoes' }), url }]) as CapturedApiEndpoint;
+    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: [items, search] }), {});
+    expect(await add(search)).toMatchObject({ status: 422, body: { error: 'Give an example value for: text' } });
+    expect(web.requests).toEqual([]);
+    const { status, body } = await add(search, { text: 'Lamp' });
+    expect(status).toBe(201);
+    expect(body.promotedApi.graphqlOperationName).toBe('Search');
+    expect(JSON.parse(web.requests[0].body)).toMatchObject({ query: SEARCH_QUERY, variables: { text: 'Lamp' } });
+    expect((await load()).capturedApis).toMatchObject([items, { graphqlOperationName: 'Search' }]);
+
+    web.requests.length = 0;
+    const answer = await call('POST', `v1/shop/${body.tool.name}`, { text: 'Desk' });
+    expect(answer.body.data).toMatchObject([{ name: 'Desk' }]);
+    expect(JSON.parse(web.requests[0].body)).toMatchObject({ query: SEARCH_QUERY, variables: { text: 'Desk' } });
+  });
+
+  it('refuses to add a change', async () => {
+    const post = (change: object, body: object) =>
+      entry('/graphql', { method: 'POST', url: `${web.url}/graphql`, isGraphql: true, requestBody: JSON.stringify(body), ...change });
+    const changes = [
+      entry('', { method: 'DELETE', url: `${web.url}/api/items/3` }),
+      entry('', { method: 'POST', url: `${web.url}/api/orders`, requestBody: '{"item":3}' }),
+      post({ graphqlOperationName: 'Buy' }, { query: BUY }),
+      post({ graphqlOperationName: 'DeleteAll' }, { query: 'query DeleteAll { items { id } }' }),
+      post({ graphqlOperationName: 'Items' }, { query: ITEMS_QUERY, operationName: 'DeleteAll' }),
+    ];
+    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: changes }), {});
+    for (const api of changes) {
+      expect(await add(api)).toMatchObject({ status: 422, body: { error: 'Only reading calls can become tools' } });
+    }
+    expect(web.requests).toEqual([]);
+  });
+
+  it('ends once when the window closes while Stop is pressed twice', async () => {
+    const versionBefore = (await load()).version;
+    await start();
+    await Promise.all([page().close(), recording('POST', '/stop'), recording('POST', '/stop')]);
+    expect((await finished()).added).toBe(1);
+    expect((await load()).version).toBe(versionBefore + 1);
+  });
+
+  it('ends by itself after a while', async () => {
+    await start();
+    await stop();
+    const versionBefore = (await load()).version;
+    await restart({ maxMs: 1_500 });
+    await start();
+    await send('/api/items/1');
+    await until(async () => (await finished()).state === 'finished');
+    expect(await finished()).toMatchObject({ endedBy: 'time', added: 1, alreadyKnown: 1 });
+    expect((await load()).version).toBe(versionBefore + 1);
+  });
+
+  it('ends when the last window closes', async () => {
+    await start();
+    await signIn();
+    await page().close();
+    await until(async () => (await finished()).state === 'finished');
+    expect(await finished()).toMatchObject({ endedBy: 'window', added: 1, askAboutLogin: true });
+  });
+
+  it('keeps the finds when the browser goes away', async () => {
+    await start();
+    await send('/graphql', { query: ITEMS_QUERY });
+    await until(async () => (await finished()).apis === 2);
+    void (opened.browser as unknown as { close(): Promise<void> }).close();
+    await until(async () => (await finished()).state === 'finished');
+    expect(await finished()).toMatchObject({ endedBy: 'crash', added: 2, askAboutLogin: false });
+  });
+
+  it('keeps the finds when the server stops', async () => {
+    await start();
+    await until(async () => (await finished()).apis === 1);
+    await app.close();
+    expect((await load()).capturedApis).toHaveLength(1);
+    expect(app.recorder.status('shop')).toMatchObject({ endedBy: 'shutdown', askAboutLogin: false });
+    await expect(app.recorder.start('shop')).rejects.toThrow('shutting down');
+  });
+
+  it('refuses a second window', async () => {
+    const answers = await Promise.all([recording('POST'), recording('POST')]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(answers.find(({ status }) => status === 409)!.body.error).toBe(
+      'Already recording shop. Stop that recording first.',
+    );
+    await stop();
+    await start();
+    expect((await recording('POST')).status).toBe(409);
+    await stop();
+  });
+
+  it('forgets a site that is deleted', async () => {
+    await start();
+    await signIn();
+    expect((await call('DELETE', 'sites/shop')).status).toBe(200);
+    expect(opened.context.pages()).toEqual([]);
+    expect(await store.listSites()).toEqual([]);
+    expect(app.recorder.status('shop')).toBeUndefined();
+    expect((await recording('POST', '/login', { save: true })).status).toBe(404);
+  });
+
+  it('closes the window of a site that is deleted while it opens', async () => {
+    let isOpening = false;
+    openBrowser = async (options) => {
+      isOpening = true;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return (opened = await openVisibleBrowser({ ...options, headless: true }));
+    };
+    const started = recording('POST');
+    await until(async () => isOpening);
+    expect((await call('DELETE', 'sites/shop')).status).toBe(200);
+    await started;
+    expect(opened.context.pages()).toEqual([]);
+    expect(app.recorder.status('shop')).toBeUndefined();
+  });
+
+  it('says why it cannot open', async () => {
+    expect(windowProblem({}, 'linux')).toContain('display');
+    expect(windowProblem({ DISPLAY: ':0' }, 'linux')).toBeUndefined();
+    expect(windowProblem({}, 'win32')).toBeUndefined();
+    const opens = openBrowser;
+    openBrowser = async () => {
+      throw new Error('The window did not open\nCall log: none');
+    };
+    expect(await recording('POST')).toEqual({ status: 409, body: { error: 'The window did not open' } });
+    openBrowser = opens;
+    expect((await recording('GET')).body).toEqual({ recording: null });
+    expect((await recording('POST', '/stop')).status).toBe(404);
+    await start();
+    await stop();
+    expect((await call('POST', 'sites/unknown/recording')).status).toBe(404);
+    expect((await recording('POST', '', { hosts: ['a.test', 'b.test', 'c.test', 'd.test'] })).status).toBe(400);
+    expect((await recording('POST', '', { hosts: ['a.test/path'] })).status).toBe(400);
+  });
+
+  it('opens a window only for the computer it runs on', async () => {
+    const remote = http.createServer((req, res) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.7' });
+      app.app(req, res);
+    });
+    await new Promise<void>((resolve) => remote.listen(0, '127.0.0.1', resolve));
+    const { port } = remote.address() as { port: number };
+    const response = await fetch(`http://127.0.0.1:${port}/api/sites/shop/recording`, { method: 'POST' });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('Open Studio on the computer that runs web2mcp');
+    await new Promise((resolve) => remote.close(resolve));
+  });
+
+  it('records a named host only', async () => {
+    const { host } = new URL(partner.url);
+    await start();
+    await send(`${partner.url}/api/items/2`);
+    const first = await stop();
+    expect(first.recording.otherHosts).toEqual([{ host, calls: 1 }]);
+    expect(first.site.capturedApis).toHaveLength(1);
+    await start({ hosts: [host] });
+    await send(`${partner.url}/api/items/2`);
+    const second = await stop();
+    expect(second.recording).toMatchObject({ added: 1, otherHosts: [] });
+    expect(second.site.capturedApis![1].url).toBe(`${partner.url}/api/items/{id}`);
+  });
+
+  it('blocks private addresses', async () => {
+    await store.mutateSite('shop', (site) => ({ ...site, allowLocalhost: false }), {});
+    expect((await recording('POST')).status).toBe(403);
+    expect(web.requests).toEqual([]);
+  });
+
+  it('removes a suggestion', async () => {
+    const found = [entry('/a'), entry('/b', { source: undefined })];
+    await store.mutateSite('shop', (site) => ({ ...site, capturedApis: found }), {});
+    const remove = (apiUrl: string) => call('DELETE', 'sites/shop/apis', { apiUrl, method: 'GET' });
+    expect((await remove(found[1].url)).status).toBe(404);
+    expect(await remove(found[0].url)).toMatchObject({ status: 200, body: { site: { capturedApis: [{ url: found[1].url }] } } });
+    expect((await remove(found[0].url)).status).toBe(404);
+  });
+
+  it('leaves room for what repairs see', async () => {
+    const tool = { id: 'tool_a', name: 'a' } as ToolSpec;
+    const many = Array.from({ length: 40 }, (_, at) => entry(`/a${at}`));
+    await store.saveSite({ ...(await load()), tools: [tool], capturedApis: many });
+    await store.updateSiteToolAtomic('shop', 'a', () => ({ tool, capturedApis: [entry('/new', { source: undefined })] }) as never);
+    expect((await load()).capturedApis).toHaveLength(41);
+  });
+
+  it('stays up when a page floods it', async () => {
+    await start();
+    await page().evaluate(async () => {
+      const jobs = Array.from({ length: 2_500 }, (_, at) => () => fetch(`/api/items/${at}?p${at}=${'x'.repeat(at)}`));
+      await Promise.all(Array.from({ length: 50 }, async () => {
+        for (let job = jobs.pop(); job; job = jobs.pop()) await job().then((answer) => answer.text(), () => '');
+      }));
+    }, undefined);
+    const askedAt = performance.now();
+    expect((await finished()).calls).toBeLessThanOrEqual(2_000);
+    expect(performance.now() - askedAt).toBeLessThan(1_000);
+    const { recording: result, site } = await stop();
+    expect(result.unused.length).toBeLessThanOrEqual(50);
+    expect(JSON.stringify(site.capturedApis).length).toBeLessThan(50_000);
+  }, 60_000);
+
+  describe('never repeats a mutation while repairing', () => {
+    const item = { itemCountHint: 3, itemsJsonPath: 'data.items' };
+    const post = (address: string, body: unknown): CapturedApiEndpoint => ({
+      url: web.url + address,
+      method: 'POST',
+      statusCode: 200,
+      contentType: 'application/json',
+      requestBody: JSON.stringify(body),
+      ...item,
+    });
+    const captured = () => [
+      post('/graphql', { query: BUY }),
+      post('/graphql', [{ query: BUY }]),
+      post('/graphql', { operationName: 'Buy', extensions: { persistedQuery: {} } }),
+      post('/api/cart/add', { item: 3 }),
+      post('/api/search', { query: 'lamp' }),
+      post('/graphql', { query: ITEMS_QUERY }),
+    ];
+    const headlessAdapter = {
+      fetchHtml: async (url: string) => ({
+        html: '<html><body><main>Lamp shop</main></body></html>',
+        finalUrl: url,
+        statusCode: 200,
+        capturedApis: captured(),
+      }),
+    };
+    const expected = [
+      ['/api/search', { query: 'lamp' }],
+      ['/graphql', { query: ITEMS_QUERY }],
+    ];
+    const sent = () =>
+      web.requests.filter(({ method }) => method === 'POST').map(({ path: address, body }) => [address, JSON.parse(body)]);
+
+    it('in endpoint rediscovery', async () => {
+      const tool = { name: 'list', method: 'POST', urlTemplate: `${web.url}/old`, params: [], fields: [] } as unknown as ToolSpec;
+      await runTier25EndpointRediscovery({ siteUrl: `${web.url}/`, tool, allowLocalhost: true, headlessAdapter });
+      expect(sent()).toEqual(expected);
+    });
+
+    it('in first discovery', async () => {
+      await discoverSite({ url: `${web.url}/`, allowLocalhost: true, useHeadless: true, headlessAdapter } as never);
+      expect(new Set(sent().map((request) => JSON.stringify(request)))).toEqual(
+        new Set(expected.map((request) => JSON.stringify(request))),
+      );
+    });
+  });
+
+  it('shows the Visual Field Picker no login of another origin', async () => {
+    await vault.saveSession('site_shop', login);
+    const shoot = (url: string, useHeadless: boolean) =>
+      capturePickerSnapshot({ url, siteOrigin: web.url, siteId: 'site_shop', sessionVault: vault, allowLocalhost: true, useHeadless });
+    for (const isHeadless of [false, true]) {
+      partner.requests.length = 0;
+      web.requests.length = 0;
+      await shoot(`${partner.url}/?${crypto.randomUUID()}`, isHeadless);
+      await shoot(`${web.url}/?${crypto.randomUUID()}`, isHeadless);
+      expect(partner.requests.length).toBeGreaterThan(0);
+      expect(partner.requests.every(({ cookie }) => cookie === '')).toBe(true);
+      expect(web.requests[0].cookie).toBe('sid=MARKER-COOKIE');
+    }
   });
 });

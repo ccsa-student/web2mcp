@@ -141,6 +141,35 @@ export function isReadOnlyQuery(document: string): boolean {
   );
 }
 
+export function graphqlBodiesOf(body = ''): Record<string, unknown>[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  return [parsed].flat().filter((entry): entry is Record<string, unknown> => {
+    if (typeof entry !== 'object' || entry === null) return false;
+    return 'query' in entry && typeof entry.query === 'string'
+      ? entry.query.includes('{')
+      : 'operationName' in entry || 'extensions' in entry;
+  });
+}
+
+export function isRepeatable({ method, url, requestBody }: CapturedApiEndpoint): boolean {
+  if (method.toUpperCase() === 'GET') return true;
+  const bodies = graphqlBodiesOf(requestBody);
+  return bodies.length > 0 ? bodies.every(({ query }) => isReadOnlyQuery(String(query ?? ''))) : !isWriteLike(url);
+}
+
+export function isReadingCall(api: CapturedApiEndpoint): boolean {
+  const method = api.method.toUpperCase();
+  if (method !== 'POST') return method === 'GET';
+  const bodies = graphqlBodiesOf(api.requestBody);
+  const names = [api.graphqlOperationName, bodies[0]?.operationName].map((name) => String(name ?? ''));
+  return bodies.length === 1 && isRepeatable(api) && !names.some(hasWriteWord);
+}
+
 interface Address {
   origin: string;
   segments: string[];

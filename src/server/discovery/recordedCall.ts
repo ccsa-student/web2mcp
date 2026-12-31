@@ -2,6 +2,7 @@ import type { CapturedApiEndpoint, ToolParam } from '../../shared/types.js';
 import { decodeSegment } from '../growth/linkPatterns.js';
 import {
   describePattern,
+  graphqlBodiesOf,
   hasWriteWord,
   hasWrittenValue,
   isActionKey,
@@ -73,15 +74,7 @@ interface GraphqlCall {
 }
 
 function parseBody(body = ''): Values | undefined {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (!isObject(parsed)) return undefined;
-    const isGraphql =
-      typeof parsed.query === 'string' ? parsed.query.includes('{') : 'operationName' in parsed || 'extensions' in parsed;
-    return isGraphql ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  return body.trim().startsWith('{') ? graphqlBodiesOf(body)[0] : undefined;
 }
 
 function readGraphql({ query, operationName, variables }: Values): GraphqlCall | undefined {
@@ -127,6 +120,11 @@ export function judgeCall(call: SeenCall, siteUrl: string, extraHosts: string[])
   return status >= 200 && status < 300 && isJsonContentType(contentType) ? { kind: 'api' } : { kind: 'ignored' };
 }
 
+export function callKey({ method, url, body }: SeenCall): string {
+  const parsed = method === 'POST' ? parseBody(body) : undefined;
+  return `${method} ${url} ${(parsed && readGraphql(parsed)?.operation) ?? ''}`;
+}
+
 function problemOf(answer: unknown): string | undefined {
   let names = 0;
   const visit = (value: unknown, depth: number): string | undefined => {
@@ -164,7 +162,9 @@ export function summarizeCall(call: SeenCall, answer: unknown): RecordedCall | {
     url: call.url,
     statusCode: call.status,
     contentType: 'application/json',
-    sentNames: Object.keys(call.headers).filter((name) => !USUAL_HEADER.test(name) && isPlainName(name)),
+    sentNames: Object.keys(call.headers)
+      .filter((name) => !USUAL_HEADER.test(name) && isPlainName(name))
+      .slice(0, PATTERN_LIMITS.leftOut),
     ...graphql,
     ...(itemsJsonPath ? { itemsJsonPath } : {}),
     ...(itemCountHint === undefined ? {} : { itemCount: itemCountHint }),

@@ -8,6 +8,8 @@ import {
   closeHeadlessBrowser,
   getHeadlessEnvironmentStatus,
 } from './discovery/fetcher.js';
+import { createSessionRecorder, type SessionRecorder } from './discovery/sessionRecorder.js';
+import type { openVisibleBrowser } from './discovery/visibleBrowser.js';
 import { createSiteGrower, type SiteGrower } from './growth/siteGrower.js';
 import { executeTool } from './healing/healingEngine.js';
 import {
@@ -59,6 +61,8 @@ export interface CreateAppOptions {
   discoverSiteFn?: DiscoverSiteFn;
   executeToolFn?: McpToolExecutor;
   webDistDir?: string;
+  openBrowser?: typeof openVisibleBrowser;
+  recordingLimits?: { maxMs?: number; loginWaitMs?: number };
 }
 
 export interface Web2McpApp {
@@ -70,6 +74,7 @@ export interface Web2McpApp {
   watchdog: WatchdogScheduler;
   driftLab: DriftLabController;
   grower: SiteGrower;
+  recorder: SessionRecorder;
   getLabState(): Record<LabSite, LabSiteState>;
   setLabVersion(site: LabSite, version: LabVersion): LabSiteState;
   close(): Promise<void>;
@@ -157,6 +162,15 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     allowLocalhost: options.allowLocalhost,
   });
 
+  const recorder = createSessionRecorder({
+    store,
+    sessionVault,
+    eventBus,
+    allowLocalhost: options.allowLocalhost,
+    openBrowser: options.openBrowser,
+    ...options.recordingLimits,
+  });
+
   if (options.startWatchdog) {
     void watchdog.start();
   }
@@ -197,6 +211,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     driftLab,
     watchdog,
     grower,
+    recorder,
     notificationHub,
     eventBus,
     sessionVault,
@@ -272,10 +287,12 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     watchdog,
     driftLab,
     grower,
+    recorder,
     getLabState: () => driftLab.getLabState(),
     setLabVersion: (site, version) => driftLab.setLabVersion(site, version),
     close: async () => {
       watchdog.stop();
+      await recorder.close();
       eventBus.closeAll();
       await closeHeadlessBrowser();
     },
