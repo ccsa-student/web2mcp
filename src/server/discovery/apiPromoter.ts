@@ -10,7 +10,7 @@ import type {
 } from '../../shared/types.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
 import { buildToolRequestBody, buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
-import { isReadingCall, isWriteLike } from './apiPatterns.js';
+import { isActionKey, isReadingCall, isWriteLike } from './apiPatterns.js';
 import {
   assertSafeResolvedUrl,
   fetchPage,
@@ -1005,7 +1005,7 @@ function buildPromotedToolParams(
 
   for (const rawKey of observedKeys) {
     const name = toSnakeCaseIdentifier(rawKey);
-    if (!name || seenNames.has(name)) continue;
+    if (!name || seenNames.has(name) || isActionKey(rawKey)) continue;
     seenNames.add(name);
     params.push({
       name,

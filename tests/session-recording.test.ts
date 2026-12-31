@@ -212,6 +212,14 @@ describe('API patterns', () => {
     ['query A { a } } mutation M { b } {', false],
     ['query A { a(t: "#") } mutation M { b }', false],
     ['subscription S { a }', false],
+    ['query X { deleteUser(id: 5) { id } }', false],
+    ['{ a: removeItem { id } }', false],
+    ['query DeleteAll { a }', false],
+    ['query A { a } query runJob { b }', false],
+    ['{ a ...F } fragment F on Query { clearCart }', false],
+    ['{ order(where: { delete: true }) { cancelReason } }', true],
+    ['fragment F on Order { cancelReason } query A { order { ...F } }', true],
+    ['{ claims { id } releases { id } archive { id } getClaim { id } }', true],
     ['{ a', false],
     ['shoes', false],
     ['', false],
@@ -259,7 +267,11 @@ describe('recorded calls', () => {
     ['a query with a default', graphql('query A($id: ID = 48213) { user(id: $id) { id } }'), unused('values are written into the query')],
     ['a query with harmless words', graphql('query A($id: [ID!]!, $n: Int) @live { user(id: $id, in: { n: $n, all: true, x: null }) { id } }'), { kind: 'api' }],
     ['a long query', graphql(`{ a ${'b '.repeat(9000)} }`), unused('request over 16 KB')],
-    ['a query named like a change', graphql('query DeleteAll { a }'), unused('may change data')],
+    ['a query named like a change', graphql('query GetAndDelete { a }'), unused('may change data')],
+    ['GraphQL in an address', seen('/graphql?query=%7Ba%7D'), unused('GraphQL in the address')],
+    ['GraphQL in another address', seen('/api?query=%7Ba%7D'), unused('GraphQL in the address')],
+    ['a stored query in an address', seen('/api?operationName=Items&extensions=x'), unused('GraphQL in the address')],
+    ['a search for a word', seen('/api?query=a'), { kind: 'api' }],
     ['a changing address', seen('/api/cart/add'), unused('may change data')],
     ['an action without a clear value', seen('/api?action=5%2Cx'), unused('may change data')],
     ['a long address', seen(`/api/${'x'.repeat(3000)}`), unused('address too long')],
@@ -809,6 +821,47 @@ describe('recording a session', () => {
     expect(web.requests).toEqual([]);
   });
 
+  it('refuses values that change data on later calls', async () => {
+    await start();
+    for (const address of ['/rpc?action=list', '/a/mode?op=3', '/jobs/12/last', '/jobs/13/tail', '/jobs/14/head', '/a/b/c/lamps?type=red']) {
+      await send(`/any${address}`);
+    }
+    const { suggestions: found } = await stop();
+    const values: Record<string, string> = { op: '3', type: 'red' };
+    const tools: Record<string, string> = {};
+    for (const api of found) {
+      const asked = Object.fromEntries((api.params ?? []).map(({ name, defaultValue }) => [name, defaultValue ?? values[name] ?? 'log']));
+      const { status, body } = await add(api, asked);
+      expect(status).toBe(201);
+      tools[['rpc', 'mode', 'jobs', 'lamps'].find((name) => api.url.includes(`/${name}`)) ?? 'items'] = body.tool.name;
+      if (api.url.includes('action=list')) expect(body.tool.params.map(({ name }: { name: string }) => name)).not.toContain('action');
+    }
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/shop`)));
+    const sent = async (tool: string, params: Record<string, unknown>) => {
+      web.requests.length = 0;
+      await call('POST', `v1/shop/${tools[tool]}`, params);
+      await client.callTool({ name: tools[tool], arguments: params });
+      return web.requests.map(({ path: address }) => address);
+    };
+    expect(new Set(await sent('rpc', { action: 'delete' }))).not.toContain('/any/rpc?action=delete');
+    for (const op of ['delete', '4', 'x']) expect(await sent('mode', { op })).toEqual([]);
+    expect(await sent('mode', { op: '3' })).toContain('/any/a/mode?op=3');
+    expect(await sent('mode', {})).toContain('/any/a/mode?op=3');
+    for (const type of ['delete', 'Delete ', 'delete_all']) expect(await sent('lamps', { type })).toEqual([]);
+    for (const type of ['blue', 'Clear glass']) expect((await sent('lamps', { type })).length).toBeGreaterThan(0);
+    for (const word of [
+      ...['delete', 'Delete', 'delete ', 'delete.json', '%64elete', 'delete/', 'delete;x=1', 'delete?x=1', 'deleteAll', 'delete_all'],
+      ...['run', 'refund'],
+    ]) {
+      expect([word, await sent('jobs', { id: '12', id2: word })]).toEqual([word, []]);
+    }
+    for (const word of ['run-4', 'tail', 'how-to-delete-files']) {
+      expect(await sent('jobs', { id: '12', id2: word })).toContain(`/any/jobs/12/${word}`);
+    }
+    await client.close();
+  });
+
   it('ends once when the window closes while Stop is pressed twice', async () => {
     await start();
     await Promise.all([page().close(), recording('POST', '/stop'), recording('POST', '/stop')]);
@@ -1002,6 +1055,32 @@ describe('recording a session', () => {
       post('/graphql', [{ query: BUY }]),
       post('/graphql', { operationName: 'Buy', extensions: { persistedQuery: {} } }),
       post('/api/cart/add', { item: 3 }),
+      ...[
+        { query: `query A { a } ${BUY}` },
+        { query: `query A { a } #x\r${BUY}` },
+        { query: `\ufeff${BUY}` },
+        { id: '9f86d0818', variables: { item: 5 } },
+        { doc_id: '12345678' },
+        { documentId: 'BuyNow' },
+        { queryId: 'abc' },
+        { mutation: 'Buy' },
+        { operations: [{ query: BUY }] },
+        [[{ query: BUY }]],
+        { query: '{ a }', operationName: 'DeleteAll' },
+        { query: 'query X { deleteUser(id: 5) { id } }' },
+        { query: 'query DeleteAll { a }' },
+      ].map((body) => post('/graphql', body)),
+      ...['{"query":"mutation Buy { buy(a:', 'query=%7Bitems%7Bid%7D%7D', 'doc_id=5', '{ items { id } }'].flatMap((requestBody) =>
+        ['/graphql', '/api/query'].map((address) => ({ ...post(address, {}), requestBody })),
+      ),
+      post('/api/query', { jsonrpc: '2.0', method: 'deleteItem' }),
+      post('/api/search', { steps: [{ action: 'delete' }] }),
+      { ...post('/api/search', {}), requestBody: 'action=delete&action=list' },
+      post('/api/search/delete', { id: 5 }),
+      post('/api/orders', { item: 3 }),
+      post('/api/orders?list=4', { item: 3 }),
+      post('/api/messages', { text: 'hello' }),
+      post('/api', { action: 'list' }),
       post('/api/search', { query: 'lamp' }),
       post('/graphql', { query: ITEMS_QUERY }),
     ];

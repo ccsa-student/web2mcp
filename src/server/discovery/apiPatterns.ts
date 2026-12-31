@@ -58,6 +58,10 @@ const WORD_ENDING =
 const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
 const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
 const SEARCH_KEY = /^(q|query|search)$/i;
+const READING_WORDS = 'search find list query queries filter browse lookup suggest autocomplete get'.split(' ');
+const GRAPHQL_SEGMENT = /^(graphql|gql)$/i;
+const GRAPHQL_KEY = /^(operationName|extensions|variables|persistedQuery)$/i;
+const STORED_QUERY_KEY = /^(doc|document|query)_?id$/i;
 
 function isWriteWord(word: string): boolean {
   if (WRITE_WORDS.has(word)) return true;
@@ -93,12 +97,23 @@ export function isWriteParam(key: string, value = ''): boolean {
   return wordsOf(`${key} ${value}`).some((word) => isWriteWord(word) && !PLAIN_PARAM_WORDS.includes(word));
 }
 
+function onlyWord(value: string): string {
+  return /^\W*([a-z_]+)(?:\W*$|[./;?#&=:])/i.exec(unescape(value))?.[1] ?? '';
+}
+
 export function isWriteCall({ sourceMode, urlTemplate, params }: ToolSpec, values: Record<string, unknown>): boolean {
-  const segments = urlTemplate.split(/[/?#]/);
-  return params.some(({ name, in: place, defaultValue = '' }) => {
+  if (sourceMode !== 'json_api') return false;
+  const segments = urlTemplate.split(/[/?#]/).map((segment) => splitEnding(segment)[0]);
+  return params.some(({ name, in: place, queryParamName: key = name, defaultValue = '' }) => {
     const value = String(values[name] ?? '');
-    const fillsSegment = sourceMode === 'json_api' && place === 'path' && segments.includes(`{${name}}`);
-    return fillsSegment && /^[a-z]+$/i.test(value) && hasWriteWord(value) && !hasWriteWord(String(defaultValue));
+    if (value === '' || value === String(defaultValue)) return false;
+    if (place === 'path') {
+      return segments.includes(`{${name}}`) && hasWriteWord(onlyWord(value)) && !hasWriteWord(String(defaultValue));
+    }
+    if (place !== 'query') return false;
+    if (SEARCH_KEY.test(key)) return isWriteParam(key, value);
+    if (isActionKey(key)) return hasWriteWord(value) || /^\d+$/.test(String(defaultValue));
+    return isWriteParam('', onlyWord(value));
   });
 }
 
@@ -130,21 +145,32 @@ export function hasWrittenValue(document: string): boolean {
   return document.includes('"') || inBrackets.some((part) => part.slice(1).replace(HARMLESS_IN_ARGUMENTS, '') !== '');
 }
 
+const FRAGMENT_OF_AN_ITEM = /\bfragment\s+\w+\s+on\s+(?!\w*query)[^{}]{0,200}\{(?:[^{}]|\{\})*\}/gi;
+const NOT_A_FIELD = /\([^()]*\)|\b\w+\s*:|\.{3}\s*(on\s)?\s*\w*|@\w+/g;
+
+function asksForChange(name: string): boolean {
+  const [first = '', ...rest] = wordsOf(name);
+  return isWriteWord(first) && (rest.length > 0 || !NOUNS.includes(first));
+}
+
 export function isReadOnlyQuery(document: string): boolean {
   const text = document.replace(STRING_OR_COMMENT, ' $1$2');
   let depth = 0;
   let outside = '';
+  let top = '';
   for (const char of text) {
     if (char === '}') depth -= 1;
     if (depth < 0) return false;
     if (depth === 0) outside += char;
+    if (depth <= 1) top += char;
     if (char === '{') depth += 1;
   }
   return (
     depth === 0 &&
     !text.includes('"') &&
     /^(query\b|fragment\b|\{)/.test(outside.trim()) &&
-    !/\b(mutation|subscription)\b/.test(outside)
+    !/\b(mutation|subscription)\b/.test(outside) &&
+    !(top.replace(FRAGMENT_OF_AN_ITEM, ' ').replace(NOT_A_FIELD, ' ').match(/\w+/g) ?? []).some(asksForChange)
   );
 }
 
@@ -163,10 +189,55 @@ export function graphqlBodiesOf(body = ''): Record<string, unknown>[] {
   });
 }
 
-export function isRepeatable({ method, url, requestBody }: CapturedApiEndpoint): boolean {
+export function isGraphqlAddress(url: string): boolean {
+  const { pathname, searchParams } = new URL(url);
+  return (
+    pathname.split('/').some((segment) => GRAPHQL_SEGMENT.test(segment)) ||
+    [...searchParams].some(([key, value]) => GRAPHQL_KEY.test(key) || (/^(query|document)$/i.test(key) && value.includes('{')))
+  );
+}
+
+function hasReadingAddress(url: string): boolean {
+  const { pathname, searchParams } = new URL(url);
+  const actions = [...searchParams].flatMap(([key, value]) => (isActionKey(key) ? value : []));
+  return wordsOf([pathname, ...actions].join('/')).some((word) => READING_WORDS.includes(word)) && !isWriteLike(url);
+}
+
+export function isRepeatable({ method, url, requestBody = '' }: CapturedApiEndpoint): boolean {
   if (method.toUpperCase() === 'GET') return true;
-  const bodies = graphqlBodiesOf(requestBody);
-  return bodies.length > 0 ? bodies.every(({ query }) => isReadOnlyQuery(String(query ?? ''))) : !isWriteLike(url);
+  let isChange = false;
+  const check = (key: string, value: unknown) => {
+    const text = typeof value === 'object' ? '' : String(value);
+    isChange ||= /\bmutation\b/i.test(`${key} ${text}`) || (isActionKey(key) && hasWriteWord(text));
+    return value;
+  };
+  const isJson = /^\s*[[{]/.test(requestBody);
+  const pairs = isJson ? [] : [...new URLSearchParams(requestBody)];
+  for (const [key, value] of pairs) check(key, value);
+  let body: unknown;
+  try {
+    body = isJson ? JSON.parse(requestBody, check) : Object.fromEntries(pairs);
+  } catch {
+    return false;
+  }
+  const entries = [body].flat().map((entry) => Object(entry) as Record<string, unknown>);
+  const isGraphql =
+    isGraphqlAddress(url) ||
+    pairs.flat().some((text) => text.includes('{')) ||
+    entries.some(
+      (entry) =>
+        String(entry.query).includes('{') ||
+        Object.keys(entry).some((key) => GRAPHQL_KEY.test(key) || STORED_QUERY_KEY.test(key)),
+    );
+  if (isChange) return false;
+  if (!isGraphql) return hasReadingAddress(url);
+  return (
+    isJson &&
+    entries.every(
+      ({ query, operationName }) =>
+        typeof query === 'string' && isReadOnlyQuery(query) && !hasWriteWord(String(operationName ?? '')),
+    )
+  );
 }
 
 export function isReadingCall(api: CapturedApiEndpoint): boolean {

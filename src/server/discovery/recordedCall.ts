@@ -7,6 +7,7 @@ import {
   hasWrittenValue,
   isActionKey,
   isActionWord,
+  isGraphqlAddress,
   isReadOnlyQuery,
   isWriteLike,
   PATTERN_LIMITS,
@@ -116,6 +117,7 @@ export function judgeCall(call: SeenCall, siteUrl: string, extraHosts: string[])
     if (hasWriteWord(graphql.operation)) return unused('may change data');
     if (hasWrittenValue(graphql.document)) return unused('values are written into the query');
   }
+  if (method === 'GET' && isGraphqlAddress(url)) return unused('GraphQL in the address');
   const isUnclear = [...searchParams].some(
     ([key, value]) => isActionKey(key) && value !== '' && !/^\d+$/.test(value) && !isActionWord(value),
   );
