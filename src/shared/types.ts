@@ -193,6 +193,8 @@ export interface CapturedApiEndpoint {
   params?: ToolParam[];
   description?: string;
   leftOut?: string[];
+  methodGuessed?: true;
+  dismissed?: true;
 }
 
 export interface RecordingStatus {
@@ -226,6 +228,14 @@ export interface PublishedSources {
   apisCut?: boolean;
 }
 
+export interface ScriptSearch {
+  searchedAt: string;
+  files: number;
+  skippedFiles: number;
+  unusedApis: number;
+  otherHosts: { host: string; files: number }[];
+}
+
 export interface HeadlessEnvironmentStatus {
   playwrightAvailable: boolean;
   playwrightVersion?: string;
@@ -256,6 +266,7 @@ export interface SiteBlueprint {
   tree?: SiteBranch[];
   agentGrowth?: AgentGrowthPolicy;
   published?: PublishedSources;
+  scripts?: ScriptSearch;
   structuredData?: StructuredDataSummary;
   createdAt: string;
   updatedAt: string;

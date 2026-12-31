@@ -206,6 +206,8 @@ export const capturedApiEndpointSchema = z.object({
   params: z.array(toolParamSchema).optional(),
   description: z.string().optional(),
   leftOut: z.array(z.string()).max(10).optional(),
+  methodGuessed: z.literal(true).optional(),
+  dismissed: z.literal(true).optional(),
 });
 
 export const publishedSourcesSchema = z.object({
@@ -217,6 +219,14 @@ export const publishedSourcesSchema = z.object({
   specUrl: z.string().optional(),
   unusedApis: z.number().int().nonnegative().optional(),
   apisCut: z.boolean().optional(),
+});
+
+export const scriptSearchSchema = z.object({
+  searchedAt: z.string(),
+  files: z.number().int().nonnegative(),
+  skippedFiles: z.number().int().nonnegative(),
+  unusedApis: z.number().int().nonnegative(),
+  otherHosts: z.array(z.object({ host: z.string(), files: z.number().int().positive() })).max(10),
 });
 
 export const headlessEnvironmentStatusSchema = z.object({
@@ -249,6 +259,7 @@ export const siteBlueprintSchema = z.object({
   tree: z.array(siteBranchSchema).optional(),
   agentGrowth: agentGrowthPolicySchema.optional(),
   published: publishedSourcesSchema.optional(),
+  scripts: scriptSearchSchema.optional(),
   structuredData: structuredDataSummarySchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
