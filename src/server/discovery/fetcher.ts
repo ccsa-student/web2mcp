@@ -55,6 +55,7 @@ export interface FetchOptions {
   useHeadless?: boolean;
   storageState?: PlaywrightStorageState;
   scrollPasses?: number;
+  waitForSelector?: string;
   headlessAdapter?: HeadlessAdapter;
   fetchImpl?: typeof fetch;
   lookupImpl?: DnsLookupFn;
@@ -416,6 +417,7 @@ async function tryHeadlessFallback(
       allowLocalhost: options.allowLocalhost,
       storageState: options.storageState,
       scrollPasses: options.scrollPasses,
+      waitForSelector: options.waitForSelector,
       lookupImpl: options.lookupImpl,
       checkUrl: options.checkUrl,
     });

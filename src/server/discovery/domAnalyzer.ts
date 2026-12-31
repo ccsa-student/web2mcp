@@ -104,9 +104,18 @@ function detectSearchForm($: CheerioAPI, baseUrl: string): {
   actionUrl: string;
   queryParamName: string;
 } | undefined {
+  let baseParsed: URL | undefined;
+  try {
+    baseParsed = new URL(baseUrl);
+  } catch {
+    baseParsed = undefined;
+  }
   const $forms = $('form');
   for (let i = 0; i < $forms.length; i++) {
     const $form = $forms.eq(i);
+    if ($form.closest('header, nav, footer, aside, [role="banner"], [role="navigation"]').length > 0) {
+      continue;
+    }
     const $input = $form
       .find(
         'input[type="search"], input[name="q"], input[name="query"], input[name="search"], input[name*="search" i], input[placeholder*="search" i]',
@@ -118,9 +127,17 @@ function detectSearchForm($: CheerioAPI, baseUrl: string): {
     let actionUrl = baseUrl;
     if (action) {
       try {
-        actionUrl = new URL(action, baseUrl).toString();
+        const parsedAction = new URL(action, baseUrl);
+        if (
+          baseParsed &&
+          (parsedAction.origin !== baseParsed.origin ||
+            parsedAction.pathname.replace(/\/+$/, '') !== baseParsed.pathname.replace(/\/+$/, ''))
+        ) {
+          continue;
+        }
+        actionUrl = parsedAction.toString();
       } catch {
-        actionUrl = baseUrl;
+        continue;
       }
     }
     return { actionUrl, queryParamName: paramName };
@@ -167,17 +184,41 @@ function buildLinkedDetailToolStub(
       jsonPath: 'description',
       valueType: 'text',
       required: false,
+      multiple: true,
+      transform: 'join_text',
       fingerprint: {
         valueType: 'text',
         lengthMin: 15,
-        lengthMax: 800,
-        lengthAvg: 120,
+        lengthMax: 6000,
+        lengthAvg: 400,
         semanticTokens: ['description', 'summary', 'details'],
         preferredTags: ['p', 'div'],
         attributeHints: [],
         structuralDepth: 2,
         sampleValues:
           collectionFields.find((f) => f.name === 'description')?.fingerprint.sampleValues ?? [],
+      },
+    },
+    {
+      name: 'date',
+      description: 'Item publication date',
+      strategy: 'css',
+      selector: 'time',
+      fallbackSelectors: ['[itemprop="datePublished"]'],
+      jsonPath: 'datePublished',
+      valueType: 'date',
+      required: false,
+      transform: 'date',
+      fingerprint: {
+        valueType: 'date',
+        lengthMin: 6,
+        lengthMax: 40,
+        lengthAvg: 16,
+        semanticTokens: ['date', 'published', 'time'],
+        preferredTags: ['time'],
+        attributeHints: ['datetime'],
+        structuralDepth: 2,
+        sampleValues: [],
       },
     },
   ];
@@ -303,7 +344,17 @@ export function analyzeDomForTools(
         : extractListFields($, candidate.elements);
     if (fields.length === 0) continue;
 
-    if (!fallbackPrimary) {
+    const hasTitleField = fields.some((f) => f.name === 'title' || f.name === 'name');
+    const hasUrlField = fields.some((f) => f.valueType === 'url');
+    const isUrlOnly = fields.length === 1 && hasUrlField;
+    if (isUrlOnly) {
+      if (!fallbackPrimary) {
+        fallbackPrimary = { group: candidate, fields, itemCount: candidate.elements.length };
+      }
+      continue;
+    }
+
+    if (!fallbackPrimary || (fallbackPrimary.fields.length === 1 && fallbackPrimary.fields[0].valueType === 'url')) {
       fallbackPrimary = { group: candidate, fields, itemCount: candidate.elements.length };
     }
 
@@ -322,12 +373,26 @@ export function analyzeDomForTools(
 
     const extraction = extractToolData(rawHtml, probeTool, url, {}, $);
     const validation = validateExtraction(probeTool, extraction, rawHtml);
-    if (validation.valid) {
+    const titlePopulated = extraction.items.filter((item) => {
+      const v = item.title ?? item.name;
+      return typeof v === 'string' && v.trim().length > 0;
+    }).length;
+    const titleCoverageOk =
+      !hasTitleField || extraction.items.length === 0 || titlePopulated / extraction.items.length >= 0.5;
+    if (validation.valid && titleCoverageOk) {
+      const semanticMetaCount = fields.filter(
+        (f) => !['title', 'name', 'url', 'image'].includes(f.name) && !/^field_\d+$/.test(f.name),
+      ).length;
+      const genericFieldCount = fields.filter((f) => /^field_\d+$/.test(f.name)).length;
       const rankScore =
         candidate.score +
+        Math.min(extraction.rawItemCount, 25) * 2 +
         validation.requiredCoverage * 35 +
         validation.typeAccuracy * 25 +
-        Math.min(fields.length, 6) * 5;
+        Math.min(fields.length, 6) * 10 +
+        (hasTitleField && hasUrlField ? 20 : 0) +
+        (hasUrlField ? Math.min(semanticMetaCount, 2) * 12 : 0) -
+        genericFieldCount * 15;
       if (rankScore > bestValidatedScore) {
         bestValidatedScore = rankScore;
         selectedPrimary = {
@@ -470,6 +535,7 @@ export function analyzeDomForTools(
       let resolvedHref: string | undefined;
       try {
         const parsedBase = new URL(url);
+        const candidates: Array<{ href: string; sameOrigin: boolean }> = [];
         for (const rawHref of sampleHrefs) {
           try {
             const parsedItem = new URL(rawHref, url);
@@ -482,12 +548,16 @@ export function analyzeDomForTools(
             ) {
               continue;
             }
-            resolvedHref = parsedItem.toString();
-            break;
+            candidates.push({
+              href: parsedItem.toString(),
+              sameOrigin: parsedItem.origin === parsedBase.origin,
+            });
           } catch {
             continue;
           }
         }
+        candidates.sort((a, b) => Number(b.sameOrigin) - Number(a.sameOrigin));
+        resolvedHref = candidates[0]?.href;
       } catch {
         resolvedHref = undefined;
       }

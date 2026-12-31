@@ -767,4 +767,44 @@ describe('Discovery & Fetcher', () => {
       expect(String(rec.description)).toContain('Acme Labs builds reliable robotics software');
     });
   });
+
+  describe('trying several linked items', () => {
+    const discoverItems = async (links: string[], robots = '') => {
+      const seen = new Map<string, Headers>();
+      const items = links.map(
+        (link, at) =>
+          `<li class="item"><h3 class="title"><a href="${link}">Lamp number ${at}</a></h3><p class="price">$${at + 4}.00</p></li>`,
+      );
+      const { tools } = await discoverSite({
+        url: 'https://shop.example/',
+        useHeadless: false,
+        readPublished: true,
+        respectRobots: true,
+        headers: { 'X-Key': 'mine' },
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async (input, init) => {
+          const url = String(input);
+          seen.set(url, new Headers(init?.headers));
+          if (url.endsWith('/robots.txt')) return new Response(robots, { headers: { 'content-type': 'text/plain' } });
+          const main = url === 'https://shop.example/' ? `<h1>Shop</h1><ul>${items.join('')}</ul>` : '<h1>Lamp</h1>';
+          return new Response(`<main>${main}</main>`, { headers: { 'content-type': 'text/html' } });
+        },
+      });
+      return { seen, detail: tools.find((tool) => tool.sourceCollectionTool) };
+    };
+
+    it('opens no action and keeps saved headers on the site', async () => {
+      const { seen } = await discoverItems(['/item/1', '/item/2/delete', 'https://other.example/item/3']);
+      expect(seen.get('https://shop.example/item/1')?.get('x-key')).toBe('mine');
+      expect(seen.get('https://other.example/item/3')?.has('x-key')).toBe(false);
+      expect(seen.has('https://shop.example/item/2/delete')).toBe(false);
+    });
+
+    it('goes on when robots.txt closes the first', async () => {
+      const { seen, detail } = await discoverItems(['/item/1', '/item/2', '/item/3'], 'User-agent: *\nDisallow: /item/1');
+      expect(seen.has('https://shop.example/item/1')).toBe(false);
+      expect(seen.has('https://shop.example/item/2')).toBe(true);
+      expect(detail?.lastVerifiedAt).toBeDefined();
+    });
+  });
 });

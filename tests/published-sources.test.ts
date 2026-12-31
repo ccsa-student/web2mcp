@@ -314,7 +314,7 @@ describe('published files', () => {
     await discover(true);
     expect(web.requests.has('/hidden')).toBe(false);
     await discover();
-    expect(web.requests.get('/hidden')).toBe(1);
+    expect(web.requests.has('/hidden')).toBe(true);
   });
 
   it('gives up on addresses with hundreds of parts', async () => {

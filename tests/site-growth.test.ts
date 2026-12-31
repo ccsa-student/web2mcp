@@ -978,7 +978,27 @@ describe('site growth', () => {
         },
       });
     }
-    expect(rendered).toEqual([home.tools[0].name]);
+    expect([...new Set(rendered)]).toEqual([home.tools[0].name]);
+  });
+
+  it('falls back to the list of the page a search belongs to', async () => {
+    const { branch } = await createGrower().grow(SLUG, '/cat/{slug}', 'user');
+    web.overrides.set('/search', { html: '<main><h1>Nothing here</h1></main>' });
+    const search: ToolSpec = {
+      ...home.tools[0],
+      branchId: branch.id,
+      name: 'find',
+      kind: 'search',
+      urlTemplate: `${web.baseUrl}/search`,
+      params: [{ name: 'query', in: 'query', type: 'string', required: true, description: 'Words' }],
+    };
+    const { data } = await executeTool({
+      blueprint: { ...(await load()), tools: [search] },
+      toolName: 'find',
+      params: { query: 'Item number' },
+      allowLocalhost: true,
+    });
+    expect(JSON.stringify(data)).toContain('Item number 11');
   });
 
   const growCategories = async () => {

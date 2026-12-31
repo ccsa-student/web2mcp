@@ -10,7 +10,14 @@ const UTILITY_CLASS_PATTERNS = [
   /^col-(?:xs|sm|md|lg|xl|xxl|\d+|auto|span|start|end)(?:-|$)/,
   /^row-(?:cols|gap|reverse|span|start|end|\d+)(?:-|$)/,
   /^(text|font|leading|tracking|bg|border|rounded|shadow|opacity|z|overflow|cursor|select|flex|grid|outline|ring)-/,
-  /^(sm|md|lg|xl|2xl|hover|focus|active|dark):/,
+  /^(?:sm|md|lg|xl|2xl|hover|focus|focus-visible|focus-within|active|dark|disabled|checked|first|last|odd|even|group-hover|peer-hover)(?:\/[a-zA-Z0-9_-]+)?:/,
+  /^@/,
+  /!$/,
+  /^!/,
+  /\[.*\]/,
+  /\(.*--.*\)/,
+  /^(?:no-underline|underline|line-through|overline|sr-only|not-sr-only|transition)$/,
+  /^(?:transition|duration|ease|delay|animate|scale|rotate|translate|skew|origin|aspect|object|inset|top|right|bottom|left|col-span|row-span|line-clamp)-/,
 ];
 
 const HASHED_CLASS_PATTERNS = [
@@ -24,6 +31,7 @@ const HASHED_CLASS_PATTERNS = [
 
 const CSS_MODULE_INFIX_HASH_RE =
   /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})__([a-zA-Z][a-zA-Z0-9_-]{1,40})$/;
+const VITE_CSS_MODULE_RE = /^(_[a-zA-Z][a-zA-Z0-9]{2,40})_([a-z0-9]{5,10})(?:_(\d+))?$/;
 const DOUBLE_UNDERSCORE_HASH_RE = /^([a-zA-Z][a-zA-Z0-9_-]{1,50})__([a-zA-Z0-9]{4,14})$/;
 const HASHED_SUFFIX_RE = /^([a-zA-Z][a-zA-Z0-9-]{1,40})_([a-zA-Z0-9]{4,14})$/;
 
@@ -60,6 +68,10 @@ export function isHashedClass(cls: string): boolean {
   if (extractCssModuleParts(trimmed)) {
     return true;
   }
+  const viteMatch = VITE_CSS_MODULE_RE.exec(trimmed);
+  if (viteMatch && (looksLikeRandomHash(viteMatch[2]) || Boolean(viteMatch[3]))) {
+    return true;
+  }
   const dblMatch = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
   if (dblMatch && looksLikeRandomHash(dblMatch[2])) {
     return true;
@@ -88,6 +100,10 @@ export function stripHashedSuffix(cls: string): string | null {
   const moduleParts = extractCssModuleParts(trimmed);
   if (moduleParts) {
     return `${moduleParts.prefix.replace(/__$/, '')}__${moduleParts.suffix.replace(/^__/, '')}`;
+  }
+  const viteMatch = VITE_CSS_MODULE_RE.exec(trimmed);
+  if (viteMatch && (looksLikeRandomHash(viteMatch[2]) || Boolean(viteMatch[3]))) {
+    return `${viteMatch[1]}_`;
   }
   const dblMatch = DOUBLE_UNDERSCORE_HASH_RE.exec(trimmed);
   if (dblMatch && looksLikeRandomHash(dblMatch[2])) {
@@ -153,6 +169,23 @@ export function extractElementTokens($: CheerioAPI, el: Element): string[] {
     const stripped = stripHashedSuffix(cls);
     if (stripped) {
       addTokens(stripped);
+    }
+  }
+
+  const hasOwnSemanticClass = getElementClasses(el).some(
+    (c) => !isUtilityClass(c) && !isHashedClass(c),
+  );
+  if (!hasOwnSemanticClass && el.parent?.type === 'tag') {
+    const parentEl = el.parent as Element;
+    const parentTag = getElementTag(parentEl);
+    if (['div', 'span', 'p', 'dd', 'li'].includes(parentTag) && $(parentEl).children().length === 1) {
+      for (const cls of getElementClasses(parentEl)) {
+        if (isUtilityClass(cls)) continue;
+        const stripped = stripHashedSuffix(cls);
+        if (stripped) {
+          addTokens(stripped);
+        }
+      }
     }
   }
 
@@ -247,10 +280,16 @@ export function getDomSignature(el: Element, rootEl?: Element): string {
 function getPreferredSemanticClass(el: Element): string | undefined {
   const classes = getElementClasses(el);
   const cleanSemantic = classes.filter((c) => !isHashedClass(c) && !isUtilityClass(c));
-  if (cleanSemantic.length > 0) {
-    return cleanSemantic[0];
-  }
-  return undefined;
+  if (cleanSemantic.length === 0) return undefined;
+  const preferred = cleanSemantic.find(
+    (c) =>
+      !/^(?:heading|display|text|title|body|caption|label)-\d+$/i.test(c) &&
+      (c.includes('__') ||
+        /(?:title|headline|name|date|time|author|category|summary|desc|excerpt|price|meta|role|byline)/i.test(
+          c,
+        )),
+  );
+  return preferred ?? cleanSemantic[0];
 }
 
 export function buildStableClassSelector(el: Element): string | null {
@@ -334,7 +373,7 @@ export function buildCleanSelector(
   if (attrs.role) {
     candidates.push(`${tag}[role="${attrs.role}"]`);
   }
-  if (attrs['aria-label']) {
+  if (!rootEl && attrs['aria-label'] && attrs['aria-label'].length <= 24) {
     candidates.push(`${tag}[aria-label="${attrs['aria-label']}"]`);
   }
 

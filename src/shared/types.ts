@@ -31,7 +31,8 @@ export type FieldTransform =
   | 'url'
   | 'date'
   | 'lowercase'
-  | 'uppercase';
+  | 'uppercase'
+  | 'join_text';
 
 export interface SemanticFingerprint {
   valueType: ValueType;

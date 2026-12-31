@@ -10,6 +10,7 @@ import type {
   ToolHealthSummary,
   ToolSpec,
 } from '../../shared/types.js';
+import { pageUrlOf } from '../../shared/siteTree.js';
 import { isActionCall, isWriteCall } from '../discovery/apiPatterns.js';
 import {
   fetchPage,
@@ -442,9 +443,12 @@ async function executeToolInternal(
   } catch {
     isSameOriginTarget = false;
   }
+  const isHydrationOnlyTool =
+    tool.fields.length > 0 &&
+    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
   const useHeadless =
     options.fetchOptions?.useHeadless ??
-    (tool.kind === 'detail' && !isSameOriginTarget
+    (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)
       ? false
       : (tool.useHeadless ?? blueprint.useHeadless));
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
@@ -472,6 +476,7 @@ async function executeToolInternal(
       ? { storageState: sessionCtx.storageState }
       : {}),
     ...(scrollPasses ? { scrollPasses } : {}),
+    ...(useHeadless && tool.containerSelector ? { waitForSelector: tool.containerSelector } : {}),
     headlessAdapter: options.fetchOptions?.headlessAdapter,
     fetchImpl: options.fetchOptions?.fetchImpl,
     lookupImpl: options.fetchOptions?.lookupImpl,
@@ -604,8 +609,45 @@ async function executeToolInternal(
   const allCapturedApis: CapturedApiEndpoint[] = [];
   mergeCapturedApis(allCapturedApis, fetched.capturedApis);
 
-  const $ = cheerio.load(fetched.html);
-  const extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+  let $ = cheerio.load(fetched.html);
+  let extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+
+  const shouldRetryHeadlessHydration =
+    useHeadless &&
+    extraction.rawItemCount === 0 &&
+    (tool.baselineSampleCount ?? 0) >= 2 &&
+    ((tool.kind === 'search' && !tool.params.some((p) => p.in === 'query')) ||
+      (!hasActiveSearchFilter(tool, params) &&
+        tool.kind === 'collection' &&
+        $('body').text().replace(/\s+/g, ' ').trim().length < 200));
+
+  if (shouldRetryHeadlessHydration) {
+    try {
+      const retryFetched = await fetchPage(targetUrl, {
+        ...baseFetchOptions,
+        timeoutMs: Math.max(baseFetchOptions.timeoutMs ?? 15000, 25000),
+        scrollPasses: Math.max(scrollPasses ?? 1, 2),
+      });
+      if (retryFetched.ok && retryFetched.html.length > 0) {
+        const $retry = cheerio.load(retryFetched.html);
+        const retryExtraction = extractToolData(
+          retryFetched.html,
+          tool,
+          retryFetched.url,
+          params,
+          $retry,
+        );
+        if (retryExtraction.rawItemCount > 0) {
+          fetched = retryFetched;
+          $ = $retry;
+          extraction = retryExtraction;
+          mergeCapturedApis(allCapturedApis, retryFetched.capturedApis);
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
 
   if (
     extraction.rawItemCount === 0 &&
@@ -627,6 +669,53 @@ async function executeToolInternal(
     httpStatus: fetched.statusCode,
     allowEmptySearch,
   });
+
+  const hasQueryParamSearch =
+    tool.kind === 'search' &&
+    tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'query') &&
+    typeof (params.query ?? params.q) === 'string' &&
+    String(params.query ?? params.q).trim().length > 0;
+  if (hasQueryParamSearch && (!validation.valid || extraction.rawItemCount === 0)) {
+    try {
+      const listFetch = await fetchPage(pageUrlOf(blueprint, tool), baseFetchOptions);
+      if (listFetch.ok && listFetch.html.length > 0) {
+        const $list = cheerio.load(listFetch.html);
+        const listTool: ToolSpec = {
+          ...tool,
+          params: tool.params.map((p) =>
+            p.name === 'query' || p.name === 'q' ? { ...p, in: 'filter' as const } : p,
+          ),
+        };
+        const listExtraction = extractToolData(listFetch.html, listTool, listFetch.url, params, $list);
+        const listItems = Array.isArray(listExtraction.data) ? listExtraction.data : [];
+        if (listExtraction.rawItemCount > 0 && listItems.length > 0) {
+          return {
+            ok: true,
+            siteId: blueprint.id,
+            toolName,
+            url: listFetch.url,
+            sourceMode: 'html',
+            blueprintVersion: blueprint.version,
+            data: listItems,
+            itemCount: listItems.length,
+            healed: false,
+            validation: {
+              valid: true,
+              failureKind: 'none',
+              itemCount: listItems.length,
+              requiredCoverage: 1,
+              typeAccuracy: 1,
+              issues: [],
+            },
+            durationMs: Date.now() - startedAt,
+            executedAt: now,
+          };
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
 
   const scrollPassesUsed = fetched.renderedWithHeadless ? scrollPasses : undefined;
 

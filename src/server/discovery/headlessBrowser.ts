@@ -216,6 +216,7 @@ export interface HeadlessFetchOptions {
   allowLocalhost?: boolean;
   storageState?: PlaywrightStorageState;
   scrollPasses?: number;
+  waitForSelector?: string;
   maxCapture?: number;
   lookupImpl?: DnsLookupFn;
   checkUrl?: UrlCheck;
@@ -1226,6 +1227,14 @@ export async function fetchWithHeadlessBrowser(
         allowLocalhost: opts.allowLocalhost,
         lookupImpl: opts.lookupImpl,
       });
+
+      if (opts.waitForSelector && opts.waitForSelector !== ':scope' && typeof page.waitForSelector === 'function') {
+        try {
+          await page.waitForSelector(opts.waitForSelector, { timeout: 10000 });
+        } catch {
+          void 0;
+        }
+      }
 
       const html = await page.content();
       const statusCode = navResponse?.status() ?? 200;

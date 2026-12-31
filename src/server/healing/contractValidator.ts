@@ -311,12 +311,33 @@ function resolveUrlMaybe(val: string, baseUrl: string): string {
   }
 }
 
+function normalizeIsoDateString(raw: string): string | undefined {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(cleaned);
+  if (isoMatch) return isoMatch[1];
+  const candidate = cleaned.split(/\s*[·|•—–]\s*/)[0].replace(/(\b[A-Za-z]{3})\./g, '$1').trim();
+  if (!/\b\d{4}\b/.test(candidate)) return undefined;
+  const parsed = new Date(candidate);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  const year = parsed.getFullYear();
+  if (year < 1990 || year > 2100) return undefined;
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
 function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unknown {
   const trimmed = raw.replace(/\s+/g, ' ').trim();
   if (!trimmed) return undefined;
 
   if (field.transform === 'url' || field.valueType === 'url' || field.valueType === 'image') {
     return resolveUrlMaybe(trimmed, baseUrl);
+  }
+  if (field.valueType === 'email') {
+    return trimmed.replace(/^mailto:/i, '').split('?')[0].trim();
+  }
+  if (field.transform === 'date') {
+    return normalizeIsoDateString(trimmed) ?? trimmed;
   }
   if (field.transform === 'lowercase') {
     return trimmed.toLowerCase();
@@ -338,12 +359,49 @@ function extractCssValue(
   selector: string,
   attribute: string | undefined,
   multiple: boolean | undefined,
+  preferDateTimeAttr = false,
 ): string[] {
   if (!selector) return [];
   let $matches: Cheerio<AnyNode>;
   try {
     if (selector === ':scope' || selector === '.') {
       $matches = $scope;
+    } else if (selector.startsWith('+ ')) {
+      $matches = $scope.next(selector.slice(2).trim());
+    } else if (selector.startsWith('^ ')) {
+      const headingSel = selector.slice(2).trim();
+      const scopeNode = $scope[0];
+      let found: Cheerio<AnyNode> | null = null;
+      let curr = $scope.parent();
+      for (let depth = 0; depth < 5 && curr.length > 0; depth++) {
+        const tag = curr.prop('tagName')?.toLowerCase() ?? '';
+        if (tag === 'body' || tag === 'html') break;
+        const prevDirect = curr.prevAll(headingSel).first();
+        if (prevDirect.length > 0) {
+          found = prevDirect;
+          break;
+        }
+        const prevNested = curr.prevAll().find(headingSel).last();
+        if (prevNested.length > 0) {
+          found = prevNested;
+          break;
+        }
+        const childHeading = curr.children(headingSel).first();
+        if (childHeading.length > 0 && childHeading[0] !== scopeNode) {
+          found = childHeading;
+          break;
+        }
+        const descHeading = curr
+          .find(headingSel)
+          .filter((_, node) => !scopeNode || !$.contains(scopeNode, node) && node !== scopeNode)
+          .first();
+        if (descHeading.length > 0) {
+          found = descHeading;
+          break;
+        }
+        curr = curr.parent();
+      }
+      $matches = found ?? $('');
     } else {
       $matches = $scope.find(selector);
       if ($matches.length === 0 && $scope.is(selector)) {
@@ -363,6 +421,8 @@ function extractCssValue(
     let val = '';
     if (attribute) {
       val = $el.attr(attribute) ?? (attribute === 'href' ? ($el.attr('xlink:href') ?? '') : '');
+    } else if (preferDateTimeAttr && $el.prop('tagName')?.toLowerCase() === 'time' && $el.attr('datetime')) {
+      val = $el.attr('datetime') ?? '';
     } else {
       val = extractReadableText($, $el);
     }
@@ -372,6 +432,60 @@ function extractCssValue(
     }
   }
   return results;
+}
+
+function formatJsonLdValue(val: unknown): unknown {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/\s+/g, ' ').trim();
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return val;
+  }
+  if (Array.isArray(val)) {
+    const parts = val
+      .map((entry) => {
+        const formatted = formatJsonLdValue(entry);
+        return formatted !== undefined ? String(formatted).trim() : '';
+      })
+      .filter((s) => s.length > 0);
+    return parts.length > 0 ? parts.join(', ') : undefined;
+  }
+  if (isPlainJsonObject(val)) {
+    for (const key of ['name', 'headline', 'title', 'url', 'contentUrl', 'value']) {
+      const candidate = val[key];
+      if (typeof candidate === 'string' && candidate.trim().length > 0) {
+        return candidate.replace(/\s+/g, ' ').trim();
+      }
+    }
+  }
+  return undefined;
+}
+
+const JOIN_TEXT_NOISE_RE =
+  /^(?:cookie|cookies|we use cookies|subscribe|sign up|all rights reserved|privacy policy|terms of service|share this|follow us)\b/i;
+
+function joinExtractedTextParts(parts: string[], maxChars = 5000): string | undefined {
+  const collect = (minLen: number): string[] => {
+    const out: string[] = [];
+    let prevLower = '';
+    for (const raw of parts) {
+      const text = raw.replace(/\s+/g, ' ').trim();
+      if (text.length < minLen) continue;
+      if (JOIN_TEXT_NOISE_RE.test(text)) continue;
+      const lower = text.toLowerCase();
+      if (lower === prevLower) continue;
+      prevLower = lower;
+      out.push(text);
+    }
+    return out;
+  };
+  const primary = collect(25);
+  const cleaned = primary.length > 0 ? primary : collect(15);
+  if (cleaned.length === 0) return undefined;
+  const joined = cleaned.join('\n\n');
+  return joined.length > maxChars ? joined.slice(0, maxChars).trimEnd() : joined;
 }
 
 export function extractFieldFromScope(
@@ -385,11 +499,32 @@ export function extractFieldFromScope(
     const pathExpr = field.jsonPath || field.selector;
     for (const block of structured.jsonLdBlocks) {
       const val = resolveJsonPath(block, pathExpr);
-      if (val !== undefined && val !== null && String(val).trim() !== '') {
-        if (Array.isArray(val)) {
-          return field.multiple ? val : val[0];
-        }
-        return typeof val === 'string' ? applyTransform(val, field, baseUrl) : val;
+      if (val === undefined || val === null) continue;
+      if (Array.isArray(val) && field.multiple && field.transform !== 'join_text') {
+        const mapped = val
+          .map((entry) => formatJsonLdValue(entry))
+          .filter((v) => v !== undefined);
+        if (mapped.length > 0) return mapped;
+        continue;
+      }
+      const formatted = formatJsonLdValue(val);
+      if (formatted === undefined) continue;
+      if (typeof formatted === 'string') {
+        return field.transform === 'join_text' ? formatted : applyTransform(formatted, field, baseUrl);
+      }
+      return formatted;
+    }
+    for (const fb of field.fallbackSelectors) {
+      const fbVals = extractCssValue(
+        $,
+        $scope,
+        fb,
+        field.attribute,
+        false,
+        field.valueType === 'date',
+      );
+      if (fbVals.length > 0) {
+        return applyTransform(fbVals[0], field, baseUrl);
       }
     }
     return undefined;
@@ -398,7 +533,23 @@ export function extractFieldFromScope(
   if (field.strategy === 'opengraph') {
     const key = field.jsonPath || field.selector;
     const val = structured.openGraph[key] ?? structured.metaTags[key];
-    return val ? applyTransform(val, field, baseUrl) : undefined;
+    if (val) {
+      return applyTransform(val, field, baseUrl);
+    }
+    for (const fb of field.fallbackSelectors) {
+      const fbVals = extractCssValue(
+        $,
+        $scope,
+        fb,
+        field.attribute,
+        false,
+        field.valueType === 'date',
+      );
+      if (fbVals.length > 0) {
+        return applyTransform(fbVals[0], field, baseUrl);
+      }
+    }
+    return undefined;
   }
 
   if (field.strategy === 'hydration') {
@@ -451,7 +602,20 @@ export function extractFieldFromScope(
     }
   }
 
-  const rawValues = extractCssValue($, $scope, field.selector, field.attribute, field.multiple);
+  if (field.transform === 'join_text') {
+    const rawValues = extractCssValue($, $scope, field.selector, field.attribute, true);
+    if (rawValues.length === 0) return undefined;
+    return joinExtractedTextParts(rawValues, 5000);
+  }
+
+  const rawValues = extractCssValue(
+    $,
+    $scope,
+    field.selector,
+    field.attribute,
+    field.multiple,
+    field.valueType === 'date',
+  );
   if (rawValues.length === 0) return undefined;
 
   if (field.multiple) {
@@ -592,14 +756,18 @@ export function extractToolData(
       const $item = $(el);
       const record: Record<string, unknown> = {};
       let hasAny = false;
+      let hasOwnField = false;
       for (const field of tool.fields) {
         const val = extractFieldFromScope($, $item, field, structured, baseUrl);
         if (val !== undefined && val !== '') {
           record[field.name] = val;
           hasAny = true;
+          if (!field.selector.startsWith('^ ')) {
+            hasOwnField = true;
+          }
         }
       }
-      if (hasAny) {
+      if (hasAny && (hasOwnField || tool.fields.every((f) => f.selector.startsWith('^ ')))) {
         rawItems.push(record);
       }
     });
@@ -768,9 +936,11 @@ export function validateExtraction(
     let fieldMismatchCount = 0;
     let fieldPresentCount = 0;
     const maxSaneLength =
-      field.fingerprint.lengthMax > 0
-        ? Math.max(400, field.fingerprint.lengthMax * 8)
-        : 2000;
+      field.transform === 'join_text'
+        ? 6000
+        : field.fingerprint.lengthMax > 0
+          ? Math.max(400, field.fingerprint.lengthMax * 8)
+          : 2000;
 
     for (const item of items) {
       const val = item[field.name];

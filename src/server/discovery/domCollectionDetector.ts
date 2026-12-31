@@ -38,7 +38,25 @@ function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
     tag === 'a' || tag === 'button' || role === 'listitem' || role === 'article';
   if (!isInteractive) return false;
   if ($(el).find('h1, h2, h3, h4, h5, p, img, time, article').length > 0) return true;
-  return RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0;
+  if (RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0) return true;
+  if (tag === 'a') {
+    const href = (el.attribs?.href ?? '').trim();
+    if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+      const totalLen = extractReadableText($, $(el)).length;
+      if (totalLen >= 10 && totalLen <= 400) {
+        const leafTextEls = $(el)
+          .find('div, span, p, time')
+          .toArray()
+          .filter(
+            (d) =>
+              $(d).find('div, span, p, time').length === 0 &&
+              extractReadableText($, $(d)).length >= 2,
+          );
+        if (leafTextEls.length >= 2) return true;
+      }
+    }
+  }
+  return false;
 }
 
 function hasNestedRepeatingRichChildren($: CheerioAPI, rootEl: Element): boolean {
@@ -102,10 +120,14 @@ function buildListParentSelectors(listEl: Element, itemTag: string): string[] {
   return selectors;
 }
 
+const DYNAMIC_INSTANCE_CLASS_RE =
+  /^(?:(?:post|node|item|row|entry|article|card|views-row|page|comment|product|member|person|speaker|staff)[-_](?:\d+|odd|even|first|last)|(?:category|tag|format|status|type|topic|section)[-_][a-z0-9-]+)$/i;
+const BEM_MODIFIER_CLASS_RE = /^[a-zA-Z][a-zA-Z0-9_-]*--[a-zA-Z0-9_-]+$/;
+
 function getGroupKey(el: Element): string {
   const tag = getElementTag(el);
   const classes = getElementClasses(el)
-    .filter((c) => !isUtilityClass(c))
+    .filter((c) => !isUtilityClass(c) && !DYNAMIC_INSTANCE_CLASS_RE.test(c) && !BEM_MODIFIER_CLASS_RE.test(c))
     .map((c) => stripHashedSuffix(c) ?? '')
     .filter(Boolean)
     .sort()
@@ -173,14 +195,23 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
       }
     }
 
+    const hasDividerRows =
+      elements.length >= 4 &&
+      $(best).length > elements.length &&
+      $(`${best}:has(a[href])`).length === elements.length;
+    const trPrimary = hasDividerRows ? `${best}:has(a[href])` : best;
+
     for (const cand of trCandidates) {
       if (cand !== best && !fallbacks.includes(cand)) {
         fallbacks.push(cand);
       }
     }
+    if (hasDividerRows && !fallbacks.includes(best)) {
+      fallbacks.unshift(best);
+    }
 
     return {
-      primary: best,
+      primary: trPrimary,
       fallbacks: fallbacks.slice(0, 4),
     };
   }
@@ -282,6 +313,25 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
       if (parentStable) {
         addCandidate(`${parentTag}${parentStable} > ${tag}`);
       }
+      for (const attrName of [
+        'data-testid',
+        'data-framer-name',
+        'data-section',
+        'data-component',
+        'data-group',
+      ]) {
+        const attrVal = parentEl.attribs?.[attrName]?.trim();
+        if (
+          attrVal &&
+          attrVal.length >= 2 &&
+          attrVal.length <= 40 &&
+          !isHashedClass(attrVal) &&
+          !attrVal.includes('"')
+        ) {
+          addCandidate(`${parentTag}[${attrName}="${attrVal}"] > ${tag}`);
+          break;
+        }
+      }
       const parentSel = buildCleanSelector($, parentEl);
       if (parentSel) {
         addCandidate(`${parentSel} > ${tag}`);
@@ -348,15 +398,25 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     }
   }
 
+  const hasNonCardSiblings =
+    elements.length >= 4 &&
+    !best.includes(':has(') &&
+    $(best).length > elements.length &&
+    $(`${best}:has(a[href])`).length === elements.length;
+  const finalPrimary = hasNonCardSiblings ? `${best}:has(a[href])` : best;
+
   for (const cand of candidates) {
     if (cand !== best && !isBareGeneric(cand) && !fallbacks.includes(cand)) {
       fallbacks.push(cand);
     }
   }
+  if (hasNonCardSiblings && !fallbacks.includes(best)) {
+    fallbacks.unshift(best);
+  }
 
   return {
-    primary: best,
-    fallbacks: fallbacks.filter((f) => f !== best).slice(0, 4),
+    primary: finalPrimary,
+    fallbacks: fallbacks.filter((f) => f !== finalPrimary).slice(0, 4),
   };
 }
 
@@ -496,7 +556,9 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       .filter(
         (c): c is Element =>
           c.type === 'tag' &&
-          (STRUCTURAL_CONTAINER_TAGS.has(getElementTag(c)) || isRichInteractiveCard($, c)),
+          (STRUCTURAL_CONTAINER_TAGS.has(getElementTag(c)) ||
+            getElementTag(c).includes('-') ||
+            isRichInteractiveCard($, c)),
       );
     if (children.length < 2) return;
 
@@ -608,7 +670,16 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         !hasHeading &&
         !hasRichClass;
 
+      const textLens = elems.map((el) => $(el).text().replace(/\s+/g, ' ').trim().length);
+      const maxTextLen = Math.max(...textLens);
+      const minTextLen = Math.min(...textLens);
+
+      const isCollectionWrapperClass =
+        /(?:post|article|card|product|item|news|story)[-_](?:list|grid|feed|group|container|wrap(?:per)?|section|row)(?:$|[-_\s])/i.test(
+          firstCls,
+        );
       const wrapsNestedCardGrid =
+        (!hasRichClass || isCollectionWrapperClass) &&
         (firstTag === 'div' || firstTag === 'section') &&
         elems.length <= 12 &&
         elems.some(
@@ -617,14 +688,31 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
               '.thumbnail, .card, article, .product, [class*="card" i], [class*="product" i]',
             ).length >= 3 ||
             $(el).find('h2, h3, h4').length >= 4 ||
+            (elems.length <= 8 && $(el).find('ul > li, ol > li').length >= 4) ||
             hasNestedRepeatingRichChildren($, el),
         );
       const isGiantLayoutWrapper =
-        (firstTag === 'div' || firstTag === 'section') && elems.length <= 8 && avgTextLen > 1500;
+        (firstTag === 'div' || firstTag === 'section') &&
+        elems.length <= 8 &&
+        (avgTextLen > 1500 || maxTextLen > 3000 || (maxTextLen > 2000 && minTextLen < 120));
+      const inRichProseBlock =
+        (firstTag === 'li' || firstTag === 'p') &&
+        $(first).closest('.rich-text, .prose, .entry-content, .article-body, .post-body').length > 0 &&
+        !hasImage &&
+        !hasHeading &&
+        elems.every((el) => $(el).find('a[href]').length === 0);
+      if (inRichProseBlock) continue;
+      const hasCardLinks =
+        elems.filter((el) => {
+          const href = getElementTag(el) === 'a' ? el.attribs?.href : $(el).find('a[href]').first().attr('href');
+          return Boolean(href && !href.startsWith('#') && !href.startsWith('javascript:'));
+        }).length /
+          elems.length >=
+        0.7;
 
       const { primary, fallbacks } = buildGroupSelector($, elems);
       const score =
-        Math.min(elems.length, 30) * 3 +
+        Math.min(elems.length, 30) * 3.5 +
         Math.min(subElCount, 12) * 5 +
         (hasHeading ? 15 : 0) +
         (avgTextLen >= 25 && avgTextLen <= 1200 ? 12 : 0) +
@@ -632,10 +720,12 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         (hasRichClass ? 18 : 0) +
         (hasPrice ? 16 : 0) +
         (hasImage ? 10 : 0) +
-        (hasDescription ? 8 : 0) -
+        (hasDescription ? 8 : 0) +
+        (hasCardLinks ? 12 : 0) -
         (isNavHeavy ? 45 : 0) -
         (wrapsNestedCardGrid ? 80 : 0) -
-        (isGiantLayoutWrapper ? 60 : 0);
+        (isGiantLayoutWrapper ? 60 : 0) -
+        (inRichProseBlock ? 100 : 0);
 
       groups.push({
         containerSelector: primary,
@@ -692,6 +782,161 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       score,
       entityHint: inferEntityName([svgEl, ...links.slice(0, 12)], url),
     });
+  });
+
+  const specificStrongGroups = groups.filter(
+    (g) =>
+      g.elements.length >= 8 &&
+      g.score >= 120 &&
+      g.containerSelector !== 'article' &&
+      g.containerSelector !== 'main article',
+  );
+  const hasStrongSpecificGroup = specificStrongGroups.length > 0;
+  const maxSpecificArticleGroupLen = specificStrongGroups.reduce(
+    (max, g) => Math.max(max, g.elements.length),
+    0,
+  );
+  const allArticles = $('article')
+    .toArray()
+    .filter((el): el is Element => el.type === 'tag' && !isInsideSkippedLandmark($, el));
+  if (
+    allArticles.length >= 4 &&
+    (!hasStrongSpecificGroup || allArticles.length >= maxSpecificArticleGroupLen * 1.5)
+  ) {
+    const richArticles = allArticles.filter(
+      (el) => $(el).find('a[href]').length > 0 && extractReadableText($, $(el)).length >= 12,
+    );
+    if (richArticles.length >= 4 && richArticles.length >= allArticles.length * 0.85) {
+      const sharedArticleClasses = getElementClasses(richArticles[0]).filter(
+        (c) =>
+          !isUtilityClass(c) &&
+          !isHashedClass(c) &&
+          !DYNAMIC_INSTANCE_CLASS_RE.test(c) &&
+          !BEM_MODIFIER_CLASS_RE.test(c) &&
+          richArticles.every((el) => getElementClasses(el).includes(c)),
+      );
+      const sharedCls =
+        sharedArticleClasses.find((c) => c !== 'card') ?? sharedArticleClasses[0];
+      const baseSel =
+        $('main article').length >= richArticles.length * 0.8 ? 'main article' : 'article';
+      const sel = sharedCls ? `article.${cssEscapeIdent(sharedCls)}` : baseSel;
+      const hasImages = richArticles.some((el) => $(el).find('img[src]').length > 0);
+      const hasHeadings = richArticles.some((el) => $(el).find('h1, h2, h3, h4').length > 0);
+      const score =
+        Math.min(richArticles.length, 30) * 3.5 +
+        30 +
+        (hasImages ? 12 : 0) +
+        (hasHeadings ? 15 : 0) +
+        (sharedCls ? 18 : 0);
+      groups.push({
+        containerSelector: sel,
+        containerFallbackSelectors: ['main article', 'article'].filter((s) => s !== sel),
+        elements: richArticles,
+        kind: 'list',
+        score,
+        entityHint: inferEntityName(richArticles, url),
+      });
+    }
+  }
+
+  const allDomNodes = $('*');
+  if (allDomNodes.length <= 12000) {
+    const customTagBuckets = new Map<string, Element[]>();
+    $('main *, body *').each((_, el) => {
+      if (el.type !== 'tag') return;
+      const tag = getElementTag(el);
+      if (!tag.includes('-')) return;
+      if (/(?:header|footer|nav|menu|modal|dialog|icon|button|cta|search|form|newsletter|video|player|controls|portal|viewport|tooltip|toast|spinner|loader|svg)/i.test(tag)) {
+        return;
+      }
+      if (isInsideSkippedLandmark($, el)) return;
+      if (!$(el).find('a[href]').length && !$(el).find('h2, h3, h4').length) return;
+      const list = customTagBuckets.get(tag) ?? [];
+      list.push(el);
+      customTagBuckets.set(tag, list);
+    });
+    for (const [tag, elems] of customTagBuckets.entries()) {
+      if (elems.length < 4) continue;
+      const withLinks = elems.filter((el) => $(el).find('a[href]').length > 0).length;
+      if (withLinks < elems.length * 0.6) continue;
+      const avgLen =
+        elems.reduce((sum, el) => sum + extractReadableText($, $(el)).length, 0) / elems.length;
+      if (avgLen < 12 || avgLen > 1200) continue;
+      const score = Math.min(elems.length, 30) * 3.5 + 36;
+      groups.push({
+        containerSelector: tag,
+        containerFallbackSelectors: [`main ${tag}`],
+        elements: elems,
+        kind: 'list',
+        score,
+        entityHint: inferEntityName(elems, url),
+      });
+    }
+  }
+
+  const anchorTileBuckets = new Map<string, Element[]>();
+  $('main a[href]').each((_, el) => {
+    if (el.type !== 'tag' || isInsideSkippedLandmark($, el)) return;
+    const href = (el.attribs?.href ?? '').trim();
+    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+    if ($(el).find('img, h2, h3, h4, time').length === 0) return;
+    if (extractReadableText($, $(el)).length < 12) return;
+    const semanticCls = getElementClasses(el).find(
+      (c) => !isUtilityClass(c) && !isHashedClass(c) && /(?:tile|card|story|post|article|item|news)/i.test(c),
+    );
+    if (!semanticCls) return;
+    const list = anchorTileBuckets.get(semanticCls) ?? [];
+    list.push(el);
+    anchorTileBuckets.set(semanticCls, list);
+  });
+  for (const [cls, elems] of anchorTileBuckets.entries()) {
+    if (elems.length < 4) continue;
+    const sel = `main a.${cssEscapeIdent(cls)}`;
+    const hasImages = elems.some((el) => $(el).find('img').length > 0);
+    const hasDates = elems.some((el) => $(el).find('time, [class*="date" i]').length > 0);
+    const score =
+      Math.min(elems.length, 30) * 4.5 +
+      32 +
+      (hasImages ? 12 : 0) +
+      (hasDates ? 10 : 0);
+    groups.push({
+      containerSelector: sel,
+      containerFallbackSelectors: [`a.${cssEscapeIdent(cls)}`],
+      elements: elems,
+      kind: 'list',
+      score,
+      entityHint: inferEntityName(elems, url),
+    });
+  }
+
+  $('main, body, div, section').each((_, parentEl) => {
+    if (isInsideSkippedLandmark($, parentEl)) return;
+    for (const hTag of ['h2', 'h3']) {
+      const headings = $(parentEl)
+        .children(hTag)
+        .toArray()
+        .filter(
+          (el): el is Element =>
+            el.type === 'tag' &&
+            !isInsideSkippedLandmark($, el) &&
+            $(el).find('a[href]').length > 0 &&
+            extractReadableText($, $(el)).length >= 6,
+        );
+      if (headings.length < 4) continue;
+      const sharedCls = getElementClasses(headings[0]).find(
+        (c) => !isUtilityClass(c) && !isHashedClass(c) && headings.every((h) => getElementClasses(h).includes(c)),
+      );
+      const sel = sharedCls ? `${hTag}.${cssEscapeIdent(sharedCls)}` : `${getElementTag(parentEl)} > ${hTag}`;
+      const score = Math.min(headings.length, 30) * 3.5 + 38;
+      groups.push({
+        containerSelector: sel,
+        containerFallbackSelectors: [`${hTag}`],
+        elements: headings,
+        kind: 'list',
+        score,
+        entityHint: inferEntityName(headings, url),
+      });
+    }
   });
 
   const bySelector = new Map<string, CandidateGroup>();
