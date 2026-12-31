@@ -316,7 +316,7 @@ function agentExecutor({ executeToolFn, store, grower }: McpServerFactoryOptions
 }
 
 function standardForm(value: unknown): unknown {
-  return typeof value === 'string' && URL.canParse(value) ? new URL(value).href : value;
+  return typeof value === 'string' && URL.canParse(value) ? new URL(value).href.split('#')[0] : value;
 }
 
 function requestAnswer(site: SiteBlueprint, request: ActionRequest): CallToolResult {

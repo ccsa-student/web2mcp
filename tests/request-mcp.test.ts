@@ -232,14 +232,16 @@ describe('AI apps', () => {
     'https://Shop.test/order?name=Ada',
     `${SHOP}/order?name=Ada&key=key-4711-abcdef`,
     `${SHOP}/de-DE/order?name=Ada`,
+    `${SHOP}/order?name=Ada#form`,
   ])('are not shown the asked address, typed as %s', async (page) => {
     await edit({
       headers: { 'X-Api-Key': 'key-4711-abcdef', 'Accept-Language': 'de-DE' },
       tools: [tool('book', { effect: 'changes', params: [{ ...note, name: 'page', in: 'url' }] })],
     });
     execute.mockImplementation(async (_site, _tool, params) => {
-      const url = params.page as string;
-      const error = `Not found at ${new URL(url).href}`;
+      const asked = params.page as string;
+      const [url] = asked.split('#');
+      const error = `Not found at ${new URL(asked).href}`;
       return { ok: false, url, error, data: { url } } as unknown as ExecutionResult;
     });
     const client = await connect();
