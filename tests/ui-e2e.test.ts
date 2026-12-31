@@ -30,7 +30,7 @@ interface PlaywrightLocator {
   getByText(text: string | RegExp, options?: { exact?: boolean }): PlaywrightLocator;
   getByPlaceholder(text: string | RegExp): PlaywrightLocator;
   click(options?: { timeout?: number }): Promise<void>;
-  dblclick(): Promise<void>;
+  dblclick(options?: { delay?: number }): Promise<void>;
   check(options?: { timeout?: number }): Promise<void>;
   uncheck(options?: { timeout?: number }): Promise<void>;
   fill(value: string, options?: { timeout?: number }): Promise<void>;
@@ -2282,6 +2282,22 @@ describe('Requests in Studio', () => {
     await button('Clear log').click();
     await hidden(log);
     expect(await studio.requests.list()).toEqual([]);
+  }, 60000);
+
+  it('sends only the request that was double clicked', async () => {
+    await tab(/Requests/);
+    await ask('Ada');
+    const second = card((await ask('x'.repeat(725))).id);
+    await visible(card((await ask('x'.repeat(9000))).id));
+    const send = button('Send', second);
+    await send.evaluate((element) => element.scrollIntoView());
+    const top = () => second.evaluate((element) => element.getBoundingClientRect().top);
+    const topBefore = await top();
+    await send.dblclick({ delay: 30 });
+    const topAfter = await top();
+    await visible(second.getByText('Accepted.', { exact: true }));
+    expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'accepted', 'waiting']);
+    expect(topAfter).toBe(topBefore);
   }, 60000);
 
   it('tells an answer that came too late from one that got lost', async () => {

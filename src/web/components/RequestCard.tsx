@@ -59,7 +59,7 @@ export const RequestCard: React.FC<{
     if (isAnswering) return;
     setIsAnswering(true);
     setProblem(null);
-    statusRef.current?.focus();
+    statusRef.current?.focus({ preventScroll: true });
     try {
       await api.answerRequest(id, choice);
       onAnswered?.(choice);
