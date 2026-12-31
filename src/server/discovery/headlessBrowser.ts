@@ -424,6 +424,8 @@ async function getOrLaunchBrowser(): Promise<PlaywrightBrowser> {
     const launchOptions: Record<string, unknown> = {
       headless: true,
       args,
+      handleSIGINT: false,
+      handleSIGTERM: false,
     };
     if (env.browserPath) {
       launchOptions.executablePath = env.browserPath;

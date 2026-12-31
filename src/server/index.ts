@@ -15,7 +15,7 @@ async function main(): Promise<void> {
 
   const store = createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
 
-  const { app, watchdog, close } = createApp({
+  const { app, watchdog, requests, close } = createApp({
     store,
     startWatchdog: false,
     baseUrl: BASE_URL,
@@ -46,7 +46,8 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`\nReceived ${signal}, shutting down gracefully...`);
-    setTimeout(() => process.exit(1), 5000).unref();
+    server.close();
+    void requests.idle().then(() => setTimeout(() => process.exit(1), 5000).unref());
     void close()
       .catch((err) => {
         console.error('Error closing resources:', err);

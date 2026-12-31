@@ -11,6 +11,7 @@ import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { proxyForPage, useProxies, windowProxy } from '../server/proxy/proxyPool.js';
+import { createRequestDesk } from '../server/requests/requestDesk.js';
 import { createBlueprintStore } from '../server/store/blueprintStore.js';
 import { resolveDefaultDataDir } from '../server/store/dataDir.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
@@ -19,6 +20,7 @@ import {
   type PlaywrightStorageState,
 } from '../server/store/sessionVault.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
+import { effectOf, REQUEST_LIMITS, requestMessage } from '../shared/requests.js';
 import {
   installMcpClientConfig,
   type InstallMode,
@@ -160,7 +162,7 @@ async function main(): Promise<void> {
       const host = getFlagValue(cmdArgs, '--host') ?? process.env.HOST ?? '127.0.0.1';
       const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://${host}:${port}`;
       assertSafeBindConfig(host, process.env);
-      const { app, watchdog, close } = createApp({ store, baseUrl, bindHost: host, startWatchdog: false });
+      const { app, watchdog, requests, close } = createApp({ store, baseUrl, bindHost: host, startWatchdog: false });
       const server = http.createServer(app);
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -177,7 +179,8 @@ async function main(): Promise<void> {
       const shutdown = () => {
         if (shuttingDown) return;
         shuttingDown = true;
-        setTimeout(() => process.exit(1), 5000).unref();
+        server.close();
+        void requests.idle().then(() => setTimeout(() => process.exit(1), 5000).unref());
         void close().finally(() => {
           server.close(() => process.exit(0));
         });
@@ -719,6 +722,16 @@ async function main(): Promise<void> {
       const autoHeal = !hasFlag(cmdArgs, '--no-heal');
       const dryRun = hasFlag(cmdArgs, '--dry-run');
       const executor = createDefaultToolExecutor(store);
+      const tool = site.tools.find(({ name }) => name === toolName);
+      if (tool && effectOf(tool) === 'changes' && !dryRun) {
+        const desk = createRequestDesk({ store, executeToolFn: executor });
+        const asked = await desk.propose(site, toolName, params, { origin: 'Command line' });
+        console.error(requestMessage(asked));
+        const request = await desk.waitFor(asked.id, REQUEST_LIMITS.callMs);
+        console.log(JSON.stringify(request, null, 2));
+        if (request.state !== 'accepted') process.exitCode = 2;
+        return;
+      }
       const result = await executor(site, toolName, params, {
         autoHeal,
         dryRun,

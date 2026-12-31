@@ -605,7 +605,9 @@ export type StudioEventType =
   | 'watchdog_result'
   | 'auth_expired'
   | 'content_changed'
-  | 'pending_growth';
+  | 'pending_growth'
+  | 'request_waiting'
+  | 'request_updated';
 
 export interface StudioEvent {
   id: string;

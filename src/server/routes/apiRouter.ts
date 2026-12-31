@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { findApiTool, HOST_NAME } from '../../shared/capturedApis.js';
+import { effectOf, requestMessage } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
@@ -54,6 +55,7 @@ import {
 } from '../mcp/mcpServerFactory.js';
 import { isLoopbackHost, type SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
+import { RequestError, type RequestDesk } from '../requests/requestDesk.js';
 import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
 import { MOST_PROXIES, parseProxyLines, readDirectHost } from '../proxy/proxyList.js';
 import { dropUnused, NoProxyError, proxyOverview, testProxies } from '../proxy/proxyPool.js';
@@ -73,6 +75,7 @@ export interface ApiRouterDeps {
   watchdog: WatchdogScheduler;
   grower: SiteGrower;
   recorder: SessionRecorder;
+  requests: RequestDesk;
   notificationHub?: McpNotificationHub;
   eventBus?: StudioEventBus;
   sessionVault?: SessionVault;
@@ -204,7 +207,7 @@ function isMaskedPlaceholder(value: string): boolean {
   return trimmed === '***' || trimmed.includes('***') || trimmed.includes('•••');
 }
 
-function asyncHandler(
+export function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void> | void,
 ): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -364,6 +367,15 @@ async function handleToolInvocation(
     (settings.allowLocalhost && isLocalLabTarget(site.url) ? true : undefined);
 
   try {
+    if (effectOf(tool) === 'changes' && !dryRun) {
+      const request = await deps.requests.propose(site, tool.name, params, {
+        origin: options.fromV1Alias ? 'REST' : 'Studio',
+      });
+      const statusUrl = `/api/requests/${request.id}`;
+      res.status(202).json({ request, message: requestMessage(request), statusUrl });
+      return;
+    }
+
     const result: ExecutionResult = await deps.executeToolFn(site, tool.name, params, {
       autoHeal,
       dryRun,
@@ -447,6 +459,10 @@ async function handleToolInvocation(
     const error = hideInError(site, err);
     if (err instanceof UnsafeUrlError) {
       res.status(403).json({ ok: false, error, errorKind: 'invalid_input' });
+      return;
+    }
+    if (err instanceof RequestError) {
+      res.status(err.statusCode).json({ ok: false, error });
       return;
     }
     res.status(502).json({
@@ -636,7 +652,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const index = tools.findIndex((t) => t.name === tool.name || t.id === tool.id);
         existed = index >= 0;
         if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
-        tool = { ...tool, effect: tool.effect ?? tools[index]?.effect };
+        const { id, effect } = tools[index] ?? {};
+        const isKept = id === tool.id || effect === 'changes';
+        tool = { ...tool, effect: tool.effect ?? (isKept ? effect : undefined) };
         tools[existed ? index : tools.length] = tool;
         options.reason =
           reason ?? (existed ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`);
