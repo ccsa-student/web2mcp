@@ -123,7 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                   <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', siteStatusDot(activeSite.status))} />
                   <span className="truncate">{activeSite.name}</span>
-                  <span className="hidden shrink-0 font-mono text-[10px] uppercase tracking-[0.06em] text-[#707781] sm:inline">
+                  <span className="hidden min-w-0 shrink-[999] truncate font-mono text-[10px] uppercase tracking-[0.06em] text-[#707781] sm:inline">
                     /{activeSite.slug} · v{activeSite.version}
                   </span>
                 </span>

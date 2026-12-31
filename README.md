@@ -73,10 +73,10 @@ A fourth endpoint, `/lab/auth`, lets you test cookie-gated pages, the encrypted 
 
 ## Try Rotating Proxies in Two Minutes
 
-1. Start Studio with `npm run dev:all` and, in a second terminal, three small local proxies with `npm run demo:proxies`.
-2. Map `http://127.0.0.1:4321/lab/shop`, paste the three printed lines into **Settings > Proxies** and switch them on.
+1. In a fresh copy, run `npm install` and `npm run dev:all`, then open `http://localhost:5173`. Close the desktop app first, because it uses the same port. In a second terminal, start three small local proxies with `npm run demo:proxies`.
+2. Discover `http://127.0.0.1:4321/lab/shop`, paste the three printed lines into **Settings > Proxies** and switch them on.
 3. Run a tool three times: the Playground and the terminal show the three proxies taking turns.
-4. Type `1`, `2` or `3` in the terminal to stop the proxy whose turn is next, and run again. The Playground shows `refused the connection →` and the proxy that took over; Settings shows the pause. Type the number again to bring it back.
+4. Type `1`, `2` or `3` in the terminal to stop the proxy whose turn is next, and run again. The Playground shows `refused the connection →` and the proxy that took over; Settings shows the pause. Type the number again to start it: it takes part again when its pause is over, or at once if you enter the shop's address in Settings and press **Test all**.
 5. Stop all three: the run says that no proxy works, and the tool keeps its version.
 
 ## Key Features

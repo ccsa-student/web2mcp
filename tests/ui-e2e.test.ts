@@ -2033,6 +2033,62 @@ describe('Proxies in Studio', () => {
     expect((await studio.store.getSettings()).proxies!.list).toEqual([]);
   }, 60000);
 
+  it('keeps the keyboard focus', async () => {
+    await tab('Settings');
+    const use = (control: PlaywrightLocator) =>
+      control.evaluate((element) => {
+        (element as HTMLElement).focus();
+        (element as HTMLElement).click();
+      });
+    const isFocused = (control: PlaywrightLocator) =>
+      vi.waitFor(async () => {
+        expect(await panel().locator('.animate-spin').count()).toBe(0);
+        expect(await control.evaluate((element) => element === document.activeElement)).toBe(true);
+      });
+    const remove = (at: number) => row(at).getByRole('button', { name: /^Remove/ });
+    await list().fill(proxies.map(({ url }) => url).join('\n'));
+    await use(panel().getByRole('button', { name: 'Add', exact: true }));
+    await visible(row(2));
+    await isFocused(list());
+    await use(switchBox());
+    await vi.waitFor(async () => expect((await studio.store.getSettings()).proxies!.enabled).toBe(true));
+    await isFocused(switchBox());
+    await use(switchBox());
+    await vi.waitFor(async () => expect((await studio.store.getSettings()).proxies!.enabled).toBe(false));
+    await panel().getByRole('textbox', { name: 'Test address' }).fill(`${baseUrl}/lab/shop`);
+    const testAll = panel().getByRole('button', { name: 'Test all', exact: true });
+    await use(testAll);
+    await visible(panel().getByText(/^1: works, /));
+    await isFocused(testAll);
+    const last = page.locator('[data-proxy]').first().getByRole('button', { name: /^Remove/ });
+    await use(remove(0));
+    await vi.waitFor(async () => expect(await page.locator('[data-proxy]').count()).toBe(2));
+    await isFocused(last);
+    await use(page.locator('[data-proxy]').nth(1).getByRole('button', { name: /^Remove/ }));
+    await vi.waitFor(async () => expect(await page.locator('[data-proxy]').count()).toBe(1));
+    await isFocused(last);
+    await use(last);
+    await vi.waitFor(async () => expect(await page.locator('[data-proxy]').count()).toBe(0));
+    await isFocused(list());
+  }, 60000);
+
+  it('shows the whole name of a site with a long slug', async () => {
+    const site = (await studio.store.getSite(slug))!;
+    const long = { ...site, id: 'long', slug: `a-${'long-'.repeat(12)}slug`, name: 'Lamp shop north' };
+    await studio.store.saveSite(long);
+    try {
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        await open(width, height);
+        const name = page.getByRole('button', { name: 'Select site' }).getByText('Lamp shop north', { exact: true });
+        await visible(name);
+        expect(await name.evaluate(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)).toBe(true);
+        await assertNoHorizontalOverflow(page, `site switcher ${width}x${height}`);
+      }
+    } finally {
+      await studio.store.deleteSite(long.id);
+    }
+  }, 60000);
+
   it('keeps typed hosts while it refreshes', async () => {
     await tab('Settings');
     const hosts = panel().getByRole('textbox', { name: 'Connect directly to these hosts' });

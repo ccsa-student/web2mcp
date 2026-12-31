@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { createServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { resolveDefaultWebDistDir } from '../src/server/app.js';
 import { getDefaultDataDir } from '../src/server/store/dataDir.js';
@@ -56,6 +57,18 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
       process.chdir(originalCwd);
     }
   });
+
+  it('serves the source files of Studio in development', async () => {
+    const vite = await createServer({ configFile: path.resolve('vite.config.ts'), server: { port: 0 }, logLevel: 'silent' });
+    try {
+      await vite.listen();
+      const response = await fetch(new URL('/api/client.ts', vite.resolvedUrls!.local[0]));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('export const api');
+    } finally {
+      await vite.close();
+    }
+  }, 30000);
 
   it('documents --open and OS user-data dir in web2mcp serve --help', async () => {
     const cliPath = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');

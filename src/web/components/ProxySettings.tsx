@@ -15,7 +15,7 @@ const PROBLEMS: Record<ProxyProblem, string> = {
 const FIELD =
   'w-full min-w-0 rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none';
 const BUTTON =
-  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#CAD0D9] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#1C1D1F] hover:bg-[#FAFAFB] disabled:opacity-50';
+  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#CAD0D9] bg-[#FFFFFF] px-3.5 py-2 text-xs font-semibold text-[#1C1D1F] hover:bg-[#FAFAFB] disabled:opacity-50 aria-disabled:opacity-50';
 
 function describeUse({ visits, lastUsedAt, lastProblem, pausedUntil }: PublicProxy): string {
   const wait = pausedUntil ? Math.max(0, Math.ceil((Date.parse(pausedUntil) - Date.now()) / 1000)) : 0;
@@ -29,9 +29,9 @@ function describeUse({ visits, lastUsedAt, lastProblem, pausedUntil }: PublicPro
     .join(' · ');
 }
 
-const ProxyRow: React.FC<{ proxy: PublicProxy; disabled: boolean; onRemove: () => void }> = ({
+const ProxyRow: React.FC<{ proxy: PublicProxy; isBusy: boolean; onRemove: (row: Element) => void }> = ({
   proxy,
-  disabled,
+  isBusy,
   onRemove,
 }) => (
   <li className="flex items-start gap-3 px-3 py-2.5" data-proxy={proxy.label}>
@@ -56,10 +56,10 @@ const ProxyRow: React.FC<{ proxy: PublicProxy; disabled: boolean; onRemove: () =
     </div>
     <button
       type="button"
-      disabled={disabled}
-      onClick={onRemove}
+      aria-disabled={isBusy}
+      onClick={(e) => onRemove(e.currentTarget.closest('li')!)}
       aria-label={`Remove ${proxy.label}`}
-      className="rounded-md border border-[#CAD0D9] p-2 text-[#707781] hover:border-rose-500/40 hover:text-rose-600 disabled:opacity-50"
+      className="rounded-md border border-[#CAD0D9] p-2 text-[#707781] hover:border-rose-500/40 hover:text-rose-600 aria-disabled:opacity-50"
     >
       <Trash2 className="h-3.5 w-3.5" />
     </button>
@@ -99,7 +99,10 @@ export const ProxySettings: React.FC<{
     };
   }, []);
 
+  const focus = (field: string) => document.getElementById(`${id}-${field}`)?.focus();
+
   const act = async (work: () => Promise<ProxyOverview>, done?: string) => {
+    if (busy) return;
     actions.current += 1;
     setBusy(true);
     setError(null);
@@ -118,8 +121,18 @@ export const ProxySettings: React.FC<{
     act(async () => {
       const latest = await api.addProxies(text);
       setText('');
+      focus('add');
       return latest;
     }, 'Proxies added');
+
+  const remove = (proxyId: string, row: Element) =>
+    act(async () => {
+      const latest = await api.removeProxy(proxyId);
+      const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector('button');
+      if (next) next.focus();
+      else focus('add');
+      return latest;
+    });
 
   const test = () =>
     act(async () => {
@@ -133,12 +146,14 @@ export const ProxySettings: React.FC<{
     act(async () => {
       const latest = await api.updateProxies({ direct: (direct ?? '').split(/[\s,]+/) });
       setDirect(undefined);
+      focus('direct');
       return latest;
     }, 'Hosts saved');
 
   if (!overview) return null;
   const { enabled, proxies } = overview;
   const switchTo = (isOn: boolean) => {
+    if (busy) return;
     setOverview({ ...overview, enabled: isOn });
     void act(() => api.updateProxies({ enabled: isOn }));
   };
@@ -159,7 +174,8 @@ export const ProxySettings: React.FC<{
           <input
             type="checkbox"
             checked={enabled}
-            disabled={busy || (!enabled && proxies.length === 0)}
+            disabled={!enabled && proxies.length === 0}
+            aria-disabled={busy}
             onChange={(e) => switchTo(e.target.checked)}
             className="h-3.5 w-3.5 rounded border-[#CAD0D9] bg-[#FAFAFB] accent-[#1F2125]"
           />
@@ -175,8 +191,8 @@ export const ProxySettings: React.FC<{
             <ProxyRow
               key={proxy.id}
               proxy={proxy}
-              disabled={busy}
-              onRemove={() => void act(() => api.removeProxy(proxy.id))}
+              isBusy={busy}
+              onRemove={(row) => void remove(proxy.id, row)}
             />
           ))}
         </ul>
@@ -197,7 +213,13 @@ export const ProxySettings: React.FC<{
             autoComplete="off"
             className={FIELD}
           />
-          <button type="button" disabled={busy || !text.trim()} onClick={() => void add()} className={BUTTON}>
+          <button
+            type="button"
+            disabled={!text.trim()}
+            aria-disabled={busy}
+            onClick={() => void add()}
+            className={BUTTON}
+          >
             Add
           </button>
         </div>
@@ -218,7 +240,8 @@ export const ProxySettings: React.FC<{
           />
           <button
             type="button"
-            disabled={busy || proxies.length === 0 || !address.trim()}
+            disabled={proxies.length === 0 || !address.trim()}
+            aria-disabled={busy}
             onClick={() => void test()}
             className={BUTTON}
           >
@@ -254,7 +277,8 @@ export const ProxySettings: React.FC<{
           />
           <button
             type="button"
-            disabled={busy || direct === undefined}
+            disabled={direct === undefined}
+            aria-disabled={busy}
             onClick={() => void saveDirect()}
             className={BUTTON}
           >

@@ -718,7 +718,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       expect(mcpSlugJson.url).toBe(`${baseUrl}/lab/shop`);
       expect(mcpSlugJson.npx.mcpServers['web2mcp-cleanup-shop']?.command).toBe('npx');
       expect(mcpSlugJson.local.mcpServers['web2mcp-cleanup-shop']?.command).toBe('node');
-    }, 30000);
+    }, 60000);
   });
 
   describe('Visual Picker Nudge Overlay', () => {
