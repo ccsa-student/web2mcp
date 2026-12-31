@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { isSensitiveHeaderName } from '../../shared/headerNames.js';
 import type {
   AppSettings,
   BlueprintRevision,
@@ -19,11 +20,7 @@ import type {
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
 import { toolResponseCache } from '../healing/responseCache.js';
 import { resolveDefaultDataDir } from './dataDir.js';
-import {
-  createSecretCrypto,
-  isEncryptedSecret,
-  isSensitiveHeaderName,
-} from './secretCrypto.js';
+import { createSecretCrypto, isEncryptedSecret } from './secretCrypto.js';
 
 export class StoreHttpError extends Error {
   statusCode: number;

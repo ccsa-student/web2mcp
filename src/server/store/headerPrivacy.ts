@@ -1,7 +1,7 @@
 import { unescape } from 'node:querystring';
 import type { CapturedApiEndpoint, ExecutionResult, SiteBlueprint } from '../../shared/types.js';
 import type { McpToolExecutor } from '../mcp/mcpServerFactory.js';
-import { isSensitiveHeaderName } from './secretCrypto.js';
+import { isSensitiveHeaderName } from '../../shared/headerNames.js';
 
 type Zone = 'text' | 'data' | 'error';
 

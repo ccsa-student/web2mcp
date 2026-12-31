@@ -1,7 +1,7 @@
 import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
+import { isSensitiveHeaderName } from '../../shared/headerNames.js';
 import type { CapturedApiEndpoint, ScriptSearch, SiteBlueprint } from '../../shared/types.js';
 import { isIdSegment } from '../growth/linkPatterns.js';
-import { isSensitiveHeaderName } from '../store/secretCrypto.js';
 import {
   apiShape,
   coversApi,
@@ -48,13 +48,14 @@ function isWrittenId(text: string): boolean {
   return isMixed || isIdSegment(text) || isDataName(text);
 }
 
-function maskSegment(segment: string, before: string[], isPrivate: boolean): string | undefined {
+function maskSegment(segment: string, before: string[], publicNames?: Set<string>): string | undefined {
   const [ending = ''] = /\.json$/i.exec(segment) ?? [];
   const stem = segment.slice(0, segment.length - ending.length);
   if (PLACEHOLDER.test(stem)) return UNKNOWN + ending;
   if (!/^[\w.~-]*\w[\w.~-]*$/.test(segment) || isKey(segment, before.at(-1))) return undefined;
-  const isValue = isPrivate ? isValueSegment(stem, before) : isWrittenId(stem);
-  return isValue ? UNKNOWN + ending : segment;
+  const isValue = publicNames ? isValueSegment(stem, before) : isWrittenId(stem);
+  if (isValue) return UNKNOWN + ending;
+  return !publicNames || BASE_NAME.test(segment) || publicNames.has(segment) ? segment : undefined;
 }
 
 function queryOf(text: string): string {
@@ -72,7 +73,7 @@ function fromPage(address: string, siteUrl: string): string {
   return new URL('.', siteUrl).pathname + address.replace(/^\.\//, '');
 }
 
-function placeOf(address: string, siteUrl: string, isPrivate = false): Place | undefined {
+function placeOf(address: string, siteUrl: string, publicNames?: Set<string>): Place | undefined {
   const [, start = '', rest = ''] =
     /^(https?:\/\/[^/?#]*|(?:\{[^{}]*\})*)(\/[^/#][^#]*)/i.exec(fromPage(address, siteUrl)) ?? [];
   const isRelative = !/^h/i.test(start);
@@ -86,7 +87,7 @@ function placeOf(address: string, siteUrl: string, isPrivate = false): Place | u
     .slice(1);
   const slash = literal.at(-1) === '' ? '/' : '';
   if (slash) literal.pop();
-  const segments = literal.map((segment, at) => maskSegment(segment, literal.slice(Math.max(0, at - 3), at), isPrivate));
+  const segments = literal.map((segment, at) => maskSegment(segment, literal.slice(Math.max(0, at - 3), at), publicNames));
   const last = literal.at(-1) ?? '';
   if (segments.length > LIMITS.segments || segments.includes(undefined) || segments[0]?.startsWith('{') || FILE.test(last)) {
     return undefined;
@@ -156,21 +157,29 @@ function isElsewhere(base: string, siteUrl: string): boolean {
   return /^http/i.test(url) && (!URL.canParse(url) || !isRecordedHost(url, siteUrl, []));
 }
 
-function placesOf(findings: ScriptFindings[], siteUrl: string): (Place & ScriptCall)[] {
+function placesOf(findings: ScriptFindings[], { url: siteUrl, capturedApis = [] }: KnownSite): (Place & ScriptCall)[] {
+  const publicAddresses = findings.flatMap(({ calls, isPrivate }) => (isPrivate ? [] : calls.map(({ address }) => address)));
+  const publicNames = new Set(
+    [...publicAddresses, ...capturedApis.map(({ url }) => url)].flatMap((address) => address.split('?')[0].split('/')),
+  );
   const all = findings.flatMap(({ calls, bases, isPrivate }) => {
-    const isLost = bases.length > 0 && bases.every((base) => isElsewhere(base, siteUrl));
-    return calls.map((call) => ({ call, isPrivate, isLost: isLost && ['verb', 'options'].includes(call.kind) }));
+    const foreign = bases.filter((base) => isElsewhere(base, siteUrl)).length;
+    return calls.map((call) => {
+      const mayBeForeign = foreign > 0 && ['verb', 'options'].includes(call.kind);
+      return { call, isPrivate, mayBeForeign, isForeign: mayBeForeign && foreign === bases.length };
+    });
   });
   return [...all.filter(({ call }) => call.request), ...all.filter(({ call }) => !call.request)]
     .slice(0, LIMITS.calls)
-    .flatMap(({ call, isPrivate, isLost }) => {
-      const place = placeOf(call.address, siteUrl, isPrivate);
-      return place && !(isLost && place.isRelative) ? { ...place, ...call } : [];
+    .flatMap(({ call, isPrivate, mayBeForeign, isForeign }) => {
+      const place = placeOf(call.address, siteUrl, isPrivate ? publicNames : undefined);
+      const isUnclear = place?.isRelative && (isForeign || (mayBeForeign && !place.isMarked));
+      return place && !isUnclear ? { ...place, ...call } : [];
     });
 }
 
 function patternsOf(findings: ScriptFindings[], site: KnownSite): { patterns: ApiPattern<PlacedCall>[]; unused: number } {
-  const all = placesOf(findings, site.url);
+  const all = placesOf(findings, site);
   const places = all.filter(({ isMarked, isOnlyBase, request, startsUnknown }) =>
     isMarked ? !isOnlyBase : request && !startsUnknown,
   );

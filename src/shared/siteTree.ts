@@ -1,3 +1,4 @@
+import { isSensitiveHeaderName } from './headerNames.js';
 import type { SiteBlueprint, SiteBranch, ToolSpec } from './types.js';
 
 export const TREE_LIMITS = {
@@ -51,5 +52,5 @@ export function branchName({ parentId, pattern }: SiteBranch): string {
 }
 
 export function hasLoginHeader({ headers = {} }: SiteBlueprint): boolean {
-  return Object.keys(headers).some((name) => /^(cookie|authorization)$/i.test(name.trim()));
+  return Object.keys(headers).some(isSensitiveHeaderName);
 }

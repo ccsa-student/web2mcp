@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../shared/types.js';
 import { inRun, NoProxyError, proxyFetch, throughPool } from '../proxy/proxyPool.js';
-import { isSensitiveHeaderName } from '../store/secretCrypto.js';
+import { isSensitiveHeaderName } from '../../shared/headerNames.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import {
   closeHeadlessBrowser,

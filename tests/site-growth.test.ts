@@ -219,7 +219,7 @@ describe('site growth', () => {
     expect((await grower.grow(SLUG, '/cat/{slug}', 'agent')).branch.state).toBe('live');
     await edit(() => ({ headers: { COOKIE: 'sid=abc' } }));
     expect((await grower.grow(SLUG, '/item/{slug}', 'agent')).branch.state).toBe('pending');
-    await edit(() => ({ headers: { authorization: 'Bearer abc' } }));
+    await edit(() => ({ headers: { 'X-Api-Key': 'made-up' } }));
     expect((await grower.grow(SLUG, '/cal/{slug}/{slug2}', 'agent')).branch.state).toBe('pending');
     expect(events.map((event) => event.type)).toEqual(['site_updated', 'pending_growth', 'pending_growth']);
   });

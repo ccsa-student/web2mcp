@@ -9,8 +9,8 @@ import { getDefaultDataDir, resolveDefaultDataDir } from '../src/server/store/da
 import {
   createSecretCrypto,
   isEncryptedSecret,
-  isSensitiveHeaderName,
 } from '../src/server/store/secretCrypto.js';
+import { isSensitiveHeaderName } from '../src/shared/headerNames.js';
 import { createSessionVault } from '../src/server/store/sessionVault.js';
 
 function makeTool(): ToolSpec {

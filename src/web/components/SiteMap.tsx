@@ -95,7 +95,7 @@ const GrowthChoice: React.FC<{
         {saving
           ? 'Saving…'
           : policy === 'auto' && savedLogin
-            ? 'This site has a saved login, so proposals still need your approval.'
+            ? 'This site has a saved login or key, so proposals still need your approval.'
             : GROWTH_HELP[policy]}
       </p>
     </div>

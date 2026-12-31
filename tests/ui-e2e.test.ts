@@ -1211,13 +1211,13 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     }, 60000);
 
     it('saves the agent growth choice', async () => {
-      await addSite('map-policy', { headers: { Cookie: 'sid=made-up' } });
+      await addSite('map-policy', { headers: { 'X-Api-Key': 'made-up' } });
       await openMap('map-policy');
       const choice = page.getByLabel('Agent growth');
       expect(await choice.inputValue()).toBe('propose');
       expect(await page.getByText(/still need your approval/).count()).toBe(0);
       await choice.selectOption('auto');
-      await visible(page.getByText(/still need your approval/).first());
+      await visible(page.getByText('This site has a saved login or key, so proposals still need your approval.'));
       expect((await load('map-policy')).agentGrowth).toBe('auto');
       await choice.selectOption('off');
       await visible(page.getByText('Agents cannot explore pages.'));

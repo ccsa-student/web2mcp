@@ -7,8 +7,6 @@ const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const HEX_KEY_RE = /^[0-9a-fA-F]{64}$/;
-const SENSITIVE_HEADER_RE =
-  /(auth|token|secret|api[-_]?key|cookie|password|passwd|credential|bearer|session|key)/i;
 
 export interface SecretCrypto {
   readonly dataDir: string;
@@ -23,10 +21,6 @@ export function isEncryptedSecret(value: unknown): value is string {
   }
   const parts = value.slice(ENC_PREFIX.length).split(':');
   return parts.length === 3 && parts.every((part) => part.length > 0);
-}
-
-export function isSensitiveHeaderName(headerName: string): boolean {
-  return SENSITIVE_HEADER_RE.test(headerName.trim());
 }
 
 function parseKeyMaterial(raw: string): Buffer {

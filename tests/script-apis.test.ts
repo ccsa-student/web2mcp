@@ -151,6 +151,17 @@ describe('Reading scripts', () => {
     expect(JSON.stringify(apis)).not.toMatch(/jane|space/);
   });
 
+  it('keeps names out of addresses in private pages', () => {
+    const inline = readScript('fetch("/api/jane/items"); fetch("/api/v1/items/7"); fetch("/api/orders?by=jane")', true);
+    const publicFile = readScript('fetch("/api/items")');
+    const pathsIn = (findings: ReturnType<typeof readScript>[], capturedApis: CapturedApiEndpoint[] = []) =>
+      suggestApis(findings, { url: `${OWN}/`, capturedApis }).apis.map(({ url }) => url.replace(OWN, ''));
+    expect(pathsIn([inline])).toEqual([]);
+    expect(pathsIn([inline, publicFile])).toEqual(['/api/items', '/api/v1/items/{id}']);
+    expect(pathsIn([inline], [known('/api/orders/list')])).toEqual(['/api/orders']);
+    expect(JSON.stringify(suggestApis([inline], { url: `${OWN}/`, capturedApis: [known('/api/orders/list')] }))).not.toContain('jane');
+  });
+
   it('gives placeholders no example value', () => {
     for (const source of ['fetch(`/api/a/${x}/b/${y}`)', 'fetch("/api/a/7/b/8")']) {
       const [api] = suggest(source).apis;
@@ -199,7 +210,10 @@ describe('Reading scripts', () => {
   it('does not put addresses of another host on this one', () => {
     const foreign = 'axios.create({ baseURL: "https://api.other.example" });';
     expect(pathsOf(`${foreign} c.get("/users"); c.get("/api/teams"); c({ url: "/api/a" }); fetch("/api/own")`)).toEqual(['/api/own']);
-    expect(pathsOf(`${foreign} b({ baseURL: "/rest" }); c.get("/users")`)).toEqual(['/rest/users']);
+    expect(pathsOf(`${foreign} b({ baseURL: "/rest" }); c.get("/users"); c.get("/api/teams"); fetch("/items")`)).toEqual([
+      '/api/teams',
+      '/rest/items',
+    ]);
     const files = [foreign, 'c.get("/api/teams")'].map((source) => readScript(source));
     expect(suggestApis(files, { url: `${OWN}/` }).apis).toHaveLength(1);
   });
@@ -756,8 +770,14 @@ describe('Searching a site', () => {
     const inline = '<script>window.d = "/api/teams/jane"; fetch("/api/called")</script><script type="application/json">"/api/data"</script>';
     web.replies.set('/', { body: inline });
     expect(found(await search())).toEqual(['/api/called', '/api/teams/jane']);
-    await change({ headers: { Cookie: 'sid=1' } });
-    expect(found(await search())).toEqual(['/api/called']);
+    web.replies.set('/', { body: `${inline}${page('/app.js').body}` });
+    script('/app.js', 'open("/called")');
+    for (const name of ['X-Api-Key', 'Cookie']) {
+      await change({ headers: {} });
+      expect(found(await search())).toContain('/api/teams/jane');
+      await change({ headers: { [name]: 'made-up' } });
+      expect(found(await search())).toEqual(['/api/called']);
+    }
     const state = '{"user":{"url":"/api/teams/jane"},"cfg":{"baseUrl":"/jane-space"}}';
     web.replies.set('/', { body: `<script>window.s=${state}</script>${page('/app.js').body}` });
     script('/app.js', 'c.get("/orders"); fetch("/api/account/billing")');
