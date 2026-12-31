@@ -3,11 +3,13 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setTimeout as wait } from 'node:timers/promises';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectOf } from '../src/shared/requests.js';
-import type { FieldRecipe, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
+import type { ActionStep, FieldRecipe, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
-import type { FetchOptions } from '../src/server/discovery/fetcher.js';
+import { getHeadlessEnvironmentStatus, type FetchOptions } from '../src/server/discovery/fetcher.js';
+import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
 import {
   checkSiteHealth,
   createToolResponseCache,
@@ -20,6 +22,7 @@ import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
 import { createStdioToolExecutor } from '../src/server/mcp/stdioRunner.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createWatchdogScheduler } from '../src/server/watchdog/scheduler.js';
+import { startOrderSite, type OrderSite } from './helpers/orderSite.js';
 
 const SHOP = 'https://shop.test';
 
@@ -288,6 +291,22 @@ describe('tools that change a site', () => {
       expect(await store.getSite('shop')).toMatchObject({ status: 'healthy' });
     });
 
+    it('leaves the status of a site alone when an approved call succeeds or is repaired', async () => {
+      const { fetchOptions, approval } = visits({ '/api': { body: ITEMS } });
+      const list = listTool('list', { effect: 'changes' });
+      const broken = { status: 'broken', lastError: 'It moved' } as const;
+      const blueprint = await store.saveSite({ ...site(list, apiTool('api', { effect: 'changes' })), ...broken });
+      for (const toolName of ['list', 'api']) {
+        expect(await executeTool({ blueprint, toolName, store, fetchOptions, approval })).toMatchObject({ ok: true });
+        expect(await store.getSite('shop')).toMatchObject(broken);
+      }
+
+      const moved = { ...list, containerSelector: 'article', containerFallbackSelectors: ['li'] };
+      const repair = { blueprint, tool: moved, html: LIST, url: SHOP, triggerReason: 'moved', store };
+      expect(await healToolOnHtml(repair)).toMatchObject({ healed: true });
+      expect(await store.getSite('shop')).toMatchObject(broken);
+    });
+
     it('keeps the label when an old repair is approved', async () => {
       await store.saveSite(site(listTool('order', { effect: 'changes' })));
       await store.appendHealEvent({
@@ -322,6 +341,220 @@ describe('tools that change a site', () => {
       const [order] = (await store.rollbackSite('shop', version))!.blueprint.tools;
       expect(order.containerSelector).toBe('li');
       expect(effectOf(order)).toBe(effect);
+    });
+
+    describe.skipIf(!getHeadlessEnvironmentStatus().ready)('an approved click', { timeout: 30_000 }, () => {
+      let shop: OrderSite;
+
+      beforeEach(async () => {
+        shop = await startOrderSite();
+      });
+
+      afterEach(() => shop.close());
+      afterAll(closeHeadlessBrowser, 30_000);
+
+      interface Run extends Partial<ToolSpec> {
+        answer?: string;
+        note?: string;
+        healPolicy?: SiteBlueprint['healPolicy'];
+        timeoutMs?: number;
+        approved?: boolean;
+      }
+
+      async function run({ answer = '', note = 'Ada', healPolicy, timeoutMs = 20_000, approved = true, ...extra }: Run = {}) {
+        const blueprint = await store.saveSite({
+          ...site({ ...shop.tool, urlTemplate: `${shop.url}/order?answer=${answer}`, ...extra }),
+          url: shop.url,
+          origin: shop.url,
+          allowLocalhost: true,
+          healPolicy,
+          status: 'broken',
+          lastError: 'It moved',
+        });
+        const onAct = vi.fn();
+        const result = await executeTool({
+          blueprint,
+          toolName: 'place_order',
+          params: { note },
+          store,
+          fetchOptions: { timeoutMs },
+          ...(approved ? { approval: { onAct } } : {}),
+        });
+        const saved = (await store.getSite('shop'))!;
+        return {
+          result,
+          text: (result.data as { text?: string } | null)?.text,
+          acts: onAct.mock.calls.length,
+          saved,
+          clicks: saved.tools[0].actionSteps!.at(-1)!.selector,
+          events: await store.listHealEvents({ siteId: saved.id }),
+        };
+      }
+
+      const withClick = (click: Partial<ActionStep>): ActionStep[] => {
+        const [fill, send] = shop.tool.actionSteps!;
+        return [fill, { ...send, ...click }];
+      };
+      const once = [{ note: 'Ada' }];
+      const moved = 'Used "#place-order" because "#send" was gone.';
+
+      it("follows the redirect to the site's answer", async () => {
+        const { result, text, acts } = await run();
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(result.note).toBeUndefined();
+        expect(text).toBe('Thank you, Ada');
+        expect(acts).toBe(1);
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('loads the page again when the answer is a place on it', async () => {
+        const { result, text } = await run({ answer: 'hash' });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/order?answer=hash#done` });
+        expect(text).toContain('Orders: 1');
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('sends the form on after a 307', async () => {
+        const { result } = await run({ answer: '307' });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('reports an error page', async () => {
+        const { result } = await run({ answer: '500' });
+        expect(result).toMatchObject({ ok: false, error: expect.stringContaining('HTTP 500') });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('gives up when the site never answers', async () => {
+        const { result } = await run({ answer: 'never', timeoutMs: 3000 });
+        expect(result).toMatchObject({ ok: false, error: expect.stringContaining('The site did not answer') });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('waits for an answer slower than the click', async () => {
+        const running = run({ answer: 'never', actionSteps: withClick({ timeoutMs: 1500 }) });
+        await vi.waitFor(() => expect(shop.orders).toEqual(once), 15_000);
+        await wait(2000);
+        shop.release();
+        expect((await running).result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('reports a dropped connection', async () => {
+        const { result } = await run({ answer: 'drop' });
+        expect(result).toMatchObject({
+          ok: false,
+          error: 'The site did not answer',
+          url: `${shop.url}/order?answer=drop`,
+        });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it("does not take the page's words for a click", async () => {
+        const { result } = await run({ answer: 'covered', actionSteps: withClick({ timeoutMs: 1500 }) });
+        expect(result.ok).toBe(false);
+        expect(shop.orders).toEqual([]);
+      });
+
+      it("does not pass the form's values on", async () => {
+        await run({ answer: 'frame' });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('finds a moved button once, and saves it', async () => {
+        const { result, clicks, saved } = await run({ actionSteps: withClick({ selector: '#send' }) });
+        expect(result).toMatchObject({ ok: true, healed: true, note: moved });
+        expect(clicks).toBe('#place-order');
+        expect(saved).toMatchObject({ status: 'broken', lastError: 'It moved' });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('proposes the repair after sending', async () => {
+        const { result, text, clicks, events } = await run({
+          actionSteps: withClick({ selector: '#send' }),
+          healPolicy: 'propose',
+        });
+        expect(result).toMatchObject({ ok: true, note: moved });
+        expect(result.error).toBeUndefined();
+        expect(text).toBe('Thank you, Ada');
+        expect(clicks).toBe('#send');
+        expect(events).toMatchObject([{ status: 'pending', diffs: [{ after: '#place-order' }] }]);
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('says what it clicked with repairs off', async () => {
+        const { result, clicks, events } = await run({
+          actionSteps: withClick({ selector: '#send' }),
+          healPolicy: 'off',
+        });
+        expect(result).toMatchObject({ ok: true, note: moved });
+        expect(clicks).toBe('#send');
+        expect(events).toEqual([]);
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('saves no repair when the site refuses', async () => {
+        const { result, clicks, events } = await run({
+          answer: '500',
+          actionSteps: withClick({ selector: '#send' }),
+        });
+        expect(result).toMatchObject({ ok: false, note: moved });
+        expect(clicks).toBe('#send');
+        expect(events).toEqual([]);
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('stops when no button matches', async () => {
+        const steps = withClick({ selector: '#cancel', description: 'Cancel subscription' });
+        const filled = await run({ actionSteps: steps });
+        expect([filled.result.ok, filled.acts]).toEqual([false, 1]);
+        const untouched = await run({ actionSteps: steps.slice(1) });
+        expect([untouched.result.ok, untouched.acts]).toEqual([false, 0]);
+        expect(shop.orders).toEqual([]);
+      });
+
+      it('shortens a long answer', async () => {
+        const { text } = await run({ note: 'a'.repeat(3000) });
+        expect(text).toHaveLength(2000);
+      });
+
+      it('leaves the status of the site alone when it reads the answer', async () => {
+        const { result, saved } = await run({ containerSelector: 'body', fields: [field('title', { selector: 'p' })] });
+        expect(result).toMatchObject({ ok: true, data: [{ title: 'Thank you, Ada' }] });
+        expect(saved).toMatchObject({ status: 'broken', lastError: 'It moved' });
+      });
+
+      it.each([
+        { answer: 'confirm', asked: 'Sure? '.repeat(50).slice(0, 200) },
+        { answer: 'prompt', asked: 'How many?' },
+      ])('reports a question it answered no ($answer)', async ({ answer, asked }) => {
+        const { result } = await run({ answer });
+        expect(result).toMatchObject({ ok: false, error: `The page asked "${asked}" and web2mcp answered no.` });
+        expect(shop.orders).toEqual([]);
+      });
+
+      it.each(['alert', 'leaving'])('goes on when the page only tells it something (%s)', async (answer) => {
+        const { result } = await run({ answer });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it.each(['window', 'blank'])('reports a new window it cannot read (%s)', async (answer) => {
+        const { result } = await run({ answer });
+        expect(result).toMatchObject({
+          ok: false,
+          error: 'The answer opened in a new window, which web2mcp cannot read.',
+        });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('lets actions that only read ask questions and open windows', async () => {
+        const reading = { effect: 'reads', approved: false } as const;
+        expect((await run({ ...reading, answer: 'confirm' })).result.ok).toBe(true);
+        expect((await run({ ...reading, answer: 'blank' })).result.ok).toBe(true);
+        expect(shop.orders).toEqual(once);
+      });
     });
 
     describe('and a local server', () => {

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import type {
+  Approval,
   ExecutionResult,
   HealEvent,
   HealPolicy,
@@ -12,7 +13,7 @@ import type {
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
-import { runActionTool } from '../discovery/actionRunner.js';
+import { runActionTool, type RunActionToolResult } from '../discovery/actionRunner.js';
 import {
   getSameOriginHeaders,
   UnsafeUrlError,
@@ -50,6 +51,7 @@ export interface ExecuteActionToolArgs {
   fetchOptions?: Partial<FetchOptions>;
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
+  approval?: Approval;
   sessionCtx: SessionContext;
   startedAt: number;
   now: string;
@@ -85,20 +87,17 @@ export async function executeActionTool(
     params,
     allowLocalhost,
     timeoutMs,
-    autoHeal,
-    persistStore,
     sessionCtx,
     startedAt,
     now,
   } = args;
 
-  const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
   const headers: Record<string, string> = {
     ...(getSameOriginHeaders(targetUrl, blueprint.origin, blueprint.headers) ?? {}),
     ...(args.fetchOptions?.headers ?? {}),
   };
 
-  let actionRes;
+  let actionRes: RunActionToolResult;
   try {
     actionRes = await runActionTool({
       url: targetUrl,
@@ -110,6 +109,7 @@ export async function executeActionTool(
       storageState: sessionCtx.storageState,
       lookupImpl: args.fetchOptions?.lookupImpl,
       checkUrl: args.fetchOptions?.checkUrl,
+      approval: args.approval,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -138,6 +138,21 @@ export async function executeActionTool(
       executedAt: now,
     };
   }
+
+  const result = await readActionResult(args, actionRes);
+  const note = actionRes.healedSteps
+    .map((step) => `Used "${step.afterSelector}" because "${step.beforeSelector}" was gone.`)
+    .join(' ');
+  return note ? { ...result, note } : result;
+}
+
+async function readActionResult(
+  args: ExecuteActionToolArgs,
+  actionRes: RunActionToolResult,
+): Promise<ExecutionResult> {
+  const { blueprint, tool, targetUrl, params, autoHeal, persistStore, sessionCtx, startedAt, now } =
+    args;
+  const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
 
   if ((actionRes.statusCode === 401 || actionRes.statusCode === 403) && isAuthProtected) {
     return buildAuthExpiredResult({
@@ -260,6 +275,7 @@ export async function executeActionTool(
     const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
     const afterSamples = compactHealSamples(initialExtraction?.data);
 
+    activeTool = proposedStepTool;
     if (args.healPolicy === 'propose') {
       const pendingStepEvent: HealEvent = {
         id: eventId,
@@ -295,95 +311,94 @@ export async function executeActionTool(
       if (persistStore) {
         await persistStore.appendHealEvent(pendingStepEvent);
       }
-      return {
-        ok: false,
+      if (!args.approval) {
+        return {
+          ok: false,
+          siteId: blueprint.id,
+          toolName: tool.name,
+          url: actionRes.url,
+          sourceMode: tool.sourceMode ?? 'html',
+          statusCode: actionRes.statusCode,
+          blueprintVersion: blueprint.version,
+          data: initialExtraction?.data ?? null,
+          itemCount: initialExtraction?.rawItemCount ?? 0,
+          pagesFetched: 1,
+          ...(actionRes.capturedApis.length > 0 ? { capturedApis: actionRes.capturedApis } : {}),
+          healed: false,
+          ...describeProposal(tool, params, pendingStepEvent, Boolean(persistStore)),
+          validation: {
+            valid: false,
+            failureKind: 'empty_collection',
+            itemCount: initialExtraction?.rawItemCount ?? 0,
+            requiredCoverage: 0,
+            typeAccuracy: 0,
+            issues: [pendingStepEvent.triggerReason],
+          },
+          errorKind: 'dom_drift',
+          durationMs: Date.now() - startedAt,
+          executedAt: now,
+        };
+      }
+    } else {
+      activeTool.lastVerifiedAt = now;
+      let fromVersion = blueprint.version;
+      let toVersion = blueprint.version + 1;
+      healed = true;
+
+      if (persistStore) {
+        const atomicRes = await persistStore.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
+          tool: activeTool,
+          capturedApis: actionRes.capturedApis,
+          ...(args.approval ? {} : { status: 'healed', lastCheckedAt: now, clearLastError: true }),
+          lastHealedAt: now,
+          reason: `Auto-healed ${actionRes.healedSteps.length} action step selector(s) for "${tool.name}"`,
+          source: revisionSource,
+          healEventId: eventId,
+        }));
+        healed = atomicRes !== undefined;
+        if (atomicRes) {
+          activeBlueprint = atomicRes.blueprint;
+          fromVersion = atomicRes.fromVersion;
+          toVersion = atomicRes.toVersion;
+        }
+      }
+
+      args.responseCache?.invalidateSite(blueprint.id);
+
+      const repairEvent: HealEvent = {
+        id: eventId,
         siteId: blueprint.id,
         toolName: tool.name,
-        url: actionRes.url,
-        sourceMode: tool.sourceMode ?? 'html',
-        statusCode: actionRes.statusCode,
-        blueprintVersion: blueprint.version,
-        data: initialExtraction?.data ?? null,
-        itemCount: initialExtraction?.rawItemCount ?? 0,
-        pagesFetched: 1,
-        ...(actionRes.capturedApis.length > 0 ? { capturedApis: actionRes.capturedApis } : {}),
-        healed: false,
-        ...describeProposal(tool, params, pendingStepEvent, Boolean(persistStore)),
-        validation: {
-          valid: false,
-          failureKind: 'empty_collection',
-          itemCount: initialExtraction?.rawItemCount ?? 0,
-          requiredCoverage: 0,
-          typeAccuracy: 0,
-          issues: [pendingStepEvent.triggerReason],
-        },
-        errorKind: 'dom_drift',
-        durationMs: Date.now() - startedAt,
-        executedAt: now,
-      };
-    }
-
-    activeTool = proposedStepTool;
-    activeTool.lastVerifiedAt = now;
-    let fromVersion = blueprint.version;
-    let toVersion = blueprint.version + 1;
-    healed = true;
-
-    if (persistStore) {
-      const atomicRes = await persistStore.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
-        tool: activeTool,
-        capturedApis: actionRes.capturedApis,
+        timestamp: now,
         status: 'healed',
-        lastHealedAt: now,
-        lastCheckedAt: now,
-        clearLastError: true,
-        reason: `Auto-healed ${actionRes.healedSteps.length} action step selector(s) for "${tool.name}"`,
-        source: revisionSource,
-        healEventId: eventId,
-      }));
-      healed = atomicRes !== undefined;
-      if (atomicRes) {
-        activeBlueprint = atomicRes.blueprint;
-        fromVersion = atomicRes.fromVersion;
-        toVersion = atomicRes.toVersion;
+        winningTier,
+        confidence: allFallback ? 0.92 : 0.85,
+        fromVersion,
+        toVersion,
+        triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
+        diffs: stepDiffs,
+        attempts: [
+          {
+            tier: winningTier,
+            strategyName: allFallback ? 'action_fallback_selector' : 'action_semantic_recovery',
+            succeeded: true,
+            confidence: allFallback ? 0.92 : 0.85,
+            durationMs: Date.now() - startedAt,
+            reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
+            diffs: stepDiffs,
+          },
+        ],
+        canaryPassed: true,
+        canaryNotes: [`Action workflow completed and repaired ${actionRes.healedSteps.length} step(s)`],
+        beforeSamples: [],
+        afterSamples,
+        durationMs: Date.now() - startedAt,
+      };
+
+      if (healed) {
+        stepHealEvent = repairEvent;
+        await persistStore?.appendHealEvent(repairEvent);
       }
-    }
-
-    args.responseCache?.invalidateSite(blueprint.id);
-
-    const repairEvent: HealEvent = {
-      id: eventId,
-      siteId: blueprint.id,
-      toolName: tool.name,
-      timestamp: now,
-      status: 'healed',
-      winningTier,
-      confidence: allFallback ? 0.92 : 0.85,
-      fromVersion,
-      toVersion,
-      triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
-      diffs: stepDiffs,
-      attempts: [
-        {
-          tier: winningTier,
-          strategyName: allFallback ? 'action_fallback_selector' : 'action_semantic_recovery',
-          succeeded: true,
-          confidence: allFallback ? 0.92 : 0.85,
-          durationMs: Date.now() - startedAt,
-          reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
-          diffs: stepDiffs,
-        },
-      ],
-      canaryPassed: true,
-      canaryNotes: [`Action workflow completed and repaired ${actionRes.healedSteps.length} step(s)`],
-      beforeSamples: [],
-      afterSamples,
-      durationMs: Date.now() - startedAt,
-    };
-
-    if (healed) {
-      stepHealEvent = repairEvent;
-      await persistStore?.appendHealEvent(repairEvent);
     }
   }
 
@@ -392,6 +407,7 @@ export async function executeActionTool(
     const summaryData = {
       url: actionRes.url,
       title,
+      text: actionRes.text.replace(/\s+/g, ' ').trim().slice(0, 2000),
       stepsExecuted: actionRes.updatedSteps.length,
       capturedApis: actionRes.capturedApis,
     };
@@ -432,6 +448,7 @@ export async function executeActionTool(
   if (validation.valid) {
     if (
       persistStore &&
+      !args.approval &&
       !healed &&
       activeBlueprint.status !== 'healthy' &&
       activeBlueprint.status !== 'healed' &&

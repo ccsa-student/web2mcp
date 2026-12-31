@@ -487,7 +487,12 @@ export async function executeJsonApiTool(
   });
 
   if (validation.valid) {
-    if (persistStore && blueprint.status !== 'healthy' && blueprint.status !== 'healed') {
+    if (
+      persistStore &&
+      !args.approval &&
+      blueprint.status !== 'healthy' &&
+      blueprint.status !== 'healed'
+    ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
         lastCheckedAt: now,

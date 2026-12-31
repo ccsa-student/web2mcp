@@ -363,10 +363,10 @@ export async function healToolOnHtml(
     if (store) {
       const atomicRes = await store.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
         tool: repairedTool!,
-        status: 'healed',
+        ...(effectOf(tool) === 'reads'
+          ? { status: 'healed', lastCheckedAt: now, clearLastError: true }
+          : {}),
         lastHealedAt: now,
-        lastCheckedAt: now,
-        clearLastError: true,
         reason: healReason,
         source: tierToRevisionSource(winningTier!),
         healEventId: eventId,

@@ -26,6 +26,7 @@ const MAX_HTML_FRAGMENTS = 5;
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 const DEFAULT_MAX_CAPTURE = 15;
 const MAX_NAV_REDIRECT_HOPS = 5;
+const NAV_START_MS = 300;
 const NAV_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const SAFE_INLINE_SCHEMES = ['data:', 'blob:', 'about:'];
@@ -145,9 +146,19 @@ export interface PlaywrightElementHandle {
   scrollIntoViewIfNeeded?(options?: { timeout?: number }): Promise<void>;
 }
 
+export interface PlaywrightDialog {
+  type(): string;
+  message(): string;
+  accept(): Promise<void>;
+  dismiss(): Promise<void>;
+}
+
 export interface PlaywrightPage {
   mainFrame(): unknown;
   on(event: 'response', listener: (response: PlaywrightResponse) => void): void;
+  on(event: 'requestfinished' | 'requestfailed', listener: (request: PlaywrightRequest) => void): void;
+  on(event: 'dialog', listener: (dialog: PlaywrightDialog) => void): void;
+  on(event: 'popup', listener: () => void): void;
   goto(
     url: string,
     options?: { waitUntil?: string; timeout?: number },
@@ -240,10 +251,18 @@ export interface HeadlessFetchResult {
 export interface PooledPageSession {
   page: PlaywrightPage;
   navigate(url: string, timeoutMs: number): Promise<PlaywrightResponse | null>;
+  settleNavigation(timeoutMs: number): Promise<number | undefined>;
+  hasOpenedWindow(): boolean;
   getCapturedApis(): CapturedApiEndpoint[];
   getCapturedHtmlFragments(): CapturedHtmlFragment[];
   flushCaptureTasks(timeoutMs?: number): Promise<void>;
   getSsrfError(): UnsafeUrlError | null;
+}
+
+interface MainNavigation {
+  request: PlaywrightRequest;
+  isDone: boolean;
+  status?: number;
 }
 
 export interface PooledPageOptions {
@@ -806,7 +825,17 @@ export async function withPooledPlaywrightPage<T>(
 
     let ssrfNavigationError: UnsafeUrlError | null = null;
     let pendingRedirectUrl: string | null = null;
+    let navigation: MainNavigation | undefined;
+    let openedWindow = false;
     const mainFrame = page.mainFrame();
+    const endNavigation = (request: PlaywrightRequest) => {
+      if (navigation?.request === request) navigation.isDone = true;
+    };
+    page.on('requestfinished', endNavigation);
+    page.on('requestfailed', endNavigation);
+    page.on('popup', () => {
+      openedWindow = true;
+    });
 
     const buildHeadersForUrl = (
       targetUrl: string,
@@ -835,6 +864,15 @@ export async function withPooledPlaywrightPage<T>(
       if (isSafeInlineUrl(reqUrl)) {
         await route.continue();
         return;
+      }
+      if (isTopLevel && !isMainNavigation) openedWindow = true;
+      const failure = isTopLevel ? 'aborted' : 'failed';
+      const current: MainNavigation | undefined = isMainNavigation
+        ? { request: req, isDone: false }
+        : undefined;
+      if (current) {
+        navigation = current;
+        pendingRedirectUrl = null;
       }
       try {
         if (isMainNavigation) opts.checkUrl?.(reqUrl);
@@ -880,15 +918,18 @@ export async function withPooledPlaywrightPage<T>(
           const location = res.headers().location;
           if (NAV_REDIRECT_STATUSES.has(status) && location) {
             if (hop >= MAX_NAV_REDIRECT_HOPS) {
-              await route.abort('failed');
+              await route.abort(failure);
               return;
             }
             const nextUrl = new URL(location, hopUrl).toString();
             await assertAllowed(nextUrl, isTopLevel);
             if (isMainNavigation) {
-              pendingRedirectUrl = nextUrl;
-              await route.abort('aborted');
-              return;
+              if (hopMethod === 'GET' || (status !== 307 && status !== 308)) {
+                if (navigation === current) pendingRedirectUrl = nextUrl;
+                await route.abort('aborted');
+                return;
+              }
+              opts.checkUrl?.(nextUrl);
             }
             hopHeaders = buildHeadersForUrl(nextUrl, hopHeaders);
             if (
@@ -897,15 +938,16 @@ export async function withPooledPlaywrightPage<T>(
               hopMethod !== 'HEAD'
             ) {
               hopMethod = 'GET';
-              hopPostData = undefined;
+              hopPostData = Buffer.alloc(0);
             }
             hopUrl = nextUrl;
             continue;
           }
+          if (current) current.status = status;
           await route.fulfill({ response: res });
           return;
         }
-        await route.abort('failed');
+        await route.abort(failure);
       } catch (err) {
         if (err instanceof UnsafeUrlError) {
           if (isMainNavigation && !ssrfNavigationError) {
@@ -919,7 +961,7 @@ export async function withPooledPlaywrightPage<T>(
           return;
         }
         try {
-          await route.abort('failed');
+          await route.abort(failure);
         } catch {
           void 0;
         }
@@ -1077,6 +1119,7 @@ export async function withPooledPlaywrightPage<T>(
       while (true) {
         pendingRedirectUrl = null;
         try {
+          if (currentNavUrl.includes('#')) await activePage.goto('about:blank');
           navResponse = await activePage.goto(currentNavUrl, {
             waitUntil: 'domcontentloaded',
             timeout: navTimeoutMs,
@@ -1110,12 +1153,43 @@ export async function withPooledPlaywrightPage<T>(
         break;
       }
 
+      navigation = undefined;
       return navResponse;
     };
+
+    const followNavigation = async (timeoutMs: number): Promise<number | undefined> => {
+      const deadline = Date.now() + timeoutMs;
+      const quietMs = Math.min(NAV_START_MS, timeoutMs / 2);
+      let quietUntil = Date.now() + quietMs;
+      while (Date.now() < Math.min(quietUntil, deadline) && !pendingRedirectUrl && !ssrfNavigationError) {
+        await wait(20);
+        if (navigation && !navigation.isDone) quietUntil = Date.now() + quietMs;
+      }
+      if (ssrfNavigationError) throw ssrfNavigationError;
+      const last = navigation;
+      navigation = undefined;
+      if (!last) return undefined;
+      const status = pendingRedirectUrl
+        ? (await navigate(pendingRedirectUrl, timeoutMs))?.status()
+        : last.status;
+      if (status === undefined) throw new Error('The site did not answer');
+      await activePage.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
+      return status;
+    };
+
+    const settleNavigation = (timeoutMs: number): Promise<number | undefined> =>
+      Promise.race([
+        followNavigation(timeoutMs),
+        wait(timeoutMs, undefined, { ref: false }).then(() => {
+          throw new Error('The site did not answer in time');
+        }),
+      ]);
 
     const session: PooledPageSession = {
       page: activePage,
       navigate,
+      settleNavigation,
+      hasOpenedWindow: () => openedWindow,
       getCapturedApis: () => capturedApis.slice(0, maxCapture),
       getCapturedHtmlFragments: () => capturedHtmlFragments.slice(0, MAX_HTML_FRAGMENTS),
       flushCaptureTasks: async (flushTimeoutMs = 400) => {

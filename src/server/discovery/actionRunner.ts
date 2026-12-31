@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import type { Element } from 'domhandler';
-import type { ActionStep, CapturedApiEndpoint } from '../../shared/types.js';
+import type { ActionStep, Approval, CapturedApiEndpoint } from '../../shared/types.js';
 import { buildCleanSelector, splitIdentifierTokens } from '../healing/selectorUtils.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import { assertSafeResolvedUrl, UnsafeUrlError, type DnsLookupFn, type UrlCheck } from './fetcher.js';
@@ -17,6 +17,7 @@ export interface RunActionToolOptions {
   maxCapture?: number;
   lookupImpl?: DnsLookupFn;
   checkUrl?: UrlCheck;
+  approval?: Approval;
 }
 
 export interface HealedActionStep {
@@ -30,6 +31,7 @@ export interface RunActionToolResult {
   ok: boolean;
   url: string;
   html: string;
+  text: string;
   statusCode: number;
   capturedApis: CapturedApiEndpoint[];
   healedSteps: HealedActionStep[];
@@ -354,6 +356,29 @@ export async function runActionTool(
       const remainingMs = () => Math.max(250, timeoutMs - (Date.now() - startedAt));
 
       let statusCode = 200;
+      let hasActed = false;
+      const act = () => {
+        if (!hasActed) opts.approval?.onAct();
+        hasActed = true;
+      };
+
+      let question: string | undefined;
+      if (opts.approval) {
+        page.on('dialog', (dialog) => {
+          if (dialog.type() === 'confirm' || dialog.type() === 'prompt') question ??= dialog.message();
+          const answer = dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
+          answer.catch(() => undefined);
+        });
+      }
+      const stopIfUnseen = () => {
+        if (question !== undefined) {
+          throw new Error(`The page asked "${question.slice(0, 200)}" and web2mcp answered no.`);
+        }
+        if (opts.approval && session.hasOpenedWindow()) {
+          throw new Error('The answer opened in a new window, which web2mcp cannot read.');
+        }
+      };
+
       try {
         const navResponse = await session.navigate(parsedInitial.toString(), remainingMs());
         statusCode = navResponse?.status() ?? 200;
@@ -363,6 +388,7 @@ export async function runActionTool(
           .catch(() => undefined);
 
         for (let i = 0; i < updatedSteps.length; i++) {
+          stopIfUnseen();
           const step = updatedSteps[i];
           const stepBudget = Math.min(step.timeoutMs ?? 5000, remainingMs());
 
@@ -419,6 +445,7 @@ export async function runActionTool(
             );
             const value = resolveStepInputValue(step, opts.params);
             if (typeof page.fill === 'function') {
+              act();
               await page.fill(sel, value, { timeout: stepBudget });
             } else {
               throw new Error('Playwright page.fill is unavailable');
@@ -437,14 +464,8 @@ export async function runActionTool(
             );
             const value = resolveStepInputValue(step, opts.params);
             if (typeof page.selectOption === 'function') {
-              try {
-                const selected = await page.selectOption(sel, value, { timeout: stepBudget });
-                if (selected.length === 0) {
-                  await page.selectOption(sel, { label: value }, { timeout: stepBudget });
-                }
-              } catch {
-                await page.selectOption(sel, { label: value }, { timeout: stepBudget });
-              }
+              act();
+              await page.selectOption(sel, value, { timeout: stepBudget });
             } else {
               throw new Error('Playwright page.selectOption is unavailable');
             }
@@ -461,9 +482,17 @@ export async function runActionTool(
               healedSteps,
             );
             if (typeof page.click === 'function') {
-              await page.click(sel, { timeout: stepBudget });
+              act();
+              await page.click(sel, { timeout: stepBudget }).catch((err: Error) => {
+                if (!err.message.includes('- click action done')) throw err;
+              });
             } else {
               throw new Error('Playwright page.click is unavailable');
+            }
+            const answered = await session.settleNavigation(remainingMs());
+            statusCode = answered ?? statusCode;
+            if (answered !== undefined && answered >= 400) {
+              throw new Error(`The site answered with HTTP ${answered}`);
             }
             await page
               .waitForLoadState('networkidle', { timeout: Math.min(800, remainingMs()) })
@@ -472,6 +501,7 @@ export async function runActionTool(
           }
         }
 
+        stopIfUnseen();
         const ssrfErr = session.getSsrfError();
         if (ssrfErr) {
           throw ssrfErr;
@@ -490,6 +520,7 @@ export async function runActionTool(
           ok: true,
           url: finalUrl,
           html,
+          text: String((await page.evaluate?.('document.body?.innerText')) ?? ''),
           statusCode,
           capturedApis: session.getCapturedApis(),
           healedSteps,
@@ -506,6 +537,7 @@ export async function runActionTool(
           ok: false,
           url: currentUrl,
           html,
+          text: '',
           statusCode,
           capturedApis: session.getCapturedApis(),
           healedSteps,

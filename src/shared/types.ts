@@ -405,6 +405,7 @@ export interface ExecutionResult<T = unknown> {
   cached?: boolean;
   cacheAgeMs?: number;
   validation: ValidationResult;
+  note?: string;
   error?: string;
   errorKind?: ExecutionErrorKind;
   exits?: ExitUse[];

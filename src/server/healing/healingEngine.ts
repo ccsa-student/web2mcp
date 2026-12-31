@@ -443,6 +443,7 @@ async function executeToolInternal(
       sessionCtx,
       startedAt,
       now,
+      approval: options.approval,
       healHtml: healToolOnHtml,
     });
   }
@@ -774,7 +775,12 @@ async function executeToolInternal(
   const scrollPassesUsed = fetched.renderedWithHeadless ? scrollPasses : undefined;
 
   if (validation.valid) {
-    if (persistStore && blueprint.status !== 'healthy' && blueprint.status !== 'healed') {
+    if (
+      persistStore &&
+      !options.approval &&
+      blueprint.status !== 'healthy' &&
+      blueprint.status !== 'healed'
+    ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
         lastCheckedAt: now,
