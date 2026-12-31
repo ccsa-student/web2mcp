@@ -13,7 +13,7 @@ import type {
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
-import { runActionTool, type RunActionToolResult } from '../discovery/actionRunner.js';
+import { runActionTool, type HealedActionStep } from '../discovery/actionRunner.js';
 import {
   getSameOriginHeaders,
   UnsafeUrlError,
@@ -80,6 +80,22 @@ export interface ExecuteActionToolArgs {
 export async function executeActionTool(
   args: ExecuteActionToolArgs,
 ): Promise<ExecutionResult> {
+  const healedSteps: HealedActionStep[] = [];
+  const result = await runAction(args, healedSteps);
+  const note = healedSteps
+    .map(({ beforeSelector, afterSelector }) =>
+      beforeSelector
+        ? `Used "${afterSelector}" because "${beforeSelector}" was gone.`
+        : `Used "${afterSelector}".`,
+    )
+    .join(' ');
+  return note ? { ...result, note } : result;
+}
+
+async function runAction(
+  args: ExecuteActionToolArgs,
+  healedSteps: HealedActionStep[],
+): Promise<ExecutionResult> {
   const {
     blueprint,
     tool,
@@ -87,17 +103,20 @@ export async function executeActionTool(
     params,
     allowLocalhost,
     timeoutMs,
+    autoHeal,
+    persistStore,
     sessionCtx,
     startedAt,
     now,
   } = args;
 
+  const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
   const headers: Record<string, string> = {
     ...(getSameOriginHeaders(targetUrl, blueprint.origin, blueprint.headers) ?? {}),
     ...(args.fetchOptions?.headers ?? {}),
   };
 
-  let actionRes: RunActionToolResult;
+  let actionRes;
   try {
     actionRes = await runActionTool({
       url: targetUrl,
@@ -110,6 +129,7 @@ export async function executeActionTool(
       lookupImpl: args.fetchOptions?.lookupImpl,
       checkUrl: args.fetchOptions?.checkUrl,
       approval: args.approval,
+      healedSteps,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -138,21 +158,6 @@ export async function executeActionTool(
       executedAt: now,
     };
   }
-
-  const result = await readActionResult(args, actionRes);
-  const note = actionRes.healedSteps
-    .map((step) => `Used "${step.afterSelector}" because "${step.beforeSelector}" was gone.`)
-    .join(' ');
-  return note ? { ...result, note } : result;
-}
-
-async function readActionResult(
-  args: ExecuteActionToolArgs,
-  actionRes: RunActionToolResult,
-): Promise<ExecutionResult> {
-  const { blueprint, tool, targetUrl, params, autoHeal, persistStore, sessionCtx, startedAt, now } =
-    args;
-  const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
 
   if ((actionRes.statusCode === 401 || actionRes.statusCode === 403) && isAuthProtected) {
     return buildAuthExpiredResult({
@@ -242,7 +247,8 @@ async function readActionResult(
   const extractedZero = hasFields ? (initialExtraction?.rawItemCount ?? 0) === 0 : false;
   if (
     (extractedZero && (redirectedToAuth || loginWall)) ||
-    (!hasFields && isAuthProtected && (redirectedToAuth || loginWall))
+    (!hasFields && isAuthProtected && (redirectedToAuth || loginWall)) ||
+    (args.approval && !hasFields && redirectedToAuth)
   ) {
     return buildAuthExpiredResult({
       blueprint,

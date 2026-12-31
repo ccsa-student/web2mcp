@@ -4,7 +4,12 @@ import type { ActionStep, Approval, CapturedApiEndpoint } from '../../shared/typ
 import { buildCleanSelector, splitIdentifierTokens } from '../healing/selectorUtils.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
 import { assertSafeResolvedUrl, UnsafeUrlError, type DnsLookupFn, type UrlCheck } from './fetcher.js';
-import { withPooledPlaywrightPage, type PlaywrightPage } from './headlessBrowser.js';
+import {
+  withPooledPlaywrightPage,
+  type PlaywrightPage,
+  type PlaywrightRequest,
+} from './headlessBrowser.js';
+import { isRecordedHost } from './recordedCall.js';
 
 export interface RunActionToolOptions {
   url: string;
@@ -18,6 +23,7 @@ export interface RunActionToolOptions {
   lookupImpl?: DnsLookupFn;
   checkUrl?: UrlCheck;
   approval?: Approval;
+  healedSteps?: HealedActionStep[];
 }
 
 export interface HealedActionStep {
@@ -337,7 +343,11 @@ export async function runActionTool(
     ...s,
     ...(s.fallbackSelectors ? { fallbackSelectors: [...s.fallbackSelectors] } : {}),
   }));
-  const healedSteps: HealedActionStep[] = [];
+  const healedSteps = opts.healedSteps ?? [];
+  const isChange = (request: PlaywrightRequest) =>
+    !['GET', 'HEAD'].includes(request.method()) &&
+    request.resourceType() !== 'ping' &&
+    isRecordedHost(request.url(), parsedInitial.href, []);
 
   return withPooledPlaywrightPage(
     {
@@ -349,6 +359,7 @@ export async function runActionTool(
       maxCapture: opts.maxCapture,
       lookupImpl: opts.lookupImpl,
       checkUrl: opts.checkUrl,
+      isChange: opts.approval && isChange,
     },
     async (session) => {
       const { page } = session;
@@ -360,6 +371,17 @@ export async function runActionTool(
       const act = () => {
         if (!hasActed) opts.approval?.onAct();
         hasActed = true;
+        session.startAct();
+      };
+      const settle = async (mustSend = false) => {
+        const status = await session.settle(remainingMs(), mustSend).catch((err) => {
+          statusCode = 0;
+          throw err;
+        });
+        statusCode = status ?? statusCode;
+        if (status !== undefined && status >= 400) {
+          throw new Error(`The site answered with HTTP ${status}`);
+        }
       };
 
       let question: string | undefined;
@@ -489,11 +511,7 @@ export async function runActionTool(
             } else {
               throw new Error('Playwright page.click is unavailable');
             }
-            const answered = await session.settleNavigation(remainingMs());
-            statusCode = answered ?? statusCode;
-            if (answered !== undefined && answered >= 400) {
-              throw new Error(`The site answered with HTTP ${answered}`);
-            }
+            await settle();
             await page
               .waitForLoadState('networkidle', { timeout: Math.min(800, remainingMs()) })
               .catch(() => undefined);
@@ -502,6 +520,7 @@ export async function runActionTool(
         }
 
         stopIfUnseen();
+        if (opts.approval && hasActed) await settle(true).finally(stopIfUnseen);
         const ssrfErr = session.getSsrfError();
         if (ssrfErr) {
           throw ssrfErr;

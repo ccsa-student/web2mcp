@@ -9,6 +9,7 @@ import { effectOf } from '../src/shared/requests.js';
 import type { ActionStep, FieldRecipe, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
 import { getHeadlessEnvironmentStatus, type FetchOptions } from '../src/server/discovery/fetcher.js';
+import { runActionTool } from '../src/server/discovery/actionRunner.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
 import {
   checkSiteHealth,
@@ -420,22 +421,88 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
-      it('reports an error page', async () => {
-        const { result } = await run({ answer: '500' });
+      it.each(['500', 'fetch 500', 'frame 500'])('reports an error answer (%s)', async (answer) => {
+        const { result } = await run({ answer });
         expect(result).toMatchObject({ ok: false, error: expect.stringContaining('HTTP 500') });
         expect(shop.orders).toEqual(once);
       });
 
-      it('gives up when the site never answers', async () => {
-        const { result } = await run({ answer: 'never', timeoutMs: 3000 });
+      it.each(['never', 'fetch never'])('gives up when the site does not answer (%s)', async (answer) => {
+        const { result } = await run({ answer, timeoutMs: 8000 });
         expect(result).toMatchObject({ ok: false, error: expect.stringContaining('The site did not answer') });
         expect(shop.orders).toEqual(once);
       });
 
-      it('waits for an answer slower than the click', async () => {
-        const running = run({ answer: 'never', actionSteps: withClick({ timeoutMs: 1500 }) });
+      it('waits for an order the page sends late', async () => {
+        const { result } = await run({ answer: 'late' });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('says when it saw nothing sent', async () => {
+        const { result } = await run({ answer: 'nothing' });
+        expect(result).toMatchObject({
+          ok: false,
+          error: 'web2mcp did not see the website send anything after the last step.',
+        });
+        expect(shop.orders).toEqual([]);
+      });
+
+      it('waits for the answer when choosing from a list sends the order', async () => {
+        const [fill] = shop.tool.actionSteps!;
+        const { result } = await run({
+          answer: 'list never',
+          timeoutMs: 8000,
+          actionSteps: [fill, { type: 'select', selector: 'select', value: '2' }],
+        });
+        expect(result).toMatchObject({ ok: false, error: expect.stringContaining('The site did not answer') });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('does not take a login page for an answer', async () => {
+        const { result } = await run({ answer: 'login' });
+        expect(result).toMatchObject({ ok: false, errorKind: 'auth_expired' });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('says when the page after the order does not open', async () => {
+        const { result } = await run({ answer: 'cut' });
+        expect(result).toMatchObject({ ok: false, error: 'The page with the answer did not open.', statusCode: 0 });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('goes on when only a beacon and another site fail', async () => {
+        expect((await run({ answer: 'aside' })).result.ok).toBe(true);
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('sends an order once when it ends before the answer', async () => {
+        const send = (note: string) =>
+          runActionTool({
+            url: `${shop.url}/order?answer=fetch never`,
+            steps: shop.tool.actionSteps!,
+            params: { note },
+            allowLocalhost: true,
+          });
+        for (let round = 0; round < 6; round++) {
+          await Promise.all(Array.from({ length: 10 }, (_, at) => send(`${round}-${at}`)));
+        }
+        await wait(1000);
+        const notes = shop.orders.map(({ note }) => note);
+        expect(notes.length).toBeGreaterThan(30);
+        expect(notes).toEqual([...new Set(notes)]);
+      }, 120_000);
+
+      it('follows the click, not a redirect from before it', async () => {
+        const { result } = await run({ answer: 'moved' });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it.each(['never', 'thanks never'])('waits for an answer slower than the click (%s)', async (answer) => {
+        const running = run({ answer, actionSteps: withClick({ timeoutMs: 1500 }) });
         await vi.waitFor(() => expect(shop.orders).toEqual(once), 15_000);
-        await wait(2000);
+        await wait(3000);
         shop.release();
         expect((await running).result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
         expect(shop.orders).toEqual(once);
@@ -446,6 +513,7 @@ describe('tools that change a site', () => {
         expect(result).toMatchObject({
           ok: false,
           error: 'The site did not answer',
+          statusCode: 0,
           url: `${shop.url}/order?answer=drop`,
         });
         expect(shop.orders).toEqual(once);
@@ -503,6 +571,17 @@ describe('tools that change a site', () => {
         expect(clicks).toBe('#send');
         expect(events).toEqual([]);
         expect(shop.orders).toEqual(once);
+      });
+
+      it('says what it clicked when the answer is on a blocked address', async () => {
+        const { result } = await run({ answer: 'blocked', actionSteps: withClick({ selector: '#send' }) });
+        expect(result).toMatchObject({ ok: false, errorKind: 'invalid_input', note: moved });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('says what it clicked for a step without a selector', async () => {
+        const { result } = await run({ actionSteps: withClick({ selector: undefined }) });
+        expect(result).toMatchObject({ ok: true, note: 'Used "#place-order".' });
       });
 
       it('stops when no button matches', async () => {
