@@ -1354,11 +1354,11 @@ describe('Agent growth over MCP', () => {
       const { client, baseUrl, inCode } = await openAll();
       const before = await load();
       const typed = [
-        ...['logout', 'Delete', 'logout.php', 'delete/5', 'sign-out', 'log%6Fut', 'unfollow', 'close'].map((slug) => ({ slug })),
+        ...['logout', 'Delete', 'logout.php', 'delete/5', 'sign-out', 'log%6Fut'].map((slug) => ({ slug })),
         { action: 'delete' },
         { action: 'logout' },
       ].map((params) => ['open_account', params] as const);
-      const addresses = ['/logout', '/delete/5', '/item/5/like', '/item/%64elete', '/x/logout.php?a=1', '/#/logout', '/item?action=delete&id=5'].map(
+      const addresses = ['/logout', '/delete/5', '/item/%64elete', '/x/logout.php?a=1', '/#/logout', '/item?action=delete&id=5'].map(
         (address) => [detail(), { url: web.baseUrl + address }] as const,
       );
       for (const [name, params] of [...typed, ...addresses]) {
@@ -1395,6 +1395,18 @@ describe('Agent growth over MCP', () => {
         ['open_account', { slug: 'flag-of-france' }, '/account/flag-of-france'],
         ['open_account', { slug: 'Cancel_culture' }, '/account/Cancel_culture'],
         ['open_account', { slug: 'clearwater' }, '/account/clearwater'],
+        ...['install', 'archive', 'release'].map((slug): [string, Record<string, string>, string] => [
+          'open_account',
+          { slug },
+          `/account/${slug}`,
+        ]),
+        ...['/docs/install', '/archive', '/software/release', '/blog/update/x', '/item/5#reply'].map(
+          (address): [string, Record<string, string>, string] => [
+            detail(),
+            { url: web.baseUrl + address },
+            address.split('#')[0],
+          ],
+        ),
         ['open_account', { q: 'delete' }, '/account/a'],
         ['open_account', { category: 'register' }, '/account/a'],
         ['open_account', { action: 'view' }, '/account/a'],

@@ -132,11 +132,9 @@ export function isActionCall({ sourceMode, kind, urlTemplate, params }: ToolSpec
   const defaults = params.map(({ defaultValue = '' }) => defaultValue);
   const known = wordsInAddress([urlTemplate.replace(/^\w+:\/\/[^/?#]*/, ''), ...defaults].join('/'));
   const { pathname, hash, searchParams } = new URL(url);
-  const segments = unescape(unescape(pathname + hash)).split(/[/\\]/).map((part) => wordsInAddress(part)[0]).filter(Boolean);
-  const isAction = (word: string, at: number) =>
-    isBareAction(word) || (WRITE_WORDS.has(word) && (at === segments.length - 1 || !NOUNS.includes(word)));
+  const segments = unescape(unescape(pathname + hash)).split(/[/\\]/).map((part) => wordsInAddress(part)[0]);
   return (
-    segments.some((word, at) => isAction(word, at) && !known.includes(word)) ||
+    segments.some((word) => isBareAction(word) && !known.includes(word)) ||
     [...searchParams].some(([key, value]) => {
       const [word] = wordsInAddress(value);
       return isActionKey(key) && (isBareAction(word) || hasWriteWord(value)) && !known.includes(word);

@@ -646,11 +646,8 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     const results: ExecutionResult[] = [];
     for (const { sample } of pages) {
       await pause();
-      const values = paramsForSample(branch.pattern, sample);
-      const params = main.params.map((param) => ({ ...param, defaultValue: values[param.name] ?? param.defaultValue }));
-      results.push(
-        await executeToolFn({ ...site, tools: [{ ...main, params }, ...tools.slice(1)] }, main.name, values, CHECK_OPTIONS),
-      );
+      const params = paramsForSample(branch.pattern, sample);
+      results.push(await executeToolFn({ ...site, tools }, main.name, params, CHECK_OPTIONS));
     }
     const blocked = results.find(
       ({ validation, errorKind }) =>
