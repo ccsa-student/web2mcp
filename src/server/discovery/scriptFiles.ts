@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fetchPage, UnsafeUrlError, type FetchOptions } from './fetcher.js';
 import { isRecordedHost } from './recordedCall.js';
-import { readScript, type ScriptFindings } from './scriptApis.js';
+import { readScript, type ScriptFindings } from './scriptReader.js';
 
 const LIMITS = {
   tagsPerPage: 500,
@@ -99,9 +99,9 @@ export async function readSiteScripts(
   }
 
   let bytes = 0;
-  const read = async (source: string): Promise<ScriptFindings> => {
+  const read = async (source: string, isPrivate = false): Promise<ScriptFindings> => {
     bytes += source.length;
-    const found = readScript(source);
+    const found = readScript(source, isPrivate);
     findings.push(found);
     await nextTurn();
     return found;
@@ -124,8 +124,7 @@ export async function readSiteScripts(
 
   for (const source of new Set(scripts.flatMap(({ inline }) => inline))) {
     if (isOver()) break;
-    const found = await read(source);
-    if (signedIn) found.calls = found.calls.filter(({ bare }) => !bare);
+    await read(source, signedIn);
   }
   const files = new Set([...named].filter(isAllowed));
   let requested = 0;

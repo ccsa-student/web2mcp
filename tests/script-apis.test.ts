@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type Web2McpApp } from '../src/server/app.js';
 import { addSuggestions } from '../src/server/discovery/apiPatterns.js';
 import { addPublished } from '../src/server/discovery/publishedSources.js';
-import { readScript, suggestApis } from '../src/server/discovery/scriptApis.js';
+import { suggestApis } from '../src/server/discovery/scriptApis.js';
 import { readSiteScripts } from '../src/server/discovery/scriptFiles.js';
+import { readScript } from '../src/server/discovery/scriptReader.js';
 import { scanScript } from '../src/server/discovery/scriptScanner.js';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
@@ -73,7 +74,8 @@ describe('Reading scripts', () => {
   ])('works out the method: %s', (source, method, request) => {
     const { calls } = readScript(source);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ address: '/api/items', request, bare: source.startsWith('var') });
+    expect(calls[0]).toMatchObject({ address: '/api/items', request });
+    expect(calls[0].kind === 'text').toBe(source.startsWith('var'));
     expect(calls[0].method).toBe(method);
   });
 
@@ -99,6 +101,54 @@ describe('Reading scripts', () => {
     ['fetch("https://api.own.test/v1/items")', 'https://api.own.test/v1/items'],
   ])('turns joined strings into patterns: %s', (source, path) => {
     expect(pathsOf(source)).toEqual([path]);
+  });
+
+  it.each([
+    '/api/account/billing',
+    '/api/user/dashboard',
+    '/api/search/suggestions',
+    '/api/i18n/en',
+    '/api/top10',
+    '/api/covid19',
+    '/api/oauth2/scopes',
+  ])('keeps written-out words: %s', (address) => {
+    expect(pathsOf(`fetch("${address}")`)).toEqual([address]);
+    expect(pathsOf(`fetch("${address}")`, [known(address.replace(/\w+$/, '{id}'))])).toEqual([address]);
+  });
+
+  it.each(['7', '2024', '2024-01-05', 'order-123456', '0b9f7c1e-1c1a-4a57-9c0e-3f1f5a0b7c11', 'zqm1x2y3z4w5v6u', 'ab12cd34'])('replaces numbers and IDs: %s', (id) => {
+    expect(pathsOf(`fetch("/api/things/${id}/parts")`)).toEqual(['/api/things/{id}/parts']);
+  });
+
+  it('keeps written-out siblings apart', () => {
+    const paths = ['billing', 'plans', 'usage'].map((name) => `/api/account/${name}`);
+    expect(pathsOf(paths.map((address) => `fetch("${address}");`).join('')).sort()).toEqual(paths);
+  });
+
+  it.each([
+    ['fetch("//api.own.test/v1/items")', 'https://api.own.test/v1/items'],
+    ['fetch("api/items")', '/api/items'],
+    ['fetch("./api/items/" + id)', '/api/items/{id}'],
+    ['c.get("api/items")', '/api/items'],
+    ['c.request({ path: "/pets/{petId}", method: "GET" })', '/pets/{id}'],
+  ])('resolves other ways to write an address: %s', (source, address) => {
+    expect(pathsOf(source)).toEqual([address]);
+  });
+
+  it('resolves relative addresses against the page', () => {
+    const { apis } = suggestApis([readScript('fetch("api/items")')], { url: `${OWN}/shop/home` });
+    expect(apis.map(({ url }) => url)).toEqual([`${OWN}/shop/api/items`]);
+  });
+
+  it('keeps only real calls from private pages', () => {
+    const source = `window.s = { url: "/api/a", baseUrl: "/space", list: ["GET", "/api/b"], team: "jane" };
+      c.request({ url: "/api/c", method: "GET" }); boot("/api/d"); "/api/e";
+      fetch("/api/f"); c.get("/api/g"); x.open("GET", "/api/h"); fetch("/api/teams/" + team); fetch("/api/account/jane")`;
+    const { calls, bases } = readScript(source, true);
+    expect(calls.map(({ address }) => address)).toEqual(['/api/f', '/api/g', '/api/h', '/api/teams/{x}', '/api/account/jane']);
+    expect(bases).toEqual([]);
+    const { apis } = suggestApis([readScript(source, true)], { url: `${OWN}/` });
+    expect(JSON.stringify(apis)).not.toMatch(/jane|space/);
   });
 
   it('gives placeholders no example value', () => {
@@ -139,6 +189,19 @@ describe('Reading scripts', () => {
     expect(pathsOf(calls, [known('/rest/settings'), known('/rest/users')])).toEqual(['/rest/teams']);
     expect(pathsOf(calls, [known('/rest/settings')])).toContain('/teams');
     expect(pathsOf('a({ baseURL: "/rest" }); b({ baseURL: "/other" }); c.get("/users")')).toEqual(['/users']);
+    expect(pathsOf('const ROOT = "/rest"; a({ baseURL: ROOT }); c.get("/users")')).toEqual(['/rest/users']);
+    expect(pathsOf('e = "/rest"; a({ baseURL: e }); c.get("/users")')).toEqual(['/rest/users']);
+    expect(pathsOf('e = "text/html"; a({ baseURL: e }); c.get("/users")')).toEqual(['/users']);
+    expect(pathsOf('ROOT = "/rest"; ROOT = "/v2"; a({ baseURL: ROOT }); c.get("/users")')).toEqual(['/users']);
+    expect(pathsOf('http = (path) => fetch("/api" + path); c.get("/users")')).toEqual(['/api/users']);
+  });
+
+  it('does not put addresses of another host on this one', () => {
+    const foreign = 'axios.create({ baseURL: "https://api.other.example" });';
+    expect(pathsOf(`${foreign} c.get("/users"); c.get("/api/teams"); c({ url: "/api/a" }); fetch("/api/own")`)).toEqual(['/api/own']);
+    expect(pathsOf(`${foreign} b({ baseURL: "/rest" }); c.get("/users")`)).toEqual(['/rest/users']);
+    const files = [foreign, 'c.get("/api/teams")'].map((source) => readScript(source));
+    expect(suggestApis(files, { url: `${OWN}/` }).apis).toHaveLength(1);
   });
 
   it.each([
@@ -157,8 +220,13 @@ describe('Reading scripts', () => {
     'fetch(`https://${shop}.own.test/api/x`)',
     'fetch("/api/../x")',
     'fetch("/api/some thing")',
+    'fetch("/api" + path)',
+    'fetch(`/api/v1${path}`)',
+    'fetch("/api/v1")',
+    'router({ path: "/users" })',
+    'map.get("some/key")',
   ])('throws away what is not an API: %s', (source) => {
-    expect(suggest(source)).toEqual({ apis: [], unused: 0 });
+    expect(suggest(source)).toEqual({ apis: [], unused: 0, left: 0 });
   });
 
   it.each([
@@ -166,9 +234,11 @@ describe('Reading scripts', () => {
     'fetch("/api/logout")',
     'c.get("/api/cart/add")',
     'c.post("/api/orders")',
+    'navigator.sendBeacon("/api/track", data)',
+    'c.request({ path: "/pets", method: "POST" })',
     'fetch("/api/orders?action=" + a)',
   ])('counts what is not used: %s', (source) => {
-    expect(suggest(source)).toEqual({ apis: [], unused: 1 });
+    expect(suggest(source)).toEqual({ apis: [], unused: 1, left: 0 });
   });
 
   it('never keeps a key', () => {
@@ -245,9 +315,9 @@ describe('Reading scripts', () => {
 
   it('judges a bounded number of addresses, requests first', () => {
     const noise = Array.from({ length: 5_500 }, (_, at) => `"/api/${[...String(at)].map((digit) => 'abcdefghij'[+digit]).join('')}"`);
-    const files = [...noise.map((text) => `${text};`).join('').match(/.{1,40000};/g)!, 'fetch("/api/orders")'].map(readScript);
+    const files = [...noise.map((text) => `${text};`).join('').match(/.{1,40000};/g)!, 'fetch("/api/orders")'].map((source) => readScript(source));
     const { apis } = suggestApis(files, { url: `${OWN}/` });
-    expect(apis).toHaveLength(5_000);
+    expect(apis).toHaveLength(2_000);
     expect(apis[0].url).toBe(`${OWN}/api/orders`);
   });
 });
@@ -300,6 +370,18 @@ async function startScriptedSite(): Promise<ScriptedSite> {
 const page = (...files: string[]) => ({
   body: `<html><head>${files.map((file) => `<script src="${file}"></script>`).join('')}</head><body></body></html>`,
 });
+async function longestPause(run: () => Promise<unknown>): Promise<{ max: number }> {
+  let last = performance.now();
+  let max = 0;
+  const timer = setInterval(() => {
+    max = Math.max(max, performance.now() - last);
+    last = performance.now();
+  }, 5);
+  await run();
+  clearInterval(timer);
+  return { max: Math.max(max, performance.now() - last) };
+}
+
 const ITEMS = [
   { id: 3, name: 'Lamp', price: 4 },
   { id: 4, name: 'Desk', price: 40 },
@@ -579,6 +661,27 @@ describe('Searching a site', () => {
     expect(site.capturedApis).toEqual(rejected);
   });
 
+  it('never follows a page to another host', async () => {
+    const tree = [{ ...branch('home', 'live'), parentId: undefined }, branch('one', 'live'), branch('two', 'unexplored')];
+    await change({ tree });
+    script('/app.js', 'fetch("/api/own")');
+    for (const name of ['/one', '/two']) web.replies.set(name, { status: 302, location: `${cdn.url}/away` });
+    cdn.replies.set('*', page());
+    expect(found(await search())).toEqual(['/api/own']);
+    const { branch: grown } = await app.grower.grow('shop', '/two', 'user');
+    expect(grown).toMatchObject({ state: 'failed', error: `The page leads to another site: ${cdn.url}` });
+    expect(cdn.requests).toEqual([]);
+  });
+
+  it('judges long addresses without a long pause', async () => {
+    const letters = (at: number) => [676, 26, 1].map((size) => String.fromCharCode(97 + (Math.floor(at / size) % 26))).join('');
+    const names = Array.from({ length: 19 }, (_, at) => `aB${letters(at)}=1`).join('&');
+    const calls = Array.from({ length: 5_000 }, (_, at) => `fetch("/api/${letters(at)}/${'aBcD/'.repeat(25)}x?${names}");`);
+    script('/app.js', calls.join(''));
+    const { max } = await longestPause(() => search());
+    expect(max).toBeLessThan(1_000);
+  });
+
   it('explains failures', async () => {
     script('/app.js', 'fetch("/api/closed"); fetch("/api/moved"); load("/api/guessed"); fetch("/api/stated")');
     await search();
@@ -624,6 +727,10 @@ describe('Searching a site', () => {
     expect(found(await search())).toEqual(['/api/called', '/api/teams/jane']);
     await change({ headers: { Cookie: 'sid=1' } });
     expect(found(await search())).toEqual(['/api/called']);
+    const state = '{"user":{"url":"/api/teams/jane"},"cfg":{"baseUrl":"/jane-space"}}';
+    web.replies.set('/', { body: `<script>window.s=${state}</script>${page('/app.js').body}` });
+    script('/app.js', 'c.get("/orders"); fetch("/api/account/billing")');
+    expect(found(await search())).toEqual(['/api/account/billing', '/orders']);
   });
 
   it('adds a single object', async () => {

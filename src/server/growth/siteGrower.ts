@@ -9,7 +9,7 @@ import type {
   ToolSpec,
 } from '../../shared/types.js';
 import { addPublished, readPublished, readRobots, type ReadOptions } from '../discovery/publishedSources.js';
-import { fetchPage, type FetchOptions, type UrlCheck } from '../discovery/fetcher.js';
+import { fetchPage, UnsafeUrlError, type FetchOptions, type UrlCheck } from '../discovery/fetcher.js';
 import { addScriptApis } from '../discovery/scriptApis.js';
 import { readSiteScripts, type ScriptPage } from '../discovery/scriptFiles.js';
 import { compactHealSamples } from '../healing/healOrchestrator.js';
@@ -115,6 +115,13 @@ interface Explored {
 
 type Assessment = (Closed | Explored) & { homeKeys?: string[] };
 type Outcome = Assessment & { landedUrl?: string };
+
+function stayOn(site: SiteBlueprint): UrlCheck {
+  return (url) => {
+    const { origin } = new URL(url);
+    if (origin !== site.origin) throw new UnsafeUrlError(`The page leads to another site: ${origin}`);
+  };
+}
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -379,6 +386,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     checkUrl?: UrlCheck,
   ): Promise<Omit<Page, 'sample'>> {
     const settings = await store.getSettings();
+    const checkPage = stayOn(site);
     let links: PageLink[] = [];
     const found = await options.discoverSiteFn({
       url,
@@ -387,10 +395,12 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       maxRetries: settings.maxRetries,
       llmConfig: by === 'user' ? settings.llm : undefined,
       skipLinkedDetail: true,
-      checkUrl,
+      checkUrl: (address) => {
+        checkPage(address);
+        checkUrl?.(address);
+      },
       onPage: (page) => {
-        const { origin } = new URL(page.url);
-        if (origin !== site.origin) throw new GrowthError(409, `The page leads to another site: ${origin}`);
+        checkPage(page.url);
         links = page.links;
       },
     });
@@ -462,6 +472,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
         allowLocalhost,
         timeoutMs,
         maxRetries: 0,
+        checkUrl: stayOn(site),
       }).catch(() => undefined);
       if (page?.ok && new URL(page.url).origin === site.origin) pages.push(page);
       else if (pages.length === 0) throw new GrowthError(409, 'The home page could not be read');

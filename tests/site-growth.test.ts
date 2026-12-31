@@ -557,7 +557,10 @@ describe('site growth', () => {
     expect(branch).toMatchObject({ state: 'failed', error: message });
     expect(web.requests.has('/api')).toBe(false);
     await edit(() => ({ tree: undefined }));
-    await expect(grower.start(SLUG)).rejects.toMatchObject({ statusCode: 409, message });
+    await expect(grower.start(SLUG)).rejects.toMatchObject({
+      statusCode: 409,
+      message: `The home page could not be mapped: ${message}`,
+    });
     expect(web.requests.has('/api')).toBe(false);
   });
 

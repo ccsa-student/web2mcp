@@ -307,16 +307,22 @@ function splitEnding(segment: string): [string, string] {
   return [segment.slice(0, segment.length - ending.length), ending];
 }
 
-function maskSegments(segments: string[]): string[] {
+export function isOpenSegment(segment: string): boolean {
+  return /^%7B.*%7D$/i.test(segment);
+}
+
+type ValueCheck = (segment: string, before: string[]) => boolean;
+
+function maskSegments(segments: string[], isValue: ValueCheck): string[] {
   return segments.map((segment, at) => {
     const [stem, ending] = splitEnding(segment);
-    return isValueSegment(stem, segments.slice(Math.max(0, at - 3), at)) ? `{}${ending}` : segment;
+    return isValue(stem, segments.slice(Math.max(0, at - 3), at)) ? `{}${ending}` : segment;
   });
 }
 
-export function apiShape(url: string): string {
+export function apiShape(url: string, isValue: ValueCheck = isValueSegment): string {
   const { origin, segments } = addressOf(url);
-  return [origin, ...maskSegments(segments)].join('/');
+  return [origin, ...maskSegments(segments, isValue)].join('/');
 }
 
 function mergeAlike(calls: { call: ApiCall; origin: string; masked: string[] }[], lists: string[]): void {
@@ -348,10 +354,14 @@ function nameSegments(masked: string[]): string[] {
   return masked.map((segment) => segment.replace('{}', () => `{id${++count > 1 ? count : ''}}`));
 }
 
-export function groupApiCalls<T extends ApiCall>(calls: T[], lists: string[] = []): ApiPattern<T>[] {
+export function groupApiCalls<T extends ApiCall>(
+  calls: T[],
+  lists: string[] = [],
+  isValue: ValueCheck = isValueSegment,
+): ApiPattern<T>[] {
   const read = calls.map((call) => {
     const address = addressOf(call.url);
-    return { ...address, call, masked: maskSegments(address.segments) };
+    return { ...address, call, masked: maskSegments(address.segments, isValue) };
   });
   mergeAlike(read, lists);
   const patterns = new Map<string, ApiPattern<T>>();
@@ -438,7 +448,7 @@ export function coversApi(known: ApiCall, api: ApiCall): boolean {
     first.segments.length === second.segments.length &&
     first.segments.every((segment, at) => {
       const [stem, ending] = splitEnding(segment);
-      const isOpen = /^%7B.*%7D$/i.test(stem) && ending === splitEnding(second.segments[at])[1];
+      const isOpen = isOpenSegment(stem) && ending === splitEnding(second.segments[at])[1];
       return isOpen || segment === second.segments[at];
     })
   );
