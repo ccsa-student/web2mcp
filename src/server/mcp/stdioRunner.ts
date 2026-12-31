@@ -52,6 +52,7 @@ export function createStdioToolExecutor(
           maxRetries: settings.maxRetries,
           checkUrl: opts?.checkUrl,
         },
+        approval: opts?.approval,
       }),
     );
   };

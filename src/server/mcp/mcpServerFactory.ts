@@ -6,6 +6,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z, type ZodTypeAny } from 'zod';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
+  Approval,
   ExecutionResult,
   SiteBlueprint,
   ToolParam,
@@ -32,6 +33,7 @@ export type McpToolExecutor = (
     disableLlm?: boolean;
     skipCache?: boolean;
     checkUrl?: UrlCheck;
+    approval?: Approval;
   },
 ) => Promise<ExecutionResult>;
 

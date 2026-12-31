@@ -157,6 +157,11 @@ function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function keepEffect(tool: ToolSpec, currentTools: ToolSpec[]): ToolSpec {
+  const current = currentTools.find(({ id }) => id === tool.id);
+  return current ? { ...tool, effect: current.effect } : tool;
+}
+
 export function maskApiKey(apiKey?: string): string | undefined {
   if (!apiKey || apiKey.trim().length === 0) return undefined;
   const trimmed = apiKey.trim();
@@ -571,7 +576,7 @@ export function createBlueprintStore(
         const toVersion = fromVersion + 1;
         const now = new Date().toISOString();
         const updated = deepClone(current);
-        updated.tools[toolIdx] = deepClone(mutation.tool);
+        updated.tools[toolIdx] = deepClone(keepEffect(mutation.tool, current.tools));
 
         if (mutation.capturedApis && mutation.capturedApis.length > 0) {
           const mergedApis = [...(updated.capturedApis ?? [])];
@@ -747,6 +752,7 @@ export function createBlueprintStore(
           id: current.id,
           agentGrowth: current.agentGrowth,
           published: current.published,
+          tools: target.blueprint.tools.map((tool) => keepEffect(tool, current.tools)),
           version: maxVersion + 1,
           updatedAt: now,
         };

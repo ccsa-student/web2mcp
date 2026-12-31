@@ -108,6 +108,7 @@ export function createDefaultToolExecutor(
           maxRetries: settings.maxRetries,
           checkUrl: opts?.checkUrl,
         },
+        approval: opts?.approval,
       }),
     );
   };

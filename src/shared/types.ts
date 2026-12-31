@@ -75,6 +75,12 @@ export interface ToolParam {
 
 export type ToolKind = 'collection' | 'detail' | 'search' | 'structured' | 'action';
 
+export type ToolEffect = 'reads' | 'changes';
+
+export interface Approval {
+  onAct(): void;
+}
+
 export type ToolSourceMode = 'html' | 'json_api';
 
 export interface ActionStep {
@@ -100,6 +106,7 @@ export interface ToolSpec {
   name: string;
   description: string;
   kind: ToolKind;
+  effect?: ToolEffect;
   method: 'GET' | 'POST';
   urlTemplate: string;
   sourceMode?: ToolSourceMode;
@@ -375,7 +382,8 @@ export type ExecutionErrorKind =
   | 'invalid_input'
   | 'not_found'
   | 'auth_expired'
-  | 'bot_blocked';
+  | 'bot_blocked'
+  | 'needs_approval';
 
 export interface ExecutionResult<T = unknown> {
   ok: boolean;

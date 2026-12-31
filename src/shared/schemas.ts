@@ -115,6 +115,7 @@ export const toolSpecSchema = z.object({
   name: z.string().min(1),
   description: z.string(),
   kind: toolKindSchema,
+  effect: z.enum(['reads', 'changes']).optional(),
   method: z.enum(['GET', 'POST']),
   urlTemplate: z.string().min(1),
   sourceMode: toolSourceModeSchema.optional(),
@@ -370,6 +371,7 @@ export const executionErrorKindSchema = z.enum([
   'not_found',
   'auth_expired',
   'bot_blocked',
+  'needs_approval',
 ]);
 
 export const sessionStatusSchema = z.object({

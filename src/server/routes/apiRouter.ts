@@ -435,7 +435,9 @@ async function handleToolInvocation(
           ? 404
           : result.errorKind === 'auth_expired'
             ? 401
-            : 502;
+            : result.errorKind === 'needs_approval'
+              ? 409
+              : 502;
 
     res.status(statusCode).json({
       ...hideInResult(site, result),
