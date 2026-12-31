@@ -231,20 +231,22 @@ describe('AI apps', () => {
     `${SHOP}?name=Ada`,
     'https://Shop.test/order?name=Ada',
     `${SHOP}/order?name=Ada&key=key-4711-abcdef`,
+    `${SHOP}/de-DE/order?name=Ada`,
   ])('are not shown the asked address, typed as %s', async (page) => {
     await edit({
-      headers: { 'X-Api-Key': 'key-4711-abcdef' },
+      headers: { 'X-Api-Key': 'key-4711-abcdef', 'Accept-Language': 'de-DE' },
       tools: [tool('book', { effect: 'changes', params: [{ ...note, name: 'page', in: 'url' }] })],
     });
-    execute.mockImplementation(
-      async (_site, _tool, params) =>
-        ({ ok: false, url: params.page, error: 'Not found', data: { url: params.page } }) as unknown as ExecutionResult,
-    );
+    execute.mockImplementation(async (_site, _tool, params) => {
+      const url = params.page as string;
+      const error = `Not found at ${new URL(url).href}`;
+      return { ok: false, url, error, data: { url } } as unknown as ExecutionResult;
+    });
     const client = await connect();
     const { request } = (await call(client, 'book', { page })).answer;
     await send(request);
     const { answer } = await check(client, request);
-    expect(answer).toMatchObject({ state: 'not_sent', data: {} });
+    expect(answer).toMatchObject({ state: 'not_sent', error: 'Not found at the page', data: {} });
     expect(JSON.stringify(answer)).not.toMatch(/Ad|shop\.test/i);
   });
 

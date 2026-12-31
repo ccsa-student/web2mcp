@@ -321,7 +321,7 @@ function standardForm(value: unknown): unknown {
 
 function requestAnswer(site: SiteBlueprint, request: ActionRequest): CallToolResult {
   const { id, state, url: asked, answerUrl, data, note, error: details } = hideHeaders(site, request);
-  const error = details?.split('\n')[0].replaceAll(asked, 'the page');
+  const error = details?.split('\n')[0].replaceAll(hideHeaders(site, request.url, 'error'), 'the page');
   const ok = state !== 'unclear' && state !== 'not_sent';
   let message = requestMessage({ ...request, error });
   if (!isFinished(state) && offersCheckRequest(site)) message += ' Call check_request for the result.';
