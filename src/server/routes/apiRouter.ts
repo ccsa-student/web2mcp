@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
+import { findApiTool, HOST_NAME } from '../../shared/capturedApis.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
@@ -151,7 +152,7 @@ const setLabStateBodySchema = z.object({
   version: labVersionSchema,
 });
 
-const GUESSED_METHOD = 'The script does not say how this address is called, so it was tried as a read (GET)';
+const GUESSED_METHOD = 'The script does not show clearly how this address is called, so it was tried as a read (GET)';
 const MAX_DISMISSED = 200;
 
 const promoteApiBodySchema = z.object({
@@ -170,9 +171,16 @@ const removeApiBodySchema = z.object({
 
 const dismissApiBodySchema = z.object({ apiUrl: z.string(), method: z.string(), dismissed: z.boolean() });
 
-const hostsSchema = z.array(z.string().max(260).toLowerCase().regex(/^[a-z\d.-]+(:\d{1,5})?$/)).default([]);
-const startRecordingBodySchema = z.object({ hosts: hostsSchema.refine(({ length }) => length <= 3) });
-const searchScriptsBodySchema = z.object({ hosts: hostsSchema.refine(({ length }) => length <= 10) });
+const HOST_RULE = 'Host names may only have letters, digits, dots and hyphens, such as cdn.example.com';
+const hostsBodySchema = (most: number) =>
+  z.object({
+    hosts: z
+      .array(z.string().max(260).toLowerCase().regex(HOST_NAME, HOST_RULE))
+      .max(most, `Name at most ${most} hosts`)
+      .default([]),
+  });
+const startRecordingBodySchema = hostsBodySchema(3);
+const searchScriptsBodySchema = hostsBodySchema(10);
 
 const answerLoginBodySchema = z.object({ save: z.boolean() });
 
@@ -694,7 +702,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         deps,
         site.id,
         (latest) => {
-          [added] = withFreeNames([tool], latest.tools);
+          const existing = targetApi.source && findApiTool(latest, targetApi);
+          [added] = existing ? [existing] : withFreeNames([tool], latest.tools);
+          if (existing) return null;
           options.reason = `Promoted captured JSON API "${apiUrl}" to tool "${added.name}"`;
           const next = { ...latest, tools: [...latest.tools, added] };
           if (recordedApi) return next;
@@ -705,11 +715,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         },
         options,
       );
-      if (!saved) {
+      const current = saved ?? (await deps.store.getSite(site.id));
+      if (!current) {
         res.status(404).json({ error: `Site "${req.params.slug}" not found.` });
         return;
       }
-      res.status(201).json({ site: saved, tool: added, ...(recordedApi ? {} : { promotedApi: updatedApi }) });
+      res.status(saved ? 201 : 200).json({ site: current, tool: added, ...(recordedApi ? {} : { promotedApi: updatedApi }) });
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
         res.status(403).json({ error: err.message });
@@ -810,7 +821,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           ],
         };
       },
-      { reason: dismissed ? 'Dismissed a suggested API' : 'Restored a suggested API', source: 'manual' },
+      { createRevision: false },
     );
     if (!site) throw new GrowthError(404, 'This suggestion no longer exists');
     res.json({ site });
@@ -827,7 +838,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     }
     const parsed = startRecordingBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      res.status(400).json({ error: 'Name at most 3 hosts, such as api.example.com', details: parsed.error.flatten() });
+      res.status(400).json({ error: parsed.error.issues[0].message, details: parsed.error.flatten() });
       return;
     }
     await deps.recorder.start(req.params.slug, parsed.data.hosts);
@@ -865,7 +876,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   router.post('/sites/:slug/scripts', growthHandler(deps, async (req, res) => {
     const parsed = searchScriptsBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      res.status(400).json({ error: 'Name at most 10 hosts, such as cdn.example.com', details: parsed.error.flatten() });
+      res.status(400).json({ error: parsed.error.issues[0].message, details: parsed.error.flatten() });
       return;
     }
     res.json({ site: await deps.grower.searchScripts(req.params.slug, parsed.data.hosts) });

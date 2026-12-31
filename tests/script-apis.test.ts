@@ -530,8 +530,15 @@ describe('Searching a site', () => {
     const second = await search([host]);
     expect(found(second)).toEqual(['/api/own', '/api/partner']);
     expect(second.scripts).toMatchObject({ otherHosts: [] });
-    expect((await call('POST', '/scripts', { hosts: ['https://x.test/'] })).status).toBe(400);
-    expect((await call('POST', '/scripts', { hosts: Array(11).fill(host) })).status).toBe(400);
+    const errorFor = async (hosts: string[]) => {
+      const { status, body } = await call('POST', '/scripts', { hosts });
+      expect(status).toBe(400);
+      return body.error;
+    };
+    for (const wrong of ['https://x.test/', 'cdn_a.x.test', '[::1]']) {
+      expect(await errorFor([wrong])).toBe('Host names may only have letters, digits, dots and hyphens, such as cdn.example.com');
+    }
+    expect(await errorFor(Array(11).fill(host))).toBe('Name at most 10 hosts');
   });
 
   it('keeps to its limits', async () => {
@@ -621,6 +628,30 @@ describe('Searching a site', () => {
     expect((await add('/api/used')).status).toBe(201);
     script('/app.js', 'fetch("/api/next")');
     expect(found(await search())).toEqual(['/api/used', '/api/next']);
+  });
+
+  it('makes one tool of two Adds at the same moment', async () => {
+    script('/app.js', 'fetch("/api/used")');
+    script('/api/used', JSON.stringify(ITEMS));
+    await search();
+    const answers = await Promise.all([add('/api/used'), add('/api/used')]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 201]);
+    expect(answers[0].body.tool).toEqual(answers[1].body.tool);
+    for (const { body } of answers) expect(body.site.tools).toHaveLength(1);
+    expect((await load()).tools).toHaveLength(1);
+  });
+
+  it('saves revisions for tools, not for suggestions', async () => {
+    script('/app.js', 'fetch("/api/used"); fetch("/api/other")');
+    script('/api/used', JSON.stringify(ITEMS));
+    const count = async () => (await store.listRevisions('site_shop')).length;
+    const before = await count();
+    await search();
+    await dismiss('/api/other', true);
+    await dismiss('/api/other', false);
+    expect(await count()).toBe(before);
+    await add('/api/used');
+    expect(await count()).toBe(before + 1);
   });
 
   it('does not suggest what a tool already calls', async () => {

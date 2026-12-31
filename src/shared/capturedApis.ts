@@ -1,6 +1,7 @@
 import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from './types.js';
 
 export const APIS_PER_SOURCE = 40;
+export const HOST_NAME = /^[a-z\d.-]+(:\d{1,5})?$/;
 
 export function suggestedApis({ capturedApis = [] }: SiteBlueprint): CapturedApiEndpoint[] {
   return capturedApis.filter(({ source, dismissed }) => source && !dismissed);

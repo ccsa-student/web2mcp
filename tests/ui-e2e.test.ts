@@ -1412,26 +1412,26 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       const SCRIPT = 'fetch(`/api/products/${id}`); load("/api/reviews"); http.post("/api/orders")';
 
       it('searches scripts and adds an API', async () => {
-        publishScript(SCRIPT);
+        publishScript(SCRIPT, '/missing.js');
         web.overrides.set('/api/products/1', { html: '{"id":1,"name":"Blue lamp"}', type: 'application/json' });
         web.overrides.set('/api/reviews', { status: 405 });
         await addShop('map-scripts');
         await openMap('map-scripts');
         await press('Search scripts');
         await visible(toast('2 APIs found in 1 script'));
-        await visible(page.getByText('Published files not checked yet · 1 script', { exact: true }));
+        await visible(page.getByText('Published files not checked yet · 1 script, 1 not read', { exact: true }));
         await visible(page.getByText('Suggested APIs (2)'));
         await visible(page.getByText('1 more is not used: it changes data or needs something we cannot send'));
 
         const product = suggestion('/api/products/{id}');
         await visible(product.getByText('Found in scripts', { exact: true }));
         await visible(product.getByText('Fields are chosen when you add it, because a script does not show the answer'));
-        await visible(product.getByText('Agents can see this address and the example'));
+        await visible(product.getByText('After adding, agents can see this address and the value you enter', { exact: true }));
         expect(await product.locator('input').inputValue()).toBe('');
-        expect(await product.getByText(/Method not stated/).count()).toBe(0);
+        expect(await product.getByText(/does not show clearly/).count()).toBe(0);
 
         const review = suggestion('/api/reviews');
-        await visible(review.getByText('Method not stated in the script. It will be tried as a read (GET).'));
+        await visible(review.getByText('The script does not show clearly how this is called. It will be tried as a read (GET).'));
         await review.getByRole('button', { name: 'Add as tool' }).click();
         await visible(review.getByRole('alert').getByText(/HTTP 405.*so it was tried as a read/));
         expect(errors.splice(0)).toEqual([expect.stringContaining('422')]);
@@ -1440,6 +1440,10 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await product.getByRole('button', { name: 'Add as tool' }).click();
         await visible(product.getByText('get_products_api', { exact: true }));
         expect(await product.getByRole('button', { name: 'Dismiss' }).count()).toBe(0);
+        expect(await product.evaluate((element) => element === document.activeElement)).toBe(true);
+        await press('Search scripts');
+        await visible(toast('1 API found in 1 script'));
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Search scripts');
         await product.getByRole('button', { name: 'Open' }).click();
         await visible(page.getByRole('heading', { name: 'get_products_api', exact: true }));
         await visible(page.getByText('Blue lamp', { exact: true }).first());
@@ -1470,6 +1474,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
           expect(await suggestion('/api/reviews').count()).toBe(0);
           expect(await suggestion('/api/seen').getByRole('button', { name: 'Dismiss' }).count()).toBe(0);
           await visible(suggestion('/api/seen').getByRole('button', { name: 'Remove this suggestion' }));
+          await visible(suggestion('/api/seen').getByText('Kept until web2mcp restarts', { exact: true }));
+          await visible(suggestion('/api/seen').getByText('After adding, agents can see this address', { exact: true }));
+          expect(await page.getByText(/Kept until web2mcp restarts/).count()).toBe(2);
           const product = suggestion('/api/products/{id}');
           expect(await product.getByRole('button', { name: 'Remove this suggestion' }).count()).toBe(0);
           await product.getByRole('button', { name: 'Dismiss' }).click();
@@ -1493,6 +1500,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
           await visible(product);
           await hidden(page.getByText('Dismissed (1)', { exact: true }));
           expect(await focusedLabel()).toBe('Suggested APIs');
+          await openTab('Self-Heal Log');
+          await visible(page.getByText('Active', { exact: true }));
         } finally {
           suggestions.mockRestore();
         }
@@ -1506,7 +1515,8 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
           cdns.forEach(({ overrides }, at) =>
             overrides.set('/cdn.js', { html: `fetch("/api/${['partner', 'other'][at]}")`, type: 'text/javascript' }),
           );
-          publishScript('fetch("/api/own")', ...files);
+          const unreadable = ['cdn_old.lamp-shop.example', '[2001:db8::1]'];
+          publishScript('fetch("/api/own")', ...files, ...unreadable.map((host) => `https://${host}/a.js`));
           await addShop('map-cdn');
           await openMap('map-cdn');
           await press('Search scripts');
@@ -1514,6 +1524,11 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
           await visible(line(0));
           await visible(line(1));
           expect(cdns.map((cdn) => cdn.total())).toEqual([0, 0]);
+          for (const host of unreadable) {
+            const shown = page.getByRole('listitem').filter({ hasText: `1 file on ${host} was not read` });
+            await visible(shown);
+            expect(await shown.getByRole('button').count()).toBe(0);
+          }
           await line(0).getByRole('button', { name: 'Read it too' }).click();
           await visible(suggestion('/api/partner'));
           await hidden(line(0));
@@ -1530,7 +1545,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       }, 60000);
 
       it('fits 390x844', async () => {
-        const long = `/api/${'x-'.repeat(57)}x`;
+        const long = `/api/${'x-'.repeat(49)}x`;
         publishScript(`fetch("${long}"); fetch("${long}/more"); ${SCRIPT}`, 'https://assets.a-rather-long-name-for-a-host.example/app.js');
         await addShop('map-scripts-mobile');
         await webApp.grower.searchScripts('map-scripts-mobile');
@@ -1633,11 +1648,11 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         expect(await focused()).toBe('Suggested APIs');
         const item = found('/api/items/{id}');
         await visible(item.getByText('Recorded', { exact: true }));
-        await visible(item.getByText('Agents can see this address and the example', { exact: true }));
+        await visible(item.getByText('After adding, agents can see this address and the value you enter', { exact: true }));
         await item.getByText('Fields (3)', { exact: true }).click();
         await visible(item.getByText('id, name, price', { exact: true }));
         await visible(found('/api/items').getByText('Fields (3), found in items', { exact: true }));
-        await visible(page.getByText('Kept until web2mcp restarts. Add what you need.', { exact: true }));
+        await visible(item.getByText('Kept until web2mcp restarts', { exact: true }));
         expect((await webApp.store.getSite(slug))!.capturedApis).toBeUndefined();
         await item.getByRole('button', { name: 'Add as tool' }).click();
         await item.getByRole('button', { name: 'Open' }).click();

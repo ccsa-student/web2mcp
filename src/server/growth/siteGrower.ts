@@ -116,6 +116,12 @@ interface Explored {
 type Assessment = (Closed | Explored) & { homeKeys?: string[] };
 type Outcome = Assessment & { landedUrl?: string };
 
+interface ChangeOptions {
+  branchId?: string;
+  typeOf?: (site: SiteBlueprint) => StudioEventType;
+  createRevision?: boolean;
+}
+
 function stayOn(site: SiteBlueprint): UrlCheck {
   return (url) => {
     const { origin } = new URL(url);
@@ -342,10 +348,9 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     idOrSlug: string,
     summary: string,
     mutator: (latest: SiteBlueprint) => SiteBlueprint | null,
-    branchId?: string,
-    typeOf: (site: SiteBlueprint) => StudioEventType = () => 'site_updated',
+    { branchId, typeOf = () => 'site_updated', createRevision }: ChangeOptions = {},
   ): Promise<SiteBlueprint> {
-    const saved = await store.mutateSite(idOrSlug, mutator, { reason: summary, source: 'growth' });
+    const saved = await store.mutateSite(idOrSlug, mutator, { reason: summary, source: 'growth', createRevision });
     if (!saved) return loadSite(idOrSlug);
     toolResponseCache.invalidateSite(saved.id);
     await options.notificationHub?.notifySiteUpdated(saved.slug);
@@ -497,8 +502,11 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       if (search.files === 0 && search.skippedFiles > 0) {
         throw new GrowthError(409, 'None of the scripts could be read');
       }
-      return change(id, `Searched the scripts of ${site.name}`, (latest) =>
-        addScriptApis(latest, findings, { searchedAt: timestamp(), ...search }),
+      return change(
+        id,
+        `Searched the scripts of ${site.name}`,
+        (latest) => addScriptApis(latest, findings, { searchedAt: timestamp(), ...search }),
+        { createRevision: false },
       );
     });
   }
@@ -678,11 +686,13 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
         const auto = by === 'agent' && latest.agentGrowth === 'auto' && current.enabled && !signedIn;
         return auto && grown.state === 'pending' ? goLive(stored, grown) : stored;
       },
-      branch.id,
-      (latest) =>
-        by === 'agent' && requireBranch(latest, branch.id).state === 'pending'
-          ? 'pending_growth'
-          : 'site_updated',
+      {
+        branchId: branch.id,
+        typeOf: (latest) =>
+          by === 'agent' && requireBranch(latest, branch.id).state === 'pending'
+            ? 'pending_growth'
+            : 'site_updated',
+      },
     );
     return { site: saved, branch: requireBranch(saved, branch.id) };
   }
@@ -731,7 +741,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
       slug,
       `${action} ${pattern}`,
       (latest) => mutator(latest, requireBranch(latest, branchId)),
-      branchId,
+      { branchId },
     );
     return { site, branch: requireBranch(site, branchId) };
   }

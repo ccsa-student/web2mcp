@@ -824,7 +824,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
             ) : (
               <div className="relative space-y-2.5 before:absolute before:bottom-3 before:left-[11px] before:top-3 before:w-px before:bg-zinc-800">
                 {revisions.map((rev) => {
-                  const isCurrent = rev.version === activeSite.version;
+                  const isCurrent = rev === revisions[0];
                   return (
                     <div key={rev.id} className="relative pl-7">
                       <span

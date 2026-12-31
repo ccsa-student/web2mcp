@@ -8,7 +8,7 @@ import {
   subtreeIds,
   TREE_LIMITS,
 } from '../../shared/siteTree';
-import { findApiTool, suggestedApis } from '../../shared/capturedApis';
+import { findApiTool, HOST_NAME, suggestedApis } from '../../shared/capturedApis';
 import type { AgentGrowthPolicy, CapturedApiEndpoint, SiteBlueprint, SiteBranch } from '../../shared/types';
 import { api, type BranchResponse } from '../api/client';
 import { ActionButton, BranchDetails, exploredBranches } from './BranchDetails';
@@ -139,6 +139,12 @@ function publishedText({ published }: SiteBlueprint): string {
     specUrl && new URL(specUrl).pathname,
   ];
   return found.filter(Boolean).join(' · ') || 'No robots rules, sitemap or API description found';
+}
+
+function scriptsText({ scripts }: SiteBlueprint): string {
+  if (!scripts) return '';
+  const notRead = scripts.skippedFiles > 0 ? `, ${scripts.skippedFiles} not read` : '';
+  return ` · ${countOf(scripts.files, 'script')}${notRead}`;
 }
 
 function foundInScripts(site: SiteBlueprint): string {
@@ -380,7 +386,7 @@ export const SiteMap: React.FC<SiteMapProps> = ({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
           <p className="min-w-0 flex-1 basis-full font-mono text-[11.5px] text-[#707781] [overflow-wrap:anywhere] sm:basis-0">
             {publishedText(site)}
-            {site.scripts && ` · ${countOf(site.scripts.files, 'script')}`}
+            {scriptsText(site)}
           </p>
           <RecordingPanel
             key={site.id}
@@ -408,14 +414,16 @@ export const SiteMap: React.FC<SiteMapProps> = ({
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   {countOf(files, 'file')} on {host} {files === 1 ? 'was' : 'were'} not read
                 </span>
-                <ActionButton
-                  label={files === 1 ? 'Read it too' : 'Read them too'}
-                  busy={busy[scriptsKey]}
-                  onClick={() => {
-                    searchRef.current?.focus();
-                    searchScripts([...(approvedHosts[site.id] ?? []), host]);
-                  }}
-                />
+                {HOST_NAME.test(host) && (
+                  <ActionButton
+                    label={files === 1 ? 'Read it too' : 'Read them too'}
+                    busy={busy[scriptsKey]}
+                    onClick={() => {
+                      searchRef.current?.focus();
+                      searchScripts([...(approvedHosts[site.id] ?? []), host]);
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>

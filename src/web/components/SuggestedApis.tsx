@@ -113,7 +113,9 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
   const tool = findApiTool(site, api);
 
   useEffect(() => {
-    if (tool && addedHere.current) rowRef.current?.focus();
+    if (!tool || !addedHere.current) return;
+    addedHere.current = false;
+    rowRef.current?.focus();
   }, [tool]);
 
   const run = async (label: string, failureTitle: string, task: () => Promise<void>) => {
@@ -207,7 +209,8 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
             </details>
           )}
           {source !== 'published' && <FieldNames api={api} />}
-          {api.methodGuessed && <p>Method not stated in the script. It will be tried as a read (GET).</p>}
+          {api.methodGuessed && <p>The script does not show clearly how this is called. It will be tried as a read (GET).</p>}
+          {source === 'recorded' && !tool && <p>Kept until web2mcp restarts</p>}
           {api.requestBody && <QueryText body={api.requestBody} />}
         </div>
         <form
@@ -223,7 +226,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
             <>
               {(source === 'recorded' || (source === 'script' && required.length > 0)) && (
                 <p className="basis-full text-[11.5px] leading-relaxed text-[#505967] sm:text-right">
-                  Agents can see this address and the example
+                  After adding, agents can see this address{required.length > 0 && ' and the value you enter'}
                 </p>
               )}
               {required.map((param) => (
@@ -348,11 +351,6 @@ export const SuggestedApis: React.FC<SuggestedApisProps> = (props) => {
           </p>
         )}
       </div>
-      {recorded.length > 0 && (
-        <p className="mt-1 text-xs leading-relaxed text-[#505967]">
-          Kept until web2mcp restarts. Add what you need.
-        </p>
-      )}
       {apis.length === 0 && <p className="mt-1 text-xs leading-relaxed text-[#505967]">Nothing left to add</p>}
       <ul ref={listRef} className="divide-y divide-[#E4E7EC]">
         {(showAll ? apis : apis.slice(0, FIRST)).map((api, at) => (
