@@ -93,6 +93,21 @@ describe('a Code Mode script', () => {
     });
   });
 
+  it('cannot catch the process it runs in by replacing how its functions are called', async () => {
+    const code = `let E; try { await import('node:fs'); } catch (e) { E = e.constructor; }
+while (Object.getPrototypeOf(E).name) E = Object.getPrototypeOf(E);
+let P;
+const F = Object.getPrototypeOf(E);
+const keep = F.apply;
+F.apply = function (...a) {
+  for (const x of [this, ...a]) if (x && x.pid) P = x;
+  return Reflect.apply(keep, this, a);
+};
+await site.list();
+return P !== undefined;`;
+    expect(await run(code)).toMatchObject({ ok: true, result: false });
+  });
+
   it('cannot rewrite its messages to get past the log and result limits', async () => {
     const code = `try { await import('node:fs'); } catch (e) {
   let shared = e;

@@ -447,6 +447,7 @@ const { Worker } = require('node:worker_threads');
 
 Object.freeze(Object.prototype);
 Object.freeze(Array.prototype);
+Object.freeze(Function.prototype);
 
 function describeError(err) {
   try {
