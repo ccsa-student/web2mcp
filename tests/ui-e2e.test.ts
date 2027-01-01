@@ -2525,9 +2525,9 @@ describe('Requests in Studio', () => {
     const effect = page.getByLabel('What it does: place_order');
     const badge = page.getByText('Changes', { exact: true });
     await visible(badge);
-    const editedElsewhere = { ...shop.tool, description: 'Edited elsewhere' };
-    await saveTools([editedElsewhere]);
+    await saveTools([{ ...shop.tool, description: 'Edited elsewhere' }]);
     const savedTool = async () => (await studio.store.getSite('shop'))!.tools[0];
+    const editedElsewhere = await savedTool();
 
     await effect.selectOption('reads');
     const warning = page.getByRole('dialog', { name: 'Run without asking?' });
