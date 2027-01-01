@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
   app,
   clipboard,
@@ -27,6 +29,12 @@ interface RunningBackend {
   close(): Promise<void>;
 }
 
+interface WaitingRequest {
+  siteName: string;
+  toolName: string;
+  origin: string;
+}
+
 interface ServerAppModule {
   createApp(options: {
     store: unknown;
@@ -34,9 +42,11 @@ interface ServerAppModule {
     bindHost: string;
     startWatchdog: boolean;
     webDistDir: string;
+    onRequestWaiting(request: WaitingRequest): void;
   }): {
     app: http.RequestListener;
     watchdog: { start(): Promise<void> };
+    requests: { idle(): Promise<void> };
     close(): Promise<void>;
   };
 }
@@ -57,6 +67,8 @@ let tray: Tray | null = null;
 let backend: RunningBackend | null = null;
 let isQuitting = false;
 let shutdownPromise: Promise<void> | null = null;
+let isBackendClosed = false;
+const notifications = new Set<Notification>();
 let manualUpdateCheck = false;
 let updateCheckInFlight = false;
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -134,6 +146,7 @@ async function startBackend(): Promise<RunningBackend> {
     bindHost: host,
     startWatchdog: false,
     webDistDir,
+    onRequestWaiting: notifyWaiting,
   });
 
   const server = http.createServer(web2mcpApp.app);
@@ -151,12 +164,33 @@ async function startBackend(): Promise<RunningBackend> {
     url: `http://${host}:${port}`,
     dataDir,
     async close() {
-      await web2mcpApp.close().catch(() => undefined);
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-      });
+      server.close();
+      const closed = web2mcpApp
+        .close()
+        .catch(() => undefined)
+        .then(() => new Promise<void>((resolve) => server.close(() => resolve())));
+      await Promise.race([closed, web2mcpApp.requests.idle().then(() => delay(5000))]);
     },
   };
+}
+
+function notifyWaiting({ siteName, toolName, origin }: WaitingRequest): void {
+  if (origin === 'Studio' || mainWindow?.isFocused()) return;
+  const notification = new Notification({
+    title: `${siteName} is waiting for your answer`,
+    body: toolName,
+  });
+  notifications.add(notification);
+  notification.on('click', openRequests);
+  notification.show();
+}
+
+function openRequests(): void {
+  showWindow();
+  const contents = mainWindow?.webContents;
+  const send = () => contents?.send('open-requests');
+  if (contents?.isLoadingMainFrame()) contents.once('did-finish-load', send);
+  else send();
 }
 
 function showWindow(): void {
@@ -177,7 +211,7 @@ function showWindow(): void {
 }
 
 function createMainWindow(url: string, portLabel?: string): BrowserWindow {
-  const preloadPath = path.resolve(currentDir, 'preload.js');
+  const preloadPath = path.resolve(currentDir, 'preload.cjs');
   const win = new BrowserWindow({
     width: 1360,
     height: 880,
@@ -381,13 +415,13 @@ function configureAutoUpdater(): void {
 }
 
 async function cleanupBackend(): Promise<void> {
-  if (!backend) return;
-  if (!shutdownPromise) {
-    const active = backend;
+  if (backend) {
+    shutdownPromise = backend.close();
     backend = null;
-    shutdownPromise = active.close();
+    mainWindow?.hide();
   }
   await shutdownPromise;
+  isBackendClosed = true;
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -400,7 +434,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', (event) => {
     isQuitting = true;
-    if (backend && !shutdownPromise) {
+    if (!isBackendClosed) {
       event.preventDefault();
       void cleanupBackend().finally(() => {
         app.quit();
@@ -426,6 +460,8 @@ if (!gotSingleInstanceLock) {
   };
   process.on('SIGINT', handleSignal);
   process.on('SIGTERM', handleSignal);
+
+  if (process.platform === 'win32') app.setAppUserModelId('com.ccsa.web2mcp');
 
   void app
     .whenReady()

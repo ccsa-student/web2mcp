@@ -29,6 +29,12 @@ import {
   type ToastMessage,
 } from './components/ui';
 
+declare global {
+  interface Window {
+    web2mcpDesktop?: { onOpenRequests(listener: () => void): void };
+  }
+}
+
 function newerOf(held: SiteBlueprint | undefined, incoming: SiteBlueprint): SiteBlueprint {
   return held?.id === incoming.id && held.updatedAt > incoming.updatedAt ? held : incoming;
 }
@@ -172,6 +178,10 @@ export function App() {
     return () => {
       setUnauthorizedHandler(null);
     };
+  }, []);
+
+  useEffect(() => {
+    window.web2mcpDesktop?.onOpenRequests(() => setActiveTab('requests'));
   }, []);
 
   useEffect(() => {

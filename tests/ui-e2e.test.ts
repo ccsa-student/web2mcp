@@ -65,6 +65,7 @@ interface PlaywrightRoute {
 }
 
 interface PlaywrightPage {
+  addInitScript(script: string): Promise<void>;
   on(event: 'console', listener: (msg: { type(): string; text(): string }) => void): void;
   on(event: 'pageerror', listener: (err: Error) => void): void;
   on(event: 'request', listener: (request: { url(): string }) => void): void;
@@ -2225,6 +2226,18 @@ describe('Requests in Studio', () => {
     });
     return ((await response.json()) as { request: ActionRequest }).request;
   }
+
+  it('opens the requests when the desktop app asks for them', async () => {
+    await page.addInitScript(
+      'window.web2mcpDesktop = { onOpenRequests: (listener) => { window.openRequests = listener; } };',
+    );
+    await page.reload();
+    await vi.waitFor(
+      () => page.evaluate(() => (window as unknown as { openRequests(): void }).openRequests()),
+      15000,
+    );
+    await visible(page.getByRole('heading', { name: 'Requests' }));
+  }, 60000);
 
   it('asks before it sends what was typed', async () => {
     const listTool: ToolSpec = {
