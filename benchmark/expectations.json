@@ -2,7 +2,7 @@
   "status": "approved",
   "approvedOn": "2026-12-31",
   "capturedOn": "2026-12-31",
-  "rules": "docs/benchmark-expectation-rules.md",
+  "rules": "benchmark/expectation-rules.md",
   "sites": [
     {
       "category": "Company blogs",

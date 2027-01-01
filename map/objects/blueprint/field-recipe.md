@@ -21,7 +21,7 @@ Selectors and JSON keys break when sites redeploy, hash CSS classes, or rename A
 
 - Extraction: `name`, `description`, `strategy` (`css` | `jsonld` | `opengraph` | `hydration` | `attribute` | `regex` | `nearby` | `json_api`), `selector`, `attribute`, `fallbackSelectors`, `jsonPath`
 - `nearby` reads a value the item does not hold itself but the page shows beside it: going up from the item, the nearest box that matches `selector`, or the last match before the item, or the first match after it when no other item shares that level. Parts of other items never count (`nearbyReader`, `src/server/healing/nearby.ts`). Examples are the heading above a group of rows and the day on the box around an event. An item that holds only such values is not returned. Tier 2 leaves these fields alone; Tier 1 tries their `fallbackSelectors`.
-- Typing & validation: `valueType` (`ValueType`), `required`, `multiple`, `transform` (`FieldTransform`; `date` keeps only the date within a text, as in "Founded on 3 May 2016")
+- Typing & validation: `valueType` (`ValueType`), `required`, `multiple`, `transform` (`FieldTransform`; `date` returns the date within a text as `YYYY-MM-DD`, so "Founded on 3 May 2016" gives `2016-05-03`; a date without a year stays as written)
 - Healing anchor: `fingerprint: SemanticFingerprint` (`valueType`, `regexHint`, `lengthMin/Max/Avg`, `semanticTokens`, `preferredTags`, `attributeHints`, `structuralDepth`, `sampleValues`)
 
 Citations: `src/shared/types.ts:38-65`, `src/shared/schemas.ts:49-76`, `src/server/discovery/fingerprint.ts:131`

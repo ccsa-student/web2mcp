@@ -12,8 +12,11 @@
   - `requests/` — Asking first: a tool that changes a site waits for the user's yes and is sent once
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
 - `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Map tab with agent growth and Suggested APIs, Requests tab, Settings for proxies, robots.txt and answering in the AI app, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
-- `scripts/` — Live benchmark harness (`eval-live.ts`), 70-site benchmark with written expectations (`benchmark.ts`, `benchmark-grade.ts`, `benchmark-page.ts`, `benchmark-expectations.json`; rules in `docs/benchmark-expectation-rules.md`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
+- `scripts/` — Live benchmark harness (`eval-live.ts`), the code of the 70-site benchmark (`benchmark.ts`, `benchmark-grade.ts`, `benchmark-page.ts`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
 - `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, asking first, list discovery, list fields, benchmark grading and page reading, UI E2E, zero-comments guard)
+- `benchmark/` — What 70 live sites should give, and how to run and judge the benchmark
+- `docs/` — Specs and plans that past features were built from (not kept up to date; the map is)
+- `desktop/` — Electron app around the built server and Studio, released by `.github/workflows/release-desktop.yml`
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 
@@ -25,6 +28,7 @@
 | Check what a planned edit will hit (and outside consumers) | [map/effects/CONTEXT.md](map/effects/CONTEXT.md) |
 | Browse object (noun) cards | [map/objects/CONTEXT.md](map/objects/CONTEXT.md) |
 | Trace end-to-end flows (verb cards) | [map/processes/CONTEXT.md](map/processes/CONTEXT.md) |
+| Measure whether a discovery change helps on live sites | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
 | Map conventions, universes, and verification commands | [map/CONTEXT.md](map/CONTEXT.md) |
 
 ## Hard Invariants

@@ -7,7 +7,7 @@ Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `s
 | Product / UI / README term | Actual code / type / path |
 |---|---|
 | **Drift Lab** | `src/server/lab/driftLabRouter.ts` + `labFixtures.ts` + `labTemplates.ts` + `labSpaAndAuthTemplates.ts` (`/lab/shop`, `/lab/jobs`, `/lab/spa`, `/lab/spa/graphql`, `/lab/auth`) |
-| **Studio UI** | `src/web/` (React + Vite + Tailwind app, built to `dist/web/`) |
+| **Studio UI** | `src/web/` (React + Vite + Tailwind app, built to `dist/web/`; starts in `main.tsx`, shared controls in `components/ui.tsx`) |
 | **Direct JSON API / GraphQL / POST API** | `ToolSpec.sourceMode === 'json_api'` (`isGraphql`, `requestBodyTemplate` in `src/shared/types.ts`, `src/server/discovery/apiPromoter.ts`) |
 | **Action Macro** | `ToolSpec.kind === 'action'` (`src/server/discovery/actionRunner.ts`, `src/server/healing/actionExecutor.ts`) |
 | **Requests** tab, **Send** / **Don't send** | `ActionRequest` (`src/shared/types.ts:638`), `createRequestDesk` (`src/server/requests/requestDesk.ts`), `RequestsPanel.tsx`, `RequestCard.tsx` |
@@ -26,7 +26,7 @@ Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `s
 | **Visual Field Picker** (with Parent/Child/Undo nudge) | `capturePickerSnapshot` / `previewPickerSelector` (`src/server/discovery/visualPicker.ts`, `VisualFieldPickerModal.tsx`) |
 | **MCP Code Mode** (`describe_tools` + `execute_code`) | `executeCodeModeScript` / `generateCodeModeSdkTypes` (`src/server/mcp/codeModeSandbox.ts`, `SiteBlueprint.mcpCodeMode`, `/mcp/:slug?mode=code`, `ToolPlayground.tsx`) |
 | **Command Palette** (`Ctrl+K` / `Cmd+K`) | `CommandPalette.tsx` (`src/web/components/CommandPalette.tsx`, wired in `src/web/App.tsx` & `Sidebar.tsx`) |
-| **CLI Doctor & Client Installer** | `runDoctorChecks` (`src/cli/doctor.ts`), `installMcpClientConfig` (`src/cli/clientInstaller.ts`), `web2mcp doctor\|list\|status\|install` |
+| **CLI Doctor & Client Installer** | `runDoctorChecks` (`src/cli/doctor.ts`), help texts (`src/cli/help.ts`), `openBrowserUrl` (`src/cli/openBrowser.ts`), `installMcpClientConfig` (`src/cli/clientInstaller.ts`), `web2mcp doctor\|list\|status\|install` |
 | **Heal Policy** (`Auto-Heal` / `Propose Only` / `Off`) | `SiteBlueprint.healPolicy` (`src/shared/types.ts:3`), `approvePendingHeal` / `rejectPendingHeal` (`src/server/store/blueprintStore.ts:836-973`), `POST /api/sites/:slug/heals/:eventId/approve\|reject` |
 | **Before vs. After Sample Data** | `compactHealSamples` (`src/server/healing/healOrchestrator.ts:123`), `HealEvent.beforeSamples` / `afterSamples`, `HealTimeline.tsx` |
 | **Response Cache / Bypass Cache** | `ToolResponseCache` (`src/server/healing/responseCache.ts`), `ToolSpec.cacheTtlSeconds`, `skipCache`, `ExecutionResult.cached` / `cacheAgeMs` |

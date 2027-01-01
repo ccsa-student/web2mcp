@@ -33,7 +33,7 @@ Citations: `src/server/middleware/security.ts:6-25`, `src/server/middleware/secu
 - **owns:** `SecurityStatus`
 - **owned-by:** `createApp` (`src/server/app.ts:215`)
 - **joins:** `buildMcpClientConfigs` (`src/server/mcp/mcpServerFactory.ts:114` — emits redacted `Bearer <YOUR_WEB2MCP_API_TOKEN>` header when `authEnabled`)
-- **looks-like-but-is-not:** Outbound SSRF protection (`assertSafeUrl` / `assertSafeResolvedUrl` in `src/server/discovery/fetcher.ts:309-372`) — `SecurityBundle` protects inbound HTTP requests to `web2mcp`; `fetcher.ts` protects outbound fetches from `web2mcp`.
+- **looks-like-but-is-not:** Outbound SSRF protection (`assertSafeUrl` / `assertSafeResolvedUrl` in `src/server/discovery/fetcher.ts:310-373`) — `SecurityBundle` protects inbound HTTP requests to `web2mcp`; `fetcher.ts` protects outbound fetches from `web2mcp`.
 
 ## If you change this
 

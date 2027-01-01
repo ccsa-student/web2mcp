@@ -237,7 +237,7 @@ describe('benchmark grading', () => {
 });
 
 describe('approved benchmark expectations', () => {
-  const { sites } = JSON.parse(fs.readFileSync(new URL('../scripts/benchmark-expectations.json', import.meta.url), 'utf8')) as {
+  const { sites } = JSON.parse(fs.readFileSync(new URL('../benchmark/expectations.json', import.meta.url), 'utf8')) as {
     sites: Array<Expectation & { observedItems: number; examples: Array<{ url?: string }> }>;
   };
 

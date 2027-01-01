@@ -19,7 +19,7 @@ Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-proce
 
 ## Shape
 
-- Files under `dataDir`: `sites.json`, `revisions/<siteId>.json`, `heal-events.json` (capped at `MAX_HEAL_EVENTS = 500`), `settings.json`, `.locks/<key>.lock`
+- Files under `dataDir` (chosen by `resolveDefaultDataDir`, `src/server/store/dataDir.ts:4`): `sites.json`, `revisions/<siteId>.json`, `heal-events.json` (capped at `MAX_HEAL_EVENTS = 500`), `settings.json`, `.locks/<key>.lock`
 - Not written by the store: `requests/` in the same folder belongs to `requestFiles.ts` ([action-request.md](action-request.md)), which finds it through `store.dataDir`
 - Key methods: `listSites`, `getSite`, `saveSite`, `updateSiteToolAtomic`, `mutateSite` (change the latest stored site under a lock), `updateSiteStatus`, `deleteSite`, `listRevisions`, `getRevision`, `rollbackSite`, `appendHealEvent`, `listHealEvents`, `getSettings`, `getPublicSettings`, `updateSettings`, `updateProxies`
 - Encrypted on disk (`src/server/store/secretCrypto.ts:34`): saved site headers, LLM key, webhook secret, proxy user names and passwords

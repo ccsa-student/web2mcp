@@ -1,6 +1,6 @@
 # Benchmark expectation rules
 
-The rules the drafts in `scripts/benchmark-expectations.json` were written and reviewed against. Approved on 2026-12-31.
+The rules the drafts in `expectations.json` were written and reviewed against. Approved on 2026-12-31.
 
 ## One expectation
 

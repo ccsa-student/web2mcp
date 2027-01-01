@@ -30,7 +30,7 @@ Citations: `src/server/store/headerPrivacy.ts:8-36`, `src/server/store/headerPri
 - **owns:** none
 - **owned-by:** its callers, listed below
 - **joins:** [site-blueprint.md](../blueprint/site-blueprint.md) (`headers`), [portable-exporter.md](portable-exporter.md)
-- **looks-like-but-is-not:** `getSameOriginHeaders` (`src/server/discovery/fetcher.ts:267`), which decides where a saved header may be *sent* (only to the site's own origin). This card is about what is *shown*.
+- **looks-like-but-is-not:** `getSameOriginHeaders` (`src/server/discovery/fetcher.ts:268`), which decides where a saved header may be *sent* (only to the site's own origin). This card is about what is *shown*.
 
 ## If you change this
 

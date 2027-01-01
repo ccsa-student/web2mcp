@@ -34,7 +34,7 @@ Citations: `src/shared/types.ts:554-566`, `src/shared/schemas.ts:482-494`, `src/
 
 - **owns:** standalone `server.mjs` runtime template and secret-redaction pipeline for exported bundles
 - **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:1266`) and `web2mcp export <slug>` (`src/cli/index.ts:469`)
-- **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md), [security-bundle.md](security-bundle.md), [header-privacy.md](header-privacy.md)
+- **joins:** [selector-rules.md](../healing/selector-rules.md) (carries a copy), [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md), [security-bundle.md](security-bundle.md), [header-privacy.md](header-privacy.md)
 - **looks-like-but-is-not:** `createSiteMcpServer` (`src/server/mcp/mcpServerFactory.ts:626`) — `createSiteMcpServer` serves live blueprints backed by `BlueprintStore` inside `web2mcp`, whereas `PortableExporter` emits a standalone Node.js package with its own embedded `server.mjs` and static `blueprint.json`.
 
 ## If you change this

@@ -37,7 +37,7 @@ Citations: `src/shared/types.ts:481-516`, `src/server/proxy/proxyList.ts:5`, `sr
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:800` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:342` (`web2mcp login`), `src/server/routes/apiRouter.ts:1478-1551`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
+- **Hits:** `src/server/discovery/fetcher.ts:506` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:800` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:342` (`web2mcp login`), `src/server/routes/apiRouter.ts:1478-1551`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
 - **Does not hit:** `src/server/watchdog/webhookNotifier.ts`, AI provider calls, exported servers and `scripts/eval-live.ts`: these always connect directly
 
 ## Surfaces

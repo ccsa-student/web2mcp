@@ -105,7 +105,7 @@ function describe(result: SiteResult): string {
 }
 
 async function main(): Promise<void> {
-  const file = new URL('./benchmark-expectations.json', import.meta.url);
+  const file = new URL('../benchmark/expectations.json', import.meta.url);
   const { sites } = JSON.parse(await fsp.readFile(file, 'utf8')) as { sites: Expectation[] };
   const only = flag('only')?.toLowerCase();
   const chosen = sites.filter((site) => !only || `${site.category} ${site.name}`.toLowerCase().includes(only));
