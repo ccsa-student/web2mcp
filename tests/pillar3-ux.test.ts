@@ -267,6 +267,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     expect(apiFilePaths).toEqual([
       '.env.example',
       'Dockerfile',
+      'NOTICE',
       'README.md',
       'blueprint.json',
       'package.json',
@@ -302,6 +303,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     const noDockerBundle = (await apiNoDockerRes.json()) as PortableExportBundle;
     expect(noDockerBundle.files.map((f) => f.path).sort()).toEqual([
       '.env.example',
+      'NOTICE',
       'README.md',
       'blueprint.json',
       'package.json',
@@ -325,6 +327,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     expect(exportSummary.files.sort()).toEqual([
       '.env.example',
       'Dockerfile',
+      'NOTICE',
       'README.md',
       'blueprint.json',
       'package.json',

@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { createServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { resolveDefaultWebDistDir } from '../src/server/app.js';
+import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
 import { getDefaultDataDir } from '../src/server/store/dataDir.js';
 
 const execFileAsync = promisify(execFile);
@@ -104,6 +105,28 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     const cliContent = fs.readFileSync(path.join(repoRoot, 'dist', 'cli', 'index.js'), 'utf8');
     const firstLine = cliContent.split(/\r?\n/, 1)[0];
     expect(firstLine).toBe('#!/usr/bin/env node');
+  });
+
+  it('puts the credits of web2mcp into an exported server, and into its image', () => {
+    const now = new Date().toISOString();
+    const { files } = buildPortableExportBundle({
+      id: 'site',
+      slug: 'shop',
+      name: 'Shop',
+      url: 'https://shop.example/',
+      origin: 'https://shop.example',
+      description: '',
+      status: 'healthy',
+      version: 1,
+      tools: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    const contentOf = (name: string) => files.find((file) => file.path === name)?.content;
+    const credits = fs.readFileSync(path.resolve('NOTICE'), 'utf8').replace(/\r/g, '').trim();
+
+    expect(contentOf('NOTICE')).toContain(credits);
+    expect(contentOf('Dockerfile')).toMatch(/^COPY .*\bNOTICE\b/m);
   });
 
   it('includes Electron desktop package, tsconfig, and multi-OS electron-builder config', () => {
