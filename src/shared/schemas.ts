@@ -464,6 +464,7 @@ export const updateSettingsRequestSchema = z.object({
   defaultTimeoutMs: z.number().int().min(1000).max(120000).optional(),
   maxRetries: z.number().int().min(0).max(5).optional(),
   respectRobots: z.boolean().optional(),
+  answerInAiApp: z.boolean().optional(),
 });
 
 export const setLabVersionRequestSchema = z.object({

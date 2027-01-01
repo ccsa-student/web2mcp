@@ -78,6 +78,7 @@ export interface UpdateSettingsPatch {
   defaultTimeoutMs?: number;
   maxRetries?: number;
   respectRobots?: boolean;
+  answerInAiApp?: boolean;
 }
 
 export interface BlueprintStore {
@@ -1062,6 +1063,7 @@ export function createBlueprintStore(
             : {}),
           ...(patch.maxRetries !== undefined ? { maxRetries: patch.maxRetries } : {}),
           ...(patch.respectRobots !== undefined ? { respectRobots: patch.respectRobots } : {}),
+          ...(patch.answerInAiApp !== undefined ? { answerInAiApp: patch.answerInAiApp } : {}),
           llm: nextLlm,
           webhook: nextWebhook,
           updatedAt: new Date().toISOString(),

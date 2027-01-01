@@ -112,6 +112,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [defaultTimeoutMs, setDefaultTimeoutMs] = useState(12000);
   const [maxRetries, setMaxRetries] = useState(2);
   const [respectRobots, setRespectRobots] = useState(false);
+  const [answerInAiApp, setAnswerInAiApp] = useState(false);
 
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -149,6 +150,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setDefaultTimeoutMs(s.defaultTimeoutMs);
     setMaxRetries(s.maxRetries);
     setRespectRobots(Boolean(s.respectRobots));
+    setAnswerInAiApp(Boolean(s.answerInAiApp));
     setWebhookEnabled(Boolean(s.webhook?.enabled));
     setWebhookUrl(s.webhook?.url ?? '');
     setWebhookSecretInput('');
@@ -276,6 +278,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         defaultTimeoutMs: Math.max(1000, Number(defaultTimeoutMs) || 12000),
         maxRetries: Math.min(5, Math.max(0, Number(maxRetries) || 0)),
         respectRobots,
+        answerInAiApp,
       });
       hydrate(updated);
       const w = await api.getWatchdogStatus().catch(() => null);
@@ -610,6 +613,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       Agents stay off pages a site asks robots to avoid, and its sitemaps and API specs there are not
                       read. Health checks and pages you open yourself are not affected. If the file is too long to read
                       fully (over 1,000 rules or 500 KB), agents stay off the whole site.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded border border-[#E4E7EC] bg-[#FAFAFB] px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={answerInAiApp}
+                    onChange={(e) => setAnswerInAiApp(e.target.checked)}
+                    className="h-3.5 w-3.5 shrink-0 rounded border-[#CAD0D9] bg-[#FFFFFF] accent-[#1F2125]"
+                  />
+                  <span className="text-xs font-medium text-[#1C1D1F]">
+                    Also let me answer in my AI app
+                    <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
+                      Works with apps that support questions and run web2mcp locally. No picture is shown there, and
+                      web2mcp cannot tell whether you or the app answered.
                     </span>
                   </span>
                 </label>

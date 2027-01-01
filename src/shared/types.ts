@@ -521,6 +521,7 @@ export interface AppSettings {
   defaultTimeoutMs: number;
   maxRetries: number;
   respectRobots?: boolean;
+  answerInAiApp?: boolean;
   proxies?: ProxySettings;
   updatedAt: string;
 }
