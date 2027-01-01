@@ -442,6 +442,7 @@ setInterval(() => {
 `;
 
 const SANDBOX_RUNNER_SOURCE = `
+'use strict';
 const vm = require('node:vm');
 const { Worker } = require('node:worker_threads');
 

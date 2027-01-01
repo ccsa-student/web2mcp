@@ -108,6 +108,22 @@ return P !== undefined;`;
     expect(await run(code)).toMatchObject({ ok: true, result: false });
   });
 
+  it('cannot take the process it runs in from the stack of a message handler', async () => {
+    const code = `let P; let n = 0;
+Error.prepareStackTrace = (e, cs) => {
+  for (const c of cs) { const v = c.getThis(); if (v && v.pid) P = v; }
+  return '';
+};
+Object.defineProperty(Object.prototype, 'then', {
+  configurable: true,
+  get() { if (!n++) void new Error('a').stack; return undefined; },
+});
+await site.list();
+delete Object.prototype.then;
+return P !== undefined;`;
+    expect(await run(code)).toMatchObject({ ok: true, result: false });
+  });
+
   it('cannot rewrite its messages to get past the log and result limits', async () => {
     const code = `try { await import('node:fs'); } catch (e) {
   let shared = e;
