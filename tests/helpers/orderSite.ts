@@ -14,6 +14,8 @@ const listPage = (action: string) =>
     `<form method="post" action="${action}"><select onchange="this.form.submit()"><option>1<option>2</select></form>`,
   );
 
+const overtakenOrder = orderPage(`onsubmit="setTimeout(() => (location.href = '/thanks'), 200)"`);
+
 const PAGES: Record<string, string> = {
   fetch: fetchOrder,
   'fetch 500': fetchOrder,
@@ -49,7 +51,8 @@ const PAGES: Record<string, string> = {
     'onsubmit="event.preventDefault(); setTimeout(() => this.submit(), 150)"',
     `<script>onload = () => setTimeout(() => (location.href = '/moved'), 50)</script>`,
   ),
-  overtaken: orderPage(`onsubmit="setTimeout(() => (location.href = '/thanks'), 200)"`),
+  overtaken: overtakenOrder,
+  'overtaken broken': overtakenOrder,
   'link 500': '<input name="note"><a id="place-order" href="/broken">Place order</a>',
   covered: orderPage('', '<div style="position: fixed; inset: 0">click action done</div>'),
   frame: frameOrder,
@@ -123,9 +126,9 @@ export async function startOrderSite(): Promise<OrderSite> {
         redirect(303, 'http://169.254.169.254/').end();
       } else {
         res.setHeader('set-cookie', `note=${encodeURIComponent(note ?? '')}; Path=/`);
-        redirect(303, '/thanks');
+        redirect(303, answer === 'overtaken broken' ? '/broken' : '/thanks');
         if (answer.endsWith('never') || answer === 'window') held.push(res);
-        else if (answer === 'overtaken') setTimeout(() => res.end(), 1000);
+        else if (answer.startsWith('overtaken')) setTimeout(() => res.end(), 1000);
         else res.end();
       }
     }

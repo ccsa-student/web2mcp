@@ -112,12 +112,13 @@ describe('requests over HTTP and on the command line', () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  it('gives "Reads" to a tool by its id, never by its name', async () => {
+  it('never gives an action the label "Reads" of the tool it replaces', async () => {
     await start({ executeToolFn: execute });
     const list = { ...shop.tool, kind: 'collection' };
     for (const [tool, effect] of [
       [{ ...shop.tool, effect: 'reads' }, 'reads'],
-      [shop.tool, 'reads'],
+      [shop.tool, 'changes'],
+      [{ ...shop.tool, effect: 'reads' }, 'reads'],
       [{ ...shop.tool, id: 'tool_2' }, 'changes'],
       [{ ...list, id: 'tool_3', effect: 'changes' }, 'changes'],
       [{ ...list, id: 'tool_4' }, 'changes'],

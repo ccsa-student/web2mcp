@@ -940,9 +940,9 @@ export async function withPooledPlaywrightPage<T>(
             const nextUrl = new URL(location, hopUrl).toString();
             await assertAllowed(nextUrl, isTopLevel);
             if (isMainNavigation) {
-              if (hopMethod === 'GET' || (status !== 307 && status !== 308)) {
+              if (navigation === current && (hopMethod === 'GET' || (status !== 307 && status !== 308))) {
                 current.status = status;
-                if (navigation === current) pendingRedirectUrl = nextUrl;
+                pendingRedirectUrl = nextUrl;
                 await route.abort('aborted');
                 return;
               }

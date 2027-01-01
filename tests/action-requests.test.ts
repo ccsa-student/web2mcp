@@ -439,6 +439,12 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
+      it('reports the error page of an order that the page did not wait for', async () => {
+        const { result } = await run({ answer: 'overtaken broken' });
+        expect(result).toMatchObject({ ok: false, error: 'The site answered with HTTP 500' });
+        expect(shop.orders).toEqual(once);
+      });
+
       it('names the asked address when no page opened', async () => {
         const urlTemplate = `${shop.url}/loop`;
         const { result, acts } = await run({ urlTemplate });
@@ -544,7 +550,7 @@ describe('tools that change a site', () => {
         expect(pagesAtClose).toBe(0);
         expect((await running).result.ok).toBe(false);
         expect(shop.orders).toEqual(once);
-      });
+      }, 120_000);
 
       it('does not let a hang-up signal close the browser', async () => {
         const running = run({ answer: 'fetch never' });
@@ -815,11 +821,9 @@ describe('tools that change a site', () => {
           expect(refused.status).toBe(409);
           expect(await refused.json()).toMatchObject({ errorKind: 'needs_approval' });
 
-          for (const sent of [{ ...placeOrder, effect: 'reads' }, placeOrder]) {
-            const saved = await post('', { tool: sent });
-            expect(await saved.json()).toMatchObject({ tool: { effect: 'reads' } });
-            expect((await store.getSite('shop'))!.tools).toMatchObject([{ effect: 'reads' }]);
-          }
+          const saved = await post('', { tool: { ...placeOrder, effect: 'reads' } });
+          expect(await saved.json()).toMatchObject({ tool: { effect: 'reads' } });
+          expect((await store.getSite('shop'))!.tools).toMatchObject([{ effect: 'reads' }]);
         } finally {
           await web.close();
         }

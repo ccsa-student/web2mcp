@@ -654,7 +654,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         existed = index >= 0;
         if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
         const isChanging = tools.some((t) => isReplaced(t) && effectOf(t) === 'changes');
-        const label = isChanging ? 'changes' : tools.find(({ id }) => id === tool.id)?.effect;
+        const label = isChanging ? 'changes' : undefined;
         tool = { ...tool, effect: tool.effect ?? label };
         tools[existed ? index : tools.length] = tool;
         options.reason =
