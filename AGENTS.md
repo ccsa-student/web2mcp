@@ -6,7 +6,7 @@
 
 - `src/shared/` — Shared TypeScript types (`types.ts`), Zod schemas (`schemas.ts`), and small rules that server and Studio share (`siteTree.ts`, `robots.ts`, `capturedApis.ts`, `headerNames.ts`, `requests.ts`)
 - `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing (`healPolicy` auto/propose/off, before/after samples, response cache), live SSE `StudioEventBus`, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
-  - `growth/` — Page tree: grouping links, exploring a branch, proposals, robots.txt policy
+  - `growth/` — Page tree: grouping links, exploring a branch, proposals, refreshing a stored site, robots.txt policy
   - `discovery/` — also the three sources of suggested APIs: published files, recorded sessions, scripts
   - `proxy/` — Rotation, pauses and tunnels for the user's own HTTP proxies
   - `requests/` — Asking first: a tool that changes a site waits for the user's yes and is sent once

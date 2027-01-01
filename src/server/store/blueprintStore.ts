@@ -160,7 +160,7 @@ function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function keepChanges(restoredTools: ToolSpec[], currentTools: ToolSpec[]): ToolSpec[] {
+export function keepChanges(restoredTools: ToolSpec[], currentTools: ToolSpec[]): ToolSpec[] {
   const changing = currentTools
     .filter((tool) => effectOf(tool) === 'changes')
     .flatMap(({ id, name }) => [id, name]);

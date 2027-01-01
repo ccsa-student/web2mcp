@@ -43,7 +43,7 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:257-285`, `src/shared/s
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:158`) | writes initial v1 blueprint |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:170`) | writes initial v1 blueprint |
 | `apiRouter` (`src/server/routes/apiRouter.ts:488`) | reads / creates / patches / deletes |
 | `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:626`) | reads tools & exposes `site://<slug>/spec` |
 | `BlueprintInspector.tsx` (`src/web/components/BlueprintInspector.tsx`) | reads & triggers tool edits/promotions |

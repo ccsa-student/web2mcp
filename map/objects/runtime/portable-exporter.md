@@ -28,18 +28,18 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 - Refused inputs: `server.mjs` refuses the same inputs as the app, with the same messages, before any request: values that look like a changing call of a JSON tool (`isWriteCall`) and addresses that perform an action (`isActionCall`, `src/server/export/portableExporter.ts:2231-2237`). It carries its own copy of these rules from `src/server/discovery/apiPatterns.ts` (word lists and patterns are inserted from there and from `src/server/growth/linkPatterns.ts`), checked by the same test
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/export/portableExporter.ts:46-133`, `src/server/export/portableExporter.ts:2508-2594`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:430-459`
+Citations: `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/export/portableExporter.ts:46-133`, `src/server/export/portableExporter.ts:2508-2594`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:449-478`
 
 ## Connected to
 
 - **owns:** standalone `server.mjs` runtime template and secret-redaction pipeline for exported bundles
-- **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:1249`) and `web2mcp export <slug>` (`src/cli/index.ts:430`)
+- **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:1249`) and `web2mcp export <slug>` (`src/cli/index.ts:449`)
 - **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md), [security-bundle.md](security-bundle.md), [header-privacy.md](header-privacy.md)
 - **looks-like-but-is-not:** `createSiteMcpServer` (`src/server/mcp/mcpServerFactory.ts:626`) — `createSiteMcpServer` serves live blueprints backed by `BlueprintStore` inside `web2mcp`, whereas `PortableExporter` emits a standalone Node.js package with its own embedded `server.mjs` and static `blueprint.json`.
 
 ## If you change this
 
-- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:430-459`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/export-parity.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
+- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:449-478`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/export-parity.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/store/sessionVault.ts`
 
 ## Surfaces

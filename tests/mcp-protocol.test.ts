@@ -30,8 +30,14 @@ import {
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createSessionVault } from '../src/server/store/sessionVault.js';
 import { findBranch, TREE_LIMITS } from '../src/shared/siteTree.js';
-import type { ExecutionResult, PortableExportBundle, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
-import { startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
+import type {
+  CapturedApiEndpoint,
+  ExecutionResult,
+  PortableExportBundle,
+  SiteBlueprint,
+  ToolSpec,
+} from '../src/shared/types.js';
+import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 function parseMcpTextResult(result: { content: Array<{ type: string; text?: string }>; isError?: boolean }) {
   const firstText = result.content.find((c) => c.type === 'text' && typeof c.text === 'string');
@@ -1180,6 +1186,124 @@ describe('Agent growth over MCP', () => {
     });
     expect(await store.listSites()).toEqual(before);
   }, 45000);
+
+  describe('when the command line refreshes a site', () => {
+    const refresh = (slug = SLUG) => {
+      const cli = path.resolve('dist', 'cli', 'index.js');
+      const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+      return promisify(execFile)(process.execPath, [cli, 'mcp', slug, ...flags]);
+    };
+
+    it('keeps what the user set, added and approved', async () => {
+      const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+      await grower.approve(SLUG, branch.id);
+      await grower.setEnabled(SLUG, branch.id, false);
+      await grower.grow(SLUG, '/mix/{slug}', 'user');
+      const settings = { description: 'Mine', healPolicy: 'off', agentGrowth: 'off', mcpCodeMode: true } as const;
+      const [list] = home.tools;
+      await edit(({ tools }) => ({
+        ...settings,
+        tools: [
+          ...tools.map((tool) => (tool.name === list.name ? { ...tool, cacheTtlSeconds: 60 } : tool)),
+          { ...list, id: 'tool_own', name: 'own', containerSelector: '.own' },
+        ],
+      }));
+      const before = await load();
+
+      await refresh();
+      const after = await load();
+      expect(after).toMatchObject(settings);
+      expect(after.tree).toEqual(before.tree);
+      const [fresh, ...others] = after.tools;
+      expect(fresh).toMatchObject({ name: list.name, cacheTtlSeconds: 60 });
+      expect(fresh.id).not.toBe(list.id);
+      const isKept = ({ name }: ToolSpec) => !home.tools.some((tool) => tool.name === name);
+      expect(others.filter(isKept)).toEqual(before.tools.filter(isKept));
+      expect(others).toHaveLength(before.tools.length - 1);
+    }, 45000);
+
+    it('adds new findings as a version that can be rolled back', async () => {
+      await edit(() => ({ description: 'Mine' }));
+      const before = await load();
+      const html = redesignedList('Shop', [1, 2, 3, 4, 5, 6]).replace('<nav>', '<nav><a href="/fresh">Fresh</a>');
+      web.overrides.set('/', { html });
+
+      await refresh();
+      const after = await load();
+      expect(after.version).toBe(before.version + 1);
+      expect(after.createdAt).toBe(before.createdAt);
+      expect(after.tools[0].containerSelector).not.toBe(before.tools[0].containerSelector);
+      const [root] = before.tree!;
+      expect(after.tree).toEqual([
+        ...before.tree!,
+        expect.objectContaining({ pattern: '/fresh', parentId: root.id, state: 'unexplored' }),
+      ]);
+
+      const { blueprint } = (await store.rollbackSite(SLUG, before.version))!;
+      expect(blueprint).toMatchObject({ tools: before.tools, tree: before.tree, version: after.version + 1 });
+      expect((await store.getRevision(home.id, after.version))!.blueprint.tools).toEqual(after.tools);
+    }, 45000);
+
+    it('never takes the name of a tool on another branch', async () => {
+      const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+      await grower.approve(SLUG, branch.id);
+      const { name } = home.tools[0];
+      await edit(({ tools }) => ({
+        tools: tools.filter((tool) => tool.name !== name).map((tool) => (tool.branchId ? { ...tool, name } : tool)),
+      }));
+      const grown = (await load()).tools.filter(({ branchId }) => branchId);
+
+      for (let round = 0; round < 2; round++) {
+        await refresh();
+        const { tools } = await load();
+        expect(tools.filter(({ branchId }) => branchId)).toEqual(grown);
+        expect(tools.map((tool) => tool.name).sort()).toEqual(
+          [...home.tools.map((tool) => tool.name), `${name}_2`].sort(),
+        );
+      }
+    }, 45000);
+
+    it('keeps dismissed suggestions dismissed and adds new ones', async () => {
+      const responses = { 200: { content: { 'application/json': { schema: { type: 'array', items: {} } } } } };
+      const paths = { '/api/lamps': { get: { responses } }, '/api/desks': { get: { responses } } };
+      web.overrides.set('/openapi.json', { type: 'application/json', html: JSON.stringify({ openapi: '3.0.3', paths }) });
+      const dismissed: CapturedApiEndpoint = {
+        url: `${web.baseUrl}/api/lamps`,
+        method: 'GET',
+        statusCode: 0,
+        contentType: 'application/json',
+        source: 'published',
+        dismissed: true,
+      };
+      await edit(() => ({ capturedApis: [dismissed] }));
+
+      await refresh();
+      expect((await load()).capturedApis).toEqual([
+        dismissed,
+        expect.objectContaining({ url: `${web.baseUrl}/api/desks`, source: 'published' }),
+      ]);
+    }, 45000);
+
+    it('keeps a change made in Studio while the page is being read', async () => {
+      const slow = http.createServer(async (req, res) => {
+        if (req.url === '/') await store.mutateSite('slow', (site) => ({ ...site, name: 'Renamed', healPolicy: 'off' }), {});
+        res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Slow shop</h1>');
+      });
+      await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+      closers.push(() => new Promise((resolve) => slow.close(resolve)));
+      const origin = `http://127.0.0.1:${(slow.address() as { port: number }).port}`;
+      await store.saveSite({ ...home, id: 'site_slow', slug: 'slow', url: `${origin}/`, origin });
+
+      await refresh('slow');
+      expect(await store.getSite('slow')).toMatchObject({ name: 'Renamed', healPolicy: 'off', version: 3 });
+    }, 45000);
+
+    it('maps a site from before the tree', async () => {
+      await edit(() => ({ tree: undefined }));
+      await refresh();
+      expect((await load()).tree!.map(({ pattern }) => pattern)).toEqual(home.tree!.map(({ pattern }) => pattern));
+    }, 45000);
+  });
 
   it('syncSiteTools follows approvals and switches', async () => {
     const { client, listChanged, sync } = await connect();

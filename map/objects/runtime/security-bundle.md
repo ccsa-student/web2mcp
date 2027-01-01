@@ -37,7 +37,7 @@ Citations: `src/server/middleware/security.ts:6-25`, `src/server/middleware/secu
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:215-271`, `src/server/index.ts:14`, `src/cli/index.ts:218`, `src/server/routes/apiRouter.ts:1177` (`/mcp-config`), `src/server/routes/apiRouter.ts:1536` (`/runtime/status`), `src/web/api/client.ts`, `src/web/App.tsx` (**Unlock Studio** modal)
+- **Hits:** `src/server/app.ts:215-271`, `src/server/index.ts:14`, `src/cli/index.ts:237`, `src/server/routes/apiRouter.ts:1177` (`/mcp-config`), `src/server/routes/apiRouter.ts:1536` (`/runtime/status`), `src/web/api/client.ts`, `src/web/App.tsx` (**Unlock Studio** modal)
 - **Does not hit:** `src/server/healing/*` or `src/server/discovery/*`
 
 ## Surfaces

@@ -43,7 +43,8 @@ Citations: `src/shared/types.ts:134-161`, `src/shared/schemas.ts:143`, `src/shar
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:498`) | writes the first tree from the links of the home page |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:570`) | writes the first tree from the links of the home page |
+| `refreshSite` (`src/server/growth/siteRefresh.ts:19`) | adds newly found branches when the command line refreshes the site; stored ones stay as they are |
 | `siteGrower.ts` | grows, approves, switches and removes branches |
 | `SiteMap.tsx`, `BranchTree.tsx`, `BranchDetails.tsx` | show the Map tab |
 | `explore_page` (`src/server/mcp/explorePage.ts:42`) | lists the branches for agents |

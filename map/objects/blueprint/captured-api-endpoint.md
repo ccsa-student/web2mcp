@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:179-206`, `src/shared/schemas.ts:189-213`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/headlessBrowser.ts:1291`, `src/server/discovery/apiPromoter.ts:395`, `src/server/discovery/discoverSite.ts:158`, `src/server/routes/apiRouter.ts:673` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/server/discovery/headlessBrowser.ts:1291`, `src/server/discovery/apiPromoter.ts:395`, `src/server/discovery/discoverSite.ts:170`, `src/server/routes/apiRouter.ts:673` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (DOM-only) or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

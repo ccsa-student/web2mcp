@@ -6,13 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
 import { headersForSameHost, resolveSafeUrl } from '../server/discovery/fetcher.js';
+import type { PublishedFindings } from '../server/discovery/publishedSources.js';
 import { openVisibleBrowser } from '../server/discovery/visibleBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
+import type { PageLink } from '../server/growth/linkPatterns.js';
+import { refreshSite } from '../server/growth/siteRefresh.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { proxyForPage, useProxies, windowProxy } from '../server/proxy/proxyPool.js';
 import { createRequestDesk } from '../server/requests/requestDesk.js';
-import { createBlueprintStore, type BlueprintStore } from '../server/store/blueprintStore.js';
+import { createBlueprintStore, type BlueprintStore, type SaveSiteOptions } from '../server/store/blueprintStore.js';
 import { resolveDefaultDataDir } from '../server/store/dataDir.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
 import {
@@ -131,9 +134,12 @@ async function discoverAndSave(
   }
   console.error(`[web2mcp] discovering ${url}...`);
   const settings = await store.getSettings();
-  const discovered = await discoverSite({
+  const name = getFlagValue(args, '--name');
+  let links: PageLink[] = [];
+  let findings: PublishedFindings | undefined;
+  const found = await discoverSite({
     url,
-    name: getFlagValue(args, '--name') ?? known?.name,
+    name: name ?? known?.name,
     allowLocalhost: hasFlag(args, '--allow-localhost') || known?.allowLocalhost || settings.allowLocalhost,
     useHeadless: options.useHeadless,
     headers: known && headersForSameHost(known.url, url, known.headers),
@@ -144,17 +150,30 @@ async function discoverAndSave(
     readPublished: true,
     respectRobots: settings.respectRobots,
     ...(hasFlag(args, '--ai') ? { aiAssist: true } : {}),
+    onPage: (page) => {
+      links = page.links;
+    },
+    onPublished: (published) => {
+      findings = published;
+    },
   });
-  const addresses = [url, discovered.url].map(normalizeUrlForLookup);
+  const addresses = [url, found.url].map(normalizeUrlForLookup);
   if (slug && owner && !addresses.includes(normalizeUrlForLookup(owner.url))) refuseSlug(slug);
 
-  if (slug && !owner) {
-    discovered.slug = slug;
-  } else if (known) {
-    discovered.id = known.id;
-    discovered.slug = known.slug;
+  const saveOptions: SaveSiteOptions = { reason: options.reason, source: 'discovery' };
+  if (known && (owner || !slug)) {
+    const refreshed = await store.mutateSite(
+      known.id,
+      (latest) => {
+        const site = refreshSite(latest, { found, links, findings });
+        return { ...site, name: name ?? site.name };
+      },
+      saveOptions,
+    );
+    if (!refreshed) throw new Error(`Site "${known.slug}" was deleted while its page was being read.`);
+    return refreshed;
   }
-  return store.saveSite(discovered, { reason: options.reason, source: 'discovery', replaces: known?.id });
+  return store.saveSite({ ...found, slug: slug ?? found.slug }, { ...saveOptions, replaces: known?.id });
 }
 
 async function main(): Promise<void> {

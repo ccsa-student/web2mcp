@@ -33,7 +33,7 @@ import {
   proposeDiscoveryWithLlm,
   shouldUpgradeWithLlmProposal,
 } from './llmDiscovery.js';
-import { addPublished, readPublished } from './publishedSources.js';
+import { addPublished, readPublished, type PublishedFindings } from './publishedSources.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
@@ -48,6 +48,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   readPublished?: boolean;
   respectRobots?: boolean;
   onPage?: (page: { url: string; links: PageLink[] }) => void;
+  onPublished?: (findings: PublishedFindings) => void;
 }
 
 function slugifySiteName(name: string, parsedUrl: URL): string {
@@ -314,6 +315,7 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
   }
 
   const findings = await reading;
+  if (findings) options.onPublished?.(findings);
   const checkUrl = robotsCheck(parsedUrl.origin, options.respectRobots ? enforcedRules(findings ?? {}) : undefined);
   const isOwn = (address: string) => URL.canParse(address) && new URL(address).origin === parsedUrl.origin;
   for (let i = 0; i < tools.length; i++) {
