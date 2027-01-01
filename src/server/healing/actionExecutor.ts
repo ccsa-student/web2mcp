@@ -13,7 +13,7 @@ import type {
   ToolSpec,
   ValidationResult,
 } from '../../shared/types.js';
-import { runActionTool, type RunActionToolResult } from '../discovery/actionRunner.js';
+import { runActionTool, type HealedActionStep } from '../discovery/actionRunner.js';
 import {
   getSameOriginHeaders,
   UnsafeUrlError,
@@ -80,6 +80,22 @@ export interface ExecuteActionToolArgs {
 export async function executeActionTool(
   args: ExecuteActionToolArgs,
 ): Promise<ExecutionResult> {
+  const healedSteps: HealedActionStep[] = [];
+  const result = await runAction(args, healedSteps);
+  const note = healedSteps
+    .map(({ beforeSelector, afterSelector }) =>
+      beforeSelector
+        ? `Used "${afterSelector}" because "${beforeSelector}" was gone.`
+        : `Used "${afterSelector}".`,
+    )
+    .join(' ');
+  return note ? { ...result, note } : result;
+}
+
+async function runAction(
+  args: ExecuteActionToolArgs,
+  healedSteps: HealedActionStep[],
+): Promise<ExecutionResult> {
   const {
     blueprint,
     tool,
@@ -87,17 +103,20 @@ export async function executeActionTool(
     params,
     allowLocalhost,
     timeoutMs,
+    autoHeal,
+    persistStore,
     sessionCtx,
     startedAt,
     now,
   } = args;
 
+  const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
   const headers: Record<string, string> = {
     ...(getSameOriginHeaders(targetUrl, blueprint.origin, blueprint.headers) ?? {}),
     ...(args.fetchOptions?.headers ?? {}),
   };
 
-  let actionRes: RunActionToolResult;
+  let actionRes;
   try {
     actionRes = await runActionTool({
       url: targetUrl,
@@ -110,6 +129,7 @@ export async function executeActionTool(
       lookupImpl: args.fetchOptions?.lookupImpl,
       checkUrl: args.fetchOptions?.checkUrl,
       approval: args.approval,
+      healedSteps,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -138,21 +158,6 @@ export async function executeActionTool(
       executedAt: now,
     };
   }
-
-  const result = await readActionResult(args, actionRes);
-  const note = actionRes.healedSteps
-    .map((step) => `Used "${step.afterSelector}" because "${step.beforeSelector}" was gone.`)
-    .join(' ');
-  return note ? { ...result, note } : result;
-}
-
-async function readActionResult(
-  args: ExecuteActionToolArgs,
-  actionRes: RunActionToolResult,
-): Promise<ExecutionResult> {
-  const { blueprint, tool, targetUrl, params, autoHeal, persistStore, sessionCtx, startedAt, now } =
-    args;
-  const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
 
   if ((actionRes.statusCode === 401 || actionRes.statusCode === 403) && isAuthProtected) {
     return buildAuthExpiredResult({
@@ -242,7 +247,8 @@ async function readActionResult(
   const extractedZero = hasFields ? (initialExtraction?.rawItemCount ?? 0) === 0 : false;
   if (
     (extractedZero && (redirectedToAuth || loginWall)) ||
-    (!hasFields && isAuthProtected && (redirectedToAuth || loginWall))
+    (!hasFields && isAuthProtected && (redirectedToAuth || loginWall)) ||
+    (args.approval && !hasFields && redirectedToAuth)
   ) {
     return buildAuthExpiredResult({
       blueprint,
@@ -256,20 +262,20 @@ async function readActionResult(
   }
 
   if (
-    actionRes.healedSteps.length > 0 &&
+    healedSteps.length > 0 &&
     args.healPolicy !== 'off' &&
     (!persistStore || (await toolExists(persistStore, blueprint.id, tool)))
   ) {
     const proposedStepTool = deepClone(activeTool);
     proposedStepTool.actionSteps = actionRes.updatedSteps;
-    const stepDiffs: SelectorDiff[] = actionRes.healedSteps.map((hs) => ({
+    const stepDiffs: SelectorDiff[] = healedSteps.map((hs) => ({
       toolName: tool.name,
       fieldName: `step[${hs.stepIndex}]`,
       target: 'field',
       before: hs.beforeSelector,
       after: hs.afterSelector,
     }));
-    const allFallback = actionRes.healedSteps.every((s) => s.strategy === 'fallback_selector');
+    const allFallback = healedSteps.every((s) => s.strategy === 'fallback_selector');
     const winningTier: HealTier = allFallback ? 1 : 2;
     const revisionSource: RevisionSource = winningTier === 1 ? 'heal_tier1' : 'heal_tier2';
     const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
@@ -286,7 +292,7 @@ async function readActionResult(
         winningTier,
         confidence: allFallback ? 0.92 : 0.85,
         fromVersion: blueprint.version,
-        triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
+        triggerReason: `Action step selector drift (${healedSteps.length} step(s) repaired)`,
         diffs: stepDiffs,
         attempts: [
           {
@@ -295,13 +301,13 @@ async function readActionResult(
             succeeded: true,
             confidence: allFallback ? 0.92 : 0.85,
             durationMs: Date.now() - startedAt,
-            reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
+            reason: `Repaired ${healedSteps.length} action step selector(s)`,
             diffs: stepDiffs,
           },
         ],
         canaryPassed: true,
         canaryNotes: [
-          `Action workflow completed and proposed repair for ${actionRes.healedSteps.length} step(s)`,
+          `Action workflow completed and proposed repair for ${healedSteps.length} step(s)`,
         ],
         beforeSamples: [],
         afterSamples,
@@ -351,7 +357,7 @@ async function readActionResult(
           capturedApis: actionRes.capturedApis,
           ...(args.approval ? {} : { status: 'healed', lastCheckedAt: now, clearLastError: true }),
           lastHealedAt: now,
-          reason: `Auto-healed ${actionRes.healedSteps.length} action step selector(s) for "${tool.name}"`,
+          reason: `Auto-healed ${healedSteps.length} action step selector(s) for "${tool.name}"`,
           source: revisionSource,
           healEventId: eventId,
         }));
@@ -375,7 +381,7 @@ async function readActionResult(
         confidence: allFallback ? 0.92 : 0.85,
         fromVersion,
         toVersion,
-        triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
+        triggerReason: `Action step selector drift (${healedSteps.length} step(s) repaired)`,
         diffs: stepDiffs,
         attempts: [
           {
@@ -384,12 +390,12 @@ async function readActionResult(
             succeeded: true,
             confidence: allFallback ? 0.92 : 0.85,
             durationMs: Date.now() - startedAt,
-            reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
+            reason: `Repaired ${healedSteps.length} action step selector(s)`,
             diffs: stepDiffs,
           },
         ],
         canaryPassed: true,
-        canaryNotes: [`Action workflow completed and repaired ${actionRes.healedSteps.length} step(s)`],
+        canaryNotes: [`Action workflow completed and repaired ${healedSteps.length} step(s)`],
         beforeSamples: [],
         afterSamples,
         durationMs: Date.now() - startedAt,
