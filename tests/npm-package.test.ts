@@ -1,9 +1,11 @@
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildPrintConfig, installMcpClientConfig } from '../src/cli/clientInstaller.js';
 import { buildMcpClientConfigs } from '../src/server/mcp/mcpServerFactory.js';
+import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { commandLine } from '../src/shared/commands.js';
 import { buildDefaultMcpConfigs } from '../src/web/api/client.js';
 
@@ -143,4 +145,34 @@ describe('a command shown to copy', () => {
       'web2mcp mcp "https://x.example/odata?%24top=10&a=%24(echo%24{IFS}INJECTED)&b=%60id%60"',
     );
   });
+  it('still finds the saved site once copied and run', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-copy-'));
+    try {
+      const saved = new URL('http://127.0.0.1:9/odata?$filter=b&q=`id`').href;
+      const now = new Date().toISOString();
+      await createBlueprintStore(dir).saveSite({
+        id: 'site_odata',
+        slug: 'second',
+        name: 'OData',
+        url: saved,
+        origin: new URL(saved).origin,
+        description: '',
+        status: 'healthy',
+        version: 1,
+        tools: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      const line = commandLine({
+        command: process.execPath,
+        args: ['--import', 'tsx', path.resolve('src/cli/index.ts'), 'mcp', saved, '--data-dir', dir, '--print-config'],
+      });
+      expect(JSON.parse(execSync(line, { encoding: 'utf8', stdio: 'pipe' }))).toMatchObject({
+        slug: 'second',
+        url: saved,
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

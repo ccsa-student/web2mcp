@@ -89,6 +89,10 @@ function deriveSlugFromUrl(rawUrl: string): string {
 }
 
 function normalizeUrlForLookup(rawUrl: string): string {
+  return urlHref(rawUrl).replaceAll('%24', '$').replaceAll('%60', '`');
+}
+
+function urlHref(rawUrl: string): string {
   try {
     return new URL(rawUrl).toString();
   } catch {
@@ -392,7 +396,7 @@ async function main(): Promise<void> {
       let normalizedUrl: string;
 
       if (blueprint) {
-        normalizedUrl = normalizeUrlForLookup(blueprint.url);
+        normalizedUrl = urlHref(blueprint.url);
       } else {
         let parsedUrl: URL;
         try {
@@ -403,8 +407,10 @@ async function main(): Promise<void> {
         }
         normalizedUrl = parsedUrl.toString();
         blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
-        blueprint ??= (await store.listSites()).find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
+        const wanted = normalizeUrlForLookup(target);
+        blueprint ??= (await store.listSites()).find((s) => normalizeUrlForLookup(s.url) === wanted);
         if (!slugFlag) blueprint ??= await store.getSite(deriveSlugFromUrl(normalizedUrl));
+        if (blueprint && normalizeUrlForLookup(blueprint.url) === wanted) normalizedUrl = urlHref(blueprint.url);
       }
 
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);
