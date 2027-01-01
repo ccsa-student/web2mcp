@@ -206,7 +206,7 @@ async function ensureDir(dirPath: string): Promise<void> {
   await fsp.mkdir(dirPath, { recursive: true });
 }
 
-async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
+export async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   const dir = path.dirname(filePath);
   await ensureDir(dir);
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;

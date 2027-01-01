@@ -314,7 +314,7 @@ async function resolveStepSelector(
   );
 }
 
-function resolveStepInputValue(
+export function resolveStepInputValue(
   step: ActionStep,
   params?: Record<string, unknown>,
 ): string {

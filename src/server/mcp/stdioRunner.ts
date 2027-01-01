@@ -4,6 +4,7 @@ import { discoverSite } from '../discovery/discoverSite.js';
 import { createSiteGrower } from '../growth/siteGrower.js';
 import { executeTool } from '../healing/healingEngine.js';
 import { withExits } from '../proxy/proxyPool.js';
+import { createRequestDesk } from '../requests/requestDesk.js';
 import { createBlueprintStore, type BlueprintStore } from '../store/blueprintStore.js';
 import { createSessionVault, type SessionVault } from '../store/sessionVault.js';
 import {
@@ -84,6 +85,7 @@ export async function runStdioMcp(
   }
 
   const executeToolFn = createStdioToolExecutor(store, vault);
+  const requests = createRequestDesk({ store, executeToolFn });
   const serverOptions: McpServerFactoryOptions = {
     store,
     executeToolFn,
@@ -95,6 +97,7 @@ export async function runStdioMcp(
       sessionVault: vault,
       notificationHub,
     }),
+    requests,
     ...(codeMode !== undefined ? { codeMode } : {}),
   };
   const server = createSiteMcpServer(blueprint, serverOptions);
@@ -121,7 +124,10 @@ export async function runStdioMcp(
     clearInterval(syncTimer);
     notificationHub?.unregister(blueprint.slug, server);
     void transport.close().finally(() => {
-      void server.close().finally(() => process.exit(0));
+      void server
+        .close()
+        .finally(() => requests.idle())
+        .finally(() => process.exit(0));
     });
   };
   process.once('SIGINT', shutdown);
