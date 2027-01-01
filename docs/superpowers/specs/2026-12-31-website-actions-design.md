@@ -15,7 +15,7 @@ Today web2mcp's tools read. This lets an AI app also **do** things on a site whe
 Part 1 (asking first) is built. Where it differs from the text below, the code and the README are right:
 
 - Effects are only Reads and Changes. Downloads and their log come with Part 3.
-- There is no "Refused" result. Accepted means that all steps ran and the site answered, whatever it said. Not sent is an extra result, for a failure before anything could change.
+- There is no "Refused" result. Accepted means that all steps ran and the site answered without an error code; an answer of 400 or above is Unclear. Not sent is an extra result, for a failure before anything could change.
 - Checks leave Changes tools out completely; they do not open the page to look for the form.
 - In Code Mode, Changes tools are also offered as normal tools.
 - A question over 4,000 characters is asked only in Studio.

@@ -97,13 +97,15 @@ Published and script suggestions are stored with the site. Recorded ones stay in
 
 ## Asking First
 
-Some tools change a website: they send a form, place an order or save a setting. web2mcp asks you before every such call and shows the exact values. One yes sends once. Without a yes, nothing is sent.
+Some tools change a website: they send a form, place an order or save a setting. web2mcp shows you the exact values of every such call first. One yes sends once. Without a yes, nothing is sent.
 
-**Which tools ask.** On the Blueprint tab, **What it does** says **Reads** or **Changes the site** for every tool. Interactive action macros start as Changes, all other tools as Reads. If one of your tools sends something, set it to **Changes the site**. Scheduled checks and health checks never run a changing tool. web2mcp does not find forms by itself yet.
+**Which tools ask.** On the Blueprint tab, **What it does** says **Reads** or **Changes the site** for every tool. A tool set to **Reads** runs without asking, also in scheduled checks, so if one of your tools sends something, set it to **Changes the site**. Action macros (saved clicks and inputs) start that way, all other tools as Reads. For now, macros can only be added through the API (`POST /api/sites/:slug/tools` with `actionSteps`).
 
-**Where you answer.** Open **Requests** in Studio or in the desktop app, read the values, then press **Send** or **Don't send**. While the desktop app runs, it shows a system notification when something is waiting, unless its window is already in front; click it to open the request. If an AI app runs web2mcp locally (`web2mcp mcp`), you can tick **Settings > Also let me answer in my AI app**. It is off by default, and the app must support such questions. The request still appears in Studio, and the first answer counts.
+**Where you answer.** Studio (`web2mcp serve --open`) or the desktop app must be running on the same data folder; your AI app does not start it. Open **Requests** there, read the values, then press **Send** or **Don't send**. The desktop app notifies you, unless its window is in front or the request came from Studio; a click opens **Requests**.
 
-**How long it waits.** A request expires after 15 minutes, and a site can have 5 waiting. The agent's call returns after at most 45 seconds. If you have not answered by then, the agent gets a request number and can look up the result later with the tool `check_request`.
+**In your AI app.** If your AI app runs web2mcp itself (`web2mcp install <slug> --client claude`) and supports such questions, you can tick **Settings > Also let me answer in my AI app** and press **Save Settings**. The question then appears in both places, or only in Studio if it is over 4,000 characters, and the first answer counts.
+
+**How long it waits.** A request expires after 15 minutes, and a site can have 5 waiting. The agent's call returns after at most 45 seconds; later, the agent can look up the result with `check_request`.
 
 **What the result means:**
 
@@ -113,17 +115,16 @@ Some tools change a website: they send a form, place an order or save a setting.
 | **Unclear** | It may or may not have worked. Check the website before you send it again. |
 | **Not sent**, **Declined**, **Expired** | Nothing was sent. |
 
-web2mcp never sends a request again by itself. If you ask for the same thing within 10 minutes of an Accepted or Unclear result, the new question carries a warning. **Requests** keeps the last 200, with their values encrypted on disk.
+web2mcp never sends a request again by itself, but a website's own page can repeat a form. Asking for the same thing within 10 minutes of an Accepted or Unclear result shows a warning. **Requests** keeps the last 200, with their values encrypted on disk.
 
 **What you should know:**
 
-- **Other programs can answer too.** web2mcp cannot tell you from another program. Any program on this computer that can reach web2mcp could press Send, such as an AI agent that can run commands. `WEB2MCP_API_TOKEN` does not prevent this, because AI apps connected over HTTP hold the same token. With answers in the AI app switched on, the app could also answer by itself.
-- **Accepted can be wrong.** A page may reject your values and still send something else, such as statistics.
-- **Unclear can mean that it worked.** This happens when the answer opens in a new window, when the last step sends nothing, or when the page sends in the background to a different address (`api.example.com` for a page on `app.example.com`). It also happens when web2mcp, the AI app that runs it, or the computer stops midway.
-- **"Are you sure?" boxes do not work yet.** web2mcp always answers no to them, so the result is Unclear.
-- **You see values and steps, not a picture of the page.** If a button has moved, web2mcp may find it again while sending. The result then says what it used instead.
-- **A website can repeat itself.** If its own page sends a form twice, web2mcp cannot stop that.
-- **Results are shared per site.** Any AI app connected to the same site can read a result and the page's text with `check_request`. It does not get the values you sent, but the page may repeat them.
+- **Other programs can answer too.** Any program that can reach web2mcp, such as an AI agent that can run commands on this computer, could press Send and read all requests with their values. `WEB2MCP_API_TOKEN` does not prevent this, because AI apps connected over HTTP hold the same token. An AI app that shows the question could also answer it itself.
+- **Accepted can be wrong.** Opening another page, or data that the page sends to its own address, counts as an answer if no error code comes back. The site may have refused your values, or the order may never have gone out.
+- **Unclear can mean that it worked.** For example, the answer opened in a new window, the last step sent nothing (such as closing a box), the page sent in the background to another address (`api.example.com` from `app.example.com`), or web2mcp or the computer stopped midway.
+- **"Are you sure?" boxes do not work yet.** web2mcp always answers no, so the result is Unclear.
+- **A wrong button can be pressed.** If a button or field is gone, web2mcp uses the one that fits its description best. The result says which it used.
+- **Results are shared per site.** Any AI app connected to the same site can read a result with `check_request`. The values you sent are left out, but the page's text may repeat them.
 
 ## Rotate Proxies
 

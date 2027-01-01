@@ -136,10 +136,11 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
     summary: `Run a single tool directly and print the JSON result.
 
 A tool that changes the site waits up to 45 seconds for your answer, which you give in Studio under Requests.
+Studio (web2mcp serve --open) or the desktop app must be running on the same data folder.
 Exit codes: 0 accepted, 2 any other state (also still waiting), 1 error.
 For a tool that only reads: 0 success, 2 failed run, 1 error.`,
     options: [
-      '--no-heal             Disable automatic self-healing on drift',
+      '--no-heal             Disable automatic self-healing on drift (no effect for a tool that changes the site)',
       '--dry-run             Do not persist healed blueprint changes (refused for a tool that changes the site)',
       '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],

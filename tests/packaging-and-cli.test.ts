@@ -83,6 +83,7 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     const cliPath = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');
     const { stdout } = await execFileAsync(process.execPath, [cliPath, 'invoke', '--help']);
     expect(stdout).toContain('in Studio under Requests');
+    expect(stdout).toContain('must be running on the same data folder');
     expect(stdout).toContain('0 accepted, 2 any other state (also still waiting), 1 error');
   });
 

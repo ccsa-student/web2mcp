@@ -19,7 +19,7 @@ A yes must cover what is really sent, and must send it once even though Studio, 
 
 ## Shape
 
-- `RequestState`: `waiting`, `sending`, `accepted`, `unclear`, `not_sent`, `declined`, `expired`. It is not stored but read from the files and the clock (`stateOf`, `src/server/requests/requestFiles.ts:97`)
+- `RequestState`: `waiting`, `sending`, `accepted`, `unclear`, `not_sent`, `declined`, `expired`. Only the outcome of a send is stored (`result.json`); every other state is read from the files and the clock (`stateOf`, `src/server/requests/requestFiles.ts:97`)
 - `unclear` or `not_sent`: a failure before `approval.onAct()` is `not_sent`, one after it is `unclear` (`src/server/requests/requestDesk.ts:192`). `accepted` means only that all steps ran and the site answered
 - Files: `<dataDir>/requests/<6 digits>/request.json` and `result.json` (encrypted), `claim.json` (answer, place and time, not encrypted)
 - `recipe`: what the tool and its site looked like when the question was asked. If they differ at the yes, nothing is sent (`src/server/requests/requestDesk.ts:63`)
@@ -37,7 +37,7 @@ Citations: `src/shared/types.ts:78-82`, `src/shared/types.ts:624-657`, `src/shar
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:221` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:364`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:370`, `src/server/openapi/generator.ts:288`, `src/cli/index.ts:726`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
+- **Hits:** `src/server/healing/healingEngine.ts:221` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:364`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:370`, `src/server/openapi/generator.ts:288`, `src/cli/index.ts:726`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/growth/siteGrower.ts`
 
 ## Surfaces
