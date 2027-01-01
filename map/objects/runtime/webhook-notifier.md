@@ -34,7 +34,7 @@ Citations: `src/shared/types.ts:464-476`, `src/server/watchdog/webhookNotifier.t
 
 ## If you change this
 
-- **Hits:** `src/server/watchdog/scheduler.ts:475-526`, `src/server/routes/apiRouter.ts:1427-1459`, `src/server/store/blueprintStore.ts:176` (`maskSettings`), `src/web/components/SettingsPanel.tsx`, `tests/v3-pillars.test.ts`
+- **Hits:** `src/server/watchdog/scheduler.ts:475-526`, `src/server/routes/apiRouter.ts:1427-1459`, `src/server/store/blueprintStore.ts:181` (`maskSettings`), `src/web/components/SettingsPanel.tsx`, `tests/v3-pillars.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/discovery/discoverSite.ts`
 
 ## Surfaces

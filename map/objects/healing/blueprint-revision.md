@@ -20,10 +20,10 @@ Rolling back creates a new forward version (`maxVersion + 1`, `source: 'rollback
 ## Shape
 
 - Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback` | `growth`)
-- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it. A tool that is Changes now stays Changes (`keepChanges`, `src/server/store/blueprintStore.ts:162`)
+- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it. A tool that is Changes now, found by its id or name, stays Changes (`keepChanges`, `src/server/store/blueprintStore.ts:163`)
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/server/store/blueprintStore.ts:481-505`, `src/server/store/blueprintStore.ts:733-776`
+Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/server/store/blueprintStore.ts:486-510`, `src/server/store/blueprintStore.ts:742-785`
 
 ## Connected to
 
@@ -34,7 +34,7 @@ Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:481` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:962` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/store/blueprintStore.ts:486` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:962` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/healing/healingEngine.ts` (delegates revision creation to `store.updateSiteToolAtomic`) or `src/server/mcp/mcpServerFactory.ts`
 
 ## Surfaces

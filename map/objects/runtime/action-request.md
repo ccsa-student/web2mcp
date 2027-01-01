@@ -31,13 +31,13 @@ Citations: `src/shared/types.ts:78-82`, `src/shared/types.ts:624-657`, `src/shar
 ## Connected to
 
 - **owns:** `<dataDir>/requests/`
-- **owned-by:** `createApp` (`src/server/app.ts:187`), `runStdioMcp` (`src/server/mcp/stdioRunner.ts:89`) and `web2mcp invoke` (`src/cli/index.ts:727`), each with its own desk on the same folder
+- **owned-by:** `createApp` (`src/server/app.ts:187`), `runStdioMcp` (`src/server/mcp/stdioRunner.ts:89`) and `web2mcp invoke` (`src/cli/index.ts:728`), each with its own desk on the same folder
 - **joins:** [tool-spec.md](../blueprint/tool-spec.md) (`effect`), [action-runner.md](action-runner.md) (`approval`), [app-settings.md](app-settings.md) (`answerInAiApp`), [studio-event-bus.md](studio-event-bus.md)
 - **looks-like-but-is-not:** [heal-event.md](../healing/heal-event.md) with `status: 'pending'`, which asks whether to save a repair. Approving one sends nothing to the site.
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:221` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:364`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:370`, `src/server/openapi/generator.ts:288`, `src/cli/index.ts:726`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
+- **Hits:** `src/server/healing/healingEngine.ts:221` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:364`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:370`, `src/server/openapi/generator.ts:288`, `src/cli/index.ts:727`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/growth/siteGrower.ts`
 
 ## Surfaces

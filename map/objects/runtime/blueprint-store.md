@@ -25,7 +25,7 @@ Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-proce
 - Encrypted on disk (`src/server/store/secretCrypto.ts:34`): saved site headers, LLM key, webhook secret, proxy user names and passwords
 - Default export singleton: `blueprintStore` (bound to `./data`); `createApp` and CLI create stores from `WEB2MCP_DATA_DIR` / `--data-dir`
 
-Citations: `src/server/store/blueprintStore.ts:36-132`, `src/server/store/blueprintStore.ts:210-241`, `src/server/store/blueprintStore.ts:267-340`, `src/server/store/blueprintStore.ts:558-668`
+Citations: `src/server/store/blueprintStore.ts:36-133`, `src/server/store/blueprintStore.ts:215-246`, `src/server/store/blueprintStore.ts:272-345`, `src/server/store/blueprintStore.ts:567-677`
 
 ## Connected to
 
@@ -36,7 +36,7 @@ Citations: `src/server/store/blueprintStore.ts:36-132`, `src/server/store/bluepr
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:141`, `src/cli/index.ts:156`, `src/server/healing/healOrchestrator.ts:364` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:488`, `src/server/mcp/mcpServerFactory.ts:373`, `src/server/watchdog/scheduler.ts:148`
+- **Hits:** `src/server/app.ts:141`, `src/cli/index.ts:156`, `src/server/healing/healOrchestrator.ts:365` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:488`, `src/server/mcp/mcpServerFactory.ts:373`, `src/server/watchdog/scheduler.ts:148`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/discovery/apiPromoter.ts` (pure discovery modules do not touch the store)
 
 ## Surfaces

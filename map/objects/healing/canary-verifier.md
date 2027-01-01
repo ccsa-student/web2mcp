@@ -25,7 +25,7 @@ A selector or JSON path repair that technically validates against 1 bogus row or
   - Constant-value collapse guard (`>= 4` rows emitting identical values for a field whose baseline had `>= 2` distinct sample values)
 - Output (`CanaryVerificationResult`): `{ passed: boolean, notes: string[] }` persisted onto `HealEvent.canaryPassed` / `HealEvent.canaryNotes`
 
-Citations: `src/server/healing/canaryVerifier.ts:3-140`, `src/server/healing/healOrchestrator.ts:246-263`, `src/server/healing/healOrchestrator.ts:487-502`
+Citations: `src/server/healing/canaryVerifier.ts:3-140`, `src/server/healing/healOrchestrator.ts:246-263`, `src/server/healing/healOrchestrator.ts:488-503`
 
 ## Connected to
 

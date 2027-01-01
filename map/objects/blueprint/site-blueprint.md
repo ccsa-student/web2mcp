@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:257-285`, `src/shared/s
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:244` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:523` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:626`, `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/shared/schemas.ts:244` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:528` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:626`, `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
 
 ## Surfaces
