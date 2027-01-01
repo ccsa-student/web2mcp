@@ -217,7 +217,12 @@ export async function installMcpClientConfig(
     fileExisted = true;
     const cleaned = existingContent.replace(/^\uFEFF/, '').trim();
     if (cleaned.length > 0) {
-      const parsed: unknown = JSON.parse(cleaned);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(cleaned);
+      } catch {
+        throw new Error(`Existing config at "${configPath}" is not valid JSON.`);
+      }
       if (!isPlainObject(parsed)) {
         throw new Error(`Existing config at "${configPath}" must be a JSON object.`);
       }
@@ -245,13 +250,15 @@ export async function installMcpClientConfig(
     authEnabled: opts.authEnabled,
   });
 
-  const mergedConfig: { mcpServers: Record<string, unknown>; [key: string]: unknown } = {
+  const fileConfig: Record<string, unknown> = {
     ...existingConfig,
     mcpServers: {
       ...existingServers,
       [serverKey]: entry,
     },
   };
+
+  const mergedConfig = { mcpServers: { [serverKey]: entry } };
 
   if (dryRun) {
     return {
@@ -275,7 +282,7 @@ export async function installMcpClientConfig(
     backedUp = true;
   }
 
-  await atomicWriteFile(configPath, `${JSON.stringify(mergedConfig, null, 2)}\n`);
+  await atomicWriteFile(configPath, `${JSON.stringify(fileConfig, null, 2)}\n`);
 
   return {
     dryRun: false,
