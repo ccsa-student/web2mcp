@@ -457,10 +457,11 @@ function createBridge({ toolNames, maxToolCalls }) {
   const waiting = new Map();
   let logCount = 0;
   let logBytes = 0;
-  process.on('message', ({ id, payload }) => {
+  process.on('message', ({ id, ok, payload }) => {
     const done = waiting.get(id);
+    if (!done) return;
     waiting.delete(id);
-    done(true, payload);
+    done(ok, payload);
   });
   let callCount = 0;
   return {
@@ -516,10 +517,19 @@ function createBridge({ toolNames, maxToolCalls }) {
       }
     },
     parseSearchParams(initJson) {
-      return JSON.stringify(Array.from(new URLSearchParams(JSON.parse(initJson).value)));
+      try {
+        const parsed = JSON.parse(initJson);
+        return JSON.stringify(Array.from(new URLSearchParams(parsed.value ?? '')));
+      } catch {
+        return '[]';
+      }
     },
     stringifySearchParams(entriesJson) {
-      return new URLSearchParams(JSON.parse(entriesJson)).toString();
+      try {
+        return new URLSearchParams(JSON.parse(entriesJson)).toString();
+      } catch {
+        return '';
+      }
     },
   };
 }
@@ -578,6 +588,8 @@ export function executeCodeModeScript(
   const timeoutMs = clampTimeoutMs(options.timeoutMs);
   const logs: string[] = [];
   const toolCalls: CodeModeToolCallSummary[] = [];
+  const toolNames = new Set(liveTools(options.blueprint).map((tool) => tool.name));
+  const maxToolCalls = clampMaxToolCalls(options.maxToolCalls);
 
   return new Promise((resolve) => {
     let finished = false;
@@ -640,8 +652,7 @@ export function executeCodeModeScript(
       }
     };
 
-    child.on('message', (message: SandboxMessage) => {
-      if (finished) return;
+    const handle = (message: SandboxMessage): void => {
       switch (message.type) {
         case 'started':
           clearTimeout(timer);
@@ -653,14 +664,32 @@ export function executeCodeModeScript(
         case 'log':
           logs.push(message.text);
           break;
-        case 'call':
-          void callTool(message.toolName, message.params).then((payload) => {
-            if (!finished) child.send({ id: message.id, payload }, () => undefined);
+        case 'call': {
+          const refusal = !toolNames.has(message.toolName)
+            ? `Unknown tool "${message.toolName}"`
+            : toolCalls.length >= maxToolCalls
+              ? `Tool call limit (${maxToolCalls}) exceeded`
+              : undefined;
+          const answer =
+            refusal === undefined
+              ? callTool(message.toolName, message.params).then((payload) => ({ ok: true, payload }))
+              : Promise.resolve({ ok: false, payload: refusal });
+          void answer.then((reply) => {
+            if (!finished) child.send?.({ id: message.id, ...reply }, () => undefined);
           });
           break;
+        }
         case 'done':
           if (message.error !== undefined) finish({ error: message.error });
           else finish(message.json === undefined ? {} : { result: JSON.parse(message.json) });
+      }
+    };
+    child.on('message', (message: SandboxMessage) => {
+      if (finished) return;
+      try {
+        handle(message);
+      } catch {
+        finish({ error: 'The Code Mode sandbox sent an unreadable message' });
       }
     });
     child.on('error', (err) =>
@@ -670,14 +699,14 @@ export function executeCodeModeScript(
       finish({ error: 'The Code Mode script was stopped because it used too much memory' }),
     );
 
-    child.send(
+    child.send?.(
       {
         bootstrap: SANDBOX_BOOTSTRAP_SOURCE,
         watchdog: SANDBOX_WATCHDOG_SOURCE,
         script: `(async () => {\n${options.code}\n})()`,
-        toolNames: liveTools(options.blueprint).map((tool) => tool.name),
+        toolNames: [...toolNames],
         timeoutMs,
-        maxToolCalls: clampMaxToolCalls(options.maxToolCalls),
+        maxToolCalls,
         maxOutputBytes: clampMaxOutputBytes(options.maxOutputBytes),
         maxMemoryBytes: MAX_MEMORY_BYTES,
       },

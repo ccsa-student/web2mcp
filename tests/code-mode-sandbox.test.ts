@@ -11,8 +11,12 @@ const blueprint = {
 
 const TOO_MUCH_MEMORY = 'The Code Mode script was stopped because it used too much memory';
 
-function run(code: string, options: { timeoutMs?: number; callMs?: number } = {}) {
-  const executeToolFn = (async () => {
+function run(
+  code: string,
+  options: { timeoutMs?: number; callMs?: number; calls?: string[] } = {},
+) {
+  const executeToolFn = (async (_blueprint: SiteBlueprint, toolName: string) => {
+    options.calls?.push(toolName);
     await wait(options.callMs ?? 0);
     return { ok: true, data: [], itemCount: 7, healed: true, durationMs: 1 };
   }) as unknown as McpToolExecutor;
@@ -74,5 +78,36 @@ describe('a Code Mode script', () => {
       error: 'Error: Tool params are larger than 1 MB',
       toolCalls: [],
     });
+  });
+
+  it.each([
+    ['a search string that cannot be read', "p._entries = [[1]];"],
+    ['a search string whose pairs are missing', 'p._entries = undefined;'],
+  ])('cannot reach the host process after %s', async (_name, setup) => {
+    const code = `const p = new URLSearchParams(''); ${setup} try { return p.toString(); } catch (e) { return e.constructor.constructor('return typeof process')(); }`;
+    expect(await run(code)).toMatchObject({ ok: true, result: '' });
+  });
+
+  it.each([
+    ['a result that is not JSON', "{ type: 'done', json: '{' }"],
+    ['a message that is not an object', 'null'],
+  ])('ends with an error, not a crash, when the script sends %s', async (_name, message) => {
+    const code = `let host; try { await import('node:fs'); } catch (e) { host = e.constructor.constructor('return process')(); } host.send(${message}); return 1;`;
+    expect(await run(code)).toMatchObject({
+      ok: false,
+      error: 'The Code Mode sandbox sent an unreadable message',
+    });
+  });
+
+  it('cannot call a tool that the site does not have, or go past the call limit, by message', async () => {
+    const calls: string[] = [];
+    const code = `let host; try { await import('node:fs'); } catch (e) { host = e.constructor.constructor('return process')(); }
+for (let i = 0; i < 20; i++) host.send({ type: 'call', id: 100 + i, toolName: 'hidden', params: {} });
+for (let i = 0; i < 20; i++) host.send({ type: 'call', id: 200 + i, toolName: 'list', params: {} });
+return 1;`;
+    const result = await run(code, { calls });
+    expect(result).toMatchObject({ ok: true, result: 1 });
+    expect(calls).toEqual(Array(10).fill('list'));
+    expect(result.toolCalls).toHaveLength(10);
   });
 });
