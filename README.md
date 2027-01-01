@@ -101,6 +101,8 @@ Some tools change a website: they send a form, place an order or save a setting.
 
 **Which tools ask.** On the Blueprint tab, **What it does** says **Reads** or **Changes the site** for every tool. A tool set to **Reads** runs without asking, also in scheduled checks, so if one of your tools sends something, set it to **Changes the site**. Action macros (saved clicks and inputs) start that way, all other tools as Reads. For now, macros can only be added through the API (`POST /api/sites/:slug/tools` with `actionSteps`).
 
+Every tool needs its own name. Adding a tool under a name that is already taken is refused and nothing changes. Through the API (`POST /api/sites/:slug/tools`) the answer is status 409; to change a tool you already have, send it with its `id`.
+
 **Where you answer.** Studio (`web2mcp serve --open`) or the desktop app must be running on the same data folder; your AI app does not start it. Open **Requests** there, read the values, then press **Send** or **Don't send**. The desktop app notifies you, unless its window is in front or the request came from Studio; a click opens **Requests**.
 
 **In your AI app.** If your AI app runs web2mcp itself (`web2mcp install <slug> --client claude`) and supports such questions, you can tick **Settings > Also let me answer in my AI app** and press **Save Settings**. The question then appears in both places, or only in Studio if it is over 4,000 characters, and the first answer counts.

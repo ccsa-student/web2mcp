@@ -24,7 +24,7 @@ import type {
   ToolSpec,
   ValueType,
 } from '../../shared/types';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { cn, ErrorBanner, ValueTypeBadge } from './ui';
 
 interface VisualFieldPickerModalProps {
@@ -221,6 +221,8 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const [canExpandParent, setCanExpandParent] = useState(false);
   const [canNarrowChild, setCanNarrowChild] = useState(false);
@@ -300,6 +302,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
       setPreview(null);
       setPreviewError(null);
       setSaveError(null);
+      setNameError(null);
 
       if (key === NEW_TOOL_SENTINEL) {
         setContainerSelector('');
@@ -581,6 +584,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
 
   const handleSaveTool = async () => {
     setSaveError(null);
+    setNameError(null);
     const isNew = targetToolKey === NEW_TOOL_SENTINEL;
     const existingTool = isNew ? undefined : htmlTools.find((t) => t.name === targetToolKey);
     const cleanToolName = isNew ? slugifyIdentifier(newToolName) : (existingTool?.name ?? '');
@@ -632,7 +636,12 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
       );
       onClose();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to save tool to blueprint');
+      if (isNew && err instanceof ApiError && err.status === 409) {
+        setNameError(err.message);
+        nameRef.current?.focus();
+      } else {
+        setSaveError(err instanceof Error ? err.message : 'Failed to save tool to blueprint');
+      }
     } finally {
       setSaving(false);
     }
@@ -856,7 +865,13 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                     <input
                       type="text"
                       value={newToolName}
-                      onChange={(e) => setNewToolName(e.target.value)}
+                      onChange={(e) => {
+                        setNewToolName(e.target.value);
+                        setNameError(null);
+                      }}
+                      ref={nameRef}
+                      aria-invalid={nameError !== null}
+                      aria-describedby={nameError ? 'picker-tool-name-error' : undefined}
                       placeholder="list_products"
                       aria-label="New tool name"
                       className="min-w-0 rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
@@ -872,6 +887,11 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
                       <option value="search">search</option>
                       <option value="structured">structured</option>
                     </select>
+                    {nameError && (
+                      <p id="picker-tool-name-error" role="alert" className="text-[11px] text-rose-700 sm:col-span-2">
+                        {nameError}
+                      </p>
+                    )}
                   </div>
                 )}
 

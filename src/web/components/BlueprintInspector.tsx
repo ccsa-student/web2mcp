@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Braces,
   CheckCircle2,
@@ -38,7 +38,7 @@ import type {
   ToolSpec,
   ValueType,
 } from '../../shared/types';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { ExportPackageModal } from './ExportPackageModal';
 import { VisualFieldPickerModal } from './VisualFieldPickerModal';
 import {
@@ -125,6 +125,8 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [toolCacheDrafts, setToolCacheDrafts] = useState<Record<string, string>>({});
   const [savingToolCacheId, setSavingToolCacheId] = useState<string | null>(null);
   const [toolName, setToolName] = useState('');
+  const [toolNameError, setToolNameError] = useState<string | null>(null);
+  const toolNameRef = useRef<HTMLInputElement>(null);
   const [toolDesc, setToolDesc] = useState('');
   const [toolKind, setToolKind] = useState<ToolKind>('collection');
   const [toolUrlTemplate, setToolUrlTemplate] = useState('');
@@ -480,6 +482,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
 
     setSavingTool(true);
     setError(null);
+    setToolNameError(null);
     try {
       const updated = await api.saveTool(site.slug, newTool, `Added custom tool ${cleanName}`);
       onSiteUpdated(updated);
@@ -493,7 +496,12 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       setToolCacheDrafts((prev) => ({ ...prev, [newTool.id]: String(clampedCacheTtl) }));
       onToast('success', `Custom tool "${cleanName}" saved`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save custom tool');
+      if (err instanceof ApiError && err.status === 409) {
+        setToolNameError(err.message);
+        toolNameRef.current?.focus();
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to save custom tool');
+      }
     } finally {
       setSavingTool(false);
     }
@@ -536,7 +544,10 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setShowAddTool(true)}
+              onClick={() => {
+                setToolNameError(null);
+                setShowAddTool(true);
+              }}
               className="inline-flex items-center gap-1.5 rounded-md bg-[#1F2125] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#111315]"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -1304,10 +1315,21 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                 type="text"
                 required
                 value={toolName}
-                onChange={(e) => setToolName(e.target.value)}
+                onChange={(e) => {
+                  setToolName(e.target.value);
+                  setToolNameError(null);
+                }}
+                ref={toolNameRef}
+                aria-invalid={toolNameError !== null}
+                aria-describedby={toolNameError ? 'custom-tool-name-error' : undefined}
                 placeholder="list_featured_items"
                 className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
               />
+              {toolNameError && (
+                <p id="custom-tool-name-error" role="alert" className="mt-1 text-[11px] text-rose-700">
+                  {toolNameError}
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#505967]">Tool Kind</label>
