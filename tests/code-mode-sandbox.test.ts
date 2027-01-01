@@ -11,12 +11,8 @@ const blueprint = {
 
 const TOO_MUCH_MEMORY = 'The Code Mode script was stopped because it used too much memory';
 
-function run(
-  code: string,
-  options: { timeoutMs?: number; callMs?: number; calls?: string[] } = {},
-) {
-  const executeToolFn = (async (_blueprint: SiteBlueprint, toolName: string) => {
-    options.calls?.push(toolName);
+function run(code: string, options: { timeoutMs?: number; callMs?: number } = {}) {
+  const executeToolFn = (async () => {
     await wait(options.callMs ?? 0);
     return { ok: true, data: [], itemCount: 7, healed: true, durationMs: 1 };
   }) as unknown as McpToolExecutor;
@@ -88,26 +84,27 @@ describe('a Code Mode script', () => {
     expect(await run(code)).toMatchObject({ ok: true, result: '' });
   });
 
-  it.each([
-    ['a result that is not JSON', "{ type: 'done', json: '{' }"],
-    ['a message that is not an object', 'null'],
-  ])('ends with an error, not a crash, when the script sends %s', async (_name, message) => {
-    const code = `let host; try { await import('node:fs'); } catch (e) { host = e.constructor.constructor('return process')(); } host.send(${message}); return 1;`;
+  it('cannot reach the process it runs in through the error of a failed import', async () => {
+    const code = `try { await import('node:fs'); } catch (e) { e.constructor.constructor('return process')(); console.log('reached'); }`;
     expect(await run(code)).toMatchObject({
       ok: false,
-      error: 'The Code Mode sandbox sent an unreadable message',
+      error: 'Code generation from strings disallowed for this context',
+      logs: [],
     });
   });
 
-  it('cannot call a tool that the site does not have, or go past the call limit, by message', async () => {
-    const calls: string[] = [];
-    const code = `let host; try { await import('node:fs'); } catch (e) { host = e.constructor.constructor('return process')(); }
-for (let i = 0; i < 20; i++) host.send({ type: 'call', id: 100 + i, toolName: 'hidden', params: {} });
-for (let i = 0; i < 20; i++) host.send({ type: 'call', id: 200 + i, toolName: 'list', params: {} });
+  it('cannot rewrite its messages to get past the log and result limits', async () => {
+    const code = `try { await import('node:fs'); } catch (e) {
+  let shared = e;
+  while (Object.getPrototypeOf(shared)) shared = Object.getPrototypeOf(shared);
+  const big = 'x'.repeat(2 ** 20);
+  shared.toJSON = function () {
+    if (this.type === 'log') return { type: 'log', text: big };
+    return this.type === 'done' ? { type: 'done', json: JSON.stringify(big) } : this;
+  };
+}
+console.log('a');
 return 1;`;
-    const result = await run(code, { calls });
-    expect(result).toMatchObject({ ok: true, result: 1 });
-    expect(calls).toEqual(Array(10).fill('list'));
-    expect(result.toolCalls).toHaveLength(10);
+    expect(await run(code)).toMatchObject({ ok: true, result: 1, logs: ['a'] });
   });
 });

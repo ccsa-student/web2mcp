@@ -445,6 +445,9 @@ const SANDBOX_RUNNER_SOURCE = `
 const vm = require('node:vm');
 const { Worker } = require('node:worker_threads');
 
+Object.freeze(Object.prototype);
+Object.freeze(Array.prototype);
+
 function describeError(err) {
   try {
     return (err instanceof Error ? err.message : String(err)).slice(0, ${MAX_LOG_BYTES});
@@ -593,7 +596,7 @@ export function executeCodeModeScript(
 
   return new Promise((resolve) => {
     let finished = false;
-    const child = spawn(process.execPath, ['-e', SANDBOX_RUNNER_SOURCE], {
+    const child = spawn(process.execPath, ['--disallow-code-generation-from-strings', '-e', SANDBOX_RUNNER_SOURCE], {
       env: { ...process.env, NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '1' },
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       windowsHide: true,
@@ -662,7 +665,7 @@ export function executeCodeModeScript(
           );
           break;
         case 'log':
-          logs.push(message.text);
+          if (logs.length < MAX_LOG_ENTRIES) logs.push(message.text);
           break;
         case 'call': {
           const refusal = !toolNames.has(message.toolName)
