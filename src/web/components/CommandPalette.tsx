@@ -5,6 +5,7 @@ import {
   CornerDownLeft,
   FlaskConical,
   Globe,
+  Inbox,
   Layers,
   Network,
   Play,
@@ -82,6 +83,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Network className="h-4 w-4 text-[#386BE5]" />,
         onSelect: () => {
           onSelectTab('map');
+          onClose();
+        },
+      },
+      {
+        id: 'action-requests',
+        group: 'Actions',
+        label: 'Requests',
+        subtitle: 'Answer what tools want to send, and see the log',
+        keywords: 'requests send approve answer waiting log',
+        icon: <Inbox className="h-4 w-4 text-[#386BE5]" />,
+        onSelect: () => {
+          onSelectTab('requests');
           onClose();
         },
       },
