@@ -509,6 +509,17 @@ export function createBlueprintStore(
     return deepClone(revision);
   }
 
+  const nextVersion = (site: SiteBlueprint): Promise<number> =>
+    withLock(`rev:${site.id}`, async () => {
+      const revisions = await readRevisionsRaw(site.id);
+      const next = Math.max(site.version, ...revisions.map(({ version }) => version)) + 1;
+      const recorded = revisions.find(({ version }) => version === site.version);
+      if (!recorded || recorded.blueprint.createdAt === site.createdAt) return next;
+      const reason = 'Site before the next change';
+      await saveRevisionInternal(site.id, { ...site, version: next }, { reason, source: 'discovery' });
+      return next + 1;
+    });
+
   const store: BlueprintStore = {
     dataDir: resolvedDir,
 
@@ -583,8 +594,8 @@ export function createBlueprintStore(
         const mutation = mutator(deepClone(current), latestTool);
         if (!mutation || latestTool?.id !== mutation.tool.id) return undefined;
 
-        const fromVersion = current.version;
-        const toVersion = fromVersion + 1;
+        const toVersion = await nextVersion(current);
+        const fromVersion = toVersion - 1;
         const now = new Date().toISOString();
         const updated = deepClone(current);
         updated.tools[toolIdx] = deepClone({ ...mutation.tool, effect: current.tools[toolIdx].effect });
@@ -657,7 +668,7 @@ export function createBlueprintStore(
           id: current.id,
           createdAt: current.createdAt,
           updatedAt: new Date().toISOString(),
-          version: current.version + 1,
+          version: await nextVersion(current),
         };
         sites[idx] = updated;
         await writeSitesEncrypted(sites);
@@ -753,10 +764,6 @@ export function createBlueprintStore(
         const target = revisions.find((r) => r.version === targetVersion);
         if (!target) return undefined;
 
-        const maxVersion = revisions.reduce(
-          (max, rev) => (rev.version > max ? rev.version : max),
-          current.version,
-        );
         const now = new Date().toISOString();
         const restored: SiteBlueprint = {
           ...deepClone(target.blueprint),
@@ -764,7 +771,7 @@ export function createBlueprintStore(
           agentGrowth: current.agentGrowth,
           published: current.published,
           tools: keepChanges(target.blueprint.tools, current.tools),
-          version: maxVersion + 1,
+          version: await nextVersion(current),
           updatedAt: now,
         };
         sites[idx] = restored;

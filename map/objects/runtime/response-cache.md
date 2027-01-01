@@ -34,7 +34,7 @@ Citations: `src/server/healing/responseCache.ts:3-136`, `src/server/healing/heal
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:397` (`executeTool` cache lookup, write, and heal invalidation), `src/server/healing/jsonApiExecutor.ts`, `src/server/store/blueprintStore.ts:829` (`approvePendingHeal`), `src/server/routes/apiRouter.ts` (`skipCache` forwarding + invalidation on site/tool/rollback/session mutations), `src/web/components/BlueprintInspector.tsx`, `src/web/components/ToolPlayground.tsx`, `tests/healing-trust.test.ts`
+- **Hits:** `src/server/healing/healingEngine.ts:397` (`executeTool` cache lookup, write, and heal invalidation), `src/server/healing/jsonApiExecutor.ts`, `src/server/store/blueprintStore.ts:836` (`approvePendingHeal`), `src/server/routes/apiRouter.ts` (`skipCache` forwarding + invalidation on site/tool/rollback/session mutations), `src/web/components/BlueprintInspector.tsx`, `src/web/components/ToolPlayground.tsx`, `tests/healing-trust.test.ts`
 - **Does not hit:** `src/server/discovery/discoverSite.ts` or `src/server/healing/actionExecutor.ts` (`action` tools never read or write the response cache)
 
 ## Surfaces

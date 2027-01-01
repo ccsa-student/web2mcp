@@ -1244,6 +1244,22 @@ describe('Agent growth over MCP', () => {
       expect((await store.getRevision(home.id, after.version))!.blueprint.tools).toEqual(after.tools);
     }, 45000);
 
+    it('can be rolled back on a site that an older refresh reset to version 1', async () => {
+      await edit(() => ({ description: 'Mine' }));
+      const { version } = await load();
+      const reset = { ...(await load()), version: 1, description: 'Reset', createdAt: new Date().toISOString() };
+      await store.saveSite(reset);
+
+      await refresh();
+      const after = await load();
+      expect(after.version).toBe(version + 2);
+      expect((await store.getRevision(home.id, after.version))!.blueprint.tools).toEqual(after.tools);
+
+      const { blueprint } = (await store.rollbackSite(SLUG, version + 1))!;
+      expect(blueprint).toMatchObject({ description: 'Reset', tools: reset.tools });
+      expect((await store.getRevision(home.id, version))!.blueprint.description).toBe('Mine');
+    }, 45000);
+
     it('never takes the name of a tool on another branch', async () => {
       const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
       await grower.approve(SLUG, branch.id);

@@ -310,6 +310,38 @@ describe('BlueprintStore', () => {
       expect(await store.rollbackSite('site_rev', 99)).toBeUndefined();
       expect(await store.rollbackSite('unknown_site', 1)).toBeUndefined();
     });
+
+    describe('of a site that an older refresh reset to version 1', () => {
+      const selectors = async () =>
+        (await store.listRevisions('site_1')).map(({ version, blueprint }) => [
+          version,
+          blueprint.tools[0].containerSelector,
+        ]);
+
+      beforeEach(async () => {
+        const readAs = (containerSelector: string, createdAt: string) =>
+          makeBlueprint({ id: 'site_1', version: 1, createdAt, tools: [makeTool({ containerSelector })] });
+        await store.saveSite(readAs('.first', '2026-01-01T10:00:00.000Z'));
+        await store.mutateSite('site_1', (site) => ({ ...site, tools: [makeTool({ containerSelector: '.edited' })] }), {});
+        await store.saveSite(readAs('.reset', '2026-02-01T10:00:00.000Z'));
+      });
+
+      it('records the reset site before a heal changes it', async () => {
+        const healed = await store.updateSiteToolAtomic('site_1', 'list_items', () => ({
+          tool: makeTool({ containerSelector: '.healed' }),
+          reason: 'Healed',
+          source: 'heal_tier1',
+        }));
+
+        expect(healed).toMatchObject({ fromVersion: 3, toVersion: 4, blueprint: { version: 4 } });
+        expect(await selectors()).toEqual([[1, '.first'], [2, '.edited'], [3, '.reset'], [4, '.healed']]);
+      });
+
+      it('records the reset site before a rollback replaces it', async () => {
+        await store.rollbackSite('site_1', 2);
+        expect(await selectors()).toEqual([[1, '.first'], [2, '.edited'], [3, '.reset'], [4, '.edited']]);
+      });
+    });
   });
 
   describe('heal-event append & filtering', () => {

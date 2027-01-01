@@ -25,7 +25,7 @@ Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-proce
 - Encrypted on disk (`src/server/store/secretCrypto.ts:34`): saved site headers, LLM key, webhook secret, proxy user names and passwords
 - Default export singleton: `blueprintStore` (bound to `./data`); `createApp` and CLI create stores from `WEB2MCP_DATA_DIR` / `--data-dir`
 
-Citations: `src/server/store/blueprintStore.ts:36-133`, `src/server/store/blueprintStore.ts:215-246`, `src/server/store/blueprintStore.ts:272-345`, `src/server/store/blueprintStore.ts:567-677`
+Citations: `src/server/store/blueprintStore.ts:36-133`, `src/server/store/blueprintStore.ts:215-246`, `src/server/store/blueprintStore.ts:272-345`, `src/server/store/blueprintStore.ts:578-688`
 
 ## Connected to
 

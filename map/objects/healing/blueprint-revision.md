@@ -15,15 +15,16 @@ A **Revision** (code: `BlueprintRevision`) is an immutable snapshot of a `SiteBl
 
 ## Why this shape
 
-Rolling back creates a new forward version (`maxVersion + 1`, `source: 'rollback'`) instead of deleting history, so version numbers remain strictly monotonic, earlier heal events stay valid, and an operator can always undo a rollback.
+Rolling back creates a new forward version (`source: 'rollback'`) instead of deleting history, so version numbers remain strictly monotonic, earlier heal events stay valid, and an operator can always undo a rollback.
 
 ## Shape
 
 - Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback` | `growth`)
 - Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it. A tool that is Changes now, found by its id or name, stays Changes (`keepChanges`, `src/server/store/blueprintStore.ts:163`)
+- Numbering: a change gets the number after the highest one in the history (`nextVersion`, `src/server/store/blueprintStore.ts:512`). If the history has another site under the current number, because a refresh used to start again at version 1, the current site is recorded first.
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/server/store/blueprintStore.ts:486-510`, `src/server/store/blueprintStore.ts:742-785`
+Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/server/store/blueprintStore.ts:486-510`, `src/server/store/blueprintStore.ts:753-792`
 
 ## Connected to
 
