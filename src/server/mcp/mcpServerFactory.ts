@@ -19,6 +19,7 @@ import type { SiteGrower } from '../growth/siteGrower.js';
 import type { RequestDesk } from '../requests/requestDesk.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import { hideHeaders, hidingHeaders, shareableApis } from '../store/headerPrivacy.js';
+import { askInApp } from './askInApp.js';
 import {
   executeCodeModeScript,
   generateCodeModeSdkTypes,
@@ -48,6 +49,7 @@ export interface McpServerFactoryOptions {
   grower?: SiteGrower;
   requests?: RequestDesk;
   callMs?: number;
+  local?: boolean;
 }
 
 export interface McpClientConfigs {
@@ -362,7 +364,7 @@ async function runSiteTool(
   options: McpServerFactoryOptions,
 ): Promise<CallToolResult> {
   const startedAt = Date.now();
-  const { requests, store, grower, callMs = REQUEST_LIMITS.callMs } = options;
+  const { requests, store, grower, local, callMs = REQUEST_LIMITS.callMs } = options;
   const latestSite = await store.getSite(slug);
   if (!latestSite) {
     return textResult(
@@ -382,8 +384,11 @@ async function runSiteTool(
   try {
     if (requests && effectOf(tool) === 'changes') {
       const { site, checkUrl } = await urlCheckFor(latestSite, toolName, store, grower?.readRules);
-      const { id } = await requests.propose(site, toolName, args, { origin: originOf(server), checkUrl });
-      return requestAnswer(site, await requests.waitFor(id, callMs - (Date.now() - startedAt)));
+      const request = await requests.propose(site, toolName, args, { origin: originOf(server), checkUrl });
+      const asksInApp = local && (await store.getSettings()).answerInAiApp;
+      const timeLeft = callMs - (Date.now() - startedAt);
+      if (asksInApp) void askInApp(server, request, requests, timeLeft);
+      return requestAnswer(site, await requests.waitFor(request.id, timeLeft));
     }
     const result = await agentExecutor(options)(latestSite, toolName, args, {
       autoHeal: true,

@@ -45,7 +45,7 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function visible(text: string): string {
+export function visible(text: string): string {
   return text.replace(UNSEEN, (found) =>
     found.endsWith('\n') ? '↵' : `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`,
   );

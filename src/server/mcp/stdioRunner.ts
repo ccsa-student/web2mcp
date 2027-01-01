@@ -98,11 +98,13 @@ export async function runStdioMcp(
       notificationHub,
     }),
     requests,
+    local: true,
     ...(codeMode !== undefined ? { codeMode } : {}),
   };
   const server = createSiteMcpServer(blueprint, serverOptions);
   notificationHub?.register(blueprint.slug, server);
 
+  process.stdout.on('error', () => {});
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const effectiveCodeMode = codeMode ?? Boolean(blueprint.mcpCodeMode);
