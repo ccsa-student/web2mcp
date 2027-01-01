@@ -393,7 +393,8 @@ export async function runActionTool(
       }
       const stopIfUnseen = () => {
         if (question !== undefined) {
-          throw new Error(`The page asked "${question.slice(0, 200)}" and web2mcp answered no.`);
+          const asked = question.replace(/\s+/g, ' ').slice(0, 200);
+          throw new Error(`The page asked "${asked}" and web2mcp answered no.`);
         }
         if (opts.approval && session.hasOpenedWindow()) {
           throw new Error('The answer opened in a new window, which web2mcp cannot read.');
@@ -556,7 +557,8 @@ export async function runActionTool(
           throw err;
         }
         await session.flushCaptureTasks(200).catch(() => undefined);
-        const currentUrl = page.url() || parsedInitial.toString();
+        const openUrl = page.url();
+        const currentUrl = openUrl.startsWith('http') ? openUrl : parsedInitial.toString();
         const html = await page.content().catch(() => '');
         return {
           ok: false,

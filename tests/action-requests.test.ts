@@ -428,6 +428,24 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
+      it('keeps the error of a page that moves on', async () => {
+        const { result } = await run({ answer: 'link 500' });
+        expect(result).toMatchObject({ ok: false, error: 'The site answered with HTTP 500' });
+      });
+
+      it('waits for the answer to an order when the page opens another one first', async () => {
+        const { result } = await run({ answer: 'overtaken' });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('names the asked address when no page opened', async () => {
+        const urlTemplate = `${shop.url}/loop`;
+        const { result, acts } = await run({ urlTemplate });
+        expect(result).toMatchObject({ ok: false, url: urlTemplate, error: expect.stringContaining('redirects') });
+        expect(acts).toBe(0);
+      });
+
       it.each(['never', 'fetch never'])('gives up when the site does not answer (%s)', async (answer) => {
         const { result } = await run({ answer, timeoutMs: 8000 });
         expect(result).toMatchObject({ ok: false, error: expect.stringContaining('The site did not answer') });
@@ -651,7 +669,7 @@ describe('tools that change a site', () => {
 
       it.each([
         { answer: 'confirm', asked: 'Sure? '.repeat(50).slice(0, 200) },
-        { answer: 'prompt', asked: 'How many?' },
+        { answer: 'prompt', asked: 'How many lamps?' },
       ])('reports a question it answered no ($answer)', async ({ answer, asked }) => {
         const { result } = await run({ answer });
         expect(result).toMatchObject({ ok: false, error: `The page asked "${asked}" and web2mcp answered no.` });

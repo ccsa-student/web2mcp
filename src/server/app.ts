@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { REQUEST_LIMITS } from '../shared/requests.js';
 import type { ActionRequest, LabSite, LabSiteState, LabVersion } from '../shared/types.js';
 import { discoverSite } from './discovery/discoverSite.js';
 import {
@@ -109,7 +110,7 @@ export function createDefaultToolExecutor(
         allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
         llmConfig: opts?.disableLlm ? undefined : settings.llm,
         fetchOptions: {
-          timeoutMs: settings.defaultTimeoutMs,
+          timeoutMs: Math.max(settings.defaultTimeoutMs, opts?.approval ? REQUEST_LIMITS.answerMs : 0),
           maxRetries: settings.maxRetries,
           checkUrl: opts?.checkUrl,
         },

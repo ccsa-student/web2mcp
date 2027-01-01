@@ -49,11 +49,13 @@ const PAGES: Record<string, string> = {
     'onsubmit="event.preventDefault(); setTimeout(() => this.submit(), 150)"',
     `<script>onload = () => setTimeout(() => (location.href = '/moved'), 50)</script>`,
   ),
+  overtaken: orderPage(`onsubmit="setTimeout(() => (location.href = '/thanks'), 200)"`),
+  'link 500': '<input name="note"><a id="place-order" href="/broken">Place order</a>',
   covered: orderPage('', '<div style="position: fixed; inset: 0">click action done</div>'),
   frame: frameOrder,
   'frame 500': frameOrder,
   confirm: orderPage(`onsubmit="return confirm('Sure? '.repeat(50))"`),
-  prompt: orderPage(`onsubmit="return prompt('How many?') !== null"`),
+  prompt: orderPage(`onsubmit="return prompt('How many\\nlamps?') !== null"`),
   alert: orderPage(`onsubmit="alert('Thank you')"`),
   leaving: orderPage('onsubmit="window.onbeforeunload = (event) => event.preventDefault()"'),
   window: orderPage('target="_blank"'),
@@ -93,6 +95,10 @@ export async function startOrderSite(): Promise<OrderSite> {
       redirect(303, '/nowhere').end();
     } else if (pathname === '/cut') {
       req.socket.destroy();
+    } else if (pathname === '/broken') {
+      show(`<script>location.href = '/thanks'</script>`, 500);
+    } else if (pathname === '/loop') {
+      redirect(302, '/loop').end();
     } else if (pathname === '/moved') {
       redirect(302, '/order').end();
     } else if (pathname !== '/order') {
@@ -119,6 +125,7 @@ export async function startOrderSite(): Promise<OrderSite> {
         res.setHeader('set-cookie', `note=${encodeURIComponent(note ?? '')}; Path=/`);
         redirect(303, '/thanks');
         if (answer.endsWith('never') || answer === 'window') held.push(res);
+        else if (answer === 'overtaken') setTimeout(() => res.end(), 1000);
         else res.end();
       }
     }

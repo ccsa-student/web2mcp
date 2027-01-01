@@ -1,4 +1,5 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { REQUEST_LIMITS } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import { discoverSite } from '../discovery/discoverSite.js';
 import { createSiteGrower } from '../growth/siteGrower.js';
@@ -49,7 +50,7 @@ export function createStdioToolExecutor(
         allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost,
         llmConfig: settings.llm,
         fetchOptions: {
-          timeoutMs: settings.defaultTimeoutMs,
+          timeoutMs: Math.max(settings.defaultTimeoutMs, opts?.approval ? REQUEST_LIMITS.answerMs : 0),
           maxRetries: settings.maxRetries,
           checkUrl: opts?.checkUrl,
         },

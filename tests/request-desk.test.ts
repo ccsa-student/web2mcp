@@ -9,6 +9,7 @@ import { createDefaultToolExecutor } from '../src/server/app.js';
 import { getHeadlessEnvironmentStatus } from '../src/server/discovery/fetcher.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
 import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
+import { createStdioToolExecutor } from '../src/server/mcp/stdioRunner.js';
 import { createRequestDesk, type RequestDesk } from '../src/server/requests/requestDesk.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { startOrderSite, type OrderSite } from './helpers/orderSite.js';
@@ -452,12 +453,15 @@ describe('request desk', () => {
     afterEach(() => shop.close());
     afterAll(closeHeadlessBrowser, 30_000);
 
-    const ask = async (tool: Partial<ToolSpec> = {}) => {
+    const ask = async (
+      tool: Partial<ToolSpec> = {},
+      createExecutor: (store: BlueprintStore) => McpToolExecutor = createDefaultToolExecutor,
+    ) => {
       const { url } = shop;
       site = await store.saveSite(
         siteWith({ ...shop.tool, ...tool }, { url, origin: url, allowLocalhost: true }),
       );
-      desk = makeDesk(createDefaultToolExecutor(store));
+      desk = makeDesk(createExecutor(store));
       return (await propose()).id;
     };
 
@@ -474,11 +478,22 @@ describe('request desk', () => {
       expect(await desk.get(id)).toMatchObject({ state: 'accepted', answerUrl: `${shop.url}/thanks` });
     });
 
-    it('reports a site that never answers', async () => {
-      await store.updateSettings({ defaultTimeoutMs: 3000 });
-      const id = await ask({ urlTemplate: `${shop.url}/order?answer=never` });
+    it('reports a site that does not answer', async () => {
+      const id = await ask({ urlTemplate: `${shop.url}/order?answer=drop` });
       expect(await send(id)).toMatchObject({ state: 'unclear' });
       expect(shop.orders).toEqual([{ note: 'Ada' }]);
+    });
+
+    it.each([
+      ['app', createDefaultToolExecutor],
+      ['stdio', createStdioToolExecutor],
+    ] as const)('waits longer for an answer than for a page (%s)', async (_name, createExecutor) => {
+      await store.updateSettings({ defaultTimeoutMs: 3000 });
+      const sending = send(await ask({ urlTemplate: `${shop.url}/order?answer=never` }, createExecutor));
+      await vi.waitFor(() => expect(shop.orders).toHaveLength(1), 15_000);
+      await wait(4000);
+      shop.release();
+      expect(await sending).toMatchObject({ state: 'accepted' });
     });
 
     it('says what it used instead, and still warns after that repair', async () => {

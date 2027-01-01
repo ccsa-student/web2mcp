@@ -267,7 +267,7 @@ export interface PooledPageSession {
 
 interface SentRequest {
   request: PlaywrightRequest;
-  isDone: boolean;
+  openParts: Set<'page' | 'handler'>;
   status?: number;
 }
 
@@ -841,6 +841,7 @@ export async function withPooledPlaywrightPage<T>(
     let pendingRedirectUrl: string | null = null;
     let navigation: SentRequest | undefined;
     const changes: SentRequest[] = [];
+    const pages: SentRequest[] = [];
     let hasActed = false;
     let hasSent = false;
     let endedAt = 0;
@@ -848,18 +849,16 @@ export async function withPooledPlaywrightPage<T>(
     const mainFrame = page.mainFrame();
     const isMain = (request: PlaywrightRequest) =>
       request.isNavigationRequest() && frameOf(request) === mainFrame;
-    const end = (request: PlaywrightRequest) => {
-      for (const sent of [navigation, ...changes]) {
-        if (sent?.request !== request) continue;
-        sent.isDone = true;
-        endedAt = Date.now();
-      }
+    const isOpen = ({ openParts }: SentRequest) => openParts.size > 0;
+    const end = (sent: SentRequest, part: 'page' | 'handler') => {
+      if (sent.openParts.delete(part) && !isOpen(sent)) endedAt = Date.now();
     };
-    const endNavigation = (request: PlaywrightRequest) => {
-      if (isMain(request)) end(request);
+    const endPage = (request: PlaywrightRequest) => {
+      const sent = [navigation, ...changes].find((each) => each?.request === request);
+      if (sent) end(sent, 'page');
     };
-    page.on('requestfinished', endNavigation);
-    page.on('requestfailed', endNavigation);
+    page.on('requestfinished', endPage);
+    page.on('requestfailed', endPage);
     page.on('popup', () => {
       openedWindow = true;
     });
@@ -882,27 +881,15 @@ export async function withPooledPlaywrightPage<T>(
 
     const routeFetchTimeoutMs = Math.max(1000, opts.timeoutMs);
 
-    await context.route('**/*', async (route) => {
-      const req = route.request();
+    const serve = async (
+      route: PlaywrightRoute,
+      current: SentRequest,
+      isMainNavigation: boolean,
+      isTopLevel: boolean,
+    ): Promise<void> => {
+      const req = current.request;
       const reqUrl = req.url();
-      const isMainNavigation = isMain(req);
-      const isTopLevel = req.isNavigationRequest() && !frameOf(req)?.parentFrame();
-      if (isSafeInlineUrl(reqUrl)) {
-        await route.continue();
-        return;
-      }
-      if (isTopLevel && !isMainNavigation) openedWindow = true;
       const failure = isTopLevel ? 'aborted' : 'failed';
-      const current: SentRequest = { request: req, isDone: false };
-      if (isMainNavigation) {
-        navigation = current;
-        pendingRedirectUrl = null;
-        hasSent = true;
-      }
-      if (hasActed && (isMainNavigation || !isTopLevel) && opts.isChange?.(req)) {
-        changes.push(current);
-        hasSent = true;
-      }
       try {
         if (isMainNavigation) opts.checkUrl?.(reqUrl);
         await assertAllowed(reqUrl, isTopLevel);
@@ -915,7 +902,6 @@ export async function withPooledPlaywrightPage<T>(
         } catch {
           void 0;
         }
-        end(req);
         return;
       }
 
@@ -996,9 +982,32 @@ export async function withPooledPlaywrightPage<T>(
         } catch {
           void 0;
         }
-      } finally {
-        if (!isMainNavigation) end(req);
       }
+    };
+
+    await context.route('**/*', async (route) => {
+      const request = route.request();
+      if (isSafeInlineUrl(request.url())) {
+        await route.continue();
+        return;
+      }
+      const isMainNavigation = isMain(request);
+      const isTopLevel = request.isNavigationRequest() && !frameOf(request)?.parentFrame();
+      const isChange = hasActed && (isMainNavigation || !isTopLevel) && opts.isChange?.(request) === true;
+      const current: SentRequest = { request, openParts: new Set() };
+      if (isTopLevel && !isMainNavigation) openedWindow = true;
+      if (isMainNavigation) {
+        current.openParts.add('page');
+        navigation = current;
+        pendingRedirectUrl = null;
+        if (hasActed && opts.isChange) pages.push(current);
+      }
+      if (isChange) {
+        current.openParts.add('handler');
+        changes.push(current);
+      }
+      hasSent ||= isMainNavigation || isChange;
+      await serve(route, current, isMainNavigation, isTopLevel).finally(() => end(current, 'handler'));
     });
 
     const capturedApis: CapturedApiEndpoint[] = [];
@@ -1195,14 +1204,14 @@ export async function withPooledPlaywrightPage<T>(
       hasSent = false;
     };
 
-    const isChanging = () => changes.some(({ isDone }) => !isDone);
+    const isChanging = () => changes.some(isOpen);
 
-    const followAnswer = async (timeoutMs: number, mustSend: boolean): Promise<number | undefined> => {
+    const waitUntilQuiet = async (timeoutMs: number, mustSend: boolean): Promise<void> => {
       const startedAt = Date.now();
       const deadline = startedAt + timeoutMs;
       const quietMs = Math.min(mustSend ? SEND_QUIET_MS : NAV_START_MS, timeoutMs / 2);
       const isWaiting = () => {
-        if ((navigation && !navigation.isDone) || isChanging()) return true;
+        if ((navigation && isOpen(navigation)) || isChanging()) return true;
         if (mustSend && !hasSent) return Date.now() < startedAt + Math.min(SEND_START_MS, timeoutMs / 2);
         return Date.now() < Math.max(startedAt, endedAt) + quietMs;
       };
@@ -1213,6 +1222,9 @@ export async function withPooledPlaywrightPage<T>(
       if (mustSend && !hasSent) {
         throw new Error('web2mcp did not see the website send anything after the last step.');
       }
+    };
+
+    const openAnswer = async (timeoutMs: number): Promise<SentRequest | undefined> => {
       const last = navigation;
       navigation = undefined;
       if (last && pendingRedirectUrl) {
@@ -1223,11 +1235,19 @@ export async function withPooledPlaywrightPage<T>(
         });
         last.status = answer?.status();
       }
+      return last;
+    };
+
+    const followAnswer = async (timeoutMs: number, mustSend: boolean): Promise<number | undefined> => {
+      const deadline = Date.now() + timeoutMs;
+      await waitUntilQuiet(timeoutMs, mustSend);
+      const last = await openAnswer(timeoutMs);
       while (isChanging() && Date.now() < deadline) await wait(20);
       const statuses = [...changes, ...(last ? [last] : [])].map(({ status }) => status);
       if (statuses.includes(undefined)) throw new Error('The site did not answer');
       if (last) await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
-      return statuses.find((status) => status! >= 400) ?? statuses.at(-1);
+      const failed = [...pages, ...changes].find(({ status = 0 }) => status >= 400);
+      return failed?.status ?? statuses.at(-1);
     };
 
     const settle = (timeoutMs: number, mustSend = false): Promise<number | undefined> =>

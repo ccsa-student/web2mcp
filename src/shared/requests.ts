@@ -6,6 +6,7 @@ export const REQUEST_LIMITS = {
   waitingPerSite: 5,
   repeatMs: 600_000,
   sendingMs: 120_000,
+  answerMs: 20_000,
   kept: 200,
 };
 
