@@ -39,6 +39,8 @@ web2mcp serve --open
 
 `npm link` makes the `web2mcp` command work in every folder.
 
+If you installed or linked `web2mcp` before, run `npm uninstall -g web2mcp` first; otherwise `npm link` stops with "file already exists".
+
 When no `--data-dir` or `WEB2MCP_DATA_DIR` is set, blueprints and encrypted sessions are stored in your OS user-data directory (`%APPDATA%\web2mcp` on Windows, `~/Library/Application Support/web2mcp` on macOS, or `~/.local/share/web2mcp` on Linux). `playwright-core` is listed as an optional dependency so headless SPA features work automatically using your installed Edge or Chrome browser.
 
 ### Desktop App (Electron)
