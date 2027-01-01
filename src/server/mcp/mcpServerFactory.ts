@@ -198,6 +198,10 @@ const CHECK_REQUEST = {
   ] satisfies ToolParam[],
 };
 
+const CODE_MODE_TOOLS = ['describe_tools', 'execute_code'];
+const ADDRESS = /https?:\/\/(?:\[hidden header\]|[^\s"])+/gi;
+const LOGIN = /(?<=https?:\/\/)[^\s/?#"]*@/gi;
+
 interface AgentTool {
   description: string;
   params: ToolParam[];
@@ -264,7 +268,7 @@ function agentTools(
   for (const tool of live) {
     const { name, description, params } = tool;
     const changes = effectOf(tool) === 'changes';
-    if (codeMode && !changes) continue;
+    if (codeMode && (!changes || CODE_MODE_TOOLS.includes(name))) continue;
     tools.set(name, {
       description: description || `Self-healing web2mcp tool "${name}" extracted from ${slug}.`,
       params,
@@ -318,12 +322,13 @@ function agentExecutor({ executeToolFn, store, grower }: McpServerFactoryOptions
 }
 
 function standardForm(value: unknown): unknown {
-  return typeof value === 'string' && URL.canParse(value) ? new URL(value).href.split('#')[0] : value;
+  if (typeof value !== 'string' || !URL.canParse(value)) return value;
+  return new URL(value).href.split('#')[0].replace(LOGIN, '');
 }
 
 function requestAnswer(site: SiteBlueprint, request: ActionRequest): CallToolResult {
   const { id, state, url: asked, answerUrl, data, note, error: details } = hideHeaders(site, request);
-  const error = details?.split('\n')[0].replaceAll(hideHeaders(site, request.url, 'error'), 'the page');
+  const error = details?.split('\n')[0].replace(ADDRESS, 'the page');
   const ok = state !== 'unclear' && state !== 'not_sent';
   let message = requestMessage({ ...request, error });
   if (!isFinished(state) && offersCheckRequest(site)) message += ' Call check_request for the result.';
@@ -334,7 +339,7 @@ function requestAnswer(site: SiteBlueprint, request: ActionRequest): CallToolRes
     (key, value) => (key === 'capturedApis' || standardForm(value) === standardForm(asked) ? undefined : value),
     2,
   );
-  return { isError: !ok, content: [{ type: 'text', text }] };
+  return { isError: !ok, content: [{ type: 'text', text: text.replace(LOGIN, '') }] };
 }
 
 async function checkRequest(

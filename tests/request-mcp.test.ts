@@ -252,6 +252,38 @@ describe('AI apps', () => {
     expect(JSON.stringify(answer)).not.toMatch(/Ad|shop\.test/i);
   });
 
+  it('see no address in an error, and no login in an answer', async () => {
+    const [saved, name] = ['key-4711-abcdef', 'Ada'];
+    await edit({ headers: { 'X-Api-Key': saved } });
+    execute.mockResolvedValue({
+      ok: false,
+      url: 'http://ada:p%40ss@shop.test/thanks',
+      error: `Moved from ${SHOP}/a?key=${saved}&name=${name} to "HTTP://ada:pass@other.test/b?name=${name}", then stopped`,
+      data: { text: 'Go to http://ada:pass@shop.test/orders or mail help@shop.test', next: `${SHOP}/@ada` },
+    } as unknown as ExecutionResult);
+    const client = await connect();
+    const { request } = (await order(client)).answer;
+    await send(request);
+    expect((await check(client, request)).answer).toMatchObject({
+      url: 'http://shop.test/thanks',
+      error: 'Moved from the page to "the page", then stopped',
+      data: { text: 'Go to http://shop.test/orders or mail help@shop.test', next: `${SHOP}/@ada` },
+    });
+  });
+
+  it('are not shown the asked address when the site answers there without the login', async () => {
+    const book = tool('book', { effect: 'changes', params: [{ ...note, name: 'page', in: 'url' }] });
+    await edit({ tools: [book] });
+    const url = 'https://shop.test/order?name=Ada';
+    execute.mockResolvedValue({ ok: false, url, error: 'No' } as unknown as ExecutionResult);
+    const client = await connect();
+    const { request } = (await call(client, 'book', { page: url.replace('//', '//ada:pass@') })).answer;
+    await send(request);
+    const { answer } = await check(client, request);
+    expect(answer.state).toBe('not_sent');
+    expect(answer.url).toBeUndefined();
+  });
+
   it('learn nothing about requests of other sites', async () => {
     const other = await store.saveSite({ ...siteWith(placeOrder), id: 'site_other', slug: 'other' });
     const { id } = await desk.propose(other, 'place_order', { note: 'Ada' }, { origin: 'Claude' });
@@ -310,6 +342,15 @@ describe('AI apps', () => {
     expect(answer.result).toMatchObject({ ok: false, error: expect.stringContaining('Call it as a normal tool') });
     expect(await desk.list()).toEqual([]);
     expect((await order(client)).answer.state).toBe('waiting');
+  });
+
+  it('can use Code Mode although tools of the site are named like its own', async () => {
+    await edit({ tools: ['execute_code', 'describe_tools', 'book'].map((name) => tool(name, { effect: 'changes' })) });
+    const own = ['describe_tools', 'execute_code'];
+    const inCodeMode = await connect(makeServer({ codeMode: true }));
+    expect(Object.keys(await hints(inCodeMode))).toEqual([...own, 'book', 'check_request']);
+    expect((await call(inCodeMode, 'execute_code', { code: 'return 1 + 1' })).answer.result).toBe(2);
+    expect(Object.keys(await hints(await connect()))).toEqual(expect.arrayContaining(own));
   });
 
   it('keep a tool of the site named check_request', async () => {
