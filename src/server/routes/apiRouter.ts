@@ -56,7 +56,7 @@ import {
 import { isLoopbackHost, type SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
 import { RequestError, type RequestDesk } from '../requests/requestDesk.js';
-import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
+import { StoreHttpError, type BlueprintStore, type SaveSiteOptions } from '../store/blueprintStore.js';
 import { MOST_PROXIES, parseProxyLines, readDirectHost } from '../proxy/proxyList.js';
 import { dropUnused, NoProxyError, proxyOverview, testProxies } from '../proxy/proxyPool.js';
 import { hideHeaders, hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
@@ -650,11 +650,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       (latest) => {
         const tools = [...latest.tools];
         const isReplaced = (t: ToolSpec) => t.name === tool.name || t.id === tool.id;
+        if (tools.filter(isReplaced).length > 1) throw new StoreHttpError(409, `Another tool is already named "${tool.name}".`);
         const index = tools.findIndex(isReplaced);
         existed = index >= 0;
         if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
-        const isChanging = tools.some((t) => isReplaced(t) && effectOf(t) === 'changes');
-        const label = isChanging ? 'changes' : undefined;
+        const label = existed && effectOf(tools[index]) === 'changes' ? 'changes' : undefined;
         tool = { ...tool, effect: tool.effect ?? label };
         tools[existed ? index : tools.length] = tool;
         options.reason =

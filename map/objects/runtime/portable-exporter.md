@@ -27,18 +27,18 @@ Teams often want to deploy a single discovered site's MCP server into CI, Docker
 - Repairs: `server.mjs` also carries its own copy of Tier 1 and Tier 2 from `src/server/healing/` (word lists and patterns are inserted from there), checked by the same test. It has no Tier 2.5 or Tier 3, and repairs only when the heal policy is `auto`
 - Path traversal guard: `writePortableExportToDir` verifies every resolved file stays inside `outDir`
 
-Citations: `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/export/portableExporter.ts:35-122`, `src/server/export/portableExporter.ts:2417-2503`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:430-459`
+Citations: `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/export/portableExporter.ts:35-122`, `src/server/export/portableExporter.ts:2417-2503`, `src/web/utils/zipBuilder.ts:45-168`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:435-464`
 
 ## Connected to
 
 - **owns:** standalone `server.mjs` runtime template and secret-redaction pipeline for exported bundles
-- **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:1249`) and `web2mcp export <slug>` (`src/cli/index.ts:430`)
+- **owned-by:** `GET /api/sites/:slug/export-bundle` (`src/server/routes/apiRouter.ts:1249`) and `web2mcp export <slug>` (`src/cli/index.ts:435`)
 - **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md), [security-bundle.md](security-bundle.md), [header-privacy.md](header-privacy.md)
 - **looks-like-but-is-not:** `createSiteMcpServer` (`src/server/mcp/mcpServerFactory.ts:626`) — `createSiteMcpServer` serves live blueprints backed by `BlueprintStore` inside `web2mcp`, whereas `PortableExporter` emits a standalone Node.js package with its own embedded `server.mjs` and static `blueprint.json`.
 
 ## If you change this
 
-- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:430-459`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/export-parity.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
+- **Hits:** `src/server/export/portableExporter.ts`, `src/web/utils/zipBuilder.ts`, `src/shared/types.ts:551-563`, `src/shared/schemas.ts:479-491`, `src/server/routes/apiRouter.ts:1249-1258`, `src/cli/index.ts:435-464`, `src/web/components/ExportPackageModal.tsx`, `src/web/api/client.ts`, `tests/pillar3-ux.test.ts`, `tests/export-parity.test.ts`, `tests/qol-and-codemode.test.ts`, `tests/ui-e2e.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/store/sessionVault.ts`
 
 ## Surfaces
