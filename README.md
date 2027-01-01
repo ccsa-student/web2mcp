@@ -161,7 +161,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 
 ### Connect Anywhere
 - Serve tools over **Streamable HTTP** (`/mcp/:slug`), **stdio**, or the one-command `mcp <url>` CLI.
-- Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox. Tools that change the site are offered as normal tools beside it, because code cannot call them.
+- Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox. Each script runs in its own process, so one that never ends or uses more than 512 MB of memory is stopped while the app keeps running. Tools that change the site are offered as normal tools beside it, because code cannot call them.
 - Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. Tools that change the site are left out, because nobody could be asked; the exported README lists them.
 - Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec. A tool that changes the site answers `202` with a request and a `statusUrl` to check it.
 

@@ -1,4 +1,4 @@
-import vm from 'node:vm';
+import { spawn } from 'node:child_process';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   CodeModeExecuteResult,
@@ -28,6 +28,9 @@ const DEFAULT_MAX_TOOL_CALLS = 10;
 const DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024;
 const MAX_LOG_ENTRIES = 50;
 const MAX_LOG_BYTES = 16 * 1024;
+const MAX_PARAMS_LENGTH = 1024 * 1024;
+const MAX_MEMORY_BYTES = 512 * 1024 * 1024;
+const START_TIMEOUT_MS = 15000;
 
 const IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
@@ -144,19 +147,6 @@ function clampMaxOutputBytes(maxOutputBytes: number | undefined): number {
   const raw = maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
   if (!Number.isFinite(raw)) return DEFAULT_MAX_OUTPUT_BYTES;
   return Math.max(1024, Math.floor(raw));
-}
-
-interface SandboxBridge {
-  toolNames: string[];
-  log: (level: string, message: string) => void;
-  callTool: (
-    toolName: string,
-    paramsJson: string,
-    done: (ok: boolean, payloadJsonOrError: string) => void,
-  ) => void;
-  parseUrl: (input: string, base: string | undefined) => string;
-  parseSearchParams: (initJson: string) => string;
-  stringifySearchParams: (entriesJson: string) => string;
 }
 
 const SANDBOX_BOOTSTRAP_SOURCE = `(function (bridge) {
@@ -442,139 +432,69 @@ const SANDBOX_BOOTSTRAP_SOURCE = `(function (bridge) {
   };
 })`;
 
-export async function executeCodeModeScript(
-  options: ExecuteCodeModeScriptOptions,
-): Promise<CodeModeExecuteResult> {
-  const startedAt = Date.now();
-  const timeoutMs = clampTimeoutMs(options.timeoutMs);
-  const maxToolCalls = clampMaxToolCalls(options.maxToolCalls);
-  const maxOutputBytes = clampMaxOutputBytes(options.maxOutputBytes);
-  const logs: string[] = [];
-  let totalLogBytes = 0;
-  const toolCalls: CodeModeToolCallSummary[] = [];
-  let aborted = false;
+const SANDBOX_WATCHDOG_SOURCE = `
+const { workerData } = require('node:worker_threads');
+const stop = () => process.kill(process.pid, 'SIGKILL');
+setTimeout(stop, workerData.timeoutMs + 1000);
+setInterval(() => {
+  if (process.memoryUsage.rss() > workerData.maxMemoryBytes) stop();
+}, 25);
+`;
 
-  const toolMap = new Map<string, ToolSpec>();
-  const tools = liveTools(options.blueprint);
-  for (const tool of tools) {
-    toolMap.set(tool.name, tool);
+const SANDBOX_RUNNER_SOURCE = `
+const vm = require('node:vm');
+const { Worker } = require('node:worker_threads');
+
+function describeError(err) {
+  try {
+    return (err instanceof Error ? err.message : String(err)).slice(0, ${MAX_LOG_BYTES});
+  } catch {
+    return 'Unknown error';
   }
+}
 
-  const pushLog = (level: string, message: string): void => {
-    if (logs.length >= MAX_LOG_ENTRIES || totalLogBytes >= MAX_LOG_BYTES) {
-      return;
-    }
-    const formatted =
-      level === 'warn'
-        ? `[warn] ${message}`
-        : level === 'error'
-          ? `[error] ${message}`
-          : message;
-    const remaining = MAX_LOG_BYTES - totalLogBytes;
-    const byteLen = Buffer.byteLength(formatted, 'utf8');
-    if (byteLen <= remaining) {
-      logs.push(formatted);
-      totalLogBytes += byteLen;
-    } else if (remaining > 0) {
-      const truncated = Buffer.from(formatted, 'utf8').subarray(0, remaining).toString('utf8');
-      logs.push(truncated);
-      totalLogBytes = MAX_LOG_BYTES;
-    }
-  };
-
-  const bridge: SandboxBridge & { toolNamesJson: string } = {
-    toolNames: tools.map((t) => t.name),
-    toolNamesJson: JSON.stringify(tools.map((t) => t.name)),
-    log(level: string, message: string): void {
-      pushLog(level, message);
+function createBridge({ toolNames, maxToolCalls }) {
+  const waiting = new Map();
+  let logCount = 0;
+  let logBytes = 0;
+  process.on('message', ({ id, payload }) => {
+    const done = waiting.get(id);
+    waiting.delete(id);
+    done(true, payload);
+  });
+  let callCount = 0;
+  return {
+    toolNamesJson: JSON.stringify(toolNames),
+    log(level, message) {
+      if (logCount >= ${MAX_LOG_ENTRIES} || logBytes >= ${MAX_LOG_BYTES}) return;
+      const formatted = level === 'log' ? message : '[' + level + '] ' + message;
+      const bytes = Buffer.from(formatted, 'utf8').subarray(0, ${MAX_LOG_BYTES} - logBytes);
+      logCount += 1;
+      logBytes += bytes.length;
+      process.send({ type: 'log', text: bytes.toString('utf8') });
     },
-    callTool(
-      toolName: string,
-      paramsJson: string,
-      done: (ok: boolean, payloadJsonOrError: string) => void,
-    ): void {
-      if (aborted) {
-        done(false, 'Script execution timed out');
+    callTool(toolName, paramsJson, done) {
+      if (callCount >= maxToolCalls) {
+        done(false, 'Tool call limit (' + maxToolCalls + ') exceeded');
         return;
       }
-      if (!toolMap.has(toolName)) {
-        done(false, `Unknown tool "${toolName}"`);
-        return;
-      }
-      if (toolCalls.length >= maxToolCalls) {
-        done(false, `Tool call limit (${maxToolCalls}) exceeded`);
-        return;
-      }
-
-      let parsedParams: Record<string, unknown> = {};
+      let params;
       try {
-        const raw: unknown = JSON.parse(paramsJson);
-        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-          parsedParams = raw as Record<string, unknown>;
-        }
+        params = JSON.parse(paramsJson);
       } catch {
         done(false, 'Invalid tool params JSON');
         return;
       }
-
-      const callStarted = Date.now();
-      const placeholder: CodeModeToolCallSummary = {
-        toolName,
-        ok: false,
-        itemCount: 0,
-        healed: false,
-        durationMs: 0,
-      };
-      toolCalls.push(placeholder);
-
-      void options
-        .executeToolFn(options.blueprint, toolName, parsedParams, {
-          autoHeal: true,
-          allowLocalhost: options.allowLocalhost ?? options.blueprint.allowLocalhost,
-        })
-        .then((execResult) => {
-          placeholder.ok = execResult.ok;
-          placeholder.itemCount = execResult.itemCount;
-          placeholder.healed = execResult.healed;
-          placeholder.durationMs = execResult.durationMs;
-          if (execResult.error) {
-            placeholder.error = execResult.error;
-          }
-          if (aborted) {
-            done(false, 'Script execution timed out');
-            return;
-          }
-          const plainPayload: Record<string, unknown> = {
-            ok: execResult.ok,
-            data: execResult.data,
-            itemCount: execResult.itemCount,
-            healed: execResult.healed,
-            ...(execResult.error !== undefined ? { error: execResult.error } : {}),
-          };
-          done(true, JSON.stringify(plainPayload));
-        })
-        .catch((err: unknown) => {
-          const errMessage = err instanceof Error ? err.message : String(err);
-          placeholder.ok = false;
-          placeholder.durationMs = Date.now() - callStarted;
-          placeholder.error = errMessage;
-          if (aborted) {
-            done(false, 'Script execution timed out');
-            return;
-          }
-          done(
-            true,
-            JSON.stringify({
-              ok: false,
-              data: null,
-              itemCount: 0,
-              healed: false,
-              error: errMessage,
-            }),
-          );
-        });
+      if (paramsJson.length > ${MAX_PARAMS_LENGTH}) {
+        done(false, 'Tool params are larger than 1 MB');
+        return;
+      }
+      if (!params || typeof params !== 'object' || Array.isArray(params)) params = {};
+      callCount += 1;
+      waiting.set(callCount, done);
+      process.send({ type: 'call', id: callCount, toolName, params });
     },
-    parseUrl(input: string, base: string | undefined): string {
+    parseUrl(input, base) {
       try {
         const parsed = base !== undefined ? new URL(input, base) : new URL(input);
         return JSON.stringify({
@@ -592,125 +512,176 @@ export async function executeCodeModeScript(
           hash: parsed.hash,
         });
       } catch (err) {
-        return JSON.stringify({
-          ok: false,
-          error: err instanceof Error ? err.message : 'Invalid URL',
-        });
+        return JSON.stringify({ ok: false, error: describeError(err) });
       }
     },
-    parseSearchParams(initJson: string): string {
-      try {
-        const parsed = JSON.parse(initJson) as { kind?: string; value?: string };
-        const sp = new URLSearchParams(parsed.value ?? '');
-        return JSON.stringify(Array.from(sp.entries()));
-      } catch {
-        return '[]';
-      }
+    parseSearchParams(initJson) {
+      return JSON.stringify(Array.from(new URLSearchParams(JSON.parse(initJson).value)));
     },
-    stringifySearchParams(entriesJson: string): string {
-      try {
-        const entries = JSON.parse(entriesJson) as Array<[string, string]>;
-        return new URLSearchParams(entries).toString();
-      } catch {
-        return '';
-      }
+    stringifySearchParams(entriesJson) {
+      return new URLSearchParams(JSON.parse(entriesJson)).toString();
     },
   };
+}
 
-  const sandbox = Object.create(null) as Record<string, unknown>;
-  const context = vm.createContext(sandbox, {
-    name: `web2mcp-codemode-${options.blueprint.slug}`,
-    codeGeneration: {
-      strings: false,
-      wasm: false,
-    },
+async function run(job) {
+  const context = vm.createContext(Object.create(null), {
+    name: 'web2mcp-codemode',
+    codeGeneration: { strings: false, wasm: false },
   });
-
-  const bootstrapScript = new vm.Script(SANDBOX_BOOTSTRAP_SOURCE, {
+  const serializeResult = new vm.Script(job.bootstrap, {
     filename: 'web2mcp-sandbox-bootstrap.js',
-  });
-  const bootstrapFn = bootstrapScript.runInContext(context, {
-    timeout: 1000,
-  }) as (b: typeof bridge) => (value: unknown) => { defined: boolean; json: string | undefined };
-  const serializeInContext = bootstrapFn(bridge);
+  }).runInContext(context)(createBridge(job));
+  process.send({ type: 'started' });
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const value = await new vm.Script(job.script, {
+    filename: 'web2mcp-codemode-script.js',
+  }).runInContext(context);
+
+  let json;
   try {
-    const wrappedSource = `(async () => {\n${options.code}\n})()`;
-    const userScript = new vm.Script(wrappedSource, {
-      filename: 'web2mcp-codemode-script.js',
+    json = serializeResult(value).json;
+  } catch (err) {
+    throw new Error('Result is not JSON-serializable: ' + describeError(err));
+  }
+  if (!json) return undefined;
+  const byteLength = Buffer.byteLength(json, 'utf8');
+  if (byteLength > job.maxOutputBytes) {
+    throw new Error(
+      'Result size (' + byteLength + ' bytes) exceeds maximum allowed (' + job.maxOutputBytes + ' bytes)',
+    );
+  }
+  return json;
+}
+
+process.on('unhandledRejection', () => undefined);
+process.once('message', (job) => {
+  new Worker(job.watchdog, { eval: true, workerData: job }).once('online', () => {
+    run(job).then(
+      (json) => process.send({ type: 'done', json }),
+      (err) => process.send({ type: 'done', error: describeError(err) }),
+    );
+  });
+});
+`;
+
+type SandboxMessage =
+  | { type: 'started' }
+  | { type: 'log'; text: string }
+  | { type: 'call'; id: number; toolName: string; params: Record<string, unknown> }
+  | { type: 'done'; json?: string; error?: string };
+
+export function executeCodeModeScript(
+  options: ExecuteCodeModeScriptOptions,
+): Promise<CodeModeExecuteResult> {
+  const startedAt = Date.now();
+  const timeoutMs = clampTimeoutMs(options.timeoutMs);
+  const logs: string[] = [];
+  const toolCalls: CodeModeToolCallSummary[] = [];
+
+  return new Promise((resolve) => {
+    let finished = false;
+    const child = spawn(process.execPath, ['-e', SANDBOX_RUNNER_SOURCE], {
+      env: { ...process.env, NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '1' },
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      windowsHide: true,
     });
 
-    const executionPromise = Promise.resolve(
-      userScript.runInContext(context, {
-        timeout: timeoutMs,
-        breakOnSigint: false,
-      }) as Promise<unknown>,
+    const finish = (outcome: { result?: unknown; error?: string }): void => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      child.kill('SIGKILL');
+      resolve({
+        ok: outcome.error === undefined,
+        ...outcome,
+        logs,
+        toolCalls,
+        durationMs: Date.now() - startedAt,
+      });
+    };
+
+    let timer = setTimeout(
+      () => finish({ error: 'The Code Mode sandbox did not start' }),
+      START_TIMEOUT_MS,
     );
 
-    const timeoutPromise = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        aborted = true;
-        reject(new Error(`Code Mode execution timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
+    const callTool = async (
+      toolName: string,
+      params: Record<string, unknown>,
+    ): Promise<string | undefined> => {
+      const callStarted = Date.now();
+      const summary: CodeModeToolCallSummary = {
+        toolName,
+        ok: false,
+        itemCount: 0,
+        healed: false,
+        durationMs: 0,
+      };
+      toolCalls.push(summary);
+      try {
+        const { ok, data, itemCount, healed, durationMs, error } = await options.executeToolFn(
+          options.blueprint,
+          toolName,
+          params,
+          {
+            autoHeal: true,
+            allowLocalhost: options.allowLocalhost ?? options.blueprint.allowLocalhost,
+          },
+        );
+        if (finished) return undefined;
+        Object.assign(summary, { ok, itemCount, healed, durationMs, ...(error ? { error } : {}) });
+        return JSON.stringify({ ok, data, itemCount, healed, error });
+      } catch (err) {
+        if (finished) return undefined;
+        const error = err instanceof Error ? err.message : String(err);
+        Object.assign(summary, { ok: false, durationMs: Date.now() - callStarted, error });
+        return JSON.stringify({ ok: false, data: null, itemCount: 0, healed: false, error });
+      }
+    };
+
+    child.on('message', (message: SandboxMessage) => {
+      if (finished) return;
+      switch (message.type) {
+        case 'started':
+          clearTimeout(timer);
+          timer = setTimeout(
+            () => finish({ error: `Code Mode execution timed out after ${timeoutMs}ms` }),
+            timeoutMs,
+          );
+          break;
+        case 'log':
+          logs.push(message.text);
+          break;
+        case 'call':
+          void callTool(message.toolName, message.params).then((payload) => {
+            if (!finished) child.send({ id: message.id, payload }, () => undefined);
+          });
+          break;
+        case 'done':
+          if (message.error !== undefined) finish({ error: message.error });
+          else finish(message.json === undefined ? {} : { result: JSON.parse(message.json) });
+      }
     });
+    child.on('error', (err) =>
+      finish({ error: `The Code Mode sandbox did not start: ${err.message}` }),
+    );
+    child.on('disconnect', () =>
+      finish({ error: 'The Code Mode script was stopped because it used too much memory' }),
+    );
 
-    const rawResult = await Promise.race([executionPromise, timeoutPromise]);
-
-    let serialized: { defined: boolean; json: string | undefined };
-    try {
-      serialized = serializeInContext(rawResult);
-    } catch (err) {
-      return {
-        ok: false,
-        logs,
-        toolCalls,
-        durationMs: Date.now() - startedAt,
-        error: `Result is not JSON-serializable: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-
-    if (!serialized.defined || serialized.json === undefined) {
-      return {
-        ok: true,
-        logs,
-        toolCalls,
-        durationMs: Date.now() - startedAt,
-      };
-    }
-
-    const byteLength = Buffer.byteLength(serialized.json, 'utf8');
-    if (byteLength > maxOutputBytes) {
-      return {
-        ok: false,
-        logs,
-        toolCalls,
-        durationMs: Date.now() - startedAt,
-        error: `Result size (${byteLength} bytes) exceeds maximum allowed (${maxOutputBytes} bytes)`,
-      };
-    }
-
-    const clonedResult: unknown = JSON.parse(serialized.json);
-    return {
-      ok: true,
-      result: clonedResult,
-      logs,
-      toolCalls,
-      durationMs: Date.now() - startedAt,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      logs,
-      toolCalls,
-      durationMs: Date.now() - startedAt,
-      error: message,
-    };
-  } finally {
-    aborted = true;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
+    child.send(
+      {
+        bootstrap: SANDBOX_BOOTSTRAP_SOURCE,
+        watchdog: SANDBOX_WATCHDOG_SOURCE,
+        script: `(async () => {\n${options.code}\n})()`,
+        toolNames: liveTools(options.blueprint).map((tool) => tool.name),
+        timeoutMs,
+        maxToolCalls: clampMaxToolCalls(options.maxToolCalls),
+        maxOutputBytes: clampMaxOutputBytes(options.maxOutputBytes),
+        maxMemoryBytes: MAX_MEMORY_BYTES,
+      },
+      () => undefined,
+    );
+  });
 }
