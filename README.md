@@ -45,7 +45,7 @@ npm run desktop:dev
 npm run desktop:dist
 ```
 
-Tagging a release `v*` triggers `.github/workflows/release-desktop.yml` to build desktop installers for Windows, macOS, and Linux. Code signing certificates should be configured before public distribution to avoid OS SmartScreen/Gatekeeper warnings.
+Tagging a release `v*` triggers `.github/workflows/release-desktop.yml` to build desktop installers for Windows, macOS, and Linux, once the type check and tests in `.github/workflows/test.yml` pass. Code signing certificates should be configured before public distribution to avoid OS SmartScreen/Gatekeeper warnings.
 
 ### Instant MCP CLI
 

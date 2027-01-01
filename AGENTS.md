@@ -16,7 +16,7 @@
 - `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, asking first, list discovery, list fields, benchmark grading and page reading, UI E2E, zero-comments guard)
 - `benchmark/` — What 70 live sites should give, and how to run and judge the benchmark
 - `docs/` — Specs and plans that past features were built from (not kept up to date; the map is)
-- `desktop/` — Electron app around the built server and Studio, released by `.github/workflows/release-desktop.yml`
+- `desktop/` — Electron app around the built server and Studio, released by `.github/workflows/release-desktop.yml` once `test.yml` next to it passes
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 

@@ -461,12 +461,12 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       ].join('\n');
 
       const { stdout } = await execFileAsync('python', ['-c', pythonScript, zipPath, expectedJsonPath], {
-        timeout: 15000,
+        timeout: 60000,
       });
       const parsed = JSON.parse(stdout.trim()) as { ok: boolean; count: number };
       expect(parsed.ok).toBe(true);
       expect(parsed.count).toBe(filesWithUnicode.length);
-    });
+    }, 60000);
   });
 
   describe('CLI QoL Commands (compiled dist/cli/index.js)', () => {

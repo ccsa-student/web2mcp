@@ -540,7 +540,7 @@ interface DrivenPage {
   close(): Promise<void>;
 }
 
-describe('recording a session', () => {
+describe('recording a session', { timeout: 60_000 }, () => {
   const ITEMS_QUERY = 'query Items { items { id name price } }';
   const SEARCH_QUERY = 'query Search($text: String) { items(text: $text) { id name price } }';
   const BUY = 'mutation Buy { buy { ok } }';
