@@ -23,7 +23,7 @@ Rolling back creates a new forward version (`maxVersion + 1`, `source: 'rollback
 - Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:279-297`, `src/shared/schemas.ts:272-291`, `src/server/store/blueprintStore.ts:474-498`, `src/server/store/blueprintStore.ts:726-768`
+Citations: `src/shared/types.ts:280-298`, `src/shared/schemas.ts:273-292`, `src/server/store/blueprintStore.ts:474-498`, `src/server/store/blueprintStore.ts:726-768`
 
 ## Connected to
 
@@ -34,7 +34,7 @@ Citations: `src/shared/types.ts:279-297`, `src/shared/schemas.ts:272-291`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:474` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:940` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/store/blueprintStore.ts:474` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:941` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/healing/healingEngine.ts` (delegates revision creation to `store.updateSiteToolAtomic`) or `src/server/mcp/mcpServerFactory.ts`
 
 ## Surfaces

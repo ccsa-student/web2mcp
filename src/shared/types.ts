@@ -22,6 +22,7 @@ export type ExtractionStrategy =
   | 'hydration'
   | 'attribute'
   | 'regex'
+  | 'nearby'
   | 'json_api';
 
 export type FieldTransform =

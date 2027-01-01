@@ -1449,6 +1449,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   >
                     <option value="css">css</option>
                     <option value="attribute">attribute</option>
+                    <option value="nearby">nearby</option>
                     <option value="jsonld">jsonld</option>
                     <option value="json_api">json_api</option>
                     <option value="opengraph">opengraph</option>

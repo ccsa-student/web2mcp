@@ -17,6 +17,8 @@ const URL_RE = /^(?:https?:\/\/|\/[^\s]*|\.{1,2}\/[^\s]*)/i;
 const IMAGE_URL_RE = /\.(?:png|jpe?g|gif|webp|avif|svg)(?:\?.*)?$/i;
 const DATE_RE =
   /^(?:\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{2,4})$/i;
+export const DATE_WITHIN_RE =
+  /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? )?(?:\d{1,2} (?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? \d{1,2}\b)(?:,? \d{4}\b)?|\b(?:19|20)\d{2}$/i;
 const NUMBER_RE = /^[+-]?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?%?$/;
 const BOOLEAN_RE = /^(?:true|false|yes|no)$/i;
 
@@ -42,6 +44,10 @@ export function getRegexHintForType(valueType: ValueType): string | undefined {
     default:
       return undefined;
   }
+}
+
+export function dateWithin(text: string): string | undefined {
+  return DATE_WITHIN_RE.exec(text)?.[0];
 }
 
 export function matchesValueType(rawValue: string, valueType: ValueType): boolean {
@@ -105,7 +111,7 @@ export function inferValueType(
   if (ratio('boolean') >= 0.85) return 'boolean';
   if (ratio('currency') >= 0.85) return 'currency';
   if (ratio('number') >= 0.8) return 'number';
-  if (ratio('url') >= 0.85) return 'url';
+  if (ratio('url') >= 0.85 && (attr || nonEmpty.every((v) => /^https?:\/\//i.test(v)))) return 'url';
 
   return 'text';
 }

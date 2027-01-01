@@ -23,7 +23,7 @@ Pushing live events over a lightweight SSE endpoint eliminates blind polling in 
 - Bus methods: `emit(event)` (writes `id:` + JSON `data:` SSE frames), `attachSseHandler(req, res)` (sets SSE headers, writes `: connected\n\n`, registers idempotent `close`/`error` cleanup), `getClientCount()`, `closeAll()` (called by `createApp().close()`)
 - Heartbeat: single shared 25s interval (`options.heartbeatMs`), `.unref()`'d and cleared whenever `clients.size === 0`
 
-Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:591-609`, `src/server/routes/apiRouter.ts:462`, `src/server/app.ts:141`
+Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:592-610`, `src/server/routes/apiRouter.ts:462`, `src/server/app.ts:141`
 
 ## Connected to
 

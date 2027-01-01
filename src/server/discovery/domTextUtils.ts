@@ -18,7 +18,7 @@ export const SKIP_ANCESTOR_TAGS = new Set([
 ]);
 export const STRUCTURAL_CONTAINER_TAGS = new Set(['article', 'li', 'div', 'section', 'tr']);
 export const SKIP_CHROME_TOKEN_RE =
-  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|topbar|dropdown|menu|toolbar|footer|header|consent|cmplz|onetrust|gdpr|cookie[-_]?(?:banner|notice|bar|law|policy|settings))(?:$|[-_\s])/i;
 export const CONTENT_CHROME_EXCEPTION_RE =
   /(?:^|[-_\s])(?:card|item|article|post|product|panel|modal|entry|story|job|repo)-(?:header|footer)(?:$|[-_\s])/i;
 export const LAYOUT_WRAPPER_CHROME_RE =
@@ -37,6 +37,8 @@ export const DOMAIN_STATUS_TOKENS = new Set([
   'remote',
   'full-time',
   'part-time',
+  'free',
+  'paid',
 ]);
 export const RANK_VALUE_RE = /^\s*#?\d+[.)]?\s*$/;
 export const TITLE_SYNONYM_TOKENS = new Set([
@@ -218,7 +220,10 @@ export function isSkippedChromeElement(el: Element): boolean {
   ) {
     return true;
   }
-  const cls = el.attribs?.class ?? '';
+  const cls = (el.attribs?.class ?? '')
+    .split(/\s+/)
+    .filter((name) => !/[([:]/.test(name))
+    .join(' ');
   const id = el.attribs?.id ?? '';
   const matchesChrome = (val: string) =>
     val.length > 0 &&
@@ -226,6 +231,36 @@ export function isSkippedChromeElement(el: Element): boolean {
     !CONTENT_CHROME_EXCEPTION_RE.test(val) &&
     !LAYOUT_WRAPPER_CHROME_RE.test(val);
   return matchesChrome(cls) || matchesChrome(id);
+}
+
+const pageTextLengths = new WeakMap<AnyNode, number>();
+const pageWrappers = new WeakMap<Element, boolean>();
+
+function visibleTextLength($: CheerioAPI, $el: Cheerio<AnyNode>): number {
+  const hidden = $el.find('script, style, noscript, template').toArray();
+  return $el.text().length - hidden.reduce((sum, node) => sum + $(node).text().length, 0);
+}
+
+export function holdsMuchOfPage($: CheerioAPI, el: Element): boolean {
+  const known = pageWrappers.get(el);
+  if (known !== undefined) return known;
+  const root = $.root()[0];
+  const total = pageTextLengths.get(root) ?? visibleTextLength($, $('body'));
+  pageTextLengths.set(root, total);
+  const holds = visibleTextLength($, $(el)) * 3 >= total;
+  pageWrappers.set(el, holds);
+  return holds;
+}
+
+const mainHolders = new WeakMap<Element, boolean>();
+
+function wrapsThePage($: CheerioAPI, el: Element): boolean {
+  let known = mainHolders.get(el);
+  if (known === undefined) {
+    known = getElementTag(el) === 'main' || $(el).find('main').length > 0 || holdsMuchOfPage($, el);
+    mainHolders.set(el, known);
+  }
+  return known;
 }
 
 export function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
@@ -237,7 +272,7 @@ export function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
       const tag = getElementTag(elem);
       if (SKIP_ANCESTOR_TAGS.has(tag)) return true;
       if (!crossedMain && isSkippedChromeElement(elem)) {
-        if (tag === 'main' || $(elem).find('main').length > 0) {
+        if (wrapsThePage($, elem)) {
           crossedMain = true;
         } else {
           return true;
@@ -252,10 +287,29 @@ export function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
   return false;
 }
 
+export function withoutLabel(text: string, label: string): string {
+  const [whole, lead] = [text, label].map((part) => part.replace(/\s+/g, ' ').trim());
+  const rest = whole.slice(lead.length).trim();
+  return lead.length <= 40 && lead.endsWith(':') && whole.startsWith(lead) && rest ? rest : whole;
+}
+
+const BLOCK_TAGS = new Set(
+  'address article aside blockquote br dd div dl dt figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tbody td tfoot th thead tr ul'.split(
+    ' ',
+  ),
+);
+
+export function spacedText(node: AnyNode): string {
+  if (node.type === 'text') return node.data;
+  if (node.type !== 'tag') return '';
+  const inner = node.children.map(spacedText).join('');
+  return BLOCK_TAGS.has(node.name) ? ` ${inner} ` : inner;
+}
+
 export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): string {
   if ($el.length === 0) return '';
   if ($el.find('switch').length === 0) {
-    return $el.text().replace(/\s+/g, ' ').trim();
+    return withoutLabel($el.toArray().map(spacedText).join(''), $el.children().first().text());
   }
   const $clone = $el.clone();
   $clone.find('switch').each((_, sw) => {
@@ -283,7 +337,7 @@ export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): strin
       }
     }
   });
-  return $clone.text().replace(/\s+/g, ' ').trim();
+  return $clone.toArray().map(spacedText).join('').replace(/\s+/g, ' ').trim();
 }
 
 export function isBrittleSelector(selector: string): boolean {
@@ -343,6 +397,12 @@ export function pruneConstantFillerFields(
   return kept.length > 0 ? kept : fields;
 }
 
+export function dropUnshown($: CheerioAPI): void {
+  $('template:not([shadowrootmode]), [hidden]').remove();
+}
+
+const INLINE_TAGS = new Set('strong em b i small mark abbr br bdi bdo sup sub u s code wbr del ins'.split(' '));
+
 export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
   const tag = getElementTag(el);
   if (['img', 'time', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a'].includes(tag)) {
@@ -354,7 +414,7 @@ export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
     .filter((c): c is Element => {
       if (c.type !== 'tag') return false;
       const t = getElementTag(c);
-      return !['strong', 'em', 'b', 'i', 'small', 'mark', 'abbr', 'br'].includes(t);
+      return !INLINE_TAGS.has(t) && $(c).text().trim() !== '';
     });
   if (childBlockTags.length === 0) {
     return true;
@@ -381,6 +441,7 @@ export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
     if (onlyDescriptors) {
       return true;
     }
+    return childBlockTags.every((c) => ['span', 'a'].includes(getElementTag(c)) && $(c).children().length === 0);
   }
   return false;
 }
@@ -407,11 +468,13 @@ export function chooseFieldName(
     if (res) return res;
   }
 
-  for (const pattern of KNOWN_FIELD_PATTERNS) {
-    if (tokens.some((tok) => pattern.tokens.includes(tok))) {
-      const res = tryName(pattern.name);
-      if (res) return res;
-    }
+  const fitting = KNOWN_FIELD_PATTERNS.filter((pattern) => tokens.some((tok) => pattern.tokens.includes(tok)));
+  const isHeading = /^h[1-5]$/.test(tag);
+  const telling = fitting.filter((pattern) => pattern.name !== 'title');
+  const byWeight = isHeading || telling.length === 0 ? fitting : telling;
+  for (const pattern of byWeight) {
+    const res = tryName(pattern.name);
+    if (res) return res;
   }
 
   if (['h1', 'h2', 'h3', 'h4'].includes(tag)) {

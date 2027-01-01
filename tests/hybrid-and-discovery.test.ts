@@ -443,7 +443,7 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     expect(hnExec.itemCount).toBe(4);
   });
 
-  it('discovers dl > dd academic preprint lists and ignores .paging containers', async () => {
+  it('discovers dl academic preprint lists as linked terms with their definitions and ignores .paging containers', async () => {
     const arxivBp = await discoverSite({
       url: `${baseUrl}/arxiv-dl`,
       slug: 'arxiv-dl',
@@ -451,7 +451,7 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     });
     const listTool = arxivBp.tools.find((t) => t.kind === 'collection');
     expect(listTool).toBeDefined();
-    expect(listTool?.containerSelector).toContain('dd');
+    expect(listTool?.containerSelector).toMatch(/> dt$/);
     expect(listTool?.containerSelector).not.toContain('paging');
 
     const exec = (await executeTool({
@@ -464,6 +464,7 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     const serialized = JSON.stringify(exec.data);
     expect(serialized).toContain('Self-Healing Web Agents');
     expect(serialized).toContain('Alice Smith');
+    expect(exec.data?.every((item) => /\/abs\/[\d.]+$/.test(String(item.url)))).toBe(true);
   });
 
   it('prunes constant filler fields while keeping domain status tokens and pluralizes story to stories', async () => {
@@ -769,7 +770,7 @@ describe('Hybrid JSON-to-DOM fallback and real-world DOM discovery', () => {
     });
     const arxTool = arxBp.tools.find((t) => t.kind === 'collection');
     expect(arxTool).toBeDefined();
-    expect(arxTool?.containerSelector).toBe('#articles > dd');
+    expect(arxTool?.containerSelector).toBe('#articles > dt');
     expect(arxTool?.baselineSampleCount).toBe(3);
   });
 

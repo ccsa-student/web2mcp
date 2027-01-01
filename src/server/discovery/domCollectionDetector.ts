@@ -1,5 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
+import { canonicalUrl, groupLinks, isIdSegment } from '../growth/linkPatterns.js';
 import {
   buildCleanSelector,
   buildStableClassSelector,
@@ -13,6 +14,7 @@ import {
 } from '../healing/selectorUtils.js';
 import {
   extractReadableText,
+  holdsMuchOfPage,
   inferEntityName,
   isBrittleSelector,
   isInsideSkippedLandmark,
@@ -29,6 +31,8 @@ export interface CandidateGroup {
   kind: 'table' | 'list';
   score: number;
   entityHint: string;
+  wrapsNested?: boolean;
+  hasItemLinks?: boolean;
 }
 
 function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
@@ -38,7 +42,11 @@ function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
     tag === 'a' || tag === 'button' || role === 'listitem' || role === 'article';
   if (!isInteractive) return false;
   if ($(el).find('h1, h2, h3, h4, h5, p, img, time, article').length > 0) return true;
-  return RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && $(el).children().length > 0;
+  const textParts = $(el)
+    .children()
+    .toArray()
+    .filter((child) => $(child).text().trim().length > 0);
+  return textParts.length >= 2 || (RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && textParts.length > 0);
 }
 
 function hasNestedRepeatingRichChildren($: CheerioAPI, rootEl: Element): boolean {
@@ -102,17 +110,233 @@ function buildListParentSelectors(listEl: Element, itemTag: string): string[] {
   return selectors;
 }
 
-function getGroupKey(el: Element): string {
-  const tag = getElementTag(el);
-  const classes = getElementClasses(el)
+function identityClasses(el: Element): string[] {
+  return getElementClasses(el)
     .filter((c) => !isUtilityClass(c))
     .map((c) => stripHashedSuffix(c) ?? '')
-    .filter(Boolean)
-    .sort()
-    .slice(0, 2);
+    .filter(Boolean);
+}
+
+function majorityClasses(siblings: Element[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const el of siblings) {
+    for (const cls of new Set(identityClasses(el))) {
+      counts.set(cls, (counts.get(cls) ?? 0) + 1);
+    }
+  }
+  return new Set([...counts].filter(([, n]) => n * 3 >= siblings.length * 2).map(([cls]) => cls));
+}
+
+function getGroupKey(el: Element, common?: Set<string>): string {
+  const tag = getElementTag(el);
+  const own = identityClasses(el);
+  const shared = own.filter((c) => common?.has(c));
+  const classes = (shared.length > 0 ? shared : own).sort().slice(0, 2);
   const role = el.attribs?.role ?? '';
   const itemType = el.attribs?.itemtype ?? '';
   return `${tag}|${classes.join('.')}|${role}|${itemType}`;
+}
+
+interface ItemLinks {
+  shape: string;
+  links: Set<string>;
+}
+
+function numberedShape(link: string): string | undefined {
+  const { host, pathname } = new URL(link);
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts.length < 2 || !parts.some(isIdSegment)) return undefined;
+  return `${host}/${parts.map((part) => (isIdSegment(part) ? '{id}' : '{slug}')).join('/')}`;
+}
+
+function pageShape(link: string): string | undefined {
+  const { host, pathname } = new URL(link);
+  const parts = pathname.split('/').filter(Boolean);
+  return parts.length === 1 ? `${host}/{page}${/\.[a-z]{2,4}$/.exec(parts[0])?.[0] ?? ''}` : undefined;
+}
+
+function itemLinks($: CheerioAPI, elements: Element[], pageUrl: string): ItemLinks | undefined {
+  const step = Math.max(1, Math.floor(elements.length / 80));
+  const held = elements
+    .filter((_, i) => i % step === 0)
+    .map((el) => {
+      const anchors = getElementTag(el) === 'a' ? [el] : $(el).find('a[href]').toArray().slice(0, 12);
+      const urls = anchors
+        .map((a) => a.attribs?.href ?? '')
+        .filter((href) => URL.canParse(href, pageUrl))
+        .map((href) => new URL(href, pageUrl))
+        .filter((link) => /^https?:$/.test(link.protocol))
+        .map((link) => canonicalUrl(link.href));
+      return new Set(urls);
+    });
+  const holders = new Map<string, number>();
+  for (const urls of held) {
+    for (const link of urls) holders.set(link, (holders.get(link) ?? 0) + 1);
+  }
+  const byHost = new Map<string, string[]>();
+  for (const [link, count] of holders) {
+    if (count > 1) continue;
+    const { host } = new URL(link);
+    byHost.set(host, [...(byHost.get(host) ?? []), link]);
+  }
+  const shaped = new Map<string, string[]>();
+  for (const [host, links] of byHost) {
+    for (const [pattern, members] of groupLinks(links)) {
+      if (/[{?]/.test(pattern)) shaped.set(host + pattern, members);
+    }
+    for (const link of links) {
+      const shape = numberedShape(link) ?? pageShape(link);
+      if (shape) shaped.set(shape, [...(shaped.get(shape) ?? []), link]);
+    }
+  }
+  let best: (ItemLinks & { count: number }) | undefined;
+  for (const [shape, members] of shaped) {
+    const links = new Set(members);
+    const count = held.filter((urls) => [...urls].some((link) => links.has(link))).length;
+    if (shape.includes('{page}') && count < 5) continue;
+    if (count * 10 >= held.length * 7 && count > (best?.count ?? 0)) best = { shape, links, count };
+  }
+  return best && best.links.size * 4 <= best.count * 7 ? best : undefined;
+}
+
+function isRichItem($: CheerioAPI, el: Element): boolean {
+  return $(el).find('h1, h2, h3, h4, h5, p, img, time').length >= 2;
+}
+
+function isSingleCellBody($: CheerioAPI, body: Element): boolean {
+  const rows = $(body).children('tr').toArray();
+  return rows.filter((row) => $(row).children('td').length === 1).length * 2 > rows.length;
+}
+
+function countScore(count: number): number {
+  return Math.min(count, 30) * 3 + (count > 30 ? Math.log2(count / 30) * 10 : 0);
+}
+
+function addLinkWrapped($: CheerioAPI, group: CandidateGroup): void {
+  const selector = group.containerSelector.replace(/ > ([a-z]+)$/, ' $1');
+  if (selector === group.containerSelector) return;
+  const shapeOf = (el: Element) => $(el).children().toArray().map(getElementTag).join();
+  const shapes = new Set(group.elements.map(shapeOf));
+  const matched = new Set<AnyNode>($(group.containerSelector).toArray());
+  const all = $(selector).toArray() as Element[];
+  const added = all.filter((el) => !matched.has(el));
+  if (added.length === 0 || !added.every((el) => shapes.has(shapeOf(el)) && $(el).parent().is('a[href]'))) return;
+  group.containerSelector = selector;
+  group.elements = all;
+  group.hasItemLinks = true;
+}
+
+function rankByItemLinks($: CheerioAPI, groups: CandidateGroup[], pageUrl: string): void {
+  const linked = new Map<CandidateGroup, ItemLinks>();
+  const sameShape = new Map<string, CandidateGroup[]>();
+  const order = new Map<AnyNode, number>($('body *').toArray().map((el, index) => [el, index]));
+  for (const group of groups) {
+    const start = (order.get(group.elements[0]) ?? 0) / Math.max(order.size, 1);
+    group.score += Math.round((1 - start) * 20);
+    const found = itemLinks($, group.elements, pageUrl);
+    if (!found) {
+      if (group.wrapsNested) group.score -= 80;
+      continue;
+    }
+    group.score += 30;
+    linked.set(group, found);
+    if (group.kind === 'list' && !found.shape.includes('{page}')) {
+      sameShape.set(found.shape, [...(sameShape.get(found.shape) ?? []), group]);
+    }
+  }
+
+  const insideAny = (el: Element, taken: Set<AnyNode>): boolean => {
+    for (let node: AnyNode | null = el; node; node = node.parent) {
+      if (taken.has(node)) return true;
+    }
+    return false;
+  };
+  for (const [shape, alike] of sameShape) {
+    alike.sort((a, b) => b.score - a.score);
+    const parts: CandidateGroup[] = [];
+    const taken = new Set<AnyNode>();
+    const links = new Set<string>();
+    for (const group of alike) {
+      const own = new Set<AnyNode>(group.elements);
+      const found = linked.get(group)!.links;
+      const overlaps =
+        [...found].filter((link) => links.has(link)).length * 10 > found.size * 3 ||
+        group.elements.some((el) => insideAny(el, taken)) ||
+        [...taken].some((el) => insideAny(el as Element, own));
+      if (overlaps) continue;
+      parts.push(group);
+      for (const el of group.elements) taken.add(el);
+      for (const link of found) links.add(link);
+    }
+    if (parts.length < 2) continue;
+    const elements = parts.flatMap((part) => part.elements);
+    const joint = buildGroupSelector($, elements);
+    const exact = selects($, joint.primary, elements) && $(joint.primary).length === elements.length;
+    const merged: CandidateGroup = {
+      ...parts[0],
+      containerSelector: exact ? joint.primary : parts.map((part) => part.containerSelector).join(', '),
+      containerFallbackSelectors: exact ? joint.fallbacks : [],
+      elements,
+      score: parts[0].score - countScore(parts[0].elements.length) + countScore(elements.length) + 5,
+    };
+    groups.push(merged);
+    linked.set(merged, { shape, links });
+  }
+
+  const owners = new Map<AnyNode, CandidateGroup[]>();
+  for (const group of groups) {
+    for (const el of group.elements) owners.set(el, [...(owners.get(el) ?? []), group]);
+  }
+  for (const inner of groups) {
+    const wrapped = new Map<CandidateGroup, Map<AnyNode, number[]>>();
+    for (const el of inner.elements) {
+      const seen = new Map<CandidateGroup, AnyNode>();
+      for (let node = el.parent; node; node = node.parent) {
+        for (const outer of owners.get(node) ?? []) seen.set(outer, node);
+      }
+      for (const [outer, holder] of seen) {
+        const held = wrapped.get(outer) ?? new Map<AnyNode, number[]>();
+        held.set(holder, [...(held.get(holder) ?? []), $(el).text().length]);
+        wrapped.set(outer, held);
+      }
+    }
+    let isPart = false;
+    for (const [outer, held] of wrapped) {
+      const lengths = [...held.values()];
+      if (lengths.flat().length * 10 < inner.elements.length * 8) continue;
+      const repeats = inner.elements.length >= outer.elements.length * 2;
+      const filled = [...held].filter(
+        ([holder, inside]) => inside.reduce((sum, n) => sum + n, 0) * 10 >= $(holder).text().length * 7,
+      );
+      const fills =
+        !linked.has(outer) && isRichItem($, inner.elements[0]) && filled.length * 10 >= held.size * 6;
+      if (repeats && (linked.has(inner) || fills)) outer.score -= 80;
+      isPart ||= linked.has(outer) && !linked.has(inner);
+    }
+    if (isPart) inner.score -= 40;
+  }
+  for (const group of linked.keys()) group.hasItemLinks = true;
+}
+
+const MAX_ITEM_ELEMENTS = 2000;
+const selectorMatches = new WeakMap<AnyNode, Map<string, Set<AnyNode>>>();
+
+function matchesOf($: CheerioAPI, selector: string): Set<AnyNode> {
+  const root = $.root()[0];
+  const known = selectorMatches.get(root) ?? new Map<string, Set<AnyNode>>();
+  selectorMatches.set(root, known);
+  const matched = known.get(selector) ?? new Set<AnyNode>($(selector).toArray());
+  known.set(selector, matched);
+  return matched;
+}
+
+function selects($: CheerioAPI, selector: string, elements: Element[]): boolean {
+  try {
+    const matched = matchesOf($, selector);
+    return elements.every((el) => matched.has(el));
+  } catch {
+    return false;
+  }
 }
 
 export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
@@ -159,10 +383,10 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
     let bestDiff = Number.POSITIVE_INFINITY;
     for (const cand of trCandidates) {
       try {
-        const matched = $(cand).toArray();
-        const coversAll = elements.every((el) => matched.includes(el));
+        const matched = matchesOf($, cand);
+        const coversAll = elements.every((el) => matched.has(el));
         if (!coversAll) continue;
-        const diff = Math.abs(matched.length - elements.length);
+        const diff = Math.abs(matched.size - elements.length);
         if (diff < bestDiff) {
           bestDiff = diff;
           best = cand;
@@ -172,6 +396,9 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
         void 0;
       }
     }
+
+    const withCells = `${best}:has(> td ~ td)`;
+    if (bestDiff > 0 && selects($, withCells, elements) && $(withCells).length === elements.length) best = withCells;
 
     for (const cand of trCandidates) {
       if (cand !== best && !fallbacks.includes(cand)) {
@@ -212,6 +439,19 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   for (const cls of sharedCleanClasses) {
     addCandidate(`.${cssEscapeIdent(cls)}`);
     addCandidate(`${tag}.${cssEscapeIdent(cls)}`);
+  }
+
+  if (tag === 'a' && sharedCleanClasses.length > 0 && elements.every((el) => el.attribs?.href)) {
+    addCandidate(`a.${cssEscapeIdent(sharedCleanClasses[0])}[href]`);
+  }
+
+  const cardClass = (el: Element) => {
+    const card = $(el).children()[0];
+    return card && getElementClasses(card).find((c) => !isUtilityClass(c) && !isHashedClass(c));
+  };
+  const sharedCardClass = cardClass(first);
+  if (sharedCardClass && sharedCleanClasses.length > 0 && elements.every((el) => cardClass(el) === sharedCardClass)) {
+    addCandidate(`.${cssEscapeIdent(sharedCleanClasses[0])}:has(> .${cssEscapeIdent(sharedCardClass)})`);
   }
 
   for (const cls of firstClasses) {
@@ -323,10 +563,10 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
   let bestScore = Number.POSITIVE_INFINITY;
   for (const cand of candidates) {
     try {
-      const matched = $(cand).toArray();
-      const coversAll = elements.every((el) => matched.includes(el));
+      const matched = matchesOf($, cand);
+      const coversAll = elements.every((el) => matched.has(el));
       if (!coversAll) continue;
-      const diff = Math.abs(matched.length - elements.length);
+      const diff = Math.abs(matched.size - elements.length);
       const brittlePenalty = isBrittleSelector(cand) ? 500 : 0;
       const barePenalty = isBareGeneric(cand) ? 2000 : 0;
       const utilityPenalty = utilityOnlyCandidates.has(cand) ? 5 : 0;
@@ -363,7 +603,8 @@ export function buildGroupSelector($: CheerioAPI, elements: Element[]): {
 export function detectRepeatingCollections($: CheerioAPI, url: string): CandidateGroup[] {
   const groups: CandidateGroup[] = [];
 
-  $('table').each((_, tableEl) => {
+  const tableParts = new Map<string, Array<{ tableEl: Element; rows: Element[]; hasTableHeaders: boolean }>>();
+  $('table').each((index, tableEl) => {
     if (isInsideSkippedLandmark($, tableEl)) return;
     const $table = $(tableEl);
     const tbodyList = $table.children('tbody').toArray();
@@ -379,10 +620,14 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       $table.children('thead').find('th').length >= 2 ||
       $table.children('tbody').children('tr').first().children('th').length >= 2;
 
-    const rowBuckets = new Map<string, { rows: Element[]; tdCount: number }>();
+    const headings = $table
+      .find('th')
+      .toArray()
+      .map((th) => $(th).text().replace(/\s+/g, ' ').trim())
+      .join('|');
+    const rowBuckets = new Map<string, Element[]>();
 
     for (const { parentKey, rows } of rowParents) {
-      if (rows.length < 2) continue;
       for (const tr of rows) {
         const $directCells = $(tr).children('td');
         if ($directCells.length < 2) continue;
@@ -397,18 +642,24 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         const rowText = $(tr).text().replace(/\s+/g, ' ').trim();
         if (rowText.length < 4) continue;
 
-        const key = `${parentKey}|cols:${nonEmptyTdCount}`;
-        const existing = rowBuckets.get(key) ?? { rows: [], tdCount: nonEmptyTdCount };
-        existing.rows.push(tr);
-        rowBuckets.set(key, existing);
+        const key = `${headings.length > 1 ? headings : `${index}|${parentKey}`}|cols:${$directCells.length}`;
+        rowBuckets.set(key, [...(rowBuckets.get(key) ?? []), tr]);
       }
     }
+    for (const [key, rows] of rowBuckets) {
+      tableParts.set(key, [...(tableParts.get(key) ?? []), { tableEl, rows, hasTableHeaders }]);
+    }
+  });
 
-    for (const { rows: bucketRows, tdCount } of rowBuckets.values()) {
+  for (const parts of tableParts.values()) {
+    const all = parts.flatMap((part) => part.rows);
+    const joined = parts.length > 1 && selects($, buildGroupSelector($, all).primary, all);
+    for (const { tableEl, rows: bucketRows, hasTableHeaders } of joined
+      ? [{ ...parts[0], rows: all }]
+      : parts) {
       if (bucketRows.length < 2) continue;
       const avgCells =
         bucketRows.reduce((sum, tr) => sum + $(tr).children('td').length, 0) / bucketRows.length;
-      if (avgCells < 2 || tdCount < 2) continue;
 
       const avgTextLen =
         bucketRows.reduce((sum, tr) => sum + $(tr).text().replace(/\s+/g, ' ').trim().length, 0) /
@@ -423,7 +674,8 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
           bucketRows.every((el) => getElementClasses(el).includes(c)),
       );
       const score =
-        Math.min(bucketRows.length, 30) * 4 +
+        countScore(bucketRows.length) +
+        Math.min(bucketRows.length, 30) +
         Math.min(avgCells, 8) * 6 +
         (hasTableHeaders ? 18 : 0) +
         (hasSharedSemanticRowClass ? 14 : 0);
@@ -437,7 +689,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         entityHint: inferEntityName([tableEl, ...bucketRows], url),
       });
     }
-  });
+  }
 
   $('dl').each((_, dlEl) => {
     if (isInsideSkippedLandmark($, dlEl)) return;
@@ -460,9 +712,13 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       dds.length;
     if (subElCount < 1 && avgTextLen < 25) return;
 
+    const linkedTerms = dds
+      .map((dd) => $(dd).prev('dt')[0])
+      .filter((dt) => dt && $(dt).find('a[href]').length > 0);
+    const item = linkedTerms.length === dds.length ? 'dt' : 'dd';
     const dlSel = buildCleanSelector($, dlEl);
-    const primary = dlSel && !isBrittleSelector(dlSel) ? `${dlSel} > dd` : 'dl > dd';
-    const fallbacks = ['dl > dd', 'dl dd'].filter((sel) => sel !== primary);
+    const primary = dlSel && !isBrittleSelector(dlSel) ? `${dlSel} > ${item}` : `dl > ${item}`;
+    const fallbacks = [`dl > ${item}`, `dl ${item}`].filter((sel) => sel !== primary);
 
     const hasLinks =
       dds.filter((dd) => $(dd).find('a[href]').length > 0).length / dds.length >= 0.5;
@@ -481,14 +737,15 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     groups.push({
       containerSelector: primary,
       containerFallbackSelectors: fallbacks,
-      elements: dds,
+      elements: item === 'dt' ? linkedTerms : dds,
       kind: 'list',
       score,
       entityHint: inferEntityName([dlEl, ...dds], url),
     });
   });
 
-  $('body, main, section, div, ul, ol').each((_, parentEl) => {
+  const siblingGroups = new Map<string, Element[][]>();
+  $('body, main, section, div, ul, ol, tbody').each((index, parentEl) => {
     if (isInsideSkippedLandmark($, parentEl)) return;
     const children = $(parentEl)
       .children()
@@ -500,20 +757,54 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       );
     if (children.length < 2) return;
 
+    const byTag = new Map<string, Element[]>();
+    for (const child of children) {
+      const tag = getElementTag(child);
+      if (!byTag.has(tag)) byTag.set(tag, []);
+      byTag.get(tag)?.push(child);
+    }
+    const commonByTag = new Map([...byTag].map(([tag, list]) => [tag, majorityClasses(list)]));
+    const parentKey = getGroupKey(parentEl);
+    const classCounts = new Map<string, number>();
+    for (const child of children) {
+      const cls = child.attribs?.class ?? '';
+      classCounts.set(cls, (classCounts.get(cls) ?? 0) + 1);
+    }
+    const repeatsAsContent = (child: Element) =>
+      (classCounts.get(child.attribs?.class ?? '') ?? 0) >= 5 && holdsMuchOfPage($, parentEl);
+    const textOf = (child: Element) => $(child).text().replace(/\s+/g, ' ').trim();
+    const longClasses = new Set(children.filter((child) => textOf(child).length >= 8).map((child) => child.attribs?.class));
     const buckets = new Map<string, Element[]>();
     for (const child of children) {
       const tag = getElementTag(child);
-      if (tag === 'tr') continue;
-      if (isSkippedChromeElement(child)) continue;
-      const text = $(child).text().replace(/\s+/g, ' ').trim();
-      if (text.length < 8) continue;
-      const key = getGroupKey(child);
+      if (tag === 'tr' && !isSingleCellBody($, parentEl)) continue;
+      if (isSkippedChromeElement(child) && !repeatsAsContent(child)) continue;
+      const { length } = textOf(child);
+      if (length < 8 && !(length > 0 && child.attribs?.class && longClasses.has(child.attribs.class))) continue;
+      if ($(child).find('*').length > MAX_ITEM_ELEMENTS) continue;
+      const key = getGroupKey(child, commonByTag.get(tag));
       const list = buckets.get(key) ?? [];
       list.push(child);
       buckets.set(key, list);
     }
+    for (const [key, elems] of buckets) {
+      const named = /\|[^|]/.test(key) || /\|[^|]/.test(parentKey);
+      const classLists = new Set(elems.map((el) => getElementClasses(el).sort().join(' ')));
+      const sharedClassList = classLists.size === 1 ? [...classLists][0] : '';
+      const scope = named
+        ? `${parentKey}>${key}`
+        : sharedClassList
+          ? `${key}=${sharedClassList}`
+          : `${parentKey}>${key}@${index}`;
+      siblingGroups.set(scope, [...(siblingGroups.get(scope) ?? []), elems]);
+    }
+  });
 
-    for (const rawElems of buckets.values()) {
+  for (const parts of siblingGroups.values()) {
+    const all = parts.flat();
+    const joint = parts.length > 1 ? buildGroupSelector($, all).primary : '';
+    const joined = joint && selects($, joint, all) && matchesOf($, joint).size * 4 <= all.length * 5;
+    for (const rawElems of joined ? [all] : parts) {
       if (rawElems.length < 2) continue;
 
       let elems = rawElems;
@@ -615,16 +906,14 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
           (el) =>
             $(el).find(
               '.thumbnail, .card, article, .product, [class*="card" i], [class*="product" i]',
-            ).length >= 3 ||
-            $(el).find('h2, h3, h4').length >= 4 ||
-            hasNestedRepeatingRichChildren($, el),
+            ).length >= 3 || hasNestedRepeatingRichChildren($, el),
         );
       const isGiantLayoutWrapper =
         (firstTag === 'div' || firstTag === 'section') && elems.length <= 8 && avgTextLen > 1500;
 
       const { primary, fallbacks } = buildGroupSelector($, elems);
       const score =
-        Math.min(elems.length, 30) * 3 +
+        countScore(elems.length) +
         Math.min(subElCount, 12) * 5 +
         (hasHeading ? 15 : 0) +
         (avgTextLen >= 25 && avgTextLen <= 1200 ? 12 : 0) +
@@ -634,7 +923,6 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         (hasImage ? 10 : 0) +
         (hasDescription ? 8 : 0) -
         (isNavHeavy ? 45 : 0) -
-        (wrapsNestedCardGrid ? 80 : 0) -
         (isGiantLayoutWrapper ? 60 : 0);
 
       groups.push({
@@ -644,9 +932,10 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         kind: 'list',
         score,
         entityHint: inferEntityName(elems, url),
+        wrapsNested: wrapsNestedCardGrid,
       });
     }
-  });
+  }
 
   $('svg').each((_, svgEl) => {
     if (isInsideSkippedLandmark($, svgEl)) return;
@@ -693,6 +982,9 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       entityHint: inferEntityName([svgEl, ...links.slice(0, 12)], url),
     });
   });
+
+  rankByItemLinks($, groups, url);
+  for (const group of groups) addLinkWrapped($, group);
 
   const bySelector = new Map<string, CandidateGroup>();
   for (const g of groups) {

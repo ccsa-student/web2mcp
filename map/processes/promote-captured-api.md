@@ -25,7 +25,7 @@ Probing over plain HTTP before promotion prevents creating broken `json_api` too
 
 ## Steps
 
-1. Receive `{ apiUrl, toolName?, method?, operation?, params? }` at `POST /api/sites/:slug/tools/from-api` (`src/server/routes/apiRouter.ts:651-757`) or invoke directly from `discoverSite` (`src/server/discovery/discoverSite.ts:158`, ranked via `scoreCapturedApiForPromotion` / `isNonPrimaryApiCandidate` at `src/server/discovery/apiPromoter.ts:211-217`).
+1. Receive `{ apiUrl, toolName?, method?, operation?, params? }` at `POST /api/sites/:slug/tools/from-api` (`src/server/routes/apiRouter.ts:652-758`) or invoke directly from `discoverSite` (`src/server/discovery/discoverSite.ts:179`, ranked via `scoreCapturedApiForPromotion` / `isNonPrimaryApiCandidate` at `src/server/discovery/apiPromoter.ts:211-217`).
 2. Probe the GET, POST JSON, or GraphQL endpoint over plain HTTP (`Accept: application/json`, `useHeadless: false`, SSRF-checked) via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:395`).
 3. Locate the primary object array via `findJsonItemsArray` / `findAllJsonObjectArrays` (`src/server/discovery/apiPromoter.ts:318-361`) and compact sample items via `compactSampleItems` (`src/server/discovery/apiPromoter.ts:284`).
 4. If the probe returns `401`/`403`, non-JSON, or neither an object array nor (for a suggestion) a single object, throw `ApiPromotionError` (`src/server/discovery/apiPromoter.ts:63`), mapped to HTTP `422` in `apiRouter.ts:742-756`.
@@ -36,15 +36,15 @@ An endpoint with a `source` must be a reading call (`isReadingCall` in `src/serv
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/apiPromoter.ts`, `src/server/discovery/discoverSite.ts`, `src/server/routes/apiRouter.ts:651`, `src/server/healing/jsonHealer.ts` (imports `findAllJsonObjectArrays` and `probeCapturedApiDirectHttp`), `tests/json-api-promotion.test.ts`
+- **Hits:** `src/server/discovery/apiPromoter.ts`, `src/server/discovery/discoverSite.ts`, `src/server/routes/apiRouter.ts:652`, `src/server/healing/jsonHealer.ts` (imports `findAllJsonObjectArrays` and `probeCapturedApiDirectHttp`), `tests/json-api-promotion.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/healing/tier2Synthesizer.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:158`) | auto-promotes best verified primary GET JSON endpoint |
-| `POST /api/sites/:slug/tools/from-api` (`src/server/routes/apiRouter.ts:651`) | on-demand manual promotion |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:179`) | auto-promotes best verified primary GET JSON endpoint |
+| `POST /api/sites/:slug/tools/from-api` (`src/server/routes/apiRouter.ts:652`) | on-demand manual promotion |
 | `SuggestedApis.tsx` (Map tab) | **Add as tool** for suggestions, see [suggest-apis.md](suggest-apis.md) |
 | `BlueprintInspector.tsx` | 1-click **Promote to Direct API Tool** button |
 

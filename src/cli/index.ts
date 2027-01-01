@@ -5,7 +5,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
-import { headersForSameHost, resolveSafeUrl } from '../server/discovery/fetcher.js';
+import { closeHeadlessBrowser, headersForSameHost, resolveSafeUrl } from '../server/discovery/fetcher.js';
 import { openVisibleBrowser } from '../server/discovery/visibleBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
@@ -205,11 +205,12 @@ async function main(): Promise<void> {
         url,
         name,
         allowLocalhost: allowLocalhost || settings.allowLocalhost,
-        useHeadless,
+        useHeadless: useHeadless || undefined,
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
         llmConfig: settings.llm,
         readPublished: true,
+        compareWithBrowser: true,
         respectRobots: settings.respectRobots,
         ...(aiAssist ? { aiAssist: true } : {}),
       });
@@ -358,6 +359,7 @@ async function main(): Promise<void> {
           maxRetries: settings.maxRetries,
           llmConfig: settings.llm,
           readPublished: true,
+          compareWithBrowser: true,
           respectRobots: settings.respectRobots,
           ...(aiAssist ? { aiAssist: true } : {}),
         });
@@ -738,7 +740,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
+main().then(closeHeadlessBrowser).catch((err) => {
   console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

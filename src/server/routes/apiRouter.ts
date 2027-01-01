@@ -516,6 +516,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         timeoutMs: settings.defaultTimeoutMs,
         maxRetries: settings.maxRetries,
         readPublished: true,
+        compareWithBrowser: true,
         respectRobots: settings.respectRobots,
       });
 

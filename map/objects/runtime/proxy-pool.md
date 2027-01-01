@@ -26,7 +26,7 @@ A run must look like one visitor, so it keeps one proxy; the next run takes the 
 - One visit tries at most 3 proxies. A visit with a login chooses its proxy by host name, so that a session keeps its address
 - `ExecutionResult.exits`: which proxy served a run, and which failed before it; given to Studio only
 
-Citations: `src/shared/types.ts:468-503`, `src/server/proxy/proxyList.ts:5`, `src/server/proxy/proxyRotation.ts:4-7`, `src/server/proxy/proxyRotation.ts:92-131`, `src/server/proxy/proxyPool.ts:29-30`, `src/server/proxy/proxyPool.ts:212-244`, `src/server/store/blueprintStore.ts:419-422`
+Citations: `src/shared/types.ts:469-504`, `src/server/proxy/proxyList.ts:5`, `src/server/proxy/proxyRotation.ts:4-7`, `src/server/proxy/proxyRotation.ts:92-131`, `src/server/proxy/proxyPool.ts:29-30`, `src/server/proxy/proxyPool.ts:212-244`, `src/server/store/blueprintStore.ts:419-422`
 
 ## Connected to
 
@@ -37,7 +37,7 @@ Citations: `src/shared/types.ts:468-503`, `src/server/proxy/proxyList.ts:5`, `sr
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:764` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:259` (`web2mcp login`), `src/server/routes/apiRouter.ts:1439-1512`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
+- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:767` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:260` (`web2mcp login`), `src/server/routes/apiRouter.ts:1440-1513`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
 - **Does not hit:** `src/server/watchdog/webhookNotifier.ts`, AI provider calls, exported servers and `scripts/eval-live.ts`: these always connect directly
 
 ## Surfaces

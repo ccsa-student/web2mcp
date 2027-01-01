@@ -5,7 +5,7 @@ const UTILITY_CLASS_PATTERNS = [
   /^(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)(?:-|$)/,
   /^(w|h|min-w|max-w|min-h|max-h)-/,
   /^(f[1-6]|h[1-6]|d)$/,
-  /^(flex|grid|block|inline|inline-block|inline-flex|hidden|relative|absolute|fixed|sticky|clearfix|float|position|align|truncate|cursor|pointer|select|hover|focus|tmp|none|octicons?|svg|icon|btn|button|muted|active|selected|primary|secondary|default|small|large|bold|normal|light|dark|left|right|center|top|bottom|width|height|margin|padding|border|rounded|shadow|overflow|box|wrap|wrapper|inner|outer|row|col|view|strong)$/,
+  /^(flex|grid|block|inline|inline-block|inline-flex|hidden|relative|absolute|fixed|sticky|clearfix|float|position|align|truncate|cursor|pointer|select|hover|focus|tmp|none|octicons?|svg|icon|btn|button|muted|active|selected|primary|secondary|default|small|large|bold|normal|light|dark|left|right|center|top|bottom|width|height|margin|padding|border|rounded|shadow|overflow|box|wrap|wrapper|inner|outer|row|col|view|strong|even|odd|first|last)$/,
   /^(items|justify|content|self|gap|space|color|float|position|align|d|tmp)-/,
   /^col-(?:xs|sm|md|lg|xl|xxl|\d+|auto|span|start|end)(?:-|$)/,
   /^row-(?:cols|gap|reverse|span|start|end|\d+)(?:-|$)/,
@@ -134,7 +134,7 @@ export function getElementClasses(el: Element): string[] {
     .filter(Boolean);
 }
 
-export function extractElementTokens($: CheerioAPI, el: Element): string[] {
+export function extractElementTokens($: CheerioAPI, el: Element, withSayings = true): string[] {
   const tokenSet = new Set<string>();
   const addTokens = (val?: string) => {
     if (!val) return;
@@ -162,14 +162,14 @@ export function extractElementTokens($: CheerioAPI, el: Element): string[] {
   addTokens(attrs.role);
   addTokens(attrs['aria-label']);
   addTokens(attrs.name);
-  addTokens(attrs.title);
+  if (withSayings) addTokens(attrs.title);
   addTokens(attrs.alt);
   addTokens(attrs.placeholder);
 
   for (const [key, val] of Object.entries(attrs)) {
     if (key.startsWith('data-')) {
       addTokens(key.slice(5));
-      if (val && val.length <= 60) {
+      if (val && val.length <= 60 && (withSayings || /^[\w\s-]+$/.test(val))) {
         addTokens(val);
       }
     }
@@ -281,6 +281,8 @@ function getStableClassPrefix(el: Element): string | undefined {
   return undefined;
 }
 
+const MAX_TOLD_APART = 4;
+
 function testSelectorMatchesWithin(
   $: CheerioAPI,
   selector: string,
@@ -378,9 +380,16 @@ export function buildCleanSelector(
 
   for (const cand of candidates) {
     const res = testSelectorMatchesWithin($, cand, el, rootEl);
-    if (res.matchesTarget && res.count > 0) {
+    const isTellable =
+      rootEl && $(rootEl).find(cand)[0] !== el && (res.count <= MAX_TOLD_APART || leadsItsRun(el));
+    if (res.matchesTarget && !isTellable) {
       return cand;
     }
+  }
+
+  const unclassed = `${tag}:not([class])`;
+  if (rootEl && tag === 'p' && !attrs.class && testSelectorMatchesWithin($, unclassed, el, rootEl).count === 1) {
+    return unclassed;
   }
 
   const pathParts: string[] = [];
@@ -404,7 +413,15 @@ export function buildCleanSelector(
     guard++;
   }
 
-  return pathParts.join(' > ') || tag;
+  const path = pathParts.join(' > ') || tag;
+  return rootEl && curr === rootEl ? `> ${path}` : path;
+
+  function leadsItsRun(node: Element): boolean {
+    for (let at: AnyNode | null = node; at && at !== rootEl; at = at.parent) {
+      if (!at.parent || $(at.parent).children(getElementTag(at as Element))[0] !== at) return false;
+    }
+    return true;
+  }
 }
 
 export function buildFallbackSelectors(

@@ -1,0 +1,5810 @@
+{
+  "status": "approved",
+  "approvedOn": "2026-12-31",
+  "capturedOn": "2026-12-31",
+  "rules": "docs/benchmark-expectation-rules.md",
+  "sites": [
+    {
+      "category": "Company blogs",
+      "name": "Stripe Blog",
+      "url": "https://stripe.com/blog",
+      "needsBrowser": false,
+      "list": "blog posts in the All tab",
+      "observedItems": 9,
+      "minItems": 8,
+      "itemLinkPattern": "^https://stripe\\.com/blog/(?!(?:product|corporate|industry|engineering)$)[^/?]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "The 10-year Stripe Atlas census: How AI is reshaping startups",
+          "url": "https://stripe.com/blog/atlas-10-year-census",
+          "fields": {
+            "date": "December 17, 2026"
+          }
+        },
+        {
+          "title": "Expanding Stripe Radar to protect AI companies from token abuse",
+          "url": "https://stripe.com/blog/expanding-stripe-radar-to-protect-ai-companies-from-token-abuse",
+          "fields": {
+            "date": "December 14, 2026"
+          }
+        },
+        {
+          "title": "Securing internet commerce with post-quantum cryptography (PQC)",
+          "url": "https://stripe.com/blog/pqc",
+          "fields": {
+            "date": "December 3, 2026"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Corporate",
+          "url": "https://stripe.com/blog/corporate"
+        },
+        {
+          "text": "Engineering",
+          "url": "https://stripe.com/blog/engineering"
+        },
+        {
+          "text": "View all posts",
+          "url": "https://stripe.com/blog/page/1"
+        },
+        {
+          "text": "Product",
+          "url": "https://stripe.com/blog/product"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 9: the dated posts listed under the All tab in the visible text. The pattern also takes the featured post above the tabs and the posts of the Corporate, Engineering, Industry and Product tabs, which are the same kind. The 'Recent highlights' links leave the blog.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2/J3/J4",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company blogs",
+      "name": "Cloudflare Blog",
+      "url": "https://blog.cloudflare.com/",
+      "needsBrowser": false,
+      "list": "blog posts",
+      "observedItems": 19,
+      "minItems": 16,
+      "itemLinkPattern": "^https://blog\\.cloudflare\\.com/(?!rss/$|[a-z]{2}-[a-z]{2}/$)[a-z0-9-]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Observing BGP during an RPKI outage",
+          "url": "https://blog.cloudflare.com/bgp-during-rpki-outage/",
+          "fields": {
+            "date": "December 18, 2026",
+            "author": "Bryton Herdes"
+          }
+        },
+        {
+          "title": "Programmable Flow Protection is now generally available",
+          "url": "https://blog.cloudflare.com/programmable-flow-protection-ga/",
+          "fields": {
+            "date": "December 14, 2026",
+            "author": "Massi Gori"
+          }
+        },
+        {
+          "title": "Open-sourcing Infire: Lessons from building an inference engine in Rust",
+          "url": "https://blog.cloudflare.com/open-sourcing-infire/",
+          "fields": {
+            "date": "December 11, 2026",
+            "author": "Sven Sauleau"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Blake Darché",
+          "url": "https://blog.cloudflare.com/author/blake/"
+        },
+        {
+          "text": "Massi Gori",
+          "url": "https://blog.cloudflare.com/author/massi-gori/"
+        },
+        {
+          "text": "Pricing",
+          "url": "https://www.cloudflare.com/plans/?cf_page=%2F"
+        },
+        {
+          "text": "Press kit",
+          "url": "https://www.cloudflare.com/press/press-kit/?cf_page=%2F"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "All 19 posts on the first page, newest first. Posts with several authors list each of them.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company blogs",
+      "name": "GitHub Blog",
+      "url": "https://github.blog/",
+      "needsBrowser": false,
+      "list": "blog posts",
+      "observedItems": 7,
+      "minItems": 6,
+      "itemLinkPattern": "^https://blog\\.github\\.com/(?:ai-and-ml|developer-skills|engineering|enterprise-software|news-insights|open-source|security)/(?:[a-z0-9-]+/[a-z0-9-]+|[a-z0-9]+(?:-[a-z0-9]+){4,})/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Niels Provos on bcrypt, honeypots, AI agents, and imagining how things go wrong",
+          "url": "https://blog.github.com/security/niels-provos-on-bcrypt-honeypots-ai-agents-and-imagining-how-things-go-wrong/",
+          "fields": {
+            "date": "December 29, 2026",
+            "author": "Pamela Fox"
+          }
+        },
+        {
+          "title": "Highlights from Git 2.98",
+          "url": "https://blog.github.com/open-source/git/highlights-from-git-2-98/",
+          "fields": {
+            "date": "December 21, 2026",
+            "author": "Elijah Newren"
+          }
+        },
+        {
+          "title": "Adding custom CodeQL queries to Code Scanning",
+          "url": "https://blog.github.com/security/adding-custom-codeql-queries-to-code-scanning/",
+          "fields": {
+            "date": "December 18, 2026",
+            "author": "Sylwia Budzynska"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Company news",
+          "url": "https://blog.github.com/news-insights/company-news/"
+        },
+        {
+          "text": "Secret scanning adds a detector for Confluent",
+          "url": "https://blog.github.com/changelog/2026-12-22-secret-scanning-adds-a-detector-for-confluent/"
+        },
+        {
+          "text": "Elijah Newren",
+          "url": "https://blog.github.com/author/newren/"
+        },
+        {
+          "text": "Architecture & optimization",
+          "url": "https://blog.github.com/engineering/architecture-optimization/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 7: 4 articles in the top block and 3 under Latest, counted by their bylines. The pattern also takes the 3 Popular posts, which are the same kind. A post address is section/subsection/slug, or section/slug with a slug of 5 or more words (shorter second segments are subsection pages). Changelog entries are a separate list. github.blog redirects to blog.github.com.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2/J3",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company blogs",
+      "name": "Vercel Blog",
+      "url": "https://vercel.com/blog",
+      "needsBrowser": false,
+      "list": "blog posts",
+      "observedItems": 12,
+      "minItems": 10,
+      "itemLinkPattern": "^https://vercel\\.com/(?:blog|customers)/[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Nitro v3 on Vercel",
+          "url": "https://vercel.com/blog/nitro-v3-on-vercel",
+          "fields": {
+            "date": "24 December",
+            "author": "Pooya Parsa"
+          }
+        },
+        {
+          "title": "How we make Vercel Flags fast",
+          "url": "https://vercel.com/blog/how-we-make-vercel-flags-fast",
+          "fields": {
+            "date": "15 December",
+            "author": "Luis Meyer"
+          }
+        },
+        {
+          "title": "How Cozey turns its operators into software builders on Vercel",
+          "url": "https://vercel.com/customers/how-cozey-turns-its-operators-into-software-builders-on-vercel",
+          "fields": {
+            "date": "25 November",
+            "author": "Susan Aziz"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Engineering",
+          "url": "https://vercel.com/blog/category/engineering"
+        },
+        {
+          "text": "Company News",
+          "url": "https://vercel.com/blog/category/company-news"
+        },
+        {
+          "text": "Show more posts",
+          "url": "https://vercel.com/blog/page/2"
+        },
+        {
+          "text": "Changelog",
+          "url": "https://vercel.com/changelog"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 12: the dated rows under 'Blog posts'. The pattern also takes the 3 featured articles above, which are the same kind. Customer stories under /customers/ appear in the list.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company blogs",
+      "name": "Figma Blog",
+      "url": "https://www.figma.com/blog/",
+      "needsBrowser": false,
+      "list": "blog posts under The latest",
+      "observedItems": 12,
+      "minItems": 10,
+      "itemLinkPattern": "^https://www\\.figma\\.com/blog/(?!(?:behind-the-scenes|career-and-education|plugins-and-tooling|profiles-and-interviews|quality-and-performance|the-long-and-short-of-it|tips-and-inspiration)/$)[a-z0-9]+(?:-[a-z0-9]+){2,}/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Jeetu Patel’s 10 rules for building AI products at scale",
+          "url": "https://www.figma.com/blog/jeetu-patels-10-rules/",
+          "fields": {
+            "date": "December 18, 2026",
+            "author": "Figma"
+          }
+        },
+        {
+          "title": "Workflow lab: From existing code to editable designs with MCP",
+          "url": "https://www.figma.com/blog/workflow-lab-mcp/",
+          "fields": {
+            "date": "December 14, 2026",
+            "author": "Oscar Watson-Smith"
+          }
+        },
+        {
+          "title": "How we secure Figma’s multiplayer agent platform",
+          "url": "https://www.figma.com/blog/how-we-secure-figmas-multiplayer-agent-platform/",
+          "fields": {
+            "date": "December 2, 2026",
+            "author": "Griffin Choe"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Working Well",
+          "url": "https://www.figma.com/blog/working-well/"
+        },
+        {
+          "text": "INSIDE FIGMA",
+          "url": "https://www.figma.com/blog/inside-figma/"
+        },
+        {
+          "text": "Read the report",
+          "url": "https://www.figma.com/reports/2026-ai-report/"
+        },
+        {
+          "text": "See all Maker Stories",
+          "url": "https://www.figma.com/blog/maker-stories/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 12: the page's own count '12 results' under The latest, its largest list. The pattern also takes posts of the other blocks (featured, agent carousel, Insights, Maker Stories), which are the same kind. A post slug has 3 or more words; categories with that shape are excluded by name.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company newsfeeds and pressrooms",
+      "name": "Apple Newsroom",
+      "url": "https://www.apple.com/newsroom/",
+      "needsBrowser": false,
+      "list": "news articles",
+      "observedItems": 6,
+      "minItems": 5,
+      "itemLinkPattern": "^https://www\\.apple\\.com/newsroom/\\d{4}/\\d{2}/[a-z0-9-]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Micron and Apple expand partnership with American-made memory",
+          "url": "https://www.apple.com/newsroom/2026/12/micron-and-apple-expand-partnership-with-american-made-memory/",
+          "fields": {
+            "date": "December 16, 2026",
+            "category": "PRESS RELEASE"
+          }
+        },
+        {
+          "title": "Apple Music introduces Selfie Sing",
+          "url": "https://www.apple.com/newsroom/2026/12/apple-music-introduces-selfie-sing/",
+          "fields": {
+            "date": "December 15, 2026",
+            "category": "UPDATE"
+          }
+        },
+        {
+          "title": "Apple expands Siri AI to be even more helpful with 27.3 software updates",
+          "url": "https://www.apple.com/newsroom/2026/12/apple-expands-siri-ai-to-be-even-more-helpful-with-27-3-software-updates/",
+          "fields": {
+            "date": "December 14, 2026",
+            "category": "UPDATE"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Apple Services",
+          "url": "https://www.apple.com/newsroom/apple-services/"
+        },
+        {
+          "text": "Apple Stories",
+          "url": "https://www.apple.com/newsroom/apple-stories/"
+        },
+        {
+          "text": "Newsroom",
+          "url": "https://www.apple.com/newsroom/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "The 6 cards under Latest News.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company newsfeeds and pressrooms",
+      "name": "Microsoft Source",
+      "url": "https://news.microsoft.com/source/",
+      "needsBrowser": false,
+      "list": "news stories",
+      "observedItems": 21,
+      "minItems": 17,
+      "itemLinkPattern": "^https://(?:news\\.microsoft\\.com/(?:source/(?:features/[a-z0-9-]+|emea/features)/[a-z0-9-]+|signal/articles/[a-z0-9-]+|microsoft-signal/magazine/issue/\\d+/[a-z0-9-]+)|news\\.xbox\\.com/en-us/\\d{4}/\\d{2}/\\d{2}/[a-z0-9-]+|commandline\\.microsoft\\.com/[a-z0-9-]+|azure\\.microsoft\\.com/en-us/blog/[a-z0-9-]+)/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Why blockchain could soon make financial services faster and give investors more choice",
+          "url": "https://news.microsoft.com/source/features/innovation/why-blockchain-could-soon-make-financial-services-faster-and-give-investors-more-choice/",
+          "fields": {
+            "category": "Innovation"
+          }
+        },
+        {
+          "title": "Meet GPT-Ada, an AI model designed to keep working on tough problems",
+          "url": "https://azure.microsoft.com/en-us/blog/gpt-ada-joins-6-3-astra-in-microsoft-foundry-frontier-intelligence-for-the-worlds-hardest-problems-from-the-cloud-customers-trust/",
+          "fields": {
+            "category": "Company News"
+          }
+        },
+        {
+          "title": "How nature-inspired design is taking root around datacenters",
+          "url": "https://news.microsoft.com/source/features/sustainability/how-nature-inspired-design-is-taking-root-around-datacenters/",
+          "fields": {
+            "category": "Sustainability"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "View all",
+          "url": "https://news.microsoft.com/source/view-all/"
+        },
+        {
+          "text": "Press releases",
+          "url": "https://news.microsoft.com/source/tag/press-releases/"
+        },
+        {
+          "text": "Facts about Microsoft",
+          "url": "https://news.microsoft.com/facts-about-microsoft/"
+        },
+        {
+          "text": "AI in Action",
+          "url": "https://news.microsoft.com/ai-in-action/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "21 story cards: 5 featured, 4 Latest News, 3 each under AI, Innovation, Digital Transformation and Sustainability. The page shows no dates.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company newsfeeds and pressrooms",
+      "name": "NVIDIA Newsroom",
+      "url": "https://nvidianews.nvidia.com/",
+      "needsBrowser": false,
+      "list": "news articles",
+      "observedItems": 5,
+      "minItems": 4,
+      "itemLinkPattern": "^https://blogs\\.nvidia\\.com/blog/[a-z0-9-]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Perplexity Computer Runs on NVIDIA Accelerated Computing, Speeding Productivity at NVIDIA",
+          "url": "https://blogs.nvidia.com/blog/perplexity-computer-accelerated-computing-productivity/",
+          "fields": {
+            "date": "December 08, 2026"
+          }
+        },
+        {
+          "title": "NVIDIA Open Models Invite Researchers to Break Ground Across Fields",
+          "url": "https://blogs.nvidia.com/blog/neurips-open-models-research/",
+          "fields": {
+            "date": "December 07, 2026"
+          }
+        },
+        {
+          "title": "NVIDIA’s Gilad Shainer: The Network Connects Racks of Servers Into ‘One Computer’",
+          "url": "https://blogs.nvidia.com/blog/gtc-washington-dc-gilad-shainer/",
+          "fields": {
+            "date": "December 03, 2026"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "All News",
+          "url": "https://nvidianews.nvidia.com/news"
+        },
+        {
+          "text": "NVIDIA Space Computing Platform",
+          "url": "https://nvidianews.nvidia.com/file?fid=6b0e5be53d6332aeb6d60bf9"
+        },
+        {
+          "text": "IEEE Medal of Honor Recipient Is NVIDIA's CEO Jensen Huang",
+          "url": "https://spectrum.ieee.org/2026-ieee-medal-of-honor"
+        },
+        {
+          "text": "Online Press Kits",
+          "url": "https://nvidianews.nvidia.com/online-press-kit"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 5: the dated Latest News articles in the visible text. The pattern also takes the 5 articles on the further slider page, which are the same kind. Multimedia and In the News (external coverage) are separate lists.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J3/J4",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company newsfeeds and pressrooms",
+      "name": "Anthropic News",
+      "url": "https://www.anthropic.com/news",
+      "needsBrowser": false,
+      "loadedWith": "browser",
+      "list": "news articles",
+      "observedItems": 24,
+      "minItems": 20,
+      "itemLinkPattern": "^https://www\\.anthropic\\.com/(?:news/(?!(?:announcements|policy|safeguards|security|partnerships|product|features)$)|research/|features/|institute/|(?!(?:news|science|search|press-kit)$))[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Expanding our safeguards on AI research",
+          "url": "https://www.anthropic.com/news/expanding-safeguards-ai-research",
+          "fields": {
+            "date": "Dec 18, 2026",
+            "category": "Safeguards"
+          }
+        },
+        {
+          "title": "Advancing the Model Hardware Standard with Arm",
+          "url": "https://www.anthropic.com/news/model-hardware-standard-arm",
+          "fields": {
+            "date": "Dec 16, 2026",
+            "category": "Announcements"
+          }
+        },
+        {
+          "title": "Disrupting the use of Claude in a deceptive recruitment operation for Russia’s war in Ukraine",
+          "url": "https://www.anthropic.com/news/disrupting-deceptive-recruitment-russia",
+          "fields": {
+            "date": "Dec 15, 2026",
+            "category": "Security"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Announcements",
+          "url": "https://www.anthropic.com/news/announcements"
+        },
+        {
+          "text": "Policy",
+          "url": "https://www.anthropic.com/news/policy"
+        },
+        {
+          "text": "Download press kit",
+          "url": "https://www.anthropic.com/press-kit"
+        },
+        {
+          "text": "Science",
+          "url": "https://www.anthropic.com/science"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 24: the dated rows of the All news table up to 'See more' (297 articles in all). The featured cards and the features carousel are other blocks; the pattern also takes their links, which are the same kind. Some items live at the site root, so navigation pages are excluded by name.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J3/J4",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Company newsfeeds and pressrooms",
+      "name": "Toyota Newsroom",
+      "url": "https://pressroom.toyota.com/",
+      "needsBrowser": false,
+      "list": "news articles",
+      "observedItems": 3,
+      "minItems": 3,
+      "itemLinkPattern": "^https://pressroom\\.toyota\\.com/(?![a-z0-9-]*-disclosures-act/)[a-z0-9]+(?:-[a-z0-9]+){4,}/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Toyota West Virginia Powers Forward with Sixth-Generation Hybrid Transaxle",
+          "url": "https://pressroom.toyota.com/toyota-west-virginia-powers-forward-with-sixth-generation-hybrid-transaxle/",
+          "fields": {
+            "date": "December 16, 2026",
+            "category": "MANUFACTURING"
+          }
+        },
+        {
+          "title": "2027 GR Corolla Carries Proven Performance with Track-Tested AWD Lineup",
+          "url": "https://pressroom.toyota.com/2027-gr-corolla-carries-proven-performance-with-track-tested-awd-lineup/",
+          "fields": {
+            "date": "December 15, 2026",
+            "category": "PRODUCT"
+          }
+        },
+        {
+          "title": "Toyota Motor North America (TMNA) Announces Executive Leadership Changes",
+          "url": "https://pressroom.toyota.com/toyota-motor-north-america-tmna-announces-executive-leadership-changes/",
+          "fields": {
+            "date": "December 14, 2026",
+            "category": "CORPORATE"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "VIEW ALL NEWS",
+          "url": "https://pressroom.toyota.com/corporate/latest-news/"
+        },
+        {
+          "text": "AB 1305",
+          "url": "https://pressroom.toyota.com/california-voluntary-carbon-market-disclosures-act/"
+        },
+        {
+          "text": "VIEW ALL PRESS KITS",
+          "url": "https://pressroom.toyota.com/products/press-kits/"
+        },
+        {
+          "text": "CONVERT TO PDF",
+          "url": "https://pressroom.toyota.com/?generate_pdf=124741"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems 3: the articles of the LATEST NEWS tab. The promotional slider at the top is not counted. Article addresses are root slugs of 5 or more words; the legal disclosures page is excluded by its page type. The pattern also takes articles of the slider and the hidden tabs, which are the same kind.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J3/J4",
+        "secondRound": "approved after fix of J3/J5"
+      }
+    },
+    {
+      "category": "Public newsfeeds",
+      "name": "Mozilla Blog",
+      "url": "https://blog.mozilla.org/en/",
+      "needsBrowser": false,
+      "list": "blog posts",
+      "observedItems": 12,
+      "minItems": 10,
+      "itemLinkPattern": "^https://(blog\\.mozilla\\.org/en/(?!category/|latest/)(?:[a-z0-9-]+/){2,3}|www\\.firefox\\.com/en-US/blog/[a-z0-9-]+/)$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Accelerating our post-quantum transition",
+          "url": "https://blog.mozilla.org/en/mozilla/post-quantum-transition/",
+          "fields": {}
+        },
+        {
+          "title": "Mozilla introduces Firefox Enterprise",
+          "url": "https://www.firefox.com/en-US/blog/introducing-firefox-enterprise/",
+          "fields": {}
+        },
+        {
+          "title": "Skip the busywork with Smart Window",
+          "url": "https://www.firefox.com/en-US/blog/skip-the-busywork-with-smart-window/",
+          "fields": {}
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Internet Culture",
+          "url": "https://blog.mozilla.org/en/category/internet-culture/"
+        },
+        {
+          "text": "Read more Mozilla news",
+          "url": "https://blog.mozilla.org/en/category/mozilla/"
+        },
+        {
+          "text": "Read more posts",
+          "url": "https://blog.mozilla.org/en/latest/"
+        },
+        {
+          "text": "Firefox Blog",
+          "url": "https://www.firefox.com/blog"
+        },
+        {
+          "text": "Watch more videos",
+          "url": "https://www.youtube.com/@firefox"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted distinct story headlines in the visible text across the article blocks: 4 featured, 6 under Latest Mozilla news, 2 more under Latest Firefox news; Recently published only repeats them. The pattern takes 14 links because two stories exist at both a blog.mozilla.org and a firefox.com address. The page shows no dates; a category label appears only in Recently published.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Public newsfeeds",
+      "name": "Hacker News",
+      "url": "https://news.ycombinator.com/",
+      "needsBrowser": false,
+      "list": "news stories",
+      "observedItems": 30,
+      "minItems": 24,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "points",
+          "kind": "number"
+        },
+        {
+          "name": "comments",
+          "kind": "number"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Niri 26.12 Released",
+          "url": "https://lwn.net/Articles/1117144/",
+          "fields": {
+            "date": "1 hour ago",
+            "author": "ndr",
+            "points": "47 points",
+            "comments": "16 comments"
+          }
+        },
+        {
+          "title": "Cryptographic Algorithm Transitions",
+          "url": "https://csrc.nist.gov/projects/crypto-transitions",
+          "fields": {
+            "date": "17 hours ago",
+            "author": "jacobedawson",
+            "points": "654 points",
+            "comments": "412 comments"
+          }
+        },
+        {
+          "title": "Down the USB-C rabbit hole",
+          "url": "https://chuck.is/usb-c/",
+          "fields": {
+            "date": "23 hours ago",
+            "author": "speckx",
+            "points": "495 points",
+            "comments": "291 comments"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "new",
+          "url": "https://news.ycombinator.com/newest"
+        },
+        {
+          "text": "past",
+          "url": "https://news.ycombinator.com/front"
+        },
+        {
+          "text": "More",
+          "url": "https://news.ycombinator.com/?p=2"
+        },
+        {
+          "text": "Guidelines",
+          "url": "https://news.ycombinator.com/newsguidelines.html"
+        },
+        {
+          "text": "mooth.ai",
+          "url": "https://news.ycombinator.com/from?site=mooth.ai"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Numbered stories 1 to 30 counted in the visible text. Titles link to other websites (self posts to item?id=), so no pattern.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Public newsfeeds",
+      "name": "BBC News",
+      "url": "https://www.bbc.com/news",
+      "needsBrowser": false,
+      "list": "news and sport stories",
+      "observedItems": 39,
+      "minItems": 32,
+      "itemLinkPattern": "^https://www\\.bbc\\.(com/(news/(articles|videos|live)/[a-z0-9]+|sport/([a-z-]+/)?articles/[a-z0-9]+)|co\\.uk/news/resources/idt-[a-z0-9-]+)$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Tour bus crashes in Turkey, killing 23 and injuring 25",
+          "url": "https://www.bbc.com/news/articles/cxg55q0zp831o",
+          "fields": {}
+        },
+        {
+          "title": "Nigerian singer surrenders to police after concert no-show sparks deadly rampage",
+          "url": "https://www.bbc.com/news/articles/cm0rrzk28w1ko",
+          "fields": {}
+        },
+        {
+          "title": "Farke signs new Leeds deal until 2029",
+          "url": "https://www.bbc.com/sport/football/articles/cw244qg6n9d2o",
+          "fields": {}
+        }
+      ],
+      "decoys": [
+        {
+          "text": "US & Canada",
+          "url": "https://www.bbc.com/news/us-canada"
+        },
+        {
+          "text": "BBC InDepth",
+          "url": "https://www.bbc.com/news/bbcindepth"
+        },
+        {
+          "text": "BBC Verify",
+          "url": "https://www.bbc.com/news/bbcverify"
+        },
+        {
+          "text": "Set Preferred Source",
+          "url": "https://www.bbc.com/future/article/20260128-how-to-make-google-put-trusted-sources-up-top-when-you-search"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted headlines in the visible text across the editorial story blocks, including sport and the 2027 look-ahead, without Most Read: 39. The pattern takes 42 because 3 stories appear only in Most Read, which is the same kind of thing elsewhere on the page. Time and section labels are shown on fewer than 9 of 10 stories, so are not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Public newsfeeds",
+      "name": "NPR News",
+      "url": "https://www.npr.org/sections/news/",
+      "needsBrowser": false,
+      "list": "news stories",
+      "observedItems": 24,
+      "minItems": 20,
+      "itemLinkPattern": "^https://www\\.npr\\.org/\\d{4}/\\d{2}/\\d{2}/[a-z0-9-]+/[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Russia and Ukraine enter 2-day New Year ceasefire, set to swap more prisoners",
+          "url": "https://www.npr.org/2026/12/31/g-s1-161835/russia-ukraine-ceasefire",
+          "fields": {
+            "category": "EUROPE"
+          }
+        },
+        {
+          "title": "How the social safety net has shrunk under Trump",
+          "url": "https://www.npr.org/2026/12/30/nx-s1-6065802/snap-medicaid-trump-safety-net",
+          "fields": {
+            "category": "AFFORDABILITY"
+          }
+        },
+        {
+          "title": "What if time was just an illusion?",
+          "url": "https://www.npr.org/2026/12/30/nx-s1-6094507/time-clocks-atomic-collisions-expansion-universe",
+          "fields": {
+            "category": "SHORT WAVE"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "LIFE KIT",
+          "url": "https://www.npr.org/lifekit"
+        },
+        {
+          "text": "SUBSCRIBE TO NPR'S UP FIRST EMAIL",
+          "url": "https://www.npr.org/newsletter/news"
+        },
+        {
+          "text": "UP FIRST NEWSLETTER",
+          "url": "https://www.npr.org/series/1180232252/up-first-newsletter"
+        },
+        {
+          "text": "browse archive",
+          "url": "https://www.npr.org/sections/news/archive"
+        },
+        {
+          "text": "Sponsor NPR",
+          "url": "https://www.npr.org/about-npr/186948703/corporate-sponsorship"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted 24 story headlines in the visible text. The first three stories show no date (21 of 24 do, below 9 of 10), so date is not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Public newsfeeds",
+      "name": "Ars Technica",
+      "url": "https://arstechnica.com/",
+      "needsBrowser": false,
+      "list": "articles",
+      "observedItems": 36,
+      "minItems": 29,
+      "itemLinkPattern": "^https://arstechnica\\.com/[a-z-]+/\\d{4}/\\d{2}/[a-z0-9-]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "comments",
+          "kind": "number"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Eggs survive 13-meter drop thanks to sponge soaked in hydrogel",
+          "url": "https://arstechnica.com/science/2026/12/eggs-survive-13-meter-drop-thanks-to-sponge-soaked-in-hydrogel/",
+          "fields": {
+            "date": "12/29/2026",
+            "author": "JENNIFER OUELLETTE",
+            "comments": "61"
+          }
+        },
+        {
+          "title": "2026 was the year that AI changed security forever",
+          "url": "https://arstechnica.com/security/2026/12/2026-was-the-year-that-ai-changed-security-forever/",
+          "fields": {
+            "date": "12/28/2026",
+            "author": "DAN GOODIN",
+            "comments": "120"
+          }
+        },
+        {
+          "title": "Chip crunch expected to worsen in 2027 as Trump warns of “large-scale trade war”",
+          "url": "https://arstechnica.com/tech-policy/2026/12/chip-crunch-expected-to-worsen-in-2027-as-trump-warns-of-large-scale-trade-war/",
+          "fields": {
+            "date": "12/23/2026",
+            "author": "ASHLEY BELANGER",
+            "comments": "126"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "LOAD MORE",
+          "url": "https://arstechnica.com/page/2/"
+        },
+        {
+          "text": "STAFF DIRECTORY",
+          "url": "https://arstechnica.com/staff-directory/"
+        },
+        {
+          "text": "POSTING GUIDELINES",
+          "url": "https://arstechnica.com/ars-technica-posting-guidelines-v3-0/"
+        },
+        {
+          "text": "AI",
+          "url": "https://arstechnica.com/ai/"
+        },
+        {
+          "text": "Ars Technica Addendum",
+          "url": "https://arstechnica.com/amendment-to-conde-nast-user-agreement-privacy-policy/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted 36 article headlines in the visible text, without the Most Read list (comment anchors fold into the article). 34 of 36 show a date; the first two, published the same day, show only a time of day.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J4",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Profiles and directories",
+      "name": "TED Speakers",
+      "url": "https://www.ted.com/speakers",
+      "needsBrowser": false,
+      "list": "speaker profiles",
+      "observedItems": 30,
+      "minItems": 24,
+      "itemLinkPattern": "^https://www\\.ted\\.com/speakers/[A-Za-z0-9_-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Trevor Aaronson",
+          "url": "https://www.ted.com/speakers/trevor_aaronson",
+          "fields": {
+            "description": "Journalist"
+          }
+        },
+        {
+          "title": "Marina Abramović",
+          "url": "https://www.ted.com/speakers/marina_abramovic",
+          "fields": {
+            "description": "Performance artist"
+          }
+        },
+        {
+          "title": "Bill Ackman",
+          "url": "https://www.ted.com/speakers/bill_ackman",
+          "fields": {
+            "description": "Founder and CEO, Pershing Square Capital Management"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "TED Translators",
+          "url": "https://www.ted.com/people/translators"
+        },
+        {
+          "text": "TEDx Organizers",
+          "url": "https://www.ted.com/people/tedx"
+        },
+        {
+          "text": "TED Community",
+          "url": "https://www.ted.com/people"
+        },
+        {
+          "text": "TED Fellows",
+          "url": "https://fellows.ted.com/directory"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted 30 name and description pairs: page 1 of 140, sorted by last name, so the list is not shown whole.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Profiles and directories",
+      "name": "YC People",
+      "url": "https://www.ycombinator.com/people",
+      "needsBrowser": false,
+      "list": "people on the Y Combinator team",
+      "observedItems": 113,
+      "minItems": 91,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "role",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Diana Hu",
+          "fields": {
+            "role": "Managing Partner"
+          }
+        },
+        {
+          "title": "Carolynn Levy",
+          "fields": {
+            "role": "Managing Director, Legal"
+          }
+        },
+        {
+          "title": "Daniel Gackle",
+          "fields": {
+            "role": "Hacker News"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Startup Directory",
+          "url": "https://www.ycombinator.com/companies"
+        },
+        {
+          "text": "Co-Founder Matching",
+          "url": "https://www.ycombinator.com/cofounder-matching"
+        },
+        {
+          "text": "Demo Day",
+          "url": "https://www.ycombinator.com/demoday"
+        },
+        {
+          "text": "Startup Library",
+          "url": "https://www.ycombinator.com/library"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "Garry Tan"
+        },
+        {
+          "title": "Jared Friedman"
+        },
+        {
+          "title": "Carolynn Levy"
+        }
+      ],
+      "notes": "Counted 113 name and role pairs in the visible text from Garry Tan to Tom Howard, section headings excluded. The whole team is shown on this page. Only 20 of them (CEO and partners) have profile links, so no pattern and url is not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Profiles and directories",
+      "name": "Nobel Prize Laureates",
+      "url": "https://www.nobelprize.org/prizes/lists/all-nobel-prizes/",
+      "needsBrowser": false,
+      "list": "Nobel Prize laureates",
+      "observedItems": 86,
+      "minItems": 69,
+      "itemLinkPattern": "^https://www\\.nobelprize\\.org/prizes/[a-z-]+/\\d{4}/[a-z0-9-]+/facts/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "year",
+          "kind": "date"
+        },
+        {
+          "name": "motivation",
+          "kind": "text"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Anne Carson",
+          "url": "https://www.nobelprize.org/prizes/literature/2026/carson/facts/",
+          "fields": {
+            "year": "2026",
+            "motivation": "for her bold and inventive oeuvre",
+            "category": "Nobel Prize in Literature 2026"
+          }
+        },
+        {
+          "title": "Jon Fosse",
+          "url": "https://www.nobelprize.org/prizes/literature/2023/fosse/facts/",
+          "fields": {
+            "year": "2023",
+            "motivation": "for his innovative plays and prose which give voice to the unsayable",
+            "category": "Nobel Prize in Literature 2023"
+          }
+        },
+        {
+          "title": "Andrea Ghez",
+          "url": "https://www.nobelprize.org/prizes/physics/2020/ghez/facts/",
+          "fields": {
+            "year": "2020",
+            "motivation": "for the discovery of a supermassive compact object at the centre of our galaxy",
+            "category": "Nobel Prize in Physics 2020"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Nobel Prize in Physics 2026",
+          "url": "https://www.nobelprize.org/prizes/physics/2026/summary/"
+        },
+        {
+          "text": "Nobel Peace Prize 2025",
+          "url": "https://www.nobelprize.org/prizes/peace/2025/summary/"
+        },
+        {
+          "text": "physics",
+          "url": "https://www.nobelprize.org/prizes/lists/all-nobel-prizes-in-physics/"
+        },
+        {
+          "text": "The Nobel Foundation",
+          "url": "https://www.nobelprize.org/the-nobel-prize-organisation/the-nobel-foundation/"
+        }
+      ],
+      "stable": true,
+      "stableKind": "record",
+      "fixedFacts": [
+        {
+          "title": "John J. Hopfield",
+          "url": "https://www.nobelprize.org/prizes/physics/2024/hopfield/facts/"
+        },
+        {
+          "title": "Jon Fosse",
+          "url": "https://www.nobelprize.org/prizes/literature/2023/fosse/facts/"
+        },
+        {
+          "title": "Annie Ernaux",
+          "url": "https://www.nobelprize.org/prizes/literature/2022/ernaux/facts/"
+        }
+      ],
+      "notes": "Counted 86 distinct laureate links for 2020 to 2026 (older years behind Load more). A record ordered newest first showing the newest part; 10 of 86 are from 2026. Fixed facts come from the first two thirds.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J5/J6",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Profiles and directories",
+      "name": "W3C Members",
+      "url": "https://www.w3.org/membership/list/",
+      "needsBrowser": false,
+      "list": "member organizations",
+      "observedItems": 310,
+      "minItems": 248,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Aalto University",
+          "url": "http://www.hut.fi/",
+          "fields": {}
+        },
+        {
+          "title": "The New York Times",
+          "url": "https://www.nytimes.com/",
+          "fields": {}
+        },
+        {
+          "title": "Zhejiang University",
+          "url": "http://www.zju.edu.cn/",
+          "fields": {}
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Sign in",
+          "url": "https://auth.w3.org/?url=https://www.w3.org/membership/list/"
+        },
+        {
+          "text": "Legal & Policies",
+          "url": "https://www.w3.org/policies/"
+        },
+        {
+          "text": "System Status",
+          "url": "https://status.w3.org/"
+        },
+        {
+          "text": "W3C on GitHub",
+          "url": "https://github.com/w3c/"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "University of Oxford",
+          "url": "https://www.ox.ac.uk/"
+        },
+        {
+          "title": "Wikimedia Foundation",
+          "url": "https://wikimediafoundation.org/"
+        },
+        {
+          "title": "Zhejiang University",
+          "url": "http://www.zju.edu.cn/"
+        }
+      ],
+      "notes": "The page states \"There are 310 members\" and shows the whole registry. Members link to their own sites, so no pattern.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Profiles and directories",
+      "name": "YC Companies",
+      "url": "https://www.ycombinator.com/companies",
+      "needsBrowser": true,
+      "list": "startup companies",
+      "observedItems": 40,
+      "minItems": 32,
+      "itemLinkPattern": "^https://www\\.ycombinator\\.com/companies/[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        },
+        {
+          "name": "batch",
+          "kind": "text"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Coinbase",
+          "url": "https://www.ycombinator.com/companies/coinbase",
+          "fields": {
+            "location": "Los Angeles, CA, USA",
+            "description": "Buy, sell, and manage cryptocurrencies.",
+            "batch": "SUMMER 2012",
+            "category": "FINTECH"
+          }
+        },
+        {
+          "title": "Momentus",
+          "url": "https://www.ycombinator.com/companies/momentus",
+          "fields": {
+            "location": "San Francisco, CA, USA",
+            "description": "The space infrastructure services company",
+            "batch": "SUMMER 2018",
+            "category": "INDUSTRIALS"
+          }
+        },
+        {
+          "title": "Sendwave",
+          "url": "https://www.ycombinator.com/companies/sendwave",
+          "fields": {
+            "location": "Boston, MA, USA",
+            "description": "Instant, no fee international remittances.",
+            "batch": "WINTER 2012",
+            "category": "FINTECH"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "CONSUMER",
+          "url": "https://www.ycombinator.com/companies?industry=Consumer"
+        },
+        {
+          "text": "WINTER 2009",
+          "url": "https://www.ycombinator.com/companies?batch=Winter%202009"
+        },
+        {
+          "text": "Top Companies",
+          "url": "https://www.ycombinator.com/top-companies"
+        },
+        {
+          "text": "Work at a Startup",
+          "url": "https://www.ycombinator.com/jobs"
+        },
+        {
+          "text": "Startup Directory",
+          "url": "https://www.ycombinator.com/companies"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Page says \"Showing 40 of 1,000+ companies\"; 40 distinct company links.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "E-commerce",
+      "name": "IKEA",
+      "url": "https://www.ikea.com/us/en/cat/desks-computer-desks-20649/",
+      "needsBrowser": false,
+      "list": "desk products",
+      "observedItems": 23,
+      "minItems": 19,
+      "itemLinkPattern": "^https://www\\.ikea\\.com/us/en/p/[a-z0-9-]+-s?\\d{8}/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        }
+      ],
+      "examples": [
+        {
+          "title": "BRYTNING",
+          "url": "https://www.ikea.com/us/en/p/brytning-desk-green-50609750/",
+          "fields": {
+            "price": "$129.99"
+          }
+        },
+        {
+          "title": "UTESPELARE",
+          "url": "https://www.ikea.com/us/en/p/utespelare-gaming-desk-black-80507627/",
+          "fields": {
+            "price": "$279.99"
+          }
+        },
+        {
+          "title": "MULLSJÖ",
+          "url": "https://www.ikea.com/us/en/p/mullsjoe-desk-oak-veneer-30553240/",
+          "fields": {
+            "price": "$299.99"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Standing desks",
+          "url": "https://www.ikea.com/us/en/cat/standing-desks-55008/"
+        },
+        {
+          "text": "Gaming Desks",
+          "url": "https://www.ikea.com/us/en/cat/gaming-desks-47070/"
+        },
+        {
+          "text": "See all desk dividers",
+          "url": "https://www.ikea.com/us/en/cat/desk-dividers-700336/"
+        },
+        {
+          "text": "Show more",
+          "url": "https://www.ikea.com/us/en/cat/desks-computer-desks-20649/?page=2"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems counts the 23 product cards, by their name, size and price blocks in the visible text (the footer of the list says \"Showing 24 of 249 results\" but 23 cards are shown; an IKEA Kreativ promotion sits among them). The pattern also takes the colour option links on the cards, which are product pages of the same kind.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved V3/J2",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "E-commerce",
+      "name": "LEGO Shop",
+      "url": "https://www.lego.com/en-us/categories/new-sets-and-products",
+      "needsBrowser": false,
+      "loadedWith": "served-html",
+      "list": "new LEGO sets",
+      "observedItems": 22,
+      "minItems": 18,
+      "itemLinkPattern": "^https://www\\.lego\\.com/en-us/product/[a-z0-9-]+-\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Sulley, Mike & Boo",
+          "url": "https://www.lego.com/en-us/product/sulley-mike-boo-43340",
+          "fields": {
+            "price": "$99.99"
+          }
+        },
+        {
+          "title": "Dragon Ball: Shenron & Goku",
+          "url": "https://www.lego.com/en-us/product/dragon-ball-shenron-goku-11390",
+          "fields": {
+            "price": "$179.99"
+          }
+        },
+        {
+          "title": "Gryffindor™ Common Room",
+          "url": "https://www.lego.com/en-us/product/gryffindor-common-room-76482",
+          "fields": {
+            "price": "$89.99"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Sale",
+          "url": "https://www.lego.com/en-us/categories/sales-and-deals"
+        },
+        {
+          "text": "Gift cards",
+          "url": "https://www.lego.com/en-us/gift-cards"
+        },
+        {
+          "text": "Find a LEGO store",
+          "url": "https://www.lego.com/en-us/stores"
+        },
+        {
+          "text": "LEGO® Magazine (FREE)",
+          "url": "https://www.lego.com/en-us/magazine"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "22 product tiles (\"Showing 22 of 231\"). The capture is served HTML because the browser visit got HTTP 403.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "E-commerce",
+      "name": "Allbirds",
+      "url": "https://www.allbirds.com/collections/mens",
+      "needsBrowser": false,
+      "list": "men's shoes",
+      "observedItems": 34,
+      "minItems": 28,
+      "itemLinkPattern": "^https://www\\.allbirds\\.com/products/mens-[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        }
+      ],
+      "examples": [
+        {
+          "title": "MEN'S TRAIL RUNNERS",
+          "url": "https://www.allbirds.com/products/mens-trail-runners-parchment-seagrass",
+          "fields": {
+            "price": "$145"
+          }
+        },
+        {
+          "title": "MEN'S GOLF DASHER",
+          "url": "https://www.allbirds.com/products/mens-golf-dashers",
+          "fields": {
+            "price": "$105"
+          }
+        },
+        {
+          "title": "MEN'S KIWI CLOG",
+          "url": "https://www.allbirds.com/products/mens-kiwi-clog-medium-grey",
+          "fields": {
+            "price": "$77"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Men's Apparel",
+          "url": "https://www.allbirds.com/collections/mens-apparel"
+        },
+        {
+          "text": "Shop Men",
+          "url": "https://www.allbirds.com/collections/bfcm-mens"
+        },
+        {
+          "text": "Women's Shoes",
+          "url": "https://www.allbirds.com/collections/womens"
+        },
+        {
+          "text": "Our Story",
+          "url": "https://www.allbirds.com/pages/our-story"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "34 grid cards counted in the visible text, matching the \"(34 products)\" header. The pattern also takes the men's shoes linked from the menu, which are the same kind of thing.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "E-commerce",
+      "name": "Nike",
+      "url": "https://www.nike.com/w/mens-shoes-nik1zy7ok",
+      "needsBrowser": false,
+      "list": "men's shoes",
+      "observedItems": 24,
+      "minItems": 20,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Nike Air Liquid Max",
+          "url": "https://www.nike.com/t/air-liquid-max-mens-shoes-7jzaqGDl/IQ7634-100",
+          "fields": {
+            "price": "$220"
+          }
+        },
+        {
+          "title": "Sabrina 4 \"Sonia Citron\"",
+          "url": "https://www.nike.com/t/sabrina-4-sonia-citron-basketball-shoes-w6hcut9C/IX3088-500",
+          "fields": {
+            "price": "$145"
+          }
+        },
+        {
+          "title": "Nike Zoom Vomero 5",
+          "url": "https://www.nike.com/t/zoom-vomero-5-mens-shoes-oGwHZp8K/IM3486-003",
+          "fields": {
+            "price": "$170"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Jordan",
+          "url": "https://www.nike.com/w/mens-jordan-shoes-37eefznik1zy7ok"
+        },
+        {
+          "text": "Running",
+          "url": "https://www.nike.com/w/mens-running-shoes-37v7jznik1zy7ok"
+        },
+        {
+          "text": "Sale",
+          "url": "https://www.nike.com/w/sale-3yaep"
+        },
+        {
+          "text": "Help",
+          "url": "https://www.nike.com/help"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems counts the 24 product cards of the grid by their name, type and price blocks in the visible text. No pattern: the colourway swatch links under each card have the same address form as the card links, so no shape separates them; taking all of them gives about nine links per card (209 in captureA).",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved V3/J2",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "E-commerce",
+      "name": "Apple Store",
+      "url": "https://www.apple.com/shop/buy-mac",
+      "needsBrowser": false,
+      "list": "Mac and display models",
+      "observedItems": 9,
+      "minItems": 8,
+      "itemLinkPattern": "^https://www\\.apple\\.com/shop/buy-mac/[a-z-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        }
+      ],
+      "examples": [
+        {
+          "title": "MacBook Pro",
+          "url": "https://www.apple.com/shop/buy-mac/macbook-pro",
+          "fields": {
+            "price": "$1999"
+          }
+        },
+        {
+          "title": "Mac mini",
+          "url": "https://www.apple.com/shop/buy-mac/mac-mini",
+          "fields": {
+            "price": "$899"
+          }
+        },
+        {
+          "title": "Studio Display XDR",
+          "url": "https://www.apple.com/shop/buy-mac/studio-display-xdr",
+          "fields": {
+            "price": "$3299"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Magic Mouse (USB‑C) - Black Multi-Touch Surface",
+          "url": "https://www.apple.com/shop/product/mxk63am/a/magic-mouse-usb%E2%80%91c-black-multi-touch-surface"
+        },
+        {
+          "text": "Get the most from your Mac.",
+          "url": "https://www.apple.com/shop/mac/accessories"
+        },
+        {
+          "text": "Which Mac is right for you?",
+          "url": "https://www.apple.com/mac/compare/"
+        },
+        {
+          "text": "Shopping Help",
+          "url": "https://www.apple.com/shop/help"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "The 9 \"All models\" cards under \"All models. Take your pick.\", counted by their \"Buy\" links (MacBook Neo to Studio Display XDR). The accessories carousel further down has more products but is a related cross-sell list, not the main list.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Jobs",
+      "name": "Stripe Jobs",
+      "url": "https://stripe.com/jobs/search",
+      "needsBrowser": false,
+      "list": "job openings",
+      "observedItems": 7,
+      "minItems": 6,
+      "itemLinkPattern": "^https://stripe\\.com/careers/listing/[a-z0-9-]+/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "AI Solutions Program Manager, Finance",
+          "url": "https://stripe.com/careers/listing/ai-solutions-program-manager-finance/8404118",
+          "fields": {
+            "location": "New York",
+            "category": "Controllership"
+          }
+        },
+        {
+          "title": "AI Transformation Lead, Marketing",
+          "url": "https://stripe.com/careers/listing/ai-transformation-lead-marketing/8499408",
+          "fields": {
+            "location": "Toronto",
+            "category": "Marketing"
+          }
+        },
+        {
+          "title": "Account Executive - Nordics (Hunter)",
+          "url": "https://stripe.com/careers/listing/account-executive-nordics-hunter/8284974",
+          "fields": {
+            "location": "Stockholm",
+            "category": "Sales"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Open roles",
+          "url": "https://stripe.com/careers/search"
+        },
+        {
+          "text": "Assess your fit",
+          "url": "https://stripe.com/careers/compatibility"
+        },
+        {
+          "text": "Emerging talent",
+          "url": "https://stripe.com/careers/emerging-talent"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Page 1 of 61 shows 20 rows, one per job and office; rows of the same job share one address, so observedItems counts the 7 distinct openings.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Jobs",
+      "name": "Remote OK",
+      "url": "https://remoteok.com/",
+      "needsBrowser": false,
+      "list": "remote job openings",
+      "observedItems": 50,
+      "minItems": 40,
+      "itemLinkPattern": "^https://remoteok\\.com/remote-jobs/remote-[a-z0-9-]+-\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "company",
+          "kind": "text"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Controller, Techncial Accounting",
+          "url": "https://remoteok.com/remote-jobs/remote-controller-techncial-accounting-duckduckgo-1139619",
+          "fields": {
+            "company": "DuckDuckGo",
+            "location": "United States"
+          }
+        },
+        {
+          "title": "Registered Dietitian",
+          "url": "https://remoteok.com/remote-jobs/remote-registered-dietitian-nabi-1139609",
+          "fields": {
+            "company": "Nabi",
+            "location": "United States"
+          }
+        },
+        {
+          "title": "Lead Salesforce Developer",
+          "url": "https://remoteok.com/remote-jobs/remote-lead-salesforce-developer-fundingo-1139586",
+          "fields": {
+            "company": "Fundingo",
+            "location": "Probably worldwide"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Toptal",
+          "url": "https://remoteok.com/company/toptal"
+        },
+        {
+          "text": "Apply",
+          "url": "https://remoteok.com/l/1137451"
+        },
+        {
+          "text": "Remote Customer Support – $20/hr+",
+          "url": "https://remoteok.com/remote-talent-cloud"
+        },
+        {
+          "text": "Customer Support",
+          "url": "https://remoteok.com/remote-customer-support-jobs"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "observedItems counts the 50 visible job rows (50 \"Apply\" buttons); the promoted Remote Talent Cloud advert is not an item. The pattern also takes further openings of the same companies that are in the page but collapsed.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2/J3",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Jobs",
+      "name": "Python Job Board",
+      "url": "https://www.python.org/jobs/",
+      "needsBrowser": false,
+      "list": "job openings",
+      "observedItems": 16,
+      "minItems": 13,
+      "itemLinkPattern": "^https://www\\.python\\.org/jobs/\\d+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "company",
+          "kind": "text"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Senior Python Developer",
+          "url": "https://www.python.org/jobs/8206/",
+          "fields": {
+            "company": "Eliassen Group",
+            "location": "Denver, US",
+            "date": "06 November 2026"
+          }
+        },
+        {
+          "title": "Backend Software Engineering",
+          "url": "https://www.python.org/jobs/8195/",
+          "fields": {
+            "company": "UNICEF",
+            "location": "Remote, Remote",
+            "date": "28 October 2026"
+          }
+        },
+        {
+          "title": "Python Backend Engineer",
+          "url": "https://www.python.org/jobs/8174/",
+          "fields": {
+            "company": "Uvik Software",
+            "location": "Tallinn, Harju County, Estonia",
+            "date": "12 October 2026"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Back end",
+          "url": "https://www.python.org/jobs/type/back-end/"
+        },
+        {
+          "text": "Types",
+          "url": "https://www.python.org/jobs/types/"
+        },
+        {
+          "text": "Big Data",
+          "url": "https://www.python.org/jobs/type/big-data/"
+        },
+        {
+          "text": "Python Events",
+          "url": "https://www.python.org/events/python-events/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "16 rows, matching \"16 jobs on the Python Job Board\".",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Jobs",
+      "name": "Greenhouse board (Anthropic)",
+      "url": "https://job-boards.greenhouse.io/anthropic",
+      "needsBrowser": false,
+      "list": "job openings",
+      "observedItems": 50,
+      "minItems": 40,
+      "itemLinkPattern": "^https://job-boards\\.greenhouse\\.io/anthropic/jobs/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Applied Scientist, Engineering",
+          "url": "https://job-boards.greenhouse.io/anthropic/jobs/5468939008",
+          "fields": {
+            "location": "San Francisco, CA"
+          }
+        },
+        {
+          "title": "Research Engineer, RL Scaling Science",
+          "url": "https://job-boards.greenhouse.io/anthropic/jobs/5264619008",
+          "fields": {
+            "location": "London, UK"
+          }
+        },
+        {
+          "title": "Research Operations Lead, Biology",
+          "url": "https://job-boards.greenhouse.io/anthropic/jobs/5467690008",
+          "fields": {
+            "location": "Boston, MA"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Create alert",
+          "url": "https://my.greenhouse.io/users/sign_in?job_board=anthropic&source=job_alert_board"
+        },
+        {
+          "text": "Powered by",
+          "url": "https://www.greenhouse.com/"
+        },
+        {
+          "text": "Anthropic",
+          "url": "https://www.anthropic.com/jobs"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Page 1 of 15: 50 of the \"735 jobs\" are shown.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Jobs",
+      "name": "Ashby board (OpenAI)",
+      "url": "https://jobs.ashbyhq.com/openai",
+      "needsBrowser": true,
+      "list": "job openings",
+      "observedItems": 875,
+      "minItems": 700,
+      "itemLinkPattern": "^https://jobs\\.ashbyhq\\.com/openai/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Data Engineer",
+          "url": "https://jobs.ashbyhq.com/openai/fc5bbc77-a30c-4e7a-9acc-8a2e748545b4",
+          "fields": {
+            "location": "San Francisco",
+            "category": "Applied AI"
+          }
+        },
+        {
+          "title": "Research Lead, Jailbreak Robustness",
+          "url": "https://jobs.ashbyhq.com/openai/dab4b0b9-4405-462a-950e-d125746198d6",
+          "fields": {
+            "location": "San Francisco",
+            "category": "Research"
+          }
+        },
+        {
+          "title": "Regional Workplace Events Manager, APAC",
+          "url": "https://jobs.ashbyhq.com/openai/4a022406-9af0-45de-859d-109635b8f3b9",
+          "fields": {
+            "location": "Singapore",
+            "category": "Workplace"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Privacy Policy",
+          "url": "https://www.ashbyhq.com/privacy"
+        },
+        {
+          "text": "Security",
+          "url": "https://www.ashbyhq.com/security"
+        },
+        {
+          "text": "Vulnerability Disclosure",
+          "url": "https://www.ashbyhq.com/disclosure"
+        },
+        {
+          "text": "Powered by",
+          "url": "https://www.ashbyhq.com/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "875 links, matching \"Open Positions (875)\". The location is the first one of the line under the title; category is the department.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Docs and changelogs",
+      "name": "Linear Changelog",
+      "url": "https://linear.app/changelog",
+      "needsBrowser": false,
+      "loadedWith": "browser",
+      "list": "changelog entries",
+      "observedItems": 10,
+      "minItems": 8,
+      "itemLinkPattern": "^https://linear\\.app/changelog/\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Linear Documents",
+          "url": "https://linear.app/changelog/2026-12-03-linear-documents",
+          "fields": {
+            "date": "December 3, 2026"
+          }
+        },
+        {
+          "title": "Stacked pull requests",
+          "url": "https://linear.app/changelog/2026-10-08-stacked-pull-requests",
+          "fields": {
+            "date": "October 8, 2026"
+          }
+        },
+        {
+          "title": "Priority inbox",
+          "url": "https://linear.app/changelog/2026-09-03-priority-inbox",
+          "fields": {
+            "date": "September 3, 2026"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Older updates",
+          "url": "https://linear.app/changelog/page/2"
+        },
+        {
+          "text": "From the team",
+          "url": "https://linear.app/now/team"
+        },
+        {
+          "text": "Loops",
+          "url": "https://linear.app/now/introducing-loops"
+        },
+        {
+          "text": "Explore Documents",
+          "url": "https://linear.app/docs/documents"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted the 10 date headings, one dated entry each. The pattern takes 11 links: one is a cross-reference to an older entry, the same kind of thing. Not stable: newest entries, older ones move to page 2.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Docs and changelogs",
+      "name": "Stripe API Changelog",
+      "url": "https://docs.stripe.com/changelog",
+      "needsBrowser": true,
+      "list": "API changes",
+      "observedItems": 855,
+      "minItems": 684,
+      "itemLinkPattern": "^https://docs\\.stripe\\.com/changelog/(?:[a-z]+/)?\\d{4}-\\d{2}-\\d{2}/[^/?]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Adds documented bank transfer types",
+          "url": "https://docs.stripe.com/changelog/endive/2026-12-16/additional-ga-bank-transfer-types",
+          "fields": {
+            "date": "2026-12-16"
+          }
+        },
+        {
+          "title": "Renames the disputed field for Charges to dispute",
+          "url": "https://docs.stripe.com/changelog/2012-11-07/renames-disputed-field-charges-dispute",
+          "fields": {
+            "date": "2012-11-07"
+          }
+        },
+        {
+          "title": "Errors now produce exceptions for unrecognized API parameters",
+          "url": "https://docs.stripe.com/changelog/2011-06-21/exceptions-unrecognized-api-parameters",
+          "fields": {
+            "date": "2011-06-21"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Endive",
+          "url": "https://docs.stripe.com/changelog/endive"
+        },
+        {
+          "text": "2024-06-20",
+          "url": "https://docs.stripe.com/changelog/2024-06-20"
+        },
+        {
+          "text": "2011-06-21",
+          "url": "https://docs.stripe.com/changelog/2011-06-21"
+        },
+        {
+          "text": "Learn how to upgrade your integration",
+          "url": "https://docs.stripe.com/upgrades"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "Errors now produce exceptions for unrecognized API parameters",
+          "url": "https://docs.stripe.com/changelog/2011-06-21/exceptions-unrecognized-api-parameters"
+        },
+        {
+          "title": "Renames the disputed field for Charges to dispute",
+          "url": "https://docs.stripe.com/changelog/2012-11-07/renames-disputed-field-charges-dispute"
+        },
+        {
+          "title": "Lists now provide a total count of items and a data field",
+          "url": "https://docs.stripe.com/changelog/2011-08-01/lists-provide-total-count-data-field"
+        }
+      ],
+      "notes": "Counted 855 change rows, one link each. The whole changelog back to 2011 is shown, so it is complete. The date is the dated version heading above each group of rows. Date and release headings are links too and are not items.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Docs and changelogs",
+      "name": "MDN HTML Elements",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Element",
+      "needsBrowser": false,
+      "list": "HTML elements",
+      "observedItems": 134,
+      "minItems": 108,
+      "itemLinkPattern": "^https://developer\\.mozilla\\.org/en-US/docs/Web/(?:HTML/Reference/Elements|SVG/Reference/Element|MathML/Reference/Element)/[A-Za-z0-9_]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "<base>",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/base",
+          "fields": {
+            "description": "Specifies the base URL to use for all relative URLs in a document."
+          }
+        },
+        {
+          "title": "<canvas>",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/canvas",
+          "fields": {
+            "description": "Container element to use with either the canvas scripting API or the WebGL API to draw graphics and animations."
+          }
+        },
+        {
+          "title": "<slot>",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/slot",
+          "fields": {
+            "description": "Part of the Web Components technology suite"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Global attributes",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes"
+        },
+        {
+          "text": "Attributes",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes"
+        },
+        {
+          "text": "MDN contributors",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/contributors.txt"
+        },
+        {
+          "text": "Learn how to contribute",
+          "url": "https://developer.mozilla.org/en-US/docs/MDN/Community/Getting_started"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "<table>",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/table"
+        },
+        {
+          "title": "<video>",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video"
+        },
+        {
+          "title": "<form>",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/form"
+        }
+      ],
+      "notes": "Counted the 134 rows of the grouped tables; h1 to h6 are one row. A few obsolete rows have no link. The pattern also takes element pages linked only in the sidebar, the same kind of thing.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Docs and changelogs",
+      "name": "Python What's New",
+      "url": "https://docs.python.org/3/whatsnew/index.html",
+      "needsBrowser": false,
+      "list": "release notes by Python version",
+      "observedItems": 24,
+      "minItems": 20,
+      "itemLinkPattern": "^https://docs\\.python\\.org/3/whatsnew/\\d+\\.\\d+\\.html$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        }
+      ],
+      "examples": [
+        {
+          "title": "What’s New In Python 3.12",
+          "url": "https://docs.python.org/3/whatsnew/3.12.html",
+          "fields": {}
+        },
+        {
+          "title": "What’s New In Python 3.3",
+          "url": "https://docs.python.org/3/whatsnew/3.3.html",
+          "fields": {}
+        },
+        {
+          "title": "What’s New in Python 2.4",
+          "url": "https://docs.python.org/3/whatsnew/2.4.html",
+          "fields": {}
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Python Documentation contents",
+          "url": "https://docs.python.org/3/contents.html"
+        },
+        {
+          "text": "Report a bug",
+          "url": "https://docs.python.org/3/bugs.html"
+        },
+        {
+          "text": "modules",
+          "url": "https://docs.python.org/3/py-modindex.html"
+        },
+        {
+          "text": "index",
+          "url": "https://docs.python.org/3/genindex.html"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "What’s New In Python 3.0",
+          "url": "https://docs.python.org/3/whatsnew/3.0.html"
+        },
+        {
+          "title": "What’s New in Python 2.7",
+          "url": "https://docs.python.org/3/whatsnew/2.7.html"
+        },
+        {
+          "title": "What’s New in Python 2.0",
+          "url": "https://docs.python.org/3/whatsnew/2.0.html"
+        }
+      ],
+      "notes": "One item per version document (3.15 down to 2.0). The section headings under each version are anchors inside those documents, and the trailing Changelog page is not a version document. No dates are shown.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J1",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Docs and changelogs",
+      "name": "Notion Releases",
+      "url": "https://www.notion.com/releases",
+      "needsBrowser": false,
+      "list": "product releases",
+      "observedItems": 10,
+      "minItems": 8,
+      "itemLinkPattern": "^https://www\\.notion\\.com/releases/\\d{4}-\\d{2}-\\d{2}$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Introducing: Notion Notetaker",
+          "url": "https://www.notion.com/releases/2026-12-01",
+          "fields": {
+            "date": "December 1, 2026"
+          }
+        },
+        {
+          "title": "Control which AI models your agents can use",
+          "url": "https://www.notion.com/releases/2026-09-09",
+          "fields": {
+            "date": "September 9, 2026"
+          }
+        },
+        {
+          "title": "Model selection, simplified",
+          "url": "https://www.notion.com/releases/2026-08-14",
+          "fields": {
+            "date": "August 14, 2026"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Next page",
+          "url": "https://www.notion.com/releases/page/2"
+        },
+        {
+          "text": "Explore Custom Blocks →",
+          "url": "https://www.notion.com/help/custom-blocks"
+        },
+        {
+          "text": "Blog",
+          "url": "https://www.notion.com/blog"
+        },
+        {
+          "text": "Pricing",
+          "url": "https://www.notion.com/pricing"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "One item per dated release heading (10 on the page).",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Tables and registries",
+      "name": "Wikipedia: Countries by Population",
+      "url": "https://en.wikipedia.org/wiki/List_of_countries_by_population_(United_Nations)",
+      "needsBrowser": false,
+      "list": "countries and territories",
+      "observedItems": 237,
+      "minItems": 190,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "population_2022",
+          "kind": "number"
+        },
+        {
+          "name": "population_2023",
+          "kind": "number"
+        },
+        {
+          "name": "change",
+          "kind": "number"
+        },
+        {
+          "name": "un_continental_region",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Poland",
+          "url": "https://en.wikipedia.org/wiki/Poland",
+          "fields": {
+            "population_2022": "38,385,739",
+            "population_2023": "38,762,844",
+            "change": "+0.98%",
+            "un_continental_region": "Europe"
+          }
+        },
+        {
+          "title": "Uruguay",
+          "url": "https://en.wikipedia.org/wiki/Uruguay",
+          "fields": {
+            "population_2022": "3,390,913",
+            "population_2023": "3,388,081",
+            "change": "−0.08%",
+            "un_continental_region": "Americas"
+          }
+        },
+        {
+          "title": "Niue",
+          "url": "https://en.wikipedia.org/wiki/Niue",
+          "fields": {
+            "population_2022": "1,821",
+            "population_2023": "1,817",
+            "change": "−0.22%",
+            "un_continental_region": "Oceania"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Asia",
+          "url": "https://en.wikipedia.org/wiki/Asia"
+        },
+        {
+          "text": "Southern Asia",
+          "url": "https://en.wikipedia.org/wiki/South_Asia"
+        },
+        {
+          "text": "World",
+          "url": "https://en.wikipedia.org/wiki/World_population"
+        },
+        {
+          "text": "countries",
+          "url": "https://en.wikipedia.org/wiki/List_of_sovereign_states"
+        },
+        {
+          "text": "United Nations",
+          "url": "https://en.wikipedia.org/wiki/United_Nations"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "Switzerland",
+          "url": "https://en.wikipedia.org/wiki/Switzerland"
+        },
+        {
+          "title": "Poland",
+          "url": "https://en.wikipedia.org/wiki/Poland"
+        },
+        {
+          "title": "Denmark",
+          "url": "https://en.wikipedia.org/wiki/Denmark"
+        }
+      ],
+      "notes": "Counted 238 table rows minus the World total. Pattern is null: country article addresses have the same shape as region and other article links. The whole table is shown.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Tables and registries",
+      "name": "IANA Root Zone Database",
+      "url": "https://www.iana.org/domains/root/db",
+      "needsBrowser": false,
+      "list": "top-level domains",
+      "observedItems": 1603,
+      "minItems": 1283,
+      "itemLinkPattern": "^https://www\\.iana\\.org/domains/root/db/[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "status",
+          "kind": "text"
+        },
+        {
+          "name": "type",
+          "kind": "text"
+        },
+        {
+          "name": "tld_manager",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": ".abbott",
+          "url": "https://www.iana.org/domains/root/db/abbott",
+          "fields": {
+            "status": "Active",
+            "type": "Generic",
+            "tld_manager": "Abbott Laboratories, Inc."
+          }
+        },
+        {
+          "title": ".museum",
+          "url": "https://www.iana.org/domains/root/db/museum",
+          "fields": {
+            "status": "Active",
+            "type": "Generic",
+            "tld_manager": "Museum Domain Management Association"
+          }
+        },
+        {
+          "title": ".uk",
+          "url": "https://www.iana.org/domains/root/db/uk",
+          "fields": {
+            "status": "Active",
+            "type": "Country Code",
+            "tld_manager": "Nominet UK"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Root Zone Management",
+          "url": "https://www.iana.org/domains/root"
+        },
+        {
+          "text": "policies and procedures",
+          "url": "https://www.iana.org/domains/root/help"
+        },
+        {
+          "text": "multiple formats",
+          "url": "https://www.iana.org/domains/root/files"
+        },
+        {
+          "text": "Domains",
+          "url": "https://www.iana.org/domains"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": ".com",
+          "url": "https://www.iana.org/domains/root/db/com"
+        },
+        {
+          "title": ".org",
+          "url": "https://www.iana.org/domains/root/db/org"
+        },
+        {
+          "title": ".museum",
+          "url": "https://www.iana.org/domains/root/db/museum"
+        }
+      ],
+      "notes": "Counted 1603 table rows, matching the \"TLD 1603\" header. 160 rows (retired domains) show no manager, so tld_manager is shown for 1443 of 1603, just over 9 in 10. The whole registry is shown.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Tables and registries",
+      "name": "FDIC Failed Bank List",
+      "url": "https://www.fdic.gov/bank-failures/failed-bank-list",
+      "needsBrowser": false,
+      "list": "failed banks",
+      "observedItems": 25,
+      "minItems": 20,
+      "itemLinkPattern": "^https://www\\.fdic\\.gov/(?:bank-failures/failed-bank-list/[a-z0-9-]+|resources/resolutions/bank-failures/failed-bank-list/[a-z0-9-]+\\.html)$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "city",
+          "kind": "text"
+        },
+        {
+          "name": "state",
+          "kind": "text"
+        },
+        {
+          "name": "cert",
+          "kind": "number"
+        },
+        {
+          "name": "acquiring_institution",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Small Business Bank",
+          "url": "https://www.fdic.gov/bank-failures/failed-bank-list/small-business-bank",
+          "fields": {
+            "city": "Lenexa",
+            "state": "Kansas",
+            "cert": "25744",
+            "acquiring_institution": "The Farmers State Bank of Oakley, Kansas"
+          }
+        },
+        {
+          "title": "Silicon Valley Bank",
+          "url": "https://www.fdic.gov/resources/resolutions/bank-failures/failed-bank-list/silicon-valley.html",
+          "fields": {
+            "city": "Santa Clara",
+            "state": "California",
+            "cert": "24735",
+            "acquiring_institution": "First–Citizens Bank & Trust Company"
+          }
+        },
+        {
+          "title": "Resolute Bank",
+          "url": "https://www.fdic.gov/resources/resolutions/bank-failures/failed-bank-list/resolute.html",
+          "fields": {
+            "city": "Maumee",
+            "state": "Ohio",
+            "cert": "58317",
+            "acquiring_institution": "Buckeye State Bank"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Bank Failures in Brief",
+          "url": "https://www.fdic.gov/resources/resolutions/bank-failures/in-brief/index"
+        },
+        {
+          "text": "Failed Financial Institution Bid Disclosure Policy",
+          "url": "https://www.fdic.gov/bank-failures/failed-financial-institution-bid-disclosure-policy"
+        },
+        {
+          "text": "Obtaining a Lien Release",
+          "url": "https://www.fdic.gov/bank-failures/obtaining-lien-release"
+        },
+        {
+          "text": "Bank Name",
+          "url": "https://www.fdic.gov/bank-failures/failed-bank-list?combine=&items_per_page=25&order=title&sort=asc"
+        },
+        {
+          "text": "Next >",
+          "url": "https://www.fdic.gov/bank-failures/failed-bank-list?pg=2"
+        }
+      ],
+      "stable": true,
+      "stableKind": "record",
+      "fixedFacts": [
+        {
+          "title": "Small Business Bank",
+          "url": "https://www.fdic.gov/bank-failures/failed-bank-list/small-business-bank"
+        },
+        {
+          "title": "Pulaski Savings Bank",
+          "url": "https://www.fdic.gov/bank-failures/failed-bank-list/pulaski-savings-bank"
+        },
+        {
+          "title": "The First National Bank of Lindsay",
+          "url": "https://www.fdic.gov/bank-failures/failed-bank-list/first-national-bank-lindsay"
+        }
+      ],
+      "notes": "Counted 25 table rows: first page of 24, newest closing date first. 7 of 25 are dated 2026 (under one third), so it is a record; facts come from the first 16 rows.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Tables and registries",
+      "name": "UK Companies House",
+      "url": "https://find-and-update.company-information.service.gov.uk/search/companies?q=stripe",
+      "needsBrowser": false,
+      "list": "company search results",
+      "observedItems": 20,
+      "minItems": 16,
+      "itemLinkPattern": "^https://find-and-update\\.company-information\\.service\\.gov\\.uk/company/[A-Z0-9]{8}$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "company_number",
+          "kind": "number"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "address",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "STRIPE LTD",
+          "url": "https://find-and-update.company-information.service.gov.uk/company/09733676",
+          "fields": {
+            "company_number": "09733676",
+            "date": "4 October 2016",
+            "address": "58a Copleston Road, London, United Kingdom, SE15 4AG"
+          }
+        },
+        {
+          "title": "STRIPE ACCOUNTANTS LTD",
+          "url": "https://find-and-update.company-information.service.gov.uk/company/SC617163",
+          "fields": {
+            "company_number": "SC617163",
+            "date": "3 January 2019",
+            "address": "5 South Charlotte Street, Edinburgh, Scotland, EH2 4AN"
+          }
+        },
+        {
+          "title": "STRIPE HOLDINGS LTD",
+          "url": "https://find-and-update.company-information.service.gov.uk/company/16686072",
+          "fields": {
+            "company_number": "16686072",
+            "date": "7 July 2026",
+            "address": "124a Hither Green Lane, London, England, SE13 6QA"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Advanced company search",
+          "url": "https://find-and-update.company-information.service.gov.uk/advanced-search"
+        },
+        {
+          "text": "Search for Officers",
+          "url": "https://find-and-update.company-information.service.gov.uk/search/officers?q=stripe"
+        },
+        {
+          "text": "Next page",
+          "url": "https://find-and-update.company-information.service.gov.uk/search/companies?q=stripe&page=2"
+        },
+        {
+          "text": "Companies House",
+          "url": "https://www.gov.uk/government/organisations/companies-house"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted 20 result blocks on the first page of search results for \"stripe\". date is the incorporation or dissolution date shown under the name.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Tables and registries",
+      "name": "crates.io",
+      "url": "https://crates.io/crates?sort=downloads",
+      "needsBrowser": true,
+      "list": "Rust crates",
+      "observedItems": 50,
+      "minItems": 40,
+      "itemLinkPattern": "^https://crates\\.io/crates/[A-Za-z0-9_-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "version",
+          "kind": "text"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        },
+        {
+          "name": "downloads",
+          "kind": "number"
+        },
+        {
+          "name": "updated",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "getrandom",
+          "url": "https://crates.io/crates/getrandom",
+          "fields": {
+            "version": "v0.4.4",
+            "description": "A small cross-platform library for retrieving random data from system source",
+            "downloads": "3,280,250,233",
+            "updated": "24 days ago"
+          }
+        },
+        {
+          "title": "aho-corasick",
+          "url": "https://crates.io/crates/aho-corasick",
+          "fields": {
+            "version": "v1.1.5",
+            "description": "Fast multiple substring searching.",
+            "downloads": "1,656,387,388",
+            "updated": "5 months ago"
+          }
+        },
+        {
+          "title": "num-traits",
+          "url": "https://crates.io/crates/num-traits",
+          "fields": {
+            "version": "v0.2.19",
+            "description": "Numeric traits for generic mathematics",
+            "downloads": "1,497,383,048",
+            "updated": "over 2 years ago"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Usage Policy",
+          "url": "https://crates.io/policies"
+        },
+        {
+          "text": "Support",
+          "url": "https://crates.io/support"
+        },
+        {
+          "text": "Data Access",
+          "url": "https://crates.io/data-access"
+        },
+        {
+          "text": "Documentation",
+          "url": "https://docs.rs/syn"
+        }
+      ],
+      "stable": true,
+      "stableKind": "all_time_ranking",
+      "fixedFacts": [
+        {
+          "title": "hashbrown",
+          "url": "https://crates.io/crates/hashbrown"
+        },
+        {
+          "title": "syn",
+          "url": "https://crates.io/crates/syn"
+        },
+        {
+          "title": "bitflags",
+          "url": "https://crates.io/crates/bitflags"
+        }
+      ],
+      "notes": "Counted 50 rows (\"Displaying 1-50\"), sorted by all-time downloads. downloads is the All-Time figure. Facts come from the first third.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Events",
+      "name": "Eventbrite",
+      "url": "https://www.eventbrite.com/d/online/tech--events/",
+      "needsBrowser": false,
+      "list": "online tech events",
+      "observedItems": 20,
+      "minItems": 16,
+      "itemLinkPattern": "^https://www\\.eventbrite\\.[a-z.]+/e/[a-z0-9-]+-\\d+(\\?.*)?$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "price",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "UK Tech Visa Weekly Group Coaching & Q&A",
+          "url": "https://www.eventbrite.com/e/uk-tech-visa-weekly-group-coaching-qa-tickets-1982996599209?aff=ebdssbdestsearch",
+          "fields": {
+            "date": "Wed, Jan 6 • 7:00 PM GMT+1",
+            "price": "From £0.00"
+          }
+        },
+        {
+          "title": "Green Tech and Sustainability Investment Conference",
+          "url": "https://www.eventbrite.co.uk/e/green-tech-and-sustainability-investment-conference-tickets-2005067305285?aff=ebdssbdestsearch",
+          "fields": {
+            "date": "Wed, Jan 13 • 6:00 PM GMT+1",
+            "price": "From €26.29"
+          }
+        },
+        {
+          "title": "Train the Trainer - Tech Fresco",
+          "url": "https://www.eventbrite.be/e/train-the-trainer-tech-fresco-tickets-1998223269590?aff=ebdssbdestsearch",
+          "fields": {
+            "date": "Fri, Feb 12 • 9:00 AM GMT+1",
+            "price": "From €1,500.00"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Sitemap",
+          "url": "https://www.eventbrite.com/sitemap/"
+        },
+        {
+          "text": "Create Events",
+          "url": "https://www.eventbrite.com/organizer/overview/"
+        },
+        {
+          "text": "Food & Drink",
+          "url": "https://www.eventbrite.com/d/online/food-and-drink--events/"
+        },
+        {
+          "text": "Product Updates",
+          "url": "https://www.eventbrite.com/product-updates"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "20 event cards on page 1 of the search results, counted as distinct /e/ links (.com, .ca, .co.uk, .be). Price is text because many events show \"Free\". Some dates are shown as a weekday only (for example \"Tuesday\").",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Events",
+      "name": "Luma",
+      "url": "https://luma.com/discover",
+      "needsBrowser": false,
+      "list": "featured events",
+      "observedItems": 6,
+      "minItems": 5,
+      "itemLinkPattern": "^https://luma\\.com/(?!(discover|pricing|app)$)[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Robot Learning Paper Club - The Agentic Robotics edition.",
+          "url": "https://luma.com/dream-im50",
+          "fields": {
+            "date": "Thu, Jan 7, 2027, 7:00 PM"
+          }
+        },
+        {
+          "title": "The Davos Dialogues: Geopolitics and Leadership",
+          "url": "https://luma.com/c9s7pxa4",
+          "fields": {
+            "date": "Tue, Jan 19, 2027, 1:00 PM"
+          }
+        },
+        {
+          "title": "AI Outlook 2027 & New Year Apéro",
+          "url": "https://luma.com/v5qjmhwm",
+          "fields": {
+            "date": "Thu, Jan 21, 2027, 5:30 PM"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Pricing",
+          "url": "https://luma.com/pricing"
+        },
+        {
+          "text": "View All",
+          "url": "https://luma.com/zurich?k=p"
+        },
+        {
+          "text": "Reading Rhythms Global",
+          "url": "https://luma.com/readingrhythms-global?k=c"
+        },
+        {
+          "text": "Amsterdam",
+          "url": "https://luma.com/amsterdam?k=p"
+        },
+        {
+          "text": "Running",
+          "url": "https://luma.com/running?k=t"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "The 6 events under Featured Events. The 26 city tiles, 12 category tiles and 6 calendars are browse filters and follow lists, not events. The event links have no link text in the capture, so example links are paired with titles by page order.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Events",
+      "name": "Linux Foundation Events",
+      "url": "https://events.linuxfoundation.org/",
+      "needsBrowser": false,
+      "list": "upcoming events",
+      "observedItems": 57,
+      "minItems": 46,
+      "itemLinkPattern": "^https://(events\\.linuxfoundation\\.org|www\\.lfopensource\\.cn)/([a-z0-9-]+/|[a-z0-9-]+/co-located-events/[a-z0-9-]+/)$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "The Linux Foundation Member Summit",
+          "url": "https://events.linuxfoundation.org/lf-member-summit/",
+          "fields": {
+            "date": "Feb 22–23, 2027",
+            "location": "Half Moon Bay, United States"
+          }
+        },
+        {
+          "title": "PyTorch Conference Europe",
+          "url": "https://events.linuxfoundation.org/pytorch-conference-europe/",
+          "fields": {
+            "date": "Apr 8–9, 2027",
+            "location": "Amsterdam, Netherlands"
+          }
+        },
+        {
+          "title": "AGNTSummit Nairobi",
+          "url": "https://events.linuxfoundation.org/agntsummit-nairobi/",
+          "fields": {
+            "date": "Nov 17–18, 2027",
+            "location": "Nairobi, Kenya"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Travel Funding",
+          "url": "https://events.linuxfoundation.org/about/travel-fund-request/"
+        },
+        {
+          "text": "REGISTER",
+          "url": "https://events.linuxfoundation.org/lf-member-summit/register/"
+        },
+        {
+          "text": "SPONSOR",
+          "url": "https://events.linuxfoundation.org/sponsor-osff-27"
+        },
+        {
+          "text": "More News…",
+          "url": "https://events.linuxfoundation.org/about/news"
+        },
+        {
+          "text": "More Community Events…",
+          "url": "https://events.linuxfoundation.org/about/community"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "The 57 main event cards (title, date, place), including co-located events and one hosted on lfopensource.cn, counted in the visible text and links; the two last ones show TBA as date. The separate Community Events and Latest News lists below are not part of it.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J4",
+        "secondRound": "approved after fix of J9"
+      }
+    },
+    {
+      "category": "Events",
+      "name": "Python Events",
+      "url": "https://www.python.org/events/",
+      "needsBrowser": false,
+      "list": "Python events",
+      "observedItems": 24,
+      "minItems": 20,
+      "itemLinkPattern": "^https://www\\.python\\.org/events/python[a-z-]*/\\d+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "PyCon Namibia 2027",
+          "url": "https://www.python.org/events/python-events/2196/",
+          "fields": {
+            "date": "26 Feb. 2027 – 04 March 2027",
+            "location": "Windhoek, Namibia"
+          }
+        },
+        {
+          "title": "PyCon DE 2027",
+          "url": "https://www.python.org/events/python-events/2171/",
+          "fields": {
+            "date": "20 April 2027 – 22 April 2027",
+            "location": "Heidelberg, Germany"
+          }
+        },
+        {
+          "title": "PyCon Senegambia 2027",
+          "url": "https://www.python.org/events/python-events/2270/",
+          "fields": {
+            "date": "28 Aug. 2027 – 29 Aug. 2027",
+            "location": "Banjul, The Gambia"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Python Events Archive",
+          "url": "https://www.python.org/events/python-events/past/"
+        },
+        {
+          "text": "User Group Events",
+          "url": "https://www.python.org/events/python-user-group/"
+        },
+        {
+          "text": "Submit an Event",
+          "url": "https://wiki.python.org/moin/PythonEventsCalendar#Submitting_an_Event"
+        },
+        {
+          "text": "Python News",
+          "url": "https://www.python.org/blogs/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "22 upcoming events plus the 2 under \"You just missed\", which have the same kind of link and fields.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Events",
+      "name": "Barbican",
+      "url": "https://www.barbican.org.uk/whats-on",
+      "needsBrowser": false,
+      "list": "events in the what's on calendar",
+      "observedItems": 17,
+      "minItems": 14,
+      "itemLinkPattern": "^https://www\\.barbican\\.org\\.uk/whats-on/\\d{4}/event/[a-z0-9-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Yuko Mohri: In Concert",
+          "url": "https://www.barbican.org.uk/whats-on/2026/event/yuko-mohri-in-concert",
+          "fields": {
+            "date": "Thu 31 Dec",
+            "category": "ART & DESIGN"
+          }
+        },
+        {
+          "title": "Robert Ryman: The Real Thing",
+          "url": "https://www.barbican.org.uk/whats-on/2026/event/robert-ryman-the-real-thing",
+          "fields": {
+            "date": "Thu 31 Dec",
+            "category": "ART & DESIGN"
+          }
+        },
+        {
+          "title": "Parent & Baby Screening: Paper Tiger",
+          "url": "https://www.barbican.org.uk/whats-on/2027/event/parent-baby-screening-paper-tiger",
+          "fields": {
+            "date": "Sat 2 Jan",
+            "category": "CINEMA"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Theatre & dance",
+          "url": "https://www.barbican.org.uk/whats-on/theatre-dance"
+        },
+        {
+          "text": "Seasons",
+          "url": "https://www.barbican.org.uk/whats-on/series"
+        },
+        {
+          "text": "Classical music",
+          "url": "https://www.barbican.org.uk/whats-on/classical-music"
+        },
+        {
+          "text": "Accessibility statement",
+          "url": "https://www.barbican.org.uk/accessibility-statement-for-our-websites"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Distinct event pages in the day-by-day calendar; events running on several days are repeated on the page and counted once. The date is the day heading above each group of cards.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Academic",
+      "name": "Hugging Face Papers",
+      "url": "https://huggingface.co/papers",
+      "needsBrowser": false,
+      "loadedWith": "browser",
+      "list": "daily papers",
+      "observedItems": 47,
+      "minItems": 38,
+      "itemLinkPattern": "^https://huggingface\\.co/papers/\\d{4}\\.\\d{4,5}$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "upvotes",
+          "kind": "number"
+        },
+        {
+          "name": "submitted_by",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "PreciseGen: Enabling Precise Image Generation and Editing in Unified Multimodal Models",
+          "url": "https://huggingface.co/papers/2612.47191",
+          "fields": {
+            "upvotes": "37",
+            "submitted_by": "yawenluo"
+          }
+        },
+        {
+          "title": "WorldBind: Surfel-Anchored Memory for Persistent World Generation",
+          "url": "https://huggingface.co/papers/2612.47186",
+          "fields": {
+            "upvotes": "14",
+            "submitted_by": "JarrentWu"
+          }
+        },
+        {
+          "title": "Image Generation Is Not Pixel Reconstruction",
+          "url": "https://huggingface.co/papers/2612.49053",
+          "fields": {
+            "upvotes": "2",
+            "submitted_by": "kamwoh"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Trending Papers",
+          "url": "https://huggingface.co/papers/trending"
+        },
+        {
+          "text": "Daily Papers",
+          "url": "https://huggingface.co/papers"
+        },
+        {
+          "text": "Tencent",
+          "url": "https://huggingface.co/tencent"
+        },
+        {
+          "text": "Blog",
+          "url": "https://huggingface.co/blog"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "47 cards, counted as the \"Submitted by\" blocks in the visible text (the same as the distinct paper links). 4 cards near the end show \"-\" instead of an upvote count. Authors are shown only as a count, and only on some cards, so author is not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J4",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Academic",
+      "name": "arXiv",
+      "url": "https://arxiv.org/list/cs.AI/recent",
+      "needsBrowser": false,
+      "list": "recent cs.AI paper submissions",
+      "observedItems": 50,
+      "minItems": 40,
+      "itemLinkPattern": "^https://arxiv\\.org/abs/\\d{4}\\.\\d{4,5}$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Generic Identification in Tree-Shaped Structural Causal Models: A Complete Graphical Criterion",
+          "url": "https://arxiv.org/abs/2612.49087",
+          "fields": {
+            "author": "Benito van der Zander",
+            "category": "Artificial Intelligence (cs.AI)"
+          }
+        },
+        {
+          "title": "Large Language Models as Short-Answer Markers: Reference Answers, Rater Bias and the Human Agreement Ceiling on Public Benchmarks",
+          "url": "https://arxiv.org/abs/2612.48971",
+          "fields": {
+            "author": "K.M.S.S. Kumarasingha",
+            "category": "Artificial Intelligence (cs.AI)"
+          }
+        },
+        {
+          "title": "Contrastive Strategy Geometry,Soft-Prompt Conditioning, and Fail-Closed Routing for Multilingual Jailbreak Defense",
+          "url": "https://arxiv.org/abs/2612.48416",
+          "fields": {
+            "author": "Arka Dutta, Sivaji Bandyopadhyay",
+            "category": "Artificial Intelligence (cs.AI)"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "pdf",
+          "url": "https://arxiv.org/pdf/2612.49141"
+        },
+        {
+          "text": "new",
+          "url": "https://arxiv.org/list/cs.AI/new"
+        },
+        {
+          "text": "51-100",
+          "url": "https://arxiv.org/list/cs.AI/recent?skip=50&show=50"
+        },
+        {
+          "text": "Benito van der Zander",
+          "url": "https://arxiv.org/search/cs?searchtype=author&query=van+der+Zander,+B"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "50 entries shown of the recent listing. The title is plain text; the item link is the abstract link (arXiv:NNNN.NNNNN).",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Academic",
+      "name": "PubMed",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/?term=machine+learning",
+      "needsBrowser": false,
+      "list": "search result articles",
+      "observedItems": 10,
+      "minItems": 8,
+      "itemLinkPattern": "^https://pubmed\\.ncbi\\.nlm\\.nih\\.gov/\\d+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Supervised Machine Learning: A Brief Primer.",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/32800297/",
+          "fields": {
+            "author": "Jiang T, Gradus JL, Rosellini AJ.",
+            "date": "2020 Sep"
+          }
+        },
+        {
+          "title": "Machine Learning Approaches for Clinical Psychology and Psychiatry.",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/29401044/",
+          "fields": {
+            "author": "Dwyer DB, Falkai P, Koutsouleris N.",
+            "date": "2018 May 7"
+          }
+        },
+        {
+          "title": "Applied machine learning in hematopathology.",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/37257440/",
+          "fields": {
+            "author": "Dehkharghanian T, Mu Y, Tizhoosh HR, Campbell CJV.",
+            "date": "2023 Jun"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "User Guide",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/help/"
+        },
+        {
+          "text": "Advanced",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/advanced/"
+        },
+        {
+          "text": "Disclaimer",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/disclaimer/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "10 results on the first page of the search.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Academic",
+      "name": "ACL Anthology",
+      "url": "https://aclanthology.org/events/acl-2024/",
+      "needsBrowser": false,
+      "list": "conference papers",
+      "observedItems": 2720,
+      "minItems": 2176,
+      "itemLinkPattern": "^https://aclanthology\\.org/2024\\.[a-z0-9-]+\\.[1-9]\\d*/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Evaluating Dynamic Topic Models",
+          "url": "https://aclanthology.org/2024.acl-long.11/",
+          "fields": {
+            "author": "Charu Karakkaparambil James | Mayank Nagda | Nooshin Haji Ghassemi | Marius Kloft | Sophie Fellenz"
+          }
+        },
+        {
+          "title": "Instances Need More Care: Rewriting Prompts for Instances with LLMs in the Loop Yields Better Zero-Shot Performance",
+          "url": "https://aclanthology.org/2024.findings-acl.371/",
+          "fields": {
+            "author": "Saurabh Srivastava | Chengyue Huang | Weiguo Fan | Ziyu Yao"
+          }
+        },
+        {
+          "title": "UWB at WASSA-2024 Shared Task 2: Cross-lingual Emotion Detection",
+          "url": "https://aclanthology.org/2024.wassa-1.47/",
+          "fields": {
+            "author": "Jakub Šmíd | Pavel Přibáň | Pavel Král"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Findings",
+          "url": "https://aclanthology.org/venues/findings/"
+        },
+        {
+          "text": "Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)",
+          "url": "https://aclanthology.org/volumes/2024.acl-long/"
+        },
+        {
+          "text": "Conference handbook",
+          "url": "https://aclanthology.org/2024.acl.handbook.pdf"
+        },
+        {
+          "text": "GitHub",
+          "url": "https://github.com/acl-org/acl-anthology/"
+        }
+      ],
+      "stable": true,
+      "stableKind": "complete",
+      "fixedFacts": [
+        {
+          "title": "MAGE: Machine-generated Text Detection in the Wild",
+          "url": "https://aclanthology.org/2024.acl-long.3/"
+        },
+        {
+          "title": "Reward-based Input Construction for Cross-document Relation Extraction",
+          "url": "https://aclanthology.org/2024.acl-long.501/"
+        },
+        {
+          "title": "iHealth-Chile-1 at RRG24: In-context Learning and Finetuning of a Large Multimodal Model for Radiology Report Generation",
+          "url": "https://aclanthology.org/2024.bionlp-1.52/"
+        }
+      ],
+      "notes": "2720 distinct paper links, the same as the \"2,720 papers\" in the page header. The Front Matter entry of each volume (number 0) is not a paper and is excluded.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Academic",
+      "name": "bioRxiv",
+      "url": "https://www.biorxiv.org/content/early/recent",
+      "replaces": "OpenReview",
+      "needsBrowser": false,
+      "loadedWith": "browser",
+      "list": "recent preprints",
+      "observedItems": 10,
+      "minItems": 8,
+      "itemLinkPattern": "^https://www\\.biorxiv\\.org/content/10\\.\\d+/[0-9.]+v\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "RIPPLE predicts single-cell perturbation responses and infers molecular targets through regulatory networks",
+          "url": "https://www.biorxiv.org/content/10.64898/2026.12.28.777149v1",
+          "fields": {
+            "author": "Yahao Wu, Limin Li"
+          }
+        },
+        {
+          "title": "MOFI reveals dynamic multi-omics coordination during cell fate progression",
+          "url": "https://www.biorxiv.org/content/10.64898/2026.10.09.757904v3",
+          "fields": {
+            "author": "Jiantao Shen, Zhenyi Zhang, Hao Peng, Qiangwei Peng, Zihan Wang, Rui Liu, Peijie Zhou"
+          }
+        },
+        {
+          "title": "De novo discovery of multicellular circuits",
+          "url": "https://www.biorxiv.org/content/10.64898/2026.12.30.777590v1",
+          "fields": {
+            "author": "Ethan B Richman, Michael B Elowitz"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "ALERTS / RSS",
+          "url": "https://www.biorxiv.org/content/alertsrss"
+        },
+        {
+          "text": "ABOUT",
+          "url": "https://www.biorxiv.org/content/about-biorxiv"
+        },
+        {
+          "text": "Neuroscience",
+          "url": "https://www.biorxiv.org/collection/neuroscience"
+        },
+        {
+          "text": "Next",
+          "url": "https://www.biorxiv.org/content/early/recent?page=1"
+        },
+        {
+          "text": "Add to Selected Citations",
+          "url": "https://www.biorxiv.org/highwire-save-citation/saveapath/%3Bbiorxiv%3Bearly%3B2026%3B12%3B31%3B2026.10.30.763043.atom/nojs/6098412"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "10 preprints on the first page. The posting date is only a heading above the group, so it is not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Marketplaces",
+      "name": "Craigslist",
+      "url": "https://sfbay.craigslist.org/search/sss?query=bike",
+      "needsBrowser": false,
+      "list": "for-sale listings",
+      "observedItems": 200,
+      "minItems": 160,
+      "itemLinkPattern": "^https://www\\.craigslist\\.org/view/d/[a-z0-9-]+/[A-Za-z0-9]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Late 90's Kona Caldera",
+          "url": "https://www.craigslist.org/view/d/san-jose-late-90s-kona-caldera/nxAFyTaacbB2gzez26xWgP",
+          "fields": {
+            "price": "$250",
+            "date": "<1hr ago",
+            "location": "san jose south"
+          }
+        },
+        {
+          "title": "Nishiki Pueblo 24",
+          "url": "https://www.craigslist.org/view/d/san-jose-nishiki-pueblo-24/3K3oxxVszVjt7hUyBXGatS",
+          "fields": {
+            "price": "$90",
+            "date": "<1hr ago",
+            "location": "Santa Clara"
+          }
+        },
+        {
+          "title": "Kuat NV2.0 Premium 2 Bike Hitch Rack",
+          "url": "https://www.craigslist.org/view/d/san-ramon-kuat-nv20-premium-bike-hitch/xeQqdGvFKgkrwK7WxRwyRF",
+          "fields": {
+            "price": "$595",
+            "date": "1h ago",
+            "location": "san ramon"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "bicycles",
+          "url": "https://www.craigslist.org/search/area/sfbay?cat=bia&query=bike"
+        },
+        {
+          "text": "safety tips",
+          "url": "https://www.craigslist.org/about/help/safety"
+        },
+        {
+          "text": "post",
+          "url": "https://www.craigslist.org/post/sfo"
+        },
+        {
+          "text": "product recalls",
+          "url": "https://www.craigslist.org/about/recalled_items"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Count is the distinct /view/d/ listing links in the capture (the header says 9,568 results in total). Some listings are reposts with the same title under different links. Dates are relative (1h ago) on 144 listings and month/day without a year (12/31) on 56; the date kind of the checker does not accept the second form.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Marketplaces",
+      "name": "Shopify App Store",
+      "url": "https://apps.shopify.com/browse",
+      "needsBrowser": false,
+      "list": "apps",
+      "observedItems": 28,
+      "minItems": 23,
+      "itemLinkPattern": "^https://apps\\.shopify\\.com/[a-z0-9-]+\\?surface_detail=[a-z-]+&surface_inter_position=\\d+&surface_intra_position=\\d+&surface_type=home&surface_version=simplified$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "rating",
+          "kind": "number"
+        },
+        {
+          "name": "reviews",
+          "kind": "number"
+        },
+        {
+          "name": "price",
+          "kind": "text"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Syncee Premium AI Dropshipping",
+          "url": "https://apps.shopify.com/syncee-1?surface_detail=recommended-for-you-bfs&surface_inter_position=1&surface_intra_position=3&surface_type=home&surface_version=simplified",
+          "fields": {
+            "rating": "4.2",
+            "reviews": "(584)",
+            "price": "Free plan available",
+            "description": "Dropship high-profit products. Trusted US, EU, UK+ suppliers."
+          }
+        },
+        {
+          "title": "Sufio: Invoices you can trust",
+          "url": "https://apps.shopify.com/sufio?surface_detail=spotlight&surface_inter_position=4&surface_intra_position=1&surface_type=home&surface_version=simplified",
+          "fields": {
+            "rating": "4.8",
+            "reviews": "(477)",
+            "price": "Free trial available",
+            "description": "Compliant invoicing app with built-in e-invoicing"
+          }
+        },
+        {
+          "title": "Shopify Bundles",
+          "url": "https://apps.shopify.com/shopify-bundles?surface_detail=shopify-apps&surface_inter_position=7&surface_intra_position=11&surface_type=home&surface_version=simplified",
+          "fields": {
+            "rating": "3.0",
+            "reviews": "(561)",
+            "price": "Free",
+            "description": "Offer fixed bundles and multipacks to drive more sales"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Sales channels",
+          "url": "https://apps.shopify.com/categories/sales-channels?surface_detail=navbar-categories&surface_type=navbar"
+        },
+        {
+          "text": "Reduce returns",
+          "url": "https://apps.shopify.com/stories/spotlight-app-jotly?surface_detail=spotlight&surface_inter_position=5&surface_intra_position=1&surface_type=home&surface_version=simplified"
+        },
+        {
+          "text": "Ship it",
+          "url": "https://apps.shopify.com/stories/guide-shipping-in-australia?surface_detail=most-popular&surface_type=home&surface_version=simplified"
+        },
+        {
+          "text": "Dropshipping",
+          "url": "https://apps.shopify.com/categories/finding-products-sourcing-options-dropshipping"
+        },
+        {
+          "text": "Log in",
+          "url": "https://apps.shopify.com/login/initiate_shopify_auth_without_shop?redirect_uri=%2F%3Fshow_store_picker%3D1&return_to=%2F"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "/browse redirected to the home page. All app cards of its sections count as one list: 6 Built for Shopify, 6 popular, 4 spotlight, 12 made by Shopify. Story cards are not apps. The price is shown only as a plan phrase without an amount, so its kind is text.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Marketplaces",
+      "name": "WordPress Plugin Directory",
+      "url": "https://wordpress.org/plugins/browse/popular/",
+      "needsBrowser": false,
+      "list": "popular plugins",
+      "observedItems": 20,
+      "minItems": 16,
+      "itemLinkPattern": "^https://wordpress\\.org/plugins/(?!developers/)[a-z0-9-]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "installs",
+          "kind": "number"
+        },
+        {
+          "name": "ratings",
+          "kind": "number"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Classic Editor",
+          "url": "https://wordpress.org/plugins/classic-editor/",
+          "fields": {
+            "installs": "8+ million active installations",
+            "ratings": "1,256",
+            "author": "WordPress.org",
+            "description": "Enables the previous \"classic\" editor"
+          }
+        },
+        {
+          "title": "UpdraftPlus: WP Backup & Migration Plugin",
+          "url": "https://wordpress.org/plugins/updraftplus/",
+          "fields": {
+            "installs": "4+ million active installations",
+            "ratings": "8,807",
+            "author": "David Anderson / Team Updraft",
+            "description": "Backup, restore or migrate your WordPress website"
+          }
+        },
+        {
+          "title": "Duplicate Page",
+          "url": "https://wordpress.org/plugins/duplicate-page/",
+          "fields": {
+            "installs": "3+ million active installations",
+            "ratings": "470",
+            "author": "mndpsingh287",
+            "description": "Duplicate Posts, Pages and Custom Posts easily using single click"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Submit a plugin",
+          "url": "https://wordpress.org/plugins/developers/"
+        },
+        {
+          "text": "My favorites",
+          "url": "https://wordpress.org/plugins/browse/favorites/"
+        },
+        {
+          "text": "Community",
+          "url": "https://wordpress.org/plugins/browse/popular/?plugin_business_model=community"
+        },
+        {
+          "text": "Next",
+          "url": "https://wordpress.org/plugins/browse/popular/page/2/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Page 1 of 49 of the popular list: 20 plugins. \"ratings\" is the total number of ratings; the star value is not in the visible text.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Marketplaces",
+      "name": "Chrome Web Store",
+      "url": "https://chromewebstore.google.com/category/extensions",
+      "needsBrowser": false,
+      "loadedWith": "served-html",
+      "list": "extensions",
+      "observedItems": 24,
+      "minItems": 20,
+      "itemLinkPattern": "^https://chromewebstore\\.google\\.com/category/detail/[^/?#]+/[a-p]{32}$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "rating",
+          "kind": "number"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Extensity",
+          "url": "https://chromewebstore.google.com/category/detail/extensity/jjmflmamggggndanpgfnpelongoepncg",
+          "fields": {
+            "rating": "4.8",
+            "description": "Quickly enable/disable Google Chrome extensions"
+          }
+        },
+        {
+          "title": "UV Weather",
+          "url": "https://chromewebstore.google.com/category/detail/uv-weather/ngeokhpbgoadbpdpnplcminbjhdecjeb",
+          "fields": {
+            "rating": "4.0",
+            "description": "Real time weather forecasts with live radar"
+          }
+        },
+        {
+          "title": "LeechBlock NG",
+          "url": "https://chromewebstore.google.com/category/detail/leechblock-ng/blaaajhemilngeeffpbfkdjjoefldkok",
+          "fields": {
+            "rating": "5.0",
+            "description": "LeechBlock is a simple productivity tool for blocking time-wasting sites."
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "See collection",
+          "url": "https://chromewebstore.google.com/category/collection/2025_favorites"
+        },
+        {
+          "text": "See more",
+          "url": "https://chromewebstore.google.com/category/collection/spring_cleaning"
+        },
+        {
+          "text": "Developer Dashboard",
+          "url": "https://chrome.google.com/webstore/devconsole/"
+        },
+        {
+          "text": "Privacy Policy",
+          "url": "https://myaccount.google.com/privacypolicy?hl=en-US"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted the extension cards in the visible text: 6 collections of 4. The served HTML also links 29 further extensions that the text does not show; the pattern takes them too because they are the same kind of thing. No price or install count is shown.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "disapproved J2/J3/J4",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Marketplaces",
+      "name": "VS Code Marketplace",
+      "url": "https://marketplace.visualstudio.com/vscode",
+      "needsBrowser": true,
+      "list": "extensions",
+      "observedItems": 18,
+      "minItems": 15,
+      "itemLinkPattern": "^https://marketplace\\.visualstudio\\.com/items\\?itemName=[A-Za-z0-9._-]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "price",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Tooltitude for Go (Golang)",
+          "url": "https://marketplace.visualstudio.com/items?itemName=tooltitudeteam.tooltitude",
+          "fields": {
+            "author": "Tooltitude Team",
+            "price": "FREE"
+          }
+        },
+        {
+          "title": "Pylance",
+          "url": "https://marketplace.visualstudio.com/items?itemName=ms-python.vscode-pylance",
+          "fields": {
+            "author": "Microsoft",
+            "price": "FREE"
+          }
+        },
+        {
+          "title": "Danaco Nurt",
+          "url": "https://marketplace.visualstudio.com/items?itemName=DanacoOfficial.nurt",
+          "fields": {
+            "author": "Danaco Official",
+            "price": "FREE"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "See more",
+          "url": "https://marketplace.visualstudio.com/search?sortBy=Installs&category=All%20categories&target=VSCode"
+        },
+        {
+          "text": "Data Science",
+          "url": "https://marketplace.visualstudio.com/search?sortBy=Installs&category=Data%20Science&target=VSCode"
+        },
+        {
+          "text": "Publish extensions",
+          "url": "https://marketplace.visualstudio.com/manage"
+        },
+        {
+          "text": "Removed Extensions",
+          "url": "https://github.com/microsoft/vsmarketplace/blob/main/RemovedPackages.md"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Featured (6), Most Popular (6) and Recently Added (6) cards. Price is shown as the word FREE, so its kind is text. Install counts are missing on most Recently Added cards, so they are not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Travel",
+      "name": "US National Park Service",
+      "url": "https://www.nps.gov/findapark/index.htm",
+      "replaces": "Wikivoyage",
+      "needsBrowser": true,
+      "loadedWith": "browser",
+      "list": "national park sites",
+      "observedItems": 10,
+      "minItems": 8,
+      "itemLinkPattern": "^https://www\\.nps\\.gov/(?!kids/)[a-z]{4}/index\\.htm$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        },
+        {
+          "name": "location",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "African Burial Ground",
+          "url": "https://www.nps.gov/afbg/index.htm",
+          "fields": {
+            "category": "National Monument",
+            "location": "New York"
+          }
+        },
+        {
+          "title": "Alagnak",
+          "url": "https://www.nps.gov/alag/index.htm",
+          "fields": {
+            "category": "Wild River",
+            "location": "Alaska"
+          }
+        },
+        {
+          "title": "Alcatraz Island",
+          "url": "https://www.nps.gov/alca/index.htm",
+          "fields": {
+            "category": "Affiliated Area",
+            "location": "California"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Events",
+          "url": "https://www.nps.gov/planyourvisit/event-search.htm"
+        },
+        {
+          "text": "Passes",
+          "url": "https://www.nps.gov/planyourvisit/passes.htm"
+        },
+        {
+          "text": "Fee-Free Days",
+          "url": "https://www.nps.gov/planyourvisit/fee-free-parks.htm"
+        },
+        {
+          "text": "Travel Tips",
+          "url": "https://www.nps.gov/planyourvisit/travel-tips.htm"
+        },
+        {
+          "text": "PLAN YOUR VISIT",
+          "url": "https://www.nps.gov/planyourvisit/index.htm"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted the parks listed under '1 - 10 of 475 results'. The list is paginated, so it is not shown whole. category is the site designation, location the state.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "not drafted: replacement site",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Travel",
+      "name": "Lonely Planet",
+      "url": "https://www.lonelyplanet.com/france/paris/attractions",
+      "needsBrowser": false,
+      "list": "attractions in Paris",
+      "observedItems": 59,
+      "minItems": 48,
+      "itemLinkPattern": "^https://www\\.lonelyplanet\\.com/points-of-interest/[a-z0-9-]+/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Sainte-Chapelle",
+          "url": "https://www.lonelyplanet.com/points-of-interest/sainte-chapelle/1193683",
+          "fields": {
+            "category": "Attraction in Paris"
+          }
+        },
+        {
+          "title": "Grand Palais",
+          "url": "https://www.lonelyplanet.com/points-of-interest/grand-palais/372631",
+          "fields": {
+            "category": "Attraction in Paris"
+          }
+        },
+        {
+          "title": "Crypte Archéologique",
+          "url": "https://www.lonelyplanet.com/points-of-interest/crypte-archeologique/372613",
+          "fields": {
+            "category": "Attraction in Paris"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Japan",
+          "url": "https://www.lonelyplanet.com/destinations/japan"
+        },
+        {
+          "text": "DESTINATIONS",
+          "url": "https://www.lonelyplanet.com/destinations"
+        },
+        {
+          "text": "China",
+          "url": "https://www.lonelyplanet.com/destinations/china/hong-kong"
+        },
+        {
+          "text": "Popular Itineraries",
+          "url": "https://www.lonelyplanet.com/journeys/itineraries/cdbaeb7a-f73c-455a-9096-845858b6eae2"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Page 1 of the attraction results (329 in total): 59 cards. Every card carries the same label \"Attraction in Paris\".",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Travel",
+      "name": "Time Out London",
+      "url": "https://www.timeout.com/london/things-to-do",
+      "replaces": "Michelin Guide",
+      "needsBrowser": false,
+      "loadedWith": "browser",
+      "list": "things to do guides and articles",
+      "observedItems": 50,
+      "minItems": 40,
+      "itemLinkPattern": "^https://www\\.timeout\\.com/london/(?:(?:[a-z0-9-]+/){1,2}[a-z0-9-]+|(?!(?:things-to-do|food-drink|top-2-percent|sport-fitness|health-beauty|area-guides|client-centre|get-listed|get-listed-add-venue)$)[a-z0-9]+(?:-[a-z0-9]+)+)$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        },
+        {
+          "name": "description",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Great London markets",
+          "url": "https://www.timeout.com/london/shopping/best-london-markets",
+          "fields": {
+            "category": "Shopping",
+            "description": "There’s nothing better than a good ol’ browse"
+          }
+        },
+        {
+          "title": "Marylebone",
+          "url": "https://www.timeout.com/london/things-to-do/marylebone-area-guide",
+          "fields": {
+            "category": "Things to do",
+            "description": "Bougie shopping, top restaurants and big attractions in fashionable W1"
+          }
+        },
+        {
+          "title": "Great running groups in London",
+          "url": "https://www.timeout.com/london/sport-and-fitness/running-groups-in-london",
+          "fields": {
+            "category": "Sport and fitness",
+            "description": "For when you’ve conquered Couch to 5k"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "FOOD & DRINK",
+          "url": "https://www.timeout.com/london/food-drink"
+        },
+        {
+          "text": "THE TOP 2%",
+          "url": "https://www.timeout.com/london/top-2-percent"
+        },
+        {
+          "text": "See more health and beauty in London",
+          "url": "https://www.timeout.com/london/health-beauty"
+        },
+        {
+          "text": "See more",
+          "url": "https://www.timeout.com/london/area-guides"
+        },
+        {
+          "text": "Claim your listing",
+          "url": "https://www.timeout.com/london/get-listed-add-venue"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Counted the distinct article links of the editorial cards in the main content, all sections together (ice skating to hairdressers). Cards repeated in a second section count once. Offer deals, the Today/This week/This weekend tabs and links to section pages (Art, Theatre, Dance, Sport and fitness hubs) are not counted; the pattern may take the tab pages, which are guides of the same kind. The four latest reviews show a star rating instead of a description.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "not drafted: replacement site",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Travel",
+      "name": "Hostelworld",
+      "url": "https://www.hostelworld.com/hostels/europe/portugal/lisbon/",
+      "needsBrowser": false,
+      "list": "hostels in Lisbon",
+      "observedItems": 30,
+      "minItems": 24,
+      "itemLinkPattern": "^https://www\\.hostelworld\\.com/hostels/p/\\d+/[a-z0-9-]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        },
+        {
+          "name": "rating",
+          "kind": "number"
+        },
+        {
+          "name": "reviews",
+          "kind": "number"
+        },
+        {
+          "name": "distance",
+          "kind": "number"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Yeah Lisbon Hostel",
+          "url": "https://www.hostelworld.com/hostels/p/339199/yeah-lisbon-hostel/",
+          "fields": {
+            "price": "€22.80",
+            "rating": "9.9",
+            "reviews": "(179)",
+            "distance": "0.95km from city centre"
+          }
+        },
+        {
+          "title": "Living Lounge Hostel",
+          "url": "https://www.hostelworld.com/hostels/p/29235/living-lounge-hostel/",
+          "fields": {
+            "price": "€19.12",
+            "rating": "9.5",
+            "reviews": "(7761)",
+            "distance": "0.3km from city centre"
+          }
+        },
+        {
+          "title": "Castilho 63",
+          "url": "https://www.hostelworld.com/hostels/p/284009/castilho-63/",
+          "fields": {
+            "price": "€20.70",
+            "rating": "8.9",
+            "reviews": "(357)",
+            "distance": "1.65km from city centre"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Private Rooms",
+          "url": "https://www.hostelworld.com/hostels/europe/portugal/lisbon/f/private-rooms/"
+        },
+        {
+          "text": "Rossio Square",
+          "url": "https://www.hostelworld.com/hostels/europe/portugal/lisbon/d/rossio-square/"
+        },
+        {
+          "text": "Lisbon Half Marathon",
+          "url": "https://www.hostelworld.com/events/e/6abdcd9a288336577172a991/lisbon-half-marathon/"
+        },
+        {
+          "text": "Porto",
+          "url": "https://www.hostelworld.com/hostels/europe/portugal/porto/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Distinct property links: 30 result cards; the featured and \"best for\" blocks repeat some of them. A card shows a dorm price, a private price or both.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Travel",
+      "name": "Trainline",
+      "url": "https://www.thetrainline.com/train-times/london-to-edinburgh",
+      "needsBrowser": false,
+      "list": "daily lowest fares",
+      "observedItems": 25,
+      "minItems": 20,
+      "itemLinkPattern": "^https://www\\.thetrainline\\.com/dpi\\?.+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "price",
+          "kind": "price"
+        }
+      ],
+      "examples": [
+        {
+          "title": "1 Jan",
+          "url": "https://www.thetrainline.com/dpi?locale=en&origin=2144c4ddc11461cf9b03af198933e8df&destination=21470b8cac59087aa74bccdf09a1dc82&outboundType=departAfter&outboundTime=2027-01-01T20%3A30%3A00&affiliateCode=tlseo&currency=GBP&passengers%5B0%5D%5Bdob%5D=1995-01-01&price=37.9&outboundArrivalTime=2027-01-02T00%3A41%3A00",
+          "fields": {
+            "price": "£ 37 .90"
+          }
+        },
+        {
+          "title": "16",
+          "url": "https://www.thetrainline.com/dpi?locale=en&origin=2144c4ddc11461cf9b03af198933e8df&destination=21470b8cac59087aa74bccdf09a1dc82&outboundType=departAfter&outboundTime=2027-01-16T17%3A27%3A00&affiliateCode=tlseo&currency=GBP&passengers%5B0%5D%5Bdob%5D=1995-01-01&price=56.5&outboundArrivalTime=2027-01-17T00%3A36%3A00",
+          "fields": {
+            "price": "£ 56 .50"
+          }
+        },
+        {
+          "title": "21",
+          "url": "https://www.thetrainline.com/dpi?locale=en&origin=2144c4ddc11461cf9b03af198933e8df&destination=21470b8cac59087aa74bccdf09a1dc82&outboundType=departAfter&outboundTime=2027-01-21T22%3A03%3A00&affiliateCode=tlseo&currency=GBP&passengers%5B0%5D%5Bdob%5D=1995-01-01&price=27.4&outboundArrivalTime=2027-01-22T07%3A36%3A00",
+          "fields": {
+            "price": "£ 27 .40"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Edinburgh to London",
+          "url": "https://www.thetrainline.com/train-times/edinburgh-to-london"
+        },
+        {
+          "text": "Edinburgh to Liverpool",
+          "url": "https://www.thetrainline.com/train-times/edinburgh-to-liverpool"
+        },
+        {
+          "text": "Advance train tickets",
+          "url": "https://www.thetrainline.com/trains/great-britain/ticket-types/advance-train-tickets"
+        },
+        {
+          "text": "Railcards",
+          "url": "https://www.thetrainline.com/trains/great-britain/railcards"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "The fare calendar: Today and 1 to 24 January, one link each (the Find trains buttons reuse two of those links). The item name is the day label. It is the largest list in the main content; the departure timetable has 10 rows and no links.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Forums and issue trackers",
+      "name": "GitHub Issues",
+      "url": "https://github.com/microsoft/vscode/issues",
+      "needsBrowser": false,
+      "list": "open issues",
+      "observedItems": 25,
+      "minItems": 20,
+      "itemLinkPattern": "^https://github\\.com/microsoft/vscode/issues/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Chat edit review keeps a stale baseline after switching git branches: Undo writes the other branch's text into the file",
+          "url": "https://github.com/microsoft/vscode/issues/355218",
+          "fields": {
+            "author": "Aumshah45"
+          }
+        },
+        {
+          "title": "GitHub Copilot inline completions not working over Remote SSH",
+          "url": "https://github.com/microsoft/vscode/issues/355213",
+          "fields": {
+            "author": "maxwett"
+          }
+        },
+        {
+          "title": "Support curved connectors in the builtin diff and merge editors",
+          "url": "https://github.com/microsoft/vscode/issues/355184",
+          "fields": {
+            "author": "giladgd"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Milestones",
+          "url": "https://github.com/microsoft/vscode/milestones"
+        },
+        {
+          "text": "Labels",
+          "url": "https://github.com/microsoft/vscode/labels"
+        },
+        {
+          "text": "Closed",
+          "url": "https://github.com/microsoft/vscode/issues?q=is%3Aissue+state%3Aclosed"
+        },
+        {
+          "text": "Pricing",
+          "url": "https://github.com/pricing"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "25 rows of the issue list on page 1, counted from the \"opened\" lines below the search box. The pinned card above it is an issue outside the list; the pattern may take it. The opened time is not in the visible text.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Forums and issue trackers",
+      "name": "Python Discourse",
+      "url": "https://discuss.python.org/latest",
+      "needsBrowser": false,
+      "list": "latest topics",
+      "observedItems": 30,
+      "minItems": 24,
+      "itemLinkPattern": "^https://discuss\\.python\\.org/t/[^/]+/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "category",
+          "kind": "text"
+        },
+        {
+          "name": "replies",
+          "kind": "number"
+        },
+        {
+          "name": "views",
+          "kind": "number"
+        },
+        {
+          "name": "activity",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Are there any “IDE”s besides IDLE?",
+          "url": "https://discuss.python.org/t/are-there-any-ide-s-besides-idle/110820",
+          "fields": {
+            "category": "Python Help",
+            "replies": "6",
+            "views": "195",
+            "activity": "7h"
+          }
+        },
+        {
+          "title": "Connecting Asyncio and Tkinter event loops?",
+          "url": "https://discuss.python.org/t/connecting-asyncio-and-tkinter-event-loops/14722",
+          "fields": {
+            "category": "Ideas",
+            "replies": "45",
+            "views": "10.5k",
+            "activity": "2d"
+          }
+        },
+        {
+          "title": "Why does “help(‘modules’)” produce a ResourceWarning",
+          "url": "https://discuss.python.org/t/why-does-help-modules-produce-a-resourcewarning/105536",
+          "fields": {
+            "category": "Python Help",
+            "replies": "8",
+            "views": "632",
+            "activity": "4d"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Categories",
+          "url": "https://discuss.python.org/categories"
+        },
+        {
+          "text": "Core Development",
+          "url": "https://discuss.python.org/c/core-dev/23"
+        },
+        {
+          "text": "release",
+          "url": "https://discuss.python.org/tag/release/6"
+        },
+        {
+          "text": "12",
+          "url": "https://discuss.python.org/t/python-3-15-3-and-3-14-11-are-out/110530/1"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "30 topic rows. Links with a trailing post number (reply count and activity columns) are not topic links. Posters are avatars only, so there is no author text. Activity is a short age such as \"7h\".",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Forums and issue trackers",
+      "name": "WordPress Support Forums",
+      "url": "https://wordpress.org/support/forum/how-to-and-troubleshooting/",
+      "replaces": "Launchpad Bugs",
+      "needsBrowser": false,
+      "loadedWith": "browser",
+      "list": "support topics",
+      "observedItems": 33,
+      "minItems": 27,
+      "itemLinkPattern": "^https://wordpress\\.org/support/topic/[^/]+/$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "replies",
+          "kind": "number"
+        },
+        {
+          "name": "last_post",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Imunify360 plugin and PHP",
+          "url": "https://wordpress.org/support/topic/imunify360-plugin-and-php/",
+          "fields": {
+            "author": "kmp2",
+            "replies": "1",
+            "last_post": "3 days, 16 hours ago"
+          }
+        },
+        {
+          "title": "Uploads failing across the board, what might be wrong?",
+          "url": "https://wordpress.org/support/topic/uploads-failing-across-the-board-what-might-be-wrong/",
+          "fields": {
+            "author": "Floris",
+            "replies": "8",
+            "last_post": "1 week, 1 day ago"
+          }
+        },
+        {
+          "title": "Very Slow Admin Panel & Random errors",
+          "url": "https://wordpress.org/support/topic/very-slow-admin-panel-random-errors/",
+          "fields": {
+            "author": "RealtorDC",
+            "replies": "3",
+            "last_post": "6 days, 10 hours ago"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Topics with no replies",
+          "url": "https://wordpress.org/support/view/no-replies/"
+        },
+        {
+          "text": "Forums",
+          "url": "https://wordpress.org/support/forums/"
+        },
+        {
+          "text": "Welcome to Support",
+          "url": "https://wordpress.org/support/welcome/"
+        },
+        {
+          "text": "Guidelines",
+          "url": "https://wordpress.org/support/guidelines/"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "33 rows: 3 sticky topics plus 30 others. The columns after the author are participants, replies, last post.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Forums and issue trackers",
+      "name": "Codeberg Issues",
+      "url": "https://codeberg.org/forgejo/forgejo/issues",
+      "needsBrowser": false,
+      "list": "open issues",
+      "observedItems": 25,
+      "minItems": 20,
+      "itemLinkPattern": "^https://codeberg\\.org/forgejo/forgejo/issues/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "problem: the BSD package experience is poor",
+          "url": "https://codeberg.org/forgejo/forgejo/issues/15879",
+          "fields": {
+            "author": "katiekloss"
+          }
+        },
+        {
+          "title": "problem: User needs to download raw logs to be able to see them",
+          "url": "https://codeberg.org/forgejo/forgejo/issues/15867",
+          "fields": {
+            "author": "Porkepix"
+          }
+        },
+        {
+          "title": "enh: reclaim storage for unused attachments",
+          "url": "https://codeberg.org/forgejo/forgejo/issues/15792",
+          "fields": {
+            "author": "corentin-pro"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Milestones",
+          "url": "https://codeberg.org/forgejo/forgejo/milestones"
+        },
+        {
+          "text": "Labels",
+          "url": "https://codeberg.org/forgejo/forgejo/labels"
+        },
+        {
+          "text": "Pull requests",
+          "url": "https://codeberg.org/forgejo/forgejo/pulls"
+        },
+        {
+          "text": "Releases",
+          "url": "https://codeberg.org/forgejo/forgejo/releases"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "25 rows of the issue list, counted from the \"#number opened by\" lines below the filters. The pinned card above them is an issue outside the list; the pattern may take it. The opened time is not in the visible text.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Forums and issue trackers",
+      "name": "GitLab Issues",
+      "url": "https://gitlab.com/gitlab-org/gitlab/-/issues",
+      "needsBrowser": true,
+      "list": "open work items",
+      "observedItems": 20,
+      "minItems": 16,
+      "itemLinkPattern": "^https://gitlab\\.com/gitlab-org/gitlab/-/(?:work_items|issues)/\\d+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Dependency Proxy serves cached blobs marked pending_destruction",
+          "url": "https://gitlab.com/gitlab-org/gitlab/-/work_items/652080",
+          "fields": {
+            "author": "Michael Best",
+            "date": "3 hours ago"
+          }
+        },
+        {
+          "title": "Namespaces list API runs 10 queries per namespace",
+          "url": "https://gitlab.com/gitlab-org/gitlab/-/work_items/652075",
+          "fields": {
+            "author": "Alberto Bignotti",
+            "date": "8 hours ago"
+          }
+        },
+        {
+          "title": "Commit statuses list API runs 2 queries per status",
+          "url": "https://gitlab.com/gitlab-org/gitlab/-/work_items/652062",
+          "fields": {
+            "author": "Alberto Bignotti",
+            "date": "8 hours ago"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Explore",
+          "url": "https://gitlab.com/explore"
+        },
+        {
+          "text": "Merge requests",
+          "url": "https://gitlab.com/gitlab-org/gitlab/-/merge_requests"
+        },
+        {
+          "text": "backend",
+          "url": "https://gitlab.com/gitlab-org/gitlab/-/work_items?label_name[]=backend"
+        },
+        {
+          "text": "Why GitLab",
+          "url": "https://about.gitlab.com/why-gitlab"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "20 rows (\"Show 20 items\"). Item links carry no link text in the capture. date is the created time.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Other websites and web apps",
+      "name": "Steam Top Sellers",
+      "url": "https://store.steampowered.com/search/?filter=topsellers",
+      "needsBrowser": false,
+      "list": "top selling products",
+      "observedItems": 50,
+      "minItems": 40,
+      "itemLinkPattern": "^https://store\\.steampowered\\.com/(?:app|sub|bundle)/\\d+/[^?]*(?:\\?.*)?$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        },
+        {
+          "name": "price",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "EA SPORTS FC™ 27",
+          "url": "https://store.steampowered.com/app/4080220/EA_SPORTS_FC_27/?snr=1_7_7_7000_150_6",
+          "fields": {
+            "date": "24 Sep, 2026",
+            "price": "CHF 27.96"
+          }
+        },
+        {
+          "title": "Black Desert",
+          "url": "https://store.steampowered.com/app/582660/Black_Desert/?snr=1_7_7_7000_150_21",
+          "fields": {
+            "date": "24 May, 2017",
+            "price": "CHF 1.10"
+          }
+        },
+        {
+          "title": "Split Fiction",
+          "url": "https://store.steampowered.com/app/2001120/Split_Fiction/?snr=1_7_7_7000_150_45",
+          "fields": {
+            "date": "6 Mar, 2025",
+            "price": "CHF 29.94"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Install Steam",
+          "url": "https://store.steampowered.com/about/?snr=1_7_7_7000_global-header"
+        },
+        {
+          "text": "sign in",
+          "url": "https://store.steampowered.com/login/?redir=search%2F%3Ffilter%3Dtopsellers&redir_ssl=1&snr=1_7_7_7000_global-header"
+        },
+        {
+          "text": "Advanced Search",
+          "url": "https://store.steampowered.com/search/?term=&snr=1_7_15__advancedsearch"
+        },
+        {
+          "text": "About Steam",
+          "url": "https://store.steampowered.com/about/?snr=1_44_44_7000"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "50 result rows. price is of kind text because many rows show \"Free\" and the currency shown depends on the visitor (CHF here), which the price kind does not accept.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Other websites and web apps",
+      "name": "Goodreads Lists",
+      "url": "https://www.goodreads.com/list/show/1.Best_Books_Ever",
+      "needsBrowser": false,
+      "loadedWith": "served-html",
+      "list": "ranked books",
+      "observedItems": 100,
+      "minItems": 80,
+      "itemLinkPattern": "^https://www\\.goodreads\\.com/book/show/[^/?]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        },
+        {
+          "name": "rating",
+          "kind": "number"
+        },
+        {
+          "name": "score",
+          "kind": "number"
+        }
+      ],
+      "examples": [
+        {
+          "title": "The Little Prince",
+          "url": "https://www.goodreads.com/book/show/157993.The_Little_Prince",
+          "fields": {
+            "author": "Antoine de Saint-Exupéry",
+            "rating": "4.34 avg rating",
+            "score": "1,243,411"
+          }
+        },
+        {
+          "title": "The Odyssey",
+          "url": "https://www.goodreads.com/book/show/1381.The_Odyssey",
+          "fields": {
+            "author": "Homer",
+            "rating": "3.86 avg rating",
+            "score": "702,436"
+          }
+        },
+        {
+          "title": "Gone Girl",
+          "url": "https://www.goodreads.com/book/show/19288043-gone-girl",
+          "fields": {
+            "author": "Gillian Flynn",
+            "rating": "4.15 avg rating",
+            "score": "349,121"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Suzanne Collins",
+          "url": "https://www.goodreads.com/author/show/153394.Suzanne_Collins"
+        },
+        {
+          "text": "Biography",
+          "url": "https://www.goodreads.com/genres/biography"
+        },
+        {
+          "text": "Next →",
+          "url": "https://www.goodreads.com/list/show/1.Best_Books_Ever?page=2"
+        }
+      ],
+      "stable": true,
+      "stableKind": "all_time_ranking",
+      "fixedFacts": [
+        {
+          "title": "The Hunger Games (The Hunger Games, #1)",
+          "url": "https://www.goodreads.com/book/show/2767052-the-hunger-games"
+        },
+        {
+          "title": "Pride and Prejudice",
+          "url": "https://www.goodreads.com/book/show/1885.Pride_and_Prejudice"
+        },
+        {
+          "title": "To Kill a Mockingbird",
+          "url": "https://www.goodreads.com/book/show/2657.To_Kill_a_Mockingbird"
+        }
+      ],
+      "notes": "100 ranked books on page 1 of the list, counted from the \"score:\" lines. Ranked by a score summed over all votes. Books linked from the comments below the list share the address shape and may be taken.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Other websites and web apps",
+      "name": "Rotten Tomatoes",
+      "url": "https://www.rottentomatoes.com/browse/movies_in_theaters/",
+      "needsBrowser": false,
+      "list": "movies in theaters",
+      "observedItems": 28,
+      "minItems": 23,
+      "itemLinkPattern": "^https://www\\.rottentomatoes\\.com/m/[^/?]+$",
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "date",
+          "kind": "date"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Frankenstein",
+          "url": "https://www.rottentomatoes.com/m/frankenstein_2025",
+          "fields": {
+            "date": "Re-released Dec 31, 2026"
+          }
+        },
+        {
+          "title": "Dune: Part Three",
+          "url": "https://www.rottentomatoes.com/m/dune_part_three",
+          "fields": {
+            "date": "Opened Dec 18, 2026"
+          }
+        },
+        {
+          "title": "Wild Horse Nine",
+          "url": "https://www.rottentomatoes.com/m/wild_horse_nine",
+          "fields": {
+            "date": "Opened Nov 06, 2026"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "About Rotten Tomatoes®",
+          "url": "https://www.rottentomatoes.com/about"
+        },
+        {
+          "text": "Critics",
+          "url": "https://www.rottentomatoes.com/critics"
+        },
+        {
+          "text": "LOGIN/SIGNUP",
+          "url": "https://www.rottentomatoes.com/login?returnUrl=%2Fbrowse%2Fmovies_in_theaters"
+        },
+        {
+          "text": "Free Movies",
+          "url": "https://athome.fandango.com/content/browse/free"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "28 cards in the grid before \"Load more\", counted from the Opened/Opens/Re-released lines. A movie promoted in the header menu shares the address shape and may be taken. Scores are missing for unreleased films, so they are not required.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Other websites and web apps",
+      "name": "US National Weather Service",
+      "url": "https://forecast.weather.gov/MapClick.php?lat=40.7128&lon=-74.006",
+      "needsBrowser": false,
+      "list": "detailed forecast periods",
+      "observedItems": 13,
+      "minItems": 11,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "forecast",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Friday Night",
+          "fields": {
+            "forecast": "A chance of rain and snow after 1am. Increasing clouds, with a low around 39."
+          }
+        },
+        {
+          "title": "Sunday Night",
+          "fields": {
+            "forecast": "Mostly clear, with a low around 31."
+          }
+        },
+        {
+          "title": "Wednesday",
+          "fields": {
+            "forecast": "Mostly sunny, with a high near 47."
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Hourly Weather Forecast"
+        },
+        {
+          "text": "Forecast Discussion",
+          "url": "https://forecast.weather.gov/product.php?site=OKX&issuedby=OKX&product=AFD&format=CI&version=1&glossary=1&highlight=off"
+        },
+        {
+          "text": "Printable Forecast",
+          "url": "https://forecast.weather.gov/MapClick.php?lat=40.7128&lon=-74.006&unit=0&lg=english&FcstType=text&TextType=2"
+        },
+        {
+          "text": "Hazardous Weather"
+        },
+        {
+          "text": "3 Day History",
+          "url": "http://forecast.weather.gov/data/obhistory/KNYC.html"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "Periods under \"Detailed Forecast\", counted from the visible text: Today, Tonight, New Year's Day, Friday Night, Saturday, Saturday Night, Sunday, Sunday Night, Monday, Monday Night, Tuesday, Tuesday Night, Wednesday. The periods have no links.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    },
+    {
+      "category": "Other websites and web apps",
+      "name": "Internet Archive Search",
+      "url": "https://archive.org/search?query=apollo",
+      "needsBrowser": true,
+      "loadedWith": "browser",
+      "list": "search results",
+      "observedItems": 72,
+      "minItems": 58,
+      "itemLinkPattern": null,
+      "requiredFields": [
+        {
+          "name": "title",
+          "kind": "text"
+        },
+        {
+          "name": "url",
+          "kind": "url"
+        },
+        {
+          "name": "author",
+          "kind": "text"
+        }
+      ],
+      "examples": [
+        {
+          "title": "Apollo Motorhomes Owners Manual",
+          "url": "https://archive.org/details/apollomotorhomesownersmanual",
+          "fields": {
+            "author": "Apollo Motorhomes (Defunct)"
+          }
+        },
+        {
+          "title": "Apollo 9 Command and Service Module",
+          "url": "https://archive.org/details/337147main_pg44_AS09-24-3641HR_full",
+          "fields": {
+            "author": "NASA"
+          }
+        },
+        {
+          "title": "Apollo Flight Adventures 1",
+          "url": "https://archive.org/details/apollo-flight-adventures-1",
+          "fields": {
+            "author": "Apollo"
+          }
+        }
+      ],
+      "decoys": [
+        {
+          "text": "Live Music Archive",
+          "url": "https://archive.org/details/etree"
+        },
+        {
+          "text": "US Government Mirrored Documents (Citizen Collection)",
+          "url": "https://archive.org/details/usgovernmentmirrors"
+        },
+        {
+          "text": "Radio Show and Programs Archive",
+          "url": "https://archive.org/details/radioprograms"
+        },
+        {
+          "text": "Advanced Search",
+          "url": "https://archive.org/advancedsearch.php?q=apollo"
+        }
+      ],
+      "stable": false,
+      "fixedFacts": [],
+      "notes": "72 result tiles for \"apollo\" in the capture, counted from the distinct item links of the result grid. Pattern is null because collections in the menu and filter sidebar use the same /details/<identifier> address as items. author is the \"by\" line, absent on 7 of the 72 tiles.",
+      "review": {
+        "reviewer": "opus",
+        "verdict": "approve",
+        "firstRound": "approved",
+        "secondRound": "approved"
+      }
+    }
+  ]
+}

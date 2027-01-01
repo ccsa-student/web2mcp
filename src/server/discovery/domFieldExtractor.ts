@@ -5,7 +5,9 @@ import type { FieldRecipe, ToolParam, ToolSpec, ValueType } from '../../shared/t
 import {
   buildCleanSelector,
   buildFallbackSelectors,
+  cssEscapeIdent,
   extractElementTokens,
+  getElementClasses,
   getElementTag,
 } from '../healing/selectorUtils.js';
 import {
@@ -27,6 +29,38 @@ import {
 } from './structuredExtractor.js';
 
 export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
+  const columns = extractColumnFields($, rows);
+  const sample = rows.slice(0, 20);
+  const found = (row: Element, field: FieldRecipe) => $(row).find(field.selector).first();
+  const read = (field: FieldRecipe) =>
+    sample
+      .map((row) => (field.attribute ? found(row, field).attr(field.attribute) : found(row, field).text()) ?? '')
+      .map((value) => value.replace(/\s+/g, ' ').trim());
+  const shown = columns.map(read);
+  const repeats = (part: string[]) =>
+    shown.some((column) => part.filter((value, row) => value && value === column[row]).length >= part.filter(Boolean).length * 0.8);
+  const hasLink = columns.some((column) => column.name === 'url');
+  const parts = extractListFields($, rows).filter(
+    (part) => !(hasLink && part.name === 'url') && !repeats(read(part)),
+  );
+  const isSplit = (column: FieldRecipe) => {
+    const cell = found(rows[0], column)[0];
+    return column.strategy === 'css' && parts.filter((part) => $.contains(cell, found(rows[0], part)[0])).length >= 2;
+  };
+  const kept = columns.filter((column) => !isSplit(column));
+  const names = new Set(kept.map((column) => column.name));
+  return [
+    ...kept,
+    ...parts.map((part) => {
+      let name = part.name;
+      for (let n = 2; names.has(name); n++) name = `${part.name}_${n}`;
+      names.add(name);
+      return { ...part, name };
+    }),
+  ];
+}
+
+function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const firstRow = rows[0];
   const $table = $(firstRow).closest('table');
   const theadHeaders = $table
@@ -280,6 +314,50 @@ export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[
   return pruneConstantFillerFields($, fields, rows);
 }
 
+function findItemLinks(
+  $: CheerioAPI,
+  containers: Element[],
+  selector: string,
+): { elements: Element[]; hrefs: string[] } | undefined {
+  const elements: Element[] = [];
+  const hrefs: string[] = [];
+  for (const container of containers) {
+    try {
+      const match =
+        selector === ':scope' || ($(container).find(selector).length === 0 && $(container).is(selector))
+          ? container
+          : $(container).find(selector)[0];
+      if (!match || match.type !== 'tag' || getElementTag(match) !== 'a') continue;
+      const href = (match.attribs?.href ?? match.attribs?.['xlink:href'] ?? '').trim();
+      if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+        elements.push(match);
+        hrefs.push(href);
+      }
+    } catch {
+      void 0;
+    }
+  }
+  const coversMost = hrefs.length / containers.length >= 0.6;
+  const differs = containers.length < 3 || new Set(hrefs).size * 5 >= hrefs.length;
+  return coversMost && differs ? { elements, hrefs } : undefined;
+}
+
+const MAX_ITEM_PARTS = 400;
+const MAX_LIST_FIELDS = 12;
+const SAMPLED_ITEMS = 5;
+const MAX_FOLLOWERS = 3;
+const PART_TAGS = new Set(
+  'h1 h2 h3 h4 h5 a img time p span strong small div dd bdi li td'.split(' '),
+);
+const TITLE_CLASS_RE = /title|headline|heading|name/i;
+
+const ANY_HEADING = 'h1, h2, h3, h4, h5';
+
+interface ItemRoot {
+  root: Element;
+  reach: string;
+}
+
 export function extractListFields($: CheerioAPI, containers: Element[]): FieldRecipe[] {
   const firstContainer = containers[0];
   const usedNames = new Set<string>();
@@ -287,38 +365,126 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   const seenValueSignatures = new Set<string>();
   const fields: FieldRecipe[] = [];
 
-  const descendants = $(firstContainer)
-    .find('h1, h2, h3, h4, h5, a[href], img[src], time, p, span, strong, small, div, dd')
-    .toArray();
+  const definition = getElementTag(firstContainer) === 'dt' ? $(firstContainer).next('dd')[0] : undefined;
+  const isContainer = new Set(containers);
+  const around = new Set(containers.flatMap((container) => $(container).parents().toArray()));
+  const holdsContainer = (el: Element) => around.has(el);
+  const followers = (container: Element): Element[] => {
+    const own: Element[] = [];
+    for (
+      let next = $(container).next()[0];
+      next && own.length < MAX_FOLLOWERS && !isContainer.has(next) && !holdsContainer(next);
+      next = $(next).next()[0]
+    ) {
+      own.push(next);
+    }
+    return own;
+  };
+  const shared = Math.min(...containers.map((container) => followers(container).length));
+  const rootsOf = (container: Element): ItemRoot[] => {
+    let reach = '';
+    return [
+      { root: container, reach },
+      ...followers(container)
+        .slice(0, shared)
+        .map((root) => ({ root, reach: (reach += `+ ${getElementTag(root)} `) })),
+    ];
+  };
+  const every = Math.max(1, Math.floor(containers.length / SAMPLED_ITEMS));
+  const sampled = containers.filter((_, at) => at % every === 0).slice(0, SAMPLED_ITEMS);
+  const rootOf = new Map<Element, ItemRoot>();
+  for (const from of sampled.flatMap(rootsOf)) {
+    const parts = [...(from.reach ? [from.root] : []), ...($(from.root).find('*').toArray() as Element[])]
+      .filter((el) => {
+        const tag = getElementTag(el);
+        return (PART_TAGS.has(tag) || tag.includes('-')) && (tag !== 'a' || el.attribs?.href) && (tag !== 'img' || el.attribs?.src);
+      })
+      .slice(0, MAX_ITEM_PARTS);
+    for (const el of parts) rootOf.set(el, from);
+  }
+  const descendants = [...rootOf.keys()];
+  const made = new Map<FieldRecipe, { el: Element; matchedEls: Element[]; values: string[]; tokens: string[]; tag: string }>();
 
-  descendants.sort((a, b) => {
-    const priority = (el: Element) => {
+  const sortKeys = new Map(
+    descendants.map((el) => {
       const t = getElementTag(el);
       const txt = $(el).text().replace(/\s+/g, ' ').trim();
-      if (txt && RANK_VALUE_RE.test(txt)) return 6;
-      if (['h1', 'h2', 'h3', 'h4'].includes(t)) return 0;
-      if (el.attribs?.['data-testid'] || el.attribs?.itemprop) return 1;
-      if (t === 'time' || t === 'img') return 2;
-      if (t === 'p' || t === 'span' || t === 'strong') return 3;
-      if (t === 'a') return 4;
-      return 5;
-    };
-    const diff = priority(a) - priority(b);
-    if (diff !== 0) return diff;
-    const lenA = $(a).text().replace(/\s+/g, ' ').trim().length;
-    const lenB = $(b).text().replace(/\s+/g, ' ').trim().length;
-    return lenB - lenA;
-  });
+      const priority =
+        txt && RANK_VALUE_RE.test(txt)
+          ? 6
+          : ['h1', 'h2', 'h3', 'h4'].includes(t)
+            ? 0
+            : el.attribs?.['data-testid'] || el.attribs?.itemprop
+              ? 1
+              : t === 'time' || t === 'img'
+                ? 2
+                : t === 'p' || t === 'span' || t === 'strong'
+                  ? 3
+                  : t === 'a'
+                    ? 4
+                    : 5;
+      return [el, { priority, length: txt.length }];
+    }),
+  );
+  const sortKey = (el: Element) => sortKeys.get(el) ?? { priority: 5, length: 0 };
+  const isFollower = (el: Element) => (rootOf.get(el)?.reach ? 1 : 0);
+  descendants.sort(
+    (a, b) =>
+      isFollower(a) - isFollower(b) ||
+      sortKey(a).priority - sortKey(b).priority ||
+      sortKey(b).length - sortKey(a).length,
+  );
+
+  const firsts = new Map<string, Map<Element, Element | undefined>>();
+  const first = (container: Element, candidate: string): Element => {
+    const known = firsts.get(candidate) ?? new Map<Element, Element | undefined>();
+    firsts.set(candidate, known);
+    if (!known.has(container)) known.set(container, $(container).find(candidate)[0]);
+    return known.get(container) as Element;
+  };
+  const heldBy = new Map<string, number>();
+  const held = (candidate: string) => {
+    const known = heldBy.get(candidate);
+    if (known !== undefined) return known;
+    const count = containers.filter((container) => $(first(container, candidate)).text().trim()).length;
+    heldBy.set(candidate, count);
+    return count;
+  };
+
+  const plainest = (selector: string, el: Element) => {
+    const own = getElementClasses(el);
+    const added = new Set(containers.flatMap((container) => getElementClasses(first(container, selector) ?? el)).filter((cls) => !own.includes(cls)));
+    const plainer = [...added].map((cls) => `:not(.${cssEscapeIdent(cls)})`).join('');
+    const isWhole = (container: Element) => !first(container, selector) || first(container, selector + plainer);
+    return own.length > 0 && plainer && /\.[^\s>+~,]+$/.test(selector) && containers.every(isWhole) ? selector + plainer : selector;
+  };
 
   for (const el of descendants) {
-    if (fields.length >= 8) break;
     if (!isLeafOrTextElement($, el)) continue;
 
     const tag = getElementTag(el);
-    const selector = buildCleanSelector($, el, firstContainer);
-    if (!selector) continue;
+    const { root, reach } = rootOf.get(el) as ItemRoot;
+    const ownSelector = el === root ? '' : buildCleanSelector($, el, root);
+    if (!ownSelector && el !== root) continue;
+    const narrow = plainest((reach + ownSelector).trim(), el);
+    const isNew = !usedSelectors.has(`${narrow}|text`) && tag !== 'img';
+    const isRare = isNew && el !== root && held(narrow) >= containers.length * 0.4 && held(narrow) < containers.length * 0.9;
+    const parent = el.parent as Element;
+    const wider = !isRare
+      ? []
+      : [
+          ...(/^h[1-5]$/.test(tag) && !reach ? [ANY_HEADING] : []),
+          ...(parent === root
+            ? []
+            : [`${narrow}, ${reach}${buildCleanSelector($, parent, root)} > ${tag}:nth-of-type(${$(parent).children(tag).index(el) + 1})`]),
+        ];
+    const keepsChoice = (wide: string) =>
+      containers.every((container) => !first(container, narrow) || first(container, wide) === first(container, narrow));
+    const selector = wider.find((wide) => held(wide) > held(narrow) && keepsChoice(wide)) ?? narrow;
+    const fallbacksOf = () =>
+      el === root ? [] : buildFallbackSelectors($, el, ownSelector, root).map((sel) => reach + sel);
 
-    if (tag !== 'img') {
+    if (tag !== 'img' && fields.length < MAX_LIST_FIELDS) {
       const attr = tag === 'time' && el.attribs?.datetime ? 'datetime' : undefined;
       const selKey = `${selector}|${attr ?? 'text'}`;
       if (!usedSelectors.has(selKey)) {
@@ -349,14 +515,18 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
               ),
             );
           if (!allGenericCta) {
-            const rawTokens = extractElementTokens($, el);
+            const rawTokens = extractElementTokens($, el, false);
             const valueType = inferValueType(values, {
               attribute: attr,
               tagName: tag,
               tokens: rawTokens,
             });
+            const describes = $(root)
+              .find('[aria-describedby]')
+              .toArray()
+              .some((named) => (named as Element).attribs['aria-describedby'].split(/\s+/).includes(el.attribs?.id ?? ''));
             const isConstantFiller =
-              !attr && isConstantFillerSeries(values, valueType, containers.length);
+              !attr && !describes && isConstantFillerSeries(values, valueType, containers.length);
             if (!isConstantFiller) {
               seenValueSignatures.add(valSig);
               usedSelectors.add(selKey);
@@ -372,7 +542,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                     ? 'description'
                     : undefined);
               const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
-              const fallbacks = buildFallbackSelectors($, el, selector, firstContainer);
+              const fallbacks = fallbacksOf();
 
               fields.push({
                 name,
@@ -390,51 +560,9 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                   valueType,
                 }),
               });
+              if (!attr) made.set(fields[fields.length - 1], { el, matchedEls, values, tokens, tag });
             }
           }
-        }
-      }
-    }
-
-    if (tag === 'a' && el.attribs?.href && !usedNames.has('url')) {
-      const selKey = `${selector}|href`;
-      if (!usedSelectors.has(selKey)) {
-        const matchedEls: Element[] = [];
-        const values: string[] = [];
-        for (const container of containers) {
-          try {
-            const $m = $(container).find(selector).first();
-            if ($m.length > 0) {
-              const href = $m.attr('href')?.trim();
-              if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
-                matchedEls.push($m[0]);
-                values.push(href);
-              }
-            }
-          } catch {
-            void 0;
-          }
-        }
-        if (values.length / containers.length >= 0.6) {
-          usedSelectors.add(selKey);
-          usedNames.add('url');
-          fields.push({
-            name: 'url',
-            description: 'Item link URL',
-            strategy: 'attribute',
-            selector,
-            attribute: 'href',
-            fallbackSelectors: buildFallbackSelectors($, el, selector, firstContainer),
-            valueType: 'url',
-            required: values.length / containers.length >= 0.9,
-            transform: 'url',
-            fingerprint: buildSemanticFingerprint($, matchedEls, values, {
-              rootEl: firstContainer,
-              attribute: 'href',
-              fieldName: 'url',
-              valueType: 'url',
-            }),
-          });
         }
       }
     }
@@ -465,7 +593,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
             strategy: 'attribute',
             selector,
             attribute: 'src',
-            fallbackSelectors: buildFallbackSelectors($, el, selector, firstContainer),
+            fallbackSelectors: fallbacksOf(),
             valueType: 'image',
             required: false,
             transform: 'url',
@@ -478,6 +606,65 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
           });
         }
       }
+    }
+  }
+
+  const shownIn = $(firstContainer).find('*').toArray();
+  const spot = (field: FieldRecipe) => {
+    const at = field.selector === ':scope' ? 0 : shownIn.indexOf(first(firstContainer, field.selector));
+    return at < 0 ? shownIn.length : at;
+  };
+  const wraps = (field: FieldRecipe) => {
+    const whole = first(firstContainer, field.selector);
+    if (!made.has(field) || !whole || /^h[1-5]$/.test(getElementTag(whole))) return false;
+    const inside = fields.filter((other) => other !== field && made.has(other) && $.contains(whole, first(firstContainer, other.selector)));
+    return inside.length >= 2;
+  };
+  for (const wrapper of fields.filter(wraps)) {
+    fields.splice(fields.indexOf(wrapper), 1);
+    usedNames.delete(wrapper.name);
+  }
+  const rename = (field: FieldRecipe, name: string) => {
+    const part = made.get(field)!;
+    field.name = name;
+    field.description = `Extracted ${name} (${field.valueType})`;
+    field.fingerprint = buildSemanticFingerprint($, part.matchedEls, part.values, {
+      rootEl: firstContainer,
+      fieldName: name,
+      valueType: field.valueType,
+    });
+  };
+  const spread = (field: FieldRecipe) => {
+    const { values } = made.get(field)!;
+    return { held: values.length / containers.length, distinct: new Set(values).size / values.length };
+  };
+  const named = fields.find((f) => f.name === 'title' && made.has(f));
+  const isWeak =
+    named !== undefined &&
+    !/^h[1-5]$/.test(made.get(named)!.tag) &&
+    containers.length >= 5 &&
+    (spread(named).held < 0.85 || spread(named).distinct < 0.6);
+  if (!fields.some((f) => f.name === 'title') || isWeak) {
+    const fit = (field: FieldRecipe) => {
+      const { el, values, tokens } = made.get(field)!;
+      const length = values.reduce((sum, value) => sum + value.length, 0) / values.length;
+      const link = $(el).closest('a[href]')[0] as Element | undefined;
+      const isLinked = $(el).find('a[href]').length > 0 || (link !== undefined && !isContainer.has(link) && !holdsContainer(link));
+      const isNamed = !tokens.includes('author') && TITLE_CLASS_RE.test(`${el.attribs?.class ?? ''} ${el.attribs?.itemprop ?? ''} ${el.attribs?.['data-qa'] ?? ''}`);
+      return (isLinked ? 2 : 0) + (isNamed ? 2 : 0) + (length >= 3 && length <= 150 ? 1 : 0);
+    };
+    const best = fields
+      .filter((f) => f !== named && made.has(f) && f.valueType === 'text' && spread(f).held >= 0.85 && spread(f).distinct >= 0.8)
+      .sort((a, b) => fit(b) - fit(a) || spot(a) - spot(b))[0];
+    if (best && fit(best) >= 2) {
+      usedNames.delete(best.name);
+      if (named) {
+        const part = made.get(named)!;
+        const rest = part.tokens.filter((token) => !TITLE_SYNONYM_TOKENS.has(token));
+        rename(named, chooseFieldName(rest, named.valueType, part.tag, usedNames));
+      }
+      usedNames.add('title');
+      rename(best, 'title');
     }
   }
 
@@ -510,40 +697,75 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     }
   }
 
-  if (!usedNames.has('url')) {
-    const matchedEls: Element[] = [];
-    const values: string[] = [];
-    for (const container of containers) {
-      if (getElementTag(container) !== 'a') continue;
-      const href = (container.attribs?.href ?? container.attribs?.['xlink:href'] ?? '').trim();
-      if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
-        matchedEls.push(container);
-        values.push(href);
-      }
-    }
-    if (values.length / containers.length >= 0.6) {
-      usedNames.add('url');
-      fields.push({
-        name: 'url',
-        description: 'Link to item detail page',
-        strategy: 'attribute',
-        selector: ':scope',
-        attribute: 'href',
-        fallbackSelectors: [],
-        valueType: 'url',
-        required: values.length / containers.length >= 0.9,
-        transform: 'url',
-        fingerprint: buildSemanticFingerprint($, matchedEls, values, {
-          rootEl: firstContainer,
-          attribute: 'href',
-          fieldName: 'url',
-          valueType: 'url',
-        }),
-      });
-    }
+  const title = fields.find((f) => f.name === 'title' && f.strategy === 'css' && f.selector !== ':scope');
+  const current = fields.findIndex((f) => f.name === 'url');
+  const heads = title && /^h[1-5]\b/.test(title.selector);
+  const isSelfLink = current < 0 ? getElementTag(firstContainer) === 'a' : fields[current].selector === ':scope';
+  const distinctLinks = (selector: string) => new Set(findItemLinks($, containers, selector)?.hrefs).size;
+  const ownLinks = $(firstContainer)
+    .find('a[href]')
+    .toArray()
+    .slice(0, 8)
+    .map((a) => buildCleanSelector($, a, firstContainer))
+    .filter((selector): selector is string => Boolean(selector));
+  const mostDistinct = ['a[href]', ...ownLinks].sort((a, b) => distinctLinks(b) - distinctLinks(a))[0];
+  const choices = isSelfLink
+    ? [':scope']
+    : definition
+      ? ['a[href]']
+      : [
+          ...(title ? [title.selector, `${title.selector} a[href]`] : []),
+          ...(heads ? [`a:has(${title.selector})`] : []),
+          ...(current < 0 ? [mostDistinct] : []),
+        ];
+  for (const selector of choices) {
+    const links = findItemLinks($, containers, selector);
+    if (!links) continue;
+    if (current < 0) fields.push(linkField(selector, links, []));
+    else if (fields[current].selector !== selector) fields[current] = linkField(selector, links, []);
+    break;
+  }
+  const link = fields.findIndex((f) => f.name === 'url');
+  if (link >= 0 && fields[link].selector !== ':scope') {
+    const narrow = fields[link].selector;
+    const wide = `${narrow}, a[href]`;
+    const keepsChoice = containers.every((container) => {
+      const chosen = $(container).find(narrow)[0];
+      return !chosen || $(container).find(wide)[0] === chosen;
+    });
+    const before = findItemLinks($, containers, narrow)?.hrefs.length ?? 0;
+    const widened = keepsChoice ? findItemLinks($, containers, wide) : undefined;
+    if (widened && widened.hrefs.length > before) fields[link] = linkField(wide, widened, []);
   }
 
+  const isTitle = (field: FieldRecipe) => (field.name === 'title' ? 0 : 1);
+  fields.sort((a, b) => isTitle(a) - isTitle(b) || spot(a) - spot(b));
+
   return fields;
+
+  function linkField(
+    selector: string,
+    links: { elements: Element[]; hrefs: string[] },
+    fallbackSelectors: string[],
+  ): FieldRecipe {
+    return {
+      name: 'url',
+      description: 'Item link URL',
+      strategy: 'attribute',
+      selector,
+      attribute: 'href',
+      fallbackSelectors,
+      valueType: 'url',
+      required: links.hrefs.length / containers.length >= 0.9,
+      transform: 'url',
+      fingerprint: buildSemanticFingerprint($, links.elements, links.hrefs, {
+        rootEl: firstContainer,
+        attribute: 'href',
+        fieldName: 'url',
+        valueType: 'url',
+      }),
+    };
+  }
 }
 
 function formatHydrationSampleValue(val: unknown): string | undefined {

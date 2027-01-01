@@ -24,14 +24,14 @@ Every caller needs both the extracted `data` and machine-readable trust signals 
 - Healing, caching & validation: `healed: boolean`, `healEvent?: HealEvent`, `pendingHealEvent?: HealEvent`, `cached?: boolean`, `cacheAgeMs?: number`, `validation: ValidationResult` (`valid`, `failureKind`, `requiredCoverage`, `typeAccuracy`, `issues`)
 - Failure classification: `error?: string`, `errorKind?: 'transient_http' | 'dom_drift' | 'validation_failed' | 'invalid_input' | 'not_found' | 'auth_expired' | 'bot_blocked'`
 
-Citations: `src/shared/types.ts:370-404`, `src/server/healing/healingEngine.ts:217`, `src/server/healing/authGuard.ts:138`
+Citations: `src/shared/types.ts:371-405`, `src/server/healing/healingEngine.ts:217`, `src/server/healing/authGuard.ts:138`
 
 ## Connected to
 
 - **owns:** `ValidationResult`, optional [heal-event.md](heal-event.md)
 - **owned-by:** transient (returned per invocation, not persisted directly)
 - **joins:** [site-blueprint.md](../blueprint/site-blueprint.md) (by `siteId` + `blueprintVersion`), [tool-spec.md](../blueprint/tool-spec.md) (by `toolName`)
-- **looks-like-but-is-not:** `HealthCheckResult` (`src/shared/types.ts:415`) — a health check aggregates multiple `ToolHealthSummary` outcomes for a site.
+- **looks-like-but-is-not:** `HealthCheckResult` (`src/shared/types.ts:416`) — a health check aggregates multiple `ToolHealthSummary` outcomes for a site.
 
 ## If you change this
 

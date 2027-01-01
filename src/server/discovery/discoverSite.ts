@@ -19,7 +19,8 @@ import {
   promoteCapturedApiToTool,
   scoreCapturedApiForPromotion,
 } from './apiPromoter.js';
-import { analyzeDomForTools, buildDetailTool } from './domAnalyzer.js';
+import { analyzeDomForTools, buildDetailTool, LINK_LISTS } from './domAnalyzer.js';
+import { dropUnshown } from './domTextUtils.js';
 import {
   fetchPage,
   getHeadlessEnvironmentStatus,
@@ -45,6 +46,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   aiAssist?: boolean | 'auto';
   llmFetchImpl?: typeof fetch;
   skipLinkedDetail?: boolean;
+  compareWithBrowser?: boolean;
   readPublished?: boolean;
   respectRobots?: boolean;
   onPage?: (page: { url: string; links: PageLink[] }) => void;
@@ -72,6 +74,15 @@ function inferSiteName($: cheerio.CheerioAPI, parsedUrl: URL, override?: string)
   const h1 = $('h1').first().text().replace(/\s+/g, ' ').trim();
   const picked = ogSite || title || h1 || parsedUrl.hostname;
   return picked.length > 80 ? `${picked.slice(0, 77)}...` : picked;
+}
+
+const LOADING_PLACEHOLDER_RE = /(?:^|[-_\s])(?:skeleton|shimmer)(?:$|[-_\s])/i;
+
+function hasLoadingPlaceholders($: cheerio.CheerioAPI): boolean {
+  const empty = $('[class]')
+    .toArray()
+    .filter((el) => LOADING_PLACEHOLDER_RE.test(el.attribs.class ?? '') && $(el).text().trim() === '');
+  return empty.length >= 5;
 }
 
 function isLikelySpaShell($: cheerio.CheerioAPI, tools: ToolSpec[]): boolean {
@@ -129,16 +140,26 @@ function hasWeakCollectionDiscovery(tools: ToolSpec[]): boolean {
   return maxItems <= 2;
 }
 
+function shownShare($: cheerio.CheerioAPI, tools: ToolSpec[], $shown: cheerio.CheerioAPI): { shown: number; listed: number } {
+  const list = tools.find((tool) => tool.kind === 'collection');
+  const label = list?.fields.find((field) => field.name === 'title') ?? list?.fields.find((field) => field.valueType === 'text');
+  if (!list || !label) return { shown: 0, listed: 0 };
+  const squash = (text: string) => text.replace(/\s+/g, '');
+  dropUnshown($shown);
+  const text = squash($shown('body').text());
+  const titles = extractToolData('', list, list.urlTemplate, {}, $).items.map((item) => squash(String(item[label.name] ?? '')));
+  return { shown: titles.filter((title) => text.includes(title)).length, listed: titles.length };
+}
+
 function scoreDiscoveryPass(
   tools: ToolSpec[],
   capturedApis: CapturedApiEndpoint[] | undefined,
 ): number {
-  let score = 0;
+  const listScore = (t: ToolSpec) => Math.min(t.baselineSampleCount ?? 0, 50) * 10 + t.fields.length * 15;
+  const isLinkList = (t: ToolSpec) => Object.hasOwn(LINK_LISTS, t.name.replace('list_', ''));
+  let score = Math.max(0, ...tools.filter((t) => t.kind === 'collection' && !isLinkList(t)).map(listScore));
   for (const t of tools) {
-    if (t.kind === 'collection') {
-      score += Math.min(t.baselineSampleCount ?? 0, 50) * 10;
-      score += t.fields.length * 15;
-    } else if (t.kind === 'search') {
+    if (t.kind === 'search') {
       score += 20;
     } else if (t.kind === 'detail' && t.name !== 'get_page_summary') {
       score += 10;
@@ -189,11 +210,12 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
 
   const spaShell = isLikelySpaShell($, tools);
   const weakCollection = hasWeakCollectionDiscovery(tools);
+  const needsBrowser = spaShell || weakCollection || hasLoadingPlaceholders($);
 
   if (
     !fetched.renderedWithHeadless &&
     explicitUseHeadless !== false &&
-    (spaShell || weakCollection) &&
+    (needsBrowser || options.compareWithBrowser) &&
     getHeadlessEnvironmentStatus().ready
   ) {
     try {
@@ -213,10 +235,16 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
       if (headlessFetched.ok && headlessFetched.renderedWithHeadless) {
         const $headless = cheerio.load(headlessFetched.html);
         const headlessStructured = extractStructuredData($headless, headlessFetched.url);
-        const headlessTools = analyzeDomForTools($headless, headlessFetched.url, headlessStructured);
+        const { shown, listed } = needsBrowser ? { shown: 0, listed: 0 } : shownShare($, tools, $headless);
+        const isPartlyShown = shown < listed && shown >= listed / 3;
+        const headlessTools = needsBrowser || isPartlyShown ? analyzeDomForTools($headless, headlessFetched.url, headlessStructured) : [];
         const staticScore = scoreDiscoveryPass(tools, fetched.capturedApis);
         const headlessScore = scoreDiscoveryPass(headlessTools, headlessFetched.capturedApis);
-        if (headlessScore > staticScore || (spaShell && headlessScore >= staticScore)) {
+        const known = new Set(tools.map((tool) => tool.containerSelector));
+        const bringsList = headlessTools.some((tool) => tool.kind === 'collection' && !known.has(tool.containerSelector));
+        const tellsMore = bringsList || headlessScore > staticScore || (spaShell && headlessScore >= staticScore);
+        const listsShown = (headlessTools.find((tool) => tool.kind === 'collection')?.baselineSampleCount ?? 0) >= shown * 0.8;
+        if (needsBrowser ? tellsMore : isPartlyShown && listsShown) {
           fetched = headlessFetched;
           $ = $headless;
           structured = headlessStructured;

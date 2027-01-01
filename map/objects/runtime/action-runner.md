@@ -22,7 +22,7 @@ Some pages only reveal data after clicking a tab, filling a form, or triggering 
 - Step contract (`ActionStep`): `type` (`click` | `fill` | `select` | `wait` | `scroll`), `selector?`, `fallbackSelectors?`, `paramName?`, `value?`, `timeoutMs?`, `description?`
 - Result (`RunActionToolResult`): `ok`, `url`, `html`, `statusCode`, `capturedApis`, `healedSteps: HealedActionStep[]`, `updatedSteps: ActionStep[]`, `error?`
 
-Citations: `src/shared/types.ts:79-87`, `src/server/discovery/actionRunner.ts:9-38`, `src/server/discovery/actionRunner.ts:325-518`, `src/server/healing/actionExecutor.ts:78`
+Citations: `src/shared/types.ts:80-88`, `src/server/discovery/actionRunner.ts:9-38`, `src/server/discovery/actionRunner.ts:325-518`, `src/server/healing/actionExecutor.ts:78`
 
 ## Connected to
 
@@ -33,7 +33,7 @@ Citations: `src/shared/types.ts:79-87`, `src/server/discovery/actionRunner.ts:9-
 
 ## If you change this
 
-- **Hits:** `src/server/healing/actionExecutor.ts`, `src/server/healing/healingEngine.ts`, `src/shared/schemas.ts:90-100`, `tests/v3-pillars.test.ts`
+- **Hits:** `src/server/healing/actionExecutor.ts`, `src/server/healing/healingEngine.ts`, `src/shared/schemas.ts:91-101`, `tests/v3-pillars.test.ts`
 - **Does not hit:** `src/server/discovery/apiPromoter.ts` or `src/server/healing/jsonApiExecutor.ts`
 
 ## Surfaces

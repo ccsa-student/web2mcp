@@ -8,6 +8,7 @@ import type {
 } from '../../shared/types.js';
 import { matchesValueType } from '../discovery/fingerprint.js';
 import { resolveJsonPath, type ExtractedStructuredData } from '../discovery/structuredExtractor.js';
+import { nearbyReader } from './nearby.js';
 import { extractFieldFromScope, extractToolData, validateExtraction } from './contractValidator.js';
 
 export interface Tier1Result {
@@ -60,8 +61,9 @@ function evaluateFieldOnScopes(
   let hits = 0;
   let typedPasses = 0;
 
+  const readNearby = nearbyReader($, scopes.flatMap((scope) => scope.toArray()));
   for (const $scope of scopes) {
-    const val = extractFieldFromScope($, $scope, field, structured, baseUrl);
+    const val = extractFieldFromScope($, $scope, field, structured, baseUrl, readNearby);
     if (val !== undefined && val !== null && String(val).trim().length > 0) {
       hits++;
       if (matchesValueType(String(val), field.valueType)) {

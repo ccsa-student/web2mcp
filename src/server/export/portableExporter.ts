@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
+import { DATE_WITHIN_RE } from '../discovery/fingerprint.js';
 import { HIDDEN, hideHeaders, shareableApis } from '../store/headerPrivacy.js';
 
 export interface PortableExportOptions {
@@ -300,6 +301,7 @@ const CURRENCY_RE = /^(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|\\$|€|£|¥)$/i;
 const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const URL_RE = /^(?:https?:\\/\\/|\\/[^\\s]*|\\.{1,2}\\/[^\\s]*)/i;
 const IMAGE_URL_RE = /\\.(?:png|jpe?g|gif|webp|avif|svg)(?:\\?.*)?$/i;
+const DATE_WITHIN_RE = ${DATE_WITHIN_RE};
 const DATE_RE =
   /^(?:\\d{4}-\\d{2}-\\d{2}(?:[T\\s]\\d{2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)?|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{2,4}|\\d{1,2}\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+\\d{2,4})$/i;
 const NUMBER_RE = /^[+-]?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s*\\/\\s*\\d+(?:\\.\\d+)?)?%?$/;
@@ -693,6 +695,7 @@ function applyTransform(raw, field, baseUrl) {
     const parsed = Number.parseFloat(trimmed.replace(/[^0-9.+-]/g, ''));
     return Number.isNaN(parsed) ? trimmed : parsed;
   }
+  if (field.transform === 'date') return DATE_WITHIN_RE.exec(trimmed)?.[0] ?? trimmed;
   return trimmed;
 }
 
@@ -843,6 +846,17 @@ function extractStructured($) {
   return { jsonLdBlocks, openGraph, metaTags };
 }
 
+const BLOCK_TAGS = new Set(
+  'address article aside blockquote br dd div dl dt figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tbody td tfoot th thead tr ul'.split(' '),
+);
+
+function spacedText(node) {
+  if (node.type === 'text') return node.data;
+  if (node.type !== 'tag') return '';
+  const inner = node.children.map(spacedText).join('');
+  return BLOCK_TAGS.has(node.name) ? ' ' + inner + ' ' : inner;
+}
+
 function extractCssValues($scope, selector, attribute, multiple) {
   if (!selector) return [];
   let $matches;
@@ -863,14 +877,62 @@ function extractCssValues($scope, selector, attribute, multiple) {
   const limit = multiple ? $matches.length : 1;
   for (let i = 0; i < Math.min($matches.length, limit); i++) {
     const $el = $matches.eq(i);
-    const val = attribute ? $el.attr(attribute) || '' : $el.text();
-    const cleaned = val.replace(/\\s+/g, ' ').trim();
+    const val = attribute ? $el.attr(attribute) || '' : spacedText($el[0]);
+    const whole = val.replace(/\\s+/g, ' ').trim();
+    const lead = attribute ? '' : $el.children().first().text().replace(/\\s+/g, ' ').trim();
+    const rest = whole.slice(lead.length).trim();
+    const cleaned = lead && lead.length <= 40 && lead.endsWith(':') && whole.startsWith(lead) && rest ? rest : whole;
     if (cleaned) results.push(cleaned);
   }
   return results;
 }
 
-function extractFieldFromScope($scope, field, structured, baseUrl) {
+function holdersOf(nodes) {
+  const holders = new Set();
+  for (const node of nodes) {
+    for (let at = node; at && !holders.has(at); at = at.parent) holders.add(at);
+  }
+  return holders;
+}
+
+function nearbyReader($, items) {
+  const itemHolders = holdersOf(items);
+  const known = new Map();
+  return (selector, item) => {
+    if (!known.has(selector)) {
+      let signs = [];
+      try {
+        signs = $(selector).toArray();
+      } catch {
+        void 0;
+      }
+      known.set(selector, { signs, isSign: new Set(signs), holders: holdersOf(signs) });
+    }
+    const { signs, isSign, holders } = known.get(selector);
+    const beside = (from, step) => {
+      for (let at = from[step]; at; at = at[step]) {
+        if (holders.has(at) && !itemHolders.has(at)) return signs.filter((sign) => at === sign || $.contains(at, sign));
+      }
+      return [];
+    };
+    for (let at = item; at; at = at.parent) {
+      if (at !== item && isSign.has(at)) return at;
+      const before = beside(at, 'prev').at(-1);
+      if (before) return before;
+      const isShared = at.parent?.children.some((child) => child !== at && itemHolders.has(child));
+      const after = isShared ? undefined : beside(at, 'next')[0];
+      if (after) return after;
+    }
+    return undefined;
+  };
+}
+
+function extractFieldFromScope($scope, field, structured, baseUrl, $, readNearby) {
+  if (field.strategy === 'nearby') {
+    const sign = readNearby?.(field.selector, $scope[0]);
+    const [value] = sign ? extractCssValues($(sign), ':scope', field.attribute, false) : [];
+    return value ? applyTransform(value, field, baseUrl) : undefined;
+  }
   if (field.strategy === 'jsonld') {
     const pathExpr = field.jsonPath || field.selector;
     for (const block of structured.jsonLdBlocks) {
@@ -947,21 +1009,23 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
 
   const rawItems = [];
   if (tool.containerSelector) {
+    $('template:not([shadowrootmode]), [hidden]').remove();
     let $containers;
     try {
       $containers = $(tool.containerSelector);
     } catch {
       $containers = $([]);
     }
+    const readNearby = nearbyReader($, $containers.toArray());
     $containers.each((_, el) => {
       const $item = $(el);
       const record = {};
       let hasAny = false;
       for (const field of tool.fields || []) {
-        const val = extractFieldFromScope($item, field, structured, baseUrl);
+        const val = extractFieldFromScope($item, field, structured, baseUrl, $, readNearby);
         if (val !== undefined && val !== '') {
           record[field.name] = val;
-          hasAny = true;
+          hasAny ||= field.strategy !== 'nearby';
         }
       }
       if (hasAny) rawItems.push(record);
@@ -1408,6 +1472,7 @@ function tryTier2HtmlHeal($, html, tool, baseUrl) {
     const pairs = [];
     for (let fIdx = 0; fIdx < (tool.fields || []).length; fIdx++) {
       const field = tool.fields[fIdx];
+      if (field.strategy === 'nearby') continue;
       const fp = field.fingerprint || {};
       const fpTokens = expandSynonyms([
         ...(fp.semanticTokens || []),

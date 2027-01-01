@@ -24,12 +24,12 @@ Sites with many discovered tools inflate LLM tool schemas and require multi-turn
 - Result (`CodeModeExecuteResult`): `ok`, `result?`, `logs` (capped at 50 entries / 16 KB), `toolCalls` (`CodeModeToolCallSummary[]`), `durationMs`, `error?`
 - Timeouts: dual guard using both sync `vm.Script.runInContext({ timeout })` (stops `while (true) {}`) and async `Promise.race` timer with `aborted` flag
 
-Citations: `src/shared/types.ts:573-589`, `src/shared/schemas.ts:523-544`, `src/server/mcp/codeModeSandbox.ts:14-148`, `src/server/mcp/codeModeSandbox.ts:445-716`, `src/server/mcp/mcpServerFactory.ts:415-530`, `src/server/routes/apiRouter.ts:1174-1225`
+Citations: `src/shared/types.ts:574-590`, `src/shared/schemas.ts:524-545`, `src/server/mcp/codeModeSandbox.ts:14-148`, `src/server/mcp/codeModeSandbox.ts:445-716`, `src/server/mcp/mcpServerFactory.ts:415-530`, `src/server/routes/apiRouter.ts:1175-1226`
 
 ## Connected to
 
 - **owns:** isolated `node:vm` context bootstrap, safe `URL`/`URLSearchParams` bridge, tool-call/log/output budget enforcement, and `sdk.d.ts` generator
-- **owned-by:** `registerCodeModeTools` (`src/server/mcp/mcpServerFactory.ts:415`), `GET /api/sites/:slug/code-mode/sdk.d.ts`, and `POST /api/sites/:slug/code-mode/execute` (`src/server/routes/apiRouter.ts:1174-1225`)
+- **owned-by:** `registerCodeModeTools` (`src/server/mcp/mcpServerFactory.ts:415`), `GET /api/sites/:slug/code-mode/sdk.d.ts`, and `POST /api/sites/:slug/code-mode/execute` (`src/server/routes/apiRouter.ts:1175-1226`)
 - **joins:** [../blueprint/site-blueprint.md](../blueprint/site-blueprint.md) (`SiteBlueprint.mcpCodeMode`), [../blueprint/tool-spec.md](../blueprint/tool-spec.md), [../healing/execution-result.md](../healing/execution-result.md)
 - **looks-like-but-is-not:** `createSiteMcpServer` standard mode — standard mode registers one MCP tool per `ToolSpec`, whereas Code Mode registers `describe_tools`, `execute_code` and, unless agent growth is off, `explore_page` (per-site via `mcpCodeMode: true`, per-request via `?mode=code` / `?mode=standard`, or via CLI `--code-mode`).
 

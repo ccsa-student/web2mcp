@@ -19,22 +19,23 @@ Selectors and JSON keys break when sites redeploy, hash CSS classes, or rename A
 
 ## Shape
 
-- Extraction: `name`, `description`, `strategy` (`css` | `jsonld` | `opengraph` | `hydration` | `attribute` | `regex` | `json_api`), `selector`, `attribute`, `fallbackSelectors`, `jsonPath`
-- Typing & validation: `valueType` (`ValueType`), `required`, `multiple`, `transform` (`FieldTransform`)
+- Extraction: `name`, `description`, `strategy` (`css` | `jsonld` | `opengraph` | `hydration` | `attribute` | `regex` | `nearby` | `json_api`), `selector`, `attribute`, `fallbackSelectors`, `jsonPath`
+- `nearby` reads a value the item does not hold itself but the page shows beside it: going up from the item, the nearest box that matches `selector`, or the last match before the item, or the first match after it when no other item shares that level. Parts of other items never count (`nearbyReader`, `src/server/healing/nearby.ts`). Examples are the heading above a group of rows and the day on the box around an event. An item that holds only such values is not returned. Tier 2 leaves these fields alone; Tier 1 tries their `fallbackSelectors`.
+- Typing & validation: `valueType` (`ValueType`), `required`, `multiple`, `transform` (`FieldTransform`; `date` keeps only the date within a text, as in "Founded on 3 May 2016")
 - Healing anchor: `fingerprint: SemanticFingerprint` (`valueType`, `regexHint`, `lengthMin/Max/Avg`, `semanticTokens`, `preferredTags`, `attributeHints`, `structuralDepth`, `sampleValues`)
 
-Citations: `src/shared/types.ts:36-63`, `src/shared/schemas.ts:47-74`, `src/server/discovery/fingerprint.ts:125`
+Citations: `src/shared/types.ts:37-64`, `src/shared/schemas.ts:48-75`, `src/server/discovery/fingerprint.ts:131`
 
 ## Connected to
 
 - **owns:** `SemanticFingerprint` (inline value object)
 - **owned-by:** [tool-spec.md](tool-spec.md)
 - **joins:** [heal-event.md](../healing/heal-event.md) (via `SelectorDiff.fieldName`)
-- **looks-like-but-is-not:** `ToolParam` (`src/shared/types.ts:65`) — params are tool inputs; `FieldRecipe` defines extracted outputs.
+- **looks-like-but-is-not:** `ToolParam` (`src/shared/types.ts:66`) — params are tool inputs; `FieldRecipe` defines extracted outputs.
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fingerprint.ts:125`, `src/server/healing/contractValidator.ts:377` (`extractFieldFromScope`), `src/server/healing/tier2Synthesizer.ts:675`, `src/server/healing/jsonHealer.ts:186`, `src/server/openapi/generator.ts:39`
+- **Hits:** `src/server/discovery/fingerprint.ts:131`, `src/server/healing/contractValidator.ts:384` (`extractFieldFromScope`), `src/server/healing/tier2Synthesizer.ts:676`, `src/server/healing/jsonHealer.ts:186`, `src/server/openapi/generator.ts:39`
 - **Does not hit:** `src/server/store/blueprintStore.ts` (persists `FieldRecipe` opaquely inside `SiteBlueprint`)
 
 ## Surfaces

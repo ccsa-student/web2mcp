@@ -471,7 +471,7 @@ export const api = {
   async discoverSite(payload: DiscoverSitePayload): Promise<SiteBlueprint> {
     const body = {
       ...payload,
-      useHeadless: payload.useHeadless ?? payload.renderJs ?? false,
+      useHeadless: payload.useHeadless ?? payload.renderJs,
     };
     const res = await requestJson<unknown>('/api/sites/discover', {
       method: 'POST',

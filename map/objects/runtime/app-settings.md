@@ -26,7 +26,7 @@ Separating `AppSettings` from `PublicAppSettings` guarantees that raw LLM API ke
 - `respectRobots` (off by default), **Respect robots.txt**. When on: agents cannot explore branches that robots.txt disallows; an agent's tool call may not lead a tool to a disallowed address other than its own default one; discovery skips disallowed item pages, sitemaps and API descriptions; rules older than 24 hours are read again before an agent explores; rules that were never read are read once at the first tool call of an agent, and if that fails, agents are refused for an hour (`readRules`, `src/server/growth/siteGrower.ts:543`); and a robots.txt that is too long to read whole (over 1,000 rules or 500 KB) closes the site to agents, their tool calls included. Not affected: growth, Playground runs and REST calls by the user, health checks, and a tool whose own address is disallowed, because the user added it (`src/server/growth/robotsPolicy.ts:10-58`)
 - `proxies` ([proxy-pool.md](proxy-pool.md)): not in `PublicAppSettings`; read and written only through `/api/proxies`
 
-Citations: `src/shared/types.ts:428-521`, `src/shared/schemas.ts:382-464`, `src/server/store/blueprintStore.ts:169`, `src/server/watchdog/webhookNotifier.ts:35`
+Citations: `src/shared/types.ts:429-522`, `src/shared/schemas.ts:383-465`, `src/server/store/blueprintStore.ts:169`, `src/server/watchdog/webhookNotifier.ts:35`
 
 ## Connected to
 
@@ -37,7 +37,7 @@ Citations: `src/shared/types.ts:428-521`, `src/shared/schemas.ts:382-464`, `src/
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:382` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:1371-1437` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
+- **Hits:** `src/shared/schemas.ts:383` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:1372-1438` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

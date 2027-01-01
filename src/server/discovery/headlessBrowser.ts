@@ -109,6 +109,7 @@ export interface PlaywrightRequest {
   postData?(): string | null;
   postDataBuffer?(): Buffer | null;
   isNavigationRequest(): boolean;
+  resourceType?(): string;
   frame(): { parentFrame(): unknown };
 }
 
@@ -198,6 +199,7 @@ export interface PlaywrightBrowser {
   newContext(options?: {
     extraHTTPHeaders?: Record<string, string>;
     ignoreHTTPSErrors?: boolean;
+    locale?: string;
     storageState?: PlaywrightStorageState;
     proxy?: PlaywrightProxy;
   }): Promise<PlaywrightContext>;
@@ -242,6 +244,7 @@ export interface PooledPageSession {
   getCapturedApis(): CapturedApiEndpoint[];
   getCapturedHtmlFragments(): CapturedHtmlFragment[];
   flushCaptureTasks(timeoutMs?: number): Promise<void>;
+  untilBuilt(budgetMs: number, dataPatienceMs: number): Promise<void>;
   getSsrfError(): UnsafeUrlError | null;
 }
 
@@ -792,6 +795,7 @@ export async function withPooledPlaywrightPage<T>(
         return assertAllowed(new URL(url).host === opts.initialUrl.host ? opts.initialUrl.href : url, false);
       }));
     context = await browser.newContext({
+      locale: 'en-US',
       ...(opts.storageState ? { storageState: opts.storageState } : {}),
       ...(relay ? { proxy: relay.proxy } : {}),
     });
@@ -825,7 +829,20 @@ export async function withPooledPlaywrightPage<T>(
 
     const routeFetchTimeoutMs = Math.max(1000, opts.timeoutMs);
 
-    await context.route('**/*', async (route) => {
+    const building = new Map<PlaywrightRoute, number>();
+    const lines = new Map<string, { busy: number; waiting: (() => void)[] }>();
+    const takeTurn = async (host: string) => {
+      const line = lines.get(host) ?? { busy: 0, waiting: [] };
+      lines.set(host, line);
+      if (line.busy < MAX_REQUESTS_PER_HOST) line.busy++;
+      else await new Promise<void>((go) => line.waiting.push(go));
+      return () => {
+        const next = line.waiting.shift();
+        if (next) next();
+        else line.busy--;
+      };
+    };
+    const answer = async (route: PlaywrightRoute) => {
       const req = route.request();
       const reqUrl = req.url();
       const frame = frameOf(req);
@@ -923,6 +940,16 @@ export async function withPooledPlaywrightPage<T>(
           void 0;
         }
       }
+    };
+    await context.route('**/*', async (route) => {
+      const type = route.request().resourceType?.();
+      if (type === 'script') building.set(route, Infinity);
+      if (type === 'fetch' || type === 'xhr') building.set(route, Date.now());
+      const giveUpTurn = await takeTurn(new URL(route.request().url()).host);
+      await answer(route).finally(() => {
+        giveUpTurn();
+        building.delete(route);
+      });
     });
 
     const capturedApis: CapturedApiEndpoint[] = [];
@@ -1125,6 +1152,14 @@ export async function withPooledPlaywrightPage<T>(
           ]);
         }
       },
+      untilBuilt: async (budgetMs, dataPatienceMs) => {
+        const deadline = Date.now() + budgetMs;
+        const isBuilding = () => [...building.values()].some((since) => Date.now() - since < dataPatienceMs);
+        for (let quietSince = Date.now(); Date.now() < deadline && Date.now() - quietSince < 500; ) {
+          if (isBuilding()) quietSince = Date.now();
+          await wait(100);
+        }
+      },
       getSsrfError: () => ssrfNavigationError,
     };
 
@@ -1141,6 +1176,43 @@ export async function withPooledPlaywrightPage<T>(
     scheduleIdleClose();
   }
 }
+
+const PLACEHOLDERS_GONE_EXPR = `[...document.querySelectorAll('[class*="skeleton" i], [class*="shimmer" i]')].filter((el) => !el.textContent.trim() && el.getClientRects().length > 0).length < 5`;
+
+const MAX_REQUESTS_PER_HOST = 6;
+
+const MARK_UNSHOWN_EXPR = `(() => {
+  const isShown = (el) => {
+    if (/^(script|style|template|noscript)$/i.test(el.tagName)) return false;
+    const isVisible = el.checkVisibility({ visibilityProperty: true });
+    if (/^(details|svg)$/i.test(el.tagName)) return isVisible;
+    const holdsShown = [...el.children].filter(isShown).length > 0;
+    if (isVisible || holdsShown) return true;
+    if (el.textContent.trim() && !el.querySelector('script')) el.hidden = true;
+    return false;
+  };
+  isShown(document.body);
+})()`;
+
+const SHADOW_ROOTS_AS_HTML_EXPR = `(() => {
+  if (![...document.querySelectorAll('*')].some((el) => el.shadowRoot)) return null;
+  const inert = document.implementation.createHTMLDocument('');
+  const fill = (source, target) => {
+    for (let i = 0; i < source.children.length; i++) fill(source.children[i], target.children[i]);
+    if (!source.shadowRoot) return;
+    const holder = inert.createElement('div');
+    holder.setAttribute('data-shadow-root', '');
+    for (const child of source.shadowRoot.children) {
+      const copy = inert.importNode(child, true);
+      holder.appendChild(copy);
+      fill(child, copy);
+    }
+    target.appendChild(holder);
+  };
+  const root = inert.importNode(document.documentElement, true);
+  fill(document.documentElement, root);
+  return '<!DOCTYPE html>' + root.outerHTML;
+})()`;
 
 export async function fetchWithHeadlessBrowser(
   rawUrl: string,
@@ -1174,10 +1246,11 @@ export async function fetchWithHeadlessBrowser(
         .waitForFunction(HYDRATION_CHECK_EXPR, undefined, { timeout: hydrationBudgetMs })
         .catch(() => undefined);
 
-      const idleBudgetMs = Math.min(1500, Math.max(350, Math.floor(timeoutMs * 0.12)));
+      const idleBudgetMs = Math.min(8000, Math.max(350, Math.floor(timeoutMs * 0.3)));
+      const settleBudgetMs = () => timeoutMs - (Date.now() - fetchStartedAt) - 2000;
       await page
         .waitForLoadState('networkidle', { timeout: idleBudgetMs })
-        .catch(() => undefined);
+        .catch(() => session.untilBuilt(settleBudgetMs(), idleBudgetMs));
 
       if (typeof page.evaluate === 'function') {
         let prevScrollY = -1;
@@ -1219,6 +1292,10 @@ export async function fetchWithHeadlessBrowser(
         }
       }
 
+      await page
+        .waitForFunction(PLACEHOLDERS_GONE_EXPR, undefined, { timeout: Math.max(idleBudgetMs, settleBudgetMs()) })
+        .catch(() => undefined);
+
       await session.flushCaptureTasks(400);
 
       const finalUrl = page.url() || parsedInitial.toString();
@@ -1227,7 +1304,9 @@ export async function fetchWithHeadlessBrowser(
         lookupImpl: opts.lookupImpl,
       });
 
-      const html = await page.content();
+      await page.evaluate?.(MARK_UNSHOWN_EXPR).catch(() => undefined);
+      const withShadowRoots = await page.evaluate?.(SHADOW_ROOTS_AS_HTML_EXPR).catch(() => undefined);
+      const html = typeof withShadowRoots === 'string' ? withShadowRoots : await page.content();
       const statusCode = navResponse?.status() ?? 200;
       const capturedHtmlFragments = session.getCapturedHtmlFragments();
 

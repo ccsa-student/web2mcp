@@ -31,6 +31,7 @@ export const extractionStrategySchema = z.enum([
   'hydration',
   'attribute',
   'regex',
+  'nearby',
   'json_api',
 ]);
 

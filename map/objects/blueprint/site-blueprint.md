@@ -25,7 +25,7 @@ Separating site-level identity (`id`, `slug`, `origin`, `headers`, `useHeadless`
 - Last readings: `published?: PublishedSources` (robots.txt rules, sitemap and API description), `scripts?: ScriptSearch`
 - Timestamps: `createdAt`, `updatedAt`, `lastCheckedAt`, `lastHealedAt`, `lastError`
 
-Citations: `src/shared/types.ts:3`, `src/shared/types.ts:249-277`, `src/shared/schemas.ts`
+Citations: `src/shared/types.ts:3`, `src/shared/types.ts:250-278`, `src/shared/schemas.ts`
 
 ## Connected to
 
@@ -36,14 +36,14 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:249-277`, `src/shared/s
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:242` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:516` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:532`, `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/shared/schemas.ts:243` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:516` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:532`, `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:158`) | writes initial v1 blueprint |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:179`) | writes initial v1 blueprint |
 | `apiRouter` (`src/server/routes/apiRouter.ts:470`) | reads / creates / patches / deletes |
 | `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:532`) | reads tools & exposes `site://<slug>/spec` |
 | `BlueprintInspector.tsx` (`src/web/components/BlueprintInspector.tsx`) | reads & triggers tool edits/promotions |

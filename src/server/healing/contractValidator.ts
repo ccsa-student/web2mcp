@@ -7,13 +7,14 @@ import type {
   ValidationFailureKind,
   ValidationResult,
 } from '../../shared/types.js';
-import { extractReadableText } from '../discovery/domTextUtils.js';
-import { matchesValueType } from '../discovery/fingerprint.js';
+import { dropUnshown, extractReadableText } from '../discovery/domTextUtils.js';
+import { dateWithin, matchesValueType } from '../discovery/fingerprint.js';
 import {
   extractStructuredData,
   resolveJsonPath,
   type ExtractedStructuredData,
 } from '../discovery/structuredExtractor.js';
+import { nearbyReader, type NearbyReader } from './nearby.js';
 
 export interface ExtractionOutput {
   data: unknown;
@@ -274,7 +275,10 @@ export function dedupeCollectionItems(
 ): Record<string, unknown>[] {
   const seen = new Set<string>();
   const out: Record<string, unknown>[] = [];
+  const titled = new Map(items.filter((item) => item.url && item.title).map((item) => [item.url, item]));
   for (const item of items) {
+    const twin = item.title ? undefined : titled.get(item.url);
+    if (twin && Object.entries(item).every(([key, value]) => twin[key] === value)) continue;
     const rawUrl = typeof item.url === 'string' ? item.url.trim().toLowerCase() : '';
     const rawLabel =
       typeof item.title === 'string'
@@ -329,6 +333,9 @@ function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unkno
     const parsed = Number.parseFloat(cleaned);
     return Number.isNaN(parsed) ? trimmed : parsed;
   }
+  if (field.transform === 'date') {
+    return dateWithin(trimmed) ?? trimmed;
+  }
   return trimmed;
 }
 
@@ -380,7 +387,14 @@ export function extractFieldFromScope(
   field: FieldRecipe,
   structured: ExtractedStructuredData,
   baseUrl: string,
+  readNearby: NearbyReader = nearbyReader($, $scope.toArray()),
 ): unknown {
+  if (field.strategy === 'nearby') {
+    const sign = readNearby(field.selector, $scope[0]);
+    const [value] = sign ? extractCssValue($, $(sign), ':scope', field.attribute, false) : [];
+    return value ? applyTransform(value, field, baseUrl) : undefined;
+  }
+
   if (field.strategy === 'jsonld') {
     const pathExpr = field.jsonPath || field.selector;
     for (const block of structured.jsonLdBlocks) {
@@ -581,6 +595,7 @@ export function extractToolData(
 
   const rawItems: Record<string, unknown>[] = [];
   if (tool.containerSelector) {
+    dropUnshown($);
     let $containers: Cheerio<AnyNode>;
     try {
       $containers = $(tool.containerSelector);
@@ -588,15 +603,16 @@ export function extractToolData(
       $containers = $([]);
     }
 
+    const readNearby = nearbyReader($, $containers.toArray());
     $containers.each((_, el) => {
       const $item = $(el);
       const record: Record<string, unknown> = {};
       let hasAny = false;
       for (const field of tool.fields) {
-        const val = extractFieldFromScope($, $item, field, structured, baseUrl);
+        const val = extractFieldFromScope($, $item, field, structured, baseUrl, readNearby);
         if (val !== undefined && val !== '') {
           record[field.name] = val;
-          hasAny = true;
+          hasAny ||= field.strategy !== 'nearby';
         }
       }
       if (hasAny) {

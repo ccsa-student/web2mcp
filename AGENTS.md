@@ -11,8 +11,8 @@
   - `proxy/` — Rotation, pauses and tunnels for the user's own HTTP proxies
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
 - `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Map tab with agent growth and Suggested APIs, Settings for proxies and robots.txt, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
-- `scripts/` — Live benchmark harness (`eval-live.ts`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, UI E2E, zero-comments guard)
+- `scripts/` — Live benchmark harness (`eval-live.ts`), 70-site benchmark with written expectations (`benchmark.ts`, `benchmark-grade.ts`, `benchmark-page.ts`, `benchmark-expectations.json`; rules in `docs/benchmark-expectation-rules.md`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, list discovery, list fields, benchmark grading and page reading, UI E2E, zero-comments guard)
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
 - `data/` — Runtime JSON persistence store (gitignored except `.gitkeep`)
 
@@ -40,5 +40,6 @@
 - Run full test suite: `npm.cmd test`
 - Start three local proxies to try rotation with: `npm.cmd run demo:proxies`
 - Run live public site eval harness: `npm.cmd run eval:live -- --max-sites 6`
+- Run the 70-site benchmark, or one category or site of it: `npm.cmd run benchmark -- --only "company blogs" --json-out data/benchmark.json`
 - Check zero-comments guard: `npx.cmd vitest run tests/no-comments.test.ts`
 - Verify map links: `python -I map/_tools/links.py .`

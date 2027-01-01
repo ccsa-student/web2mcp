@@ -563,6 +563,7 @@ function matchFieldsToScopes(
   const pairs: Pair[] = [];
   for (let fIdx = 0; fIdx < tool.fields.length; fIdx++) {
     const field = tool.fields[fIdx];
+    if (field.strategy === 'nearby') continue;
     for (let cIdx = 0; cIdx < pool.length; cIdx++) {
       const cand = pool[cIdx];
       if (field.valueType === 'url' && cand.attribute !== 'href') continue;
