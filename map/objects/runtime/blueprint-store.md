@@ -30,20 +30,20 @@ Citations: `src/server/store/blueprintStore.ts:36-133`, `src/server/store/bluepr
 ## Connected to
 
 - **owns:** [site-blueprint.md](../blueprint/site-blueprint.md), [blueprint-revision.md](../healing/blueprint-revision.md), [heal-event.md](../healing/heal-event.md), [app-settings.md](app-settings.md)
-- **owned-by:** `createApp` (`src/server/app.ts:141`) and CLI (`src/cli/index.ts:156`)
+- **owned-by:** `createApp` (`src/server/app.ts:141`) and CLI (`src/cli/index.ts:210`)
 - **joins:** `resolveEffectiveLlmConfig` (`src/server/healing/tier3LlmHealer.ts:73`) inside `maskSettings`
 - **looks-like-but-is-not:** `DriftLabController` (`src/server/lab/driftLabRouter.ts`) — Drift Lab state (`v1`–`v4`) is in-memory only and never stored in `data/`.
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:141`, `src/cli/index.ts:156`, `src/server/healing/healOrchestrator.ts:365` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:488`, `src/server/mcp/mcpServerFactory.ts:373`, `src/server/watchdog/scheduler.ts:148`
+- **Hits:** `src/server/app.ts:141`, `src/cli/index.ts:210`, `src/server/healing/healOrchestrator.ts:365` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:488`, `src/server/mcp/mcpServerFactory.ts:373`, `src/server/watchdog/scheduler.ts:148`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/discovery/apiPromoter.ts` (pure discovery modules do not touch the store)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `src/server/index.ts:16` / `src/cli/index.ts:156` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
+| `src/server/index.ts:16` / `src/cli/index.ts:210` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
 | `healingEngine.ts` | writes atomic tool heals & heal events (omitted in `dryRun` or custom `url` override) |
 | `siteGrower.ts` | writes branches through `mutateSite` |
 | `apiRouter.ts` / `mcpServerFactory.ts` / `scheduler.ts` | reads & writes sites, revisions, events, settings |

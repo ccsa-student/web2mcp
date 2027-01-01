@@ -1088,8 +1088,8 @@ describe('Agent growth over MCP', () => {
       };
       const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
 
-      await edit(() => ({ headers: saved }));
-      expect(await refresh(address, '--slug', SLUG)).toBeUndefined();
+      await edit(() => ({ headers: saved, slug: '127-0-0-1' }));
+      expect(await refresh(address)).toBeUndefined();
       expect(cookies.length).toBeGreaterThan(0);
       expect(cookies.every((cookie) => cookie === undefined)).toBe(true);
 
@@ -1136,6 +1136,47 @@ describe('Agent growth over MCP', () => {
       code: 1,
       stdout: '',
       stderr: 'Error: slug "other" belongs to another site.\n',
+    });
+    expect(await store.listSites()).toEqual(before);
+  }, 45000);
+
+  it.each([
+    ['mcp <slug>', () => ['mcp', SLUG, '--refresh', '--print-config']],
+    ['mcp <url>', () => ['mcp', home.url, '--refresh', '--print-config']],
+    ['discover <url>', () => ['discover', home.url]],
+    ['discover <url that redirects>', () => ['discover', `${web.baseUrl}/old`]],
+  ])('%s updates the site that has the slug', async (_, command) => {
+    const headers = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
+    await edit(({ tools }) => ({ name: 'My shop', headers, tools: tools.map((tool) => ({ ...tool, effect: 'changes' })) }));
+    await createSessionVault(dataDir).saveSession(home.id, { cookies: [], origins: [] });
+    const before = await load();
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = ['--slug', SLUG, '--allow-localhost', '--data-dir', dataDir];
+
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, ...command(), ...flags]);
+    const [site, ...others] = await store.listSites();
+    expect(others).toEqual([]);
+    expect(site).toMatchObject({ id: home.id, slug: SLUG, name: 'My shop', headers });
+    expect(site.tools.map(({ name, effect }) => [name, effect])).toEqual(before.tools.map(({ name }) => [name, 'changes']));
+    expect(site.tools[0].id).not.toBe(before.tools[0].id);
+    expect(stderr).toContain(`loaded saved session for "${home.id}"`);
+    expect(stdout).not.toContain(headers.Cookie);
+  }, 45000);
+
+  it.each([
+    ['mcp', '--refresh', '--print-config'],
+    ['discover'],
+  ])('%s <url> leaves a slug to the site at another address', async (command, ...args) => {
+    const before = await store.listSites();
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = [...args, '--slug', SLUG, '--allow-localhost', '--data-dir', dataDir];
+
+    await expect(
+      promisify(execFile)(process.execPath, [cli, command, `${web.baseUrl}/copy`, ...flags]),
+    ).rejects.toMatchObject({
+      code: 1,
+      stdout: '',
+      stderr: expect.stringContaining(`Error: slug "${SLUG}" belongs to another site.\n`),
     });
     expect(await store.listSites()).toEqual(before);
   }, 45000);

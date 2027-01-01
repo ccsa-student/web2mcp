@@ -47,7 +47,7 @@ Separating transient upstream failures (`5xx`/`429`/timeouts), legitimate zero-m
 | `mcpServerFactory.ts` / `stdioRunner.ts` | MCP tool-call triggers |
 | `requestDesk.ts:192` | runs a changing tool after the yes |
 | `scheduler.ts` (`createWatchdogScheduler`) | periodic background health check trigger |
-| `web2mcp invoke` / `web2mcp check` (`src/cli/index.ts:681-752`) | CLI triggers |
+| `web2mcp invoke` / `web2mcp check` (`src/cli/index.ts:676-747`) | CLI triggers |
 
 ## See
 

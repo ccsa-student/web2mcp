@@ -12,7 +12,7 @@ import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { proxyForPage, useProxies, windowProxy } from '../server/proxy/proxyPool.js';
 import { createRequestDesk } from '../server/requests/requestDesk.js';
-import { createBlueprintStore } from '../server/store/blueprintStore.js';
+import { createBlueprintStore, type BlueprintStore } from '../server/store/blueprintStore.js';
 import { resolveDefaultDataDir } from '../server/store/dataDir.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
 import {
@@ -21,6 +21,7 @@ import {
 } from '../server/store/sessionVault.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
 import { effectOf, REQUEST_LIMITS, requestMessage } from '../shared/requests.js';
+import type { SiteBlueprint } from '../shared/types.js';
 import {
   installMcpClientConfig,
   type InstallMode,
@@ -101,6 +102,59 @@ function resolveExplicitDataDir(args: string[]): string | undefined {
   const fromEnv = process.env.WEB2MCP_DATA_DIR;
   if (fromEnv && fromEnv.trim().length > 0) return path.resolve(fromEnv.trim());
   return undefined;
+}
+
+function refuseSlug(slug: string): never {
+  console.error(`Error: slug "${slug}" belongs to another site.`);
+  process.exit(1);
+}
+
+async function discoverAndSave(
+  store: BlueprintStore,
+  url: string,
+  args: string[],
+  known: SiteBlueprint | undefined,
+  options: { useHeadless?: boolean; sessionKeys: (string | undefined)[]; reason: string },
+): Promise<SiteBlueprint> {
+  const slug = getFlagValue(args, '--slug');
+  const owner = slug ? await store.getSite(slug) : undefined;
+  if (slug && owner && owner.id !== known?.id) refuseSlug(slug);
+
+  const sessionVault = createSessionVault(store.dataDir);
+  let storageState: PlaywrightStorageState | undefined;
+  for (const key of new Set(options.sessionKeys)) {
+    storageState = key ? await sessionVault.loadSession(key) : undefined;
+    if (storageState) {
+      console.error(`[web2mcp] loaded saved session for "${key}"`);
+      break;
+    }
+  }
+  console.error(`[web2mcp] discovering ${url}...`);
+  const settings = await store.getSettings();
+  const discovered = await discoverSite({
+    url,
+    name: getFlagValue(args, '--name') ?? known?.name,
+    allowLocalhost: hasFlag(args, '--allow-localhost') || known?.allowLocalhost || settings.allowLocalhost,
+    useHeadless: options.useHeadless,
+    headers: known && headersForSameHost(known.url, url, known.headers),
+    storageState,
+    timeoutMs: settings.defaultTimeoutMs,
+    maxRetries: settings.maxRetries,
+    llmConfig: settings.llm,
+    readPublished: true,
+    respectRobots: settings.respectRobots,
+    ...(hasFlag(args, '--ai') ? { aiAssist: true } : {}),
+  });
+  const addresses = [url, discovered.url].map(normalizeUrlForLookup);
+  if (slug && owner && !addresses.includes(normalizeUrlForLookup(owner.url))) refuseSlug(slug);
+
+  if (slug && !owner) {
+    discovered.slug = slug;
+  } else if (known) {
+    discovered.id = known.id;
+    discovered.slug = known.slug;
+  }
+  return store.saveSite(discovered, { reason: options.reason, source: 'discovery', replaces: known?.id });
 }
 
 async function main(): Promise<void> {
@@ -197,31 +251,12 @@ async function main(): Promise<void> {
         printCommandHelp('discover', console.error);
         process.exit(1);
       }
-      const name = getFlagValue(cmdArgs, '--name');
       const slug = getFlagValue(cmdArgs, '--slug');
-      const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
-      const useHeadless = hasFlag(cmdArgs, '--headless');
-      const aiAssist = hasFlag(cmdArgs, '--ai');
-      const settings = await store.getSettings();
-
-      const bp = await discoverSite({
-        url,
-        name,
-        allowLocalhost: allowLocalhost || settings.allowLocalhost,
-        useHeadless,
-        timeoutMs: settings.defaultTimeoutMs,
-        maxRetries: settings.maxRetries,
-        llmConfig: settings.llm,
-        readPublished: true,
-        respectRobots: settings.respectRobots,
-        ...(aiAssist ? { aiAssist: true } : {}),
-      });
-      if (slug) {
-        bp.slug = slug;
-      }
-      const saved = await store.saveSite(bp, {
+      const known = slug ? await store.getSite(slug) : undefined;
+      const { headers: _, ...saved } = await discoverAndSave(store, url, cmdArgs, known, {
+        useHeadless: hasFlag(cmdArgs, '--headless') || known?.useHeadless || false,
+        sessionKeys: known ? [known.id, known.slug, deriveSlugFromUrl(url)] : [],
         reason: `CLI discovery from ${url}`,
-        source: 'discovery',
       });
       console.log(JSON.stringify(saved, null, 2));
       return;
@@ -300,15 +335,12 @@ async function main(): Promise<void> {
       }
 
       const slugFlag = getFlagValue(cmdArgs, '--slug');
-      const nameFlag = getFlagValue(cmdArgs, '--name');
       const useHeadless = hasFlag(cmdArgs, '--headless');
       const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
-      const aiAssist = hasFlag(cmdArgs, '--ai');
       const refresh = hasFlag(cmdArgs, '--refresh');
       const printConfig = hasFlag(cmdArgs, '--print-config');
       const codeModeFlag = hasFlag(cmdArgs, '--code-mode');
       const sessionVault = createSessionVault(store.dataDir);
-      const settings = await store.getSettings();
 
       let blueprint = await store.getSite(target);
       let normalizedUrl: string;
@@ -338,47 +370,10 @@ async function main(): Promise<void> {
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);
 
       if (!blueprint || refresh) {
-        const slugOwner = slugFlag ? await store.getSite(slugFlag) : undefined;
-        if (slugOwner && slugOwner.id !== blueprint?.id) {
-          console.error(`Error: slug "${slugFlag}" belongs to another site.`);
-          process.exit(1);
-        }
-        const candidateKeys = Array.from(
-          new Set([blueprint?.id, slugFlag, derivedSlug].filter((k): k is string => Boolean(k))),
-        );
-        let storageState: PlaywrightStorageState | undefined;
-        for (const key of candidateKeys) {
-          storageState = await sessionVault.loadSession(key);
-          if (storageState) {
-            console.error(`[web2mcp] loaded saved session for "${key}"`);
-            break;
-          }
-        }
-        console.error(`[web2mcp] discovering ${normalizedUrl}...`);
-        const discovered = await discoverSite({
-          url: normalizedUrl,
-          name: nameFlag ?? blueprint?.name,
-          allowLocalhost: allowLocalhost || blueprint?.allowLocalhost || settings.allowLocalhost,
+        blueprint = await discoverAndSave(store, normalizedUrl, cmdArgs, blueprint, {
           useHeadless: useHeadless || blueprint?.useHeadless,
-          headers: blueprint && headersForSameHost(blueprint.url, normalizedUrl, blueprint.headers),
-          storageState,
-          timeoutMs: settings.defaultTimeoutMs,
-          maxRetries: settings.maxRetries,
-          llmConfig: settings.llm,
-          readPublished: true,
-          respectRobots: settings.respectRobots,
-          ...(aiAssist ? { aiAssist: true } : {}),
-        });
-        if (slugFlag) {
-          discovered.slug = slugFlag;
-        } else if (blueprint) {
-          discovered.id = blueprint.id;
-          discovered.slug = blueprint.slug;
-        }
-        blueprint = await store.saveSite(discovered, {
+          sessionKeys: [blueprint?.id, slugFlag, derivedSlug],
           reason: `Instant MCP CLI discovery from ${normalizedUrl}`,
-          source: 'discovery',
-          replaces: blueprint?.id,
         });
         console.error(`[web2mcp] saved blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
       } else {
