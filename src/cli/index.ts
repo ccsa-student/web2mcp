@@ -338,6 +338,11 @@ async function main(): Promise<void> {
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);
 
       if (!blueprint || refresh) {
+        const slugOwner = slugFlag ? await store.getSite(slugFlag) : undefined;
+        if (slugOwner && slugOwner.id !== blueprint?.id) {
+          console.error(`Error: slug "${slugFlag}" belongs to another site.`);
+          process.exit(1);
+        }
         const candidateKeys = Array.from(
           new Set([blueprint?.id, slugFlag, derivedSlug].filter((k): k is string => Boolean(k))),
         );

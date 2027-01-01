@@ -137,11 +137,23 @@ describe('requests over HTTP and on the command line', () => {
     expect(await replace(list)).toBe('changes');
 
     const reads = { ...list, id: 'tool_list', name: 'list' };
-    await store.mutateSite('shop', (site) => ({ ...site, tools: [reads, shop.tool] }), {});
-    expect(await replace({ ...list, name: 'list' })).toBe('changes');
-
     await store.mutateSite('shop', (site) => ({ ...site, tools: [reads] }), {});
     expect(await replace({ ...shop.tool, id: reads.id })).toBe('changes');
+  });
+
+  it('refuses a tool with the id of one tool and the name of another', async () => {
+    await start({ executeToolFn: execute });
+    await store.mutateSite('shop', (site) => ({
+      ...site,
+      tools: [{ ...shop.tool, id: 'tool_list', name: 'list' }, shop.tool],
+    }), {});
+    const before = await store.getSite('shop');
+
+    expect(await call('POST', '/api/sites/shop/tools', { tool: { ...shop.tool, name: 'list' } })).toEqual({
+      status: 409,
+      body: { error: 'Another tool is already named "list".' },
+    });
+    expect(await store.getSite('shop')).toEqual(before);
   });
 
   it('lets only the user answer', async () => {

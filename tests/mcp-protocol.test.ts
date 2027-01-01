@@ -1125,6 +1125,21 @@ describe('Agent growth over MCP', () => {
     }
   }, 45000);
 
+  it('the command line does not refresh a site under the slug of another', async () => {
+    const other = { ...(await load()), id: 'site_other', slug: 'other' };
+    await store.saveSite(other);
+    const before = await store.listSites();
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = ['--slug', 'other', '--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+
+    await expect(promisify(execFile)(process.execPath, [cli, 'mcp', SLUG, ...flags])).rejects.toMatchObject({
+      code: 1,
+      stdout: '',
+      stderr: 'Error: slug "other" belongs to another site.\n',
+    });
+    expect(await store.listSites()).toEqual(before);
+  }, 45000);
+
   it('syncSiteTools follows approvals and switches', async () => {
     const { client, listChanged, sync } = await connect();
     const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
