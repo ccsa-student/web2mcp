@@ -35,7 +35,11 @@ export async function askInApp(
       { message, requestedSchema: { type: 'object', properties: {} } },
       { timeout, signal: question.signal },
     );
-    if (action !== 'cancel') await desk.answer(request.id, action === 'accept' ? 'send' : 'decline', 'ai_app');
+    if (action === 'cancel') return;
+    await desk.answer(request.id, action === 'accept' ? 'send' : 'decline', 'ai_app').catch((err) => {
+      if (err.statusCode === 409) return;
+      console.error(`[web2mcp] could not save the answer to request ${request.id}:`, err);
+    });
   } catch {
     return;
   } finally {

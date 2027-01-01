@@ -140,6 +140,7 @@ describe('The question in the AI app', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Promise.all(closers.map((close) => close()));
     await desk.idle();
     await fsp.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
@@ -245,6 +246,20 @@ describe('The question in the AI app', () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
+  it('logs a yes that could not be saved and leaves the request to Studio', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+    const { order, asked } = await connect({ callMs: 2000 });
+    const ordering = order();
+    const [{ reply }] = await asked();
+    vi.spyOn(fsp, 'writeFile').mockRejectedValueOnce(failure);
+    reply({ action: 'accept' });
+    const { request, state } = await ordering;
+    expect(state).toBe('waiting');
+    expect(log.mock.calls).toEqual([[expect.stringContaining(request), failure]]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['sending', 1],
     ['expired', 0],
@@ -282,6 +297,7 @@ describe('The question in the AI app', () => {
   });
 
   it('sends each request once when several are asked at the same time', async () => {
+    const log = vi.spyOn(console, 'error');
     const { order, asked } = await connect();
     const ordering = Promise.all([order('Ada'), order('Ada'), order('Bob')]);
     for (const { message, reply } of await asked(3)) {
@@ -289,6 +305,7 @@ describe('The question in the AI app', () => {
     }
     expect((await ordering).map(({ state }) => state)).toEqual(['accepted', 'accepted', 'declined']);
     expect(execute.mock.calls.map(([, , params]) => params)).toEqual([{ note: 'Ada' }]);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('finishes a send after the app vanished and the process was told to stop', async () => {
