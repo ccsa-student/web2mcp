@@ -123,7 +123,7 @@ export const RequestCard: React.FC<{
       {state === 'waiting' && problem && <ErrorBanner message={problem} />}
       <div className="min-h-8">
         {state === 'waiting' && (
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2" onClickCapture={(e) => e.detail > 1 && e.stopPropagation()}>
             <ActionButton label="Don't send" busy={busy} onClick={() => void answer('decline')} />
             <ActionButton label="Send" tone="primary" busy={busy} onClick={() => void answer('send')} />
           </div>

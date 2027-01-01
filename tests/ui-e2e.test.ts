@@ -85,6 +85,8 @@ interface PlaywrightPage {
   };
   mouse: {
     click(x: number, y: number): Promise<void>;
+    down(options: { clickCount: number }): Promise<void>;
+    up(options: { clickCount: number }): Promise<void>;
   };
   waitForResponse(matches: (response: { url(): string }) => boolean): Promise<{ text(): Promise<string> }>;
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
@@ -2304,6 +2306,33 @@ describe('Requests in Studio', () => {
     await visible(second.getByText('Accepted.', { exact: true }));
     expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'accepted', 'waiting']);
     expect(topAfter).toBe(topBefore);
+  }, 60000);
+
+  it('sends nothing when Open is double clicked', async () => {
+    const middle = async (locator: PlaywrightLocator) => {
+      const { x, y, width, height } = (await locator.boundingBox())!;
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    await page.setViewportSize({ width: 1600, height: 725 });
+    await tab(/Requests/);
+    const send = button('Send', card((await ask('Ada')).id));
+    await visible(send);
+    const sendY = (await middle(send)).y;
+    await tab(/Settings/);
+    await ask('Bob');
+    const openToast = button('Open').nth(1);
+    await visible(openToast);
+    await page.setViewportSize({ width: 1600, height: Math.round(725 + sendY - (await middle(openToast)).y) });
+    const { x, y } = await middle(openToast);
+    await page.mouse.click(x, y);
+    await visible(send);
+    await page.waitForTimeout(100);
+    const box = (await send.boundingBox())!;
+    expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height).toBe(true);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(500);
+    expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'waiting']);
   }, 60000);
 
   it('sends nothing when Clear log is double clicked', async () => {
