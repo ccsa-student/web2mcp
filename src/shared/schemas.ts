@@ -43,6 +43,7 @@ export const fieldTransformSchema = z.enum([
   'date',
   'lowercase',
   'uppercase',
+  'join_text',
 ]);
 
 export const semanticFingerprintSchema = z.object({
@@ -115,6 +116,7 @@ export const toolSpecSchema = z.object({
   name: z.string().min(1),
   description: z.string(),
   kind: toolKindSchema,
+  effect: z.enum(['reads', 'changes']).optional(),
   method: z.enum(['GET', 'POST']),
   urlTemplate: z.string().min(1),
   sourceMode: toolSourceModeSchema.optional(),
@@ -137,6 +139,7 @@ export const toolSpecSchema = z.object({
   lastVerifiedAt: z.string().optional(),
   branchId: z.string().optional(),
   useHeadless: z.boolean().optional(),
+  editedByUser: z.literal(true).optional(),
 });
 
 export const branchStateSchema = z.enum([
@@ -258,6 +261,7 @@ export const siteBlueprintSchema = z.object({
   capturedApis: z.array(capturedApiEndpointSchema).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   tools: z.array(toolSpecSchema),
+  removedTools: z.array(z.string()).optional(),
   tree: z.array(siteBranchSchema).optional(),
   agentGrowth: agentGrowthPolicySchema.optional(),
   published: publishedSourcesSchema.optional(),
@@ -370,6 +374,7 @@ export const executionErrorKindSchema = z.enum([
   'not_found',
   'auth_expired',
   'bot_blocked',
+  'needs_approval',
 ]);
 
 export const sessionStatusSchema = z.object({
@@ -462,6 +467,7 @@ export const updateSettingsRequestSchema = z.object({
   defaultTimeoutMs: z.number().int().min(1000).max(120000).optional(),
   maxRetries: z.number().int().min(0).max(5).optional(),
   respectRobots: z.boolean().optional(),
+  answerInAiApp: z.boolean().optional(),
 });
 
 export const setLabVersionRequestSchema = z.object({

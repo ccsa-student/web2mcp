@@ -111,7 +111,7 @@ describe('lists made from links', () => {
     );
 
     expect(headlines(html)?.items).toEqual(
-      times(13, (n) => ({ title: `Story ${n}`, url: `https://shop.example/story/${n}` })),
+      times(13, (n) => ({ title: `Story ${n}`, url: `https://shop.example/story/${n}`, category: 'Latest' })),
     );
   });
 
@@ -190,7 +190,7 @@ describe('lists made from links', () => {
       times(6, (n) => [`${n}a`, `${n}b`]).flat().map((id) => ({
         title: `Person ${id}`,
         url: `https://shop.example/people/${id}`,
-        section: `Prize of year ${id[0]}`,
+        category: `Prize of year ${id[0]}`,
         field_1: `Given for the work of year ${id[0]}.`,
       })),
     );

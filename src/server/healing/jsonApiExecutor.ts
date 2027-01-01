@@ -1,5 +1,6 @@
 import { pageUrlOf } from '../../shared/siteTree.js';
 import type {
+  Approval,
   ExecutionResult,
   HealPolicy,
   LlmProviderConfig,
@@ -75,6 +76,7 @@ export interface ExecuteJsonApiToolArgs {
   sessionCtx: SessionContext;
   startedAt: number;
   now: string;
+  approval?: Approval;
   allowFallback: boolean;
   tryDomFallback: () => Promise<ExecutionResult | undefined>;
   healJson: (args: {
@@ -160,6 +162,7 @@ export async function executeJsonApiTool(
     checkUrl: args.fetchOptions?.checkUrl,
   };
 
+  args.approval?.onAct();
   let fetched;
   try {
     fetched = await fetchPage(targetUrl, jsonFetchOptions);
@@ -397,7 +400,7 @@ export async function executeJsonApiTool(
       },
     );
 
-    if (persistStore) {
+    if (persistStore && !args.approval) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'degraded',
         lastCheckedAt: now,
@@ -484,7 +487,12 @@ export async function executeJsonApiTool(
   });
 
   if (validation.valid) {
-    if (persistStore && blueprint.status !== 'healthy' && blueprint.status !== 'healed') {
+    if (
+      persistStore &&
+      !args.approval &&
+      blueprint.status !== 'healthy' &&
+      blueprint.status !== 'healed'
+    ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
         lastCheckedAt: now,
@@ -500,7 +508,7 @@ export async function executeJsonApiTool(
       initialPayload: jsonPayload,
       initialHeaders: fetched.headers,
       initialExtraction: extraction,
-      params,
+      params: args.approval ? { ...params, maxPages: 1 } : params,
       baseFetchOptions: jsonFetchOptions,
       overrideHeaders: args.fetchOptions?.headers,
       allowLocalhost,

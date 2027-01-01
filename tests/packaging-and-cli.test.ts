@@ -79,6 +79,14 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     expect(stdout).toContain('OS user-data dir');
   });
 
+  it('says in web2mcp invoke --help where to answer and what the exit codes mean', async () => {
+    const cliPath = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');
+    const { stdout } = await execFileAsync(process.execPath, [cliPath, 'invoke', '--help']);
+    expect(stdout).toContain('in Studio under Requests');
+    expect(stdout).toContain('must be running on the same data folder');
+    expect(stdout).toContain('0 accepted, 2 any other state (also still waiting), 1 error');
+  });
+
   it('contains valid npm packaging metadata and line-1 shebang on compiled CLI', () => {
     const repoRoot = path.resolve(process.cwd());
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {

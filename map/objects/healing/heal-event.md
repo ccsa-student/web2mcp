@@ -3,7 +3,7 @@ type: object
 cluster: healing
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 entity: src/shared/types.ts
 description: Audit record of a self-healing run or pending proposal with tier attempts, selector/endpoint diffs, before/after samples, and version transition
@@ -22,9 +22,9 @@ Self-healing mutates live extraction contracts; keeping an append-only, bounded 
 - Identity & outcome: `id` (`heal_<12hex>`), `siteId`, `toolName`, `timestamp`, `status` (`healed` | `failed` | `transient_error` | `rolled_back` | `pending` | `rejected`), `winningTier?: 1 | 2 | 3`, `confidence`, `durationMs`, `resolvedAt?`
 - Version link: `fromVersion`, `toVersion?`, `triggerReason`
 - Details: `diffs: SelectorDiff[]` (`target: 'container' | 'field' | 'endpoint'`), `attempts: HealAttempt[]`, `validationSummary?: ValidationResult`, `canaryPassed?: boolean`, `canaryNotes?: string[]`
-- Trust & review: `beforeSamples?: Record<string, unknown>[]`, `afterSamples?: Record<string, unknown>[]` (compacted to `<= 2` rows, `<= 120`-char strings via `compactHealSamples`), `proposedTool?: ToolSpec` (stored while `status === 'pending'`, cleared on approve/reject)
+- Trust & review: `beforeSamples?: Record<string, unknown>[]`, `afterSamples?: Record<string, unknown>[]` (compacted to `<= 2` rows, `<= 120`-char strings via `compactHealSamples`; none for a tool that changes the site, because its answer page may repeat what was typed), `proposedTool?: ToolSpec` (stored while `status === 'pending'`, cleared on approve/reject)
 
-Citations: `src/shared/types.ts:300-369`, `src/shared/schemas.ts`, `src/server/store/blueprintStore.ts:35` (`MAX_HEAL_EVENTS`), `src/server/store/blueprintStore.ts:812-949` (`approvePendingHeal`, `rejectPendingHeal`)
+Citations: `src/shared/types.ts:310-379`, `src/shared/schemas.ts`, `src/server/store/blueprintStore.ts:36` (`MAX_HEAL_EVENTS`), `src/server/store/blueprintStore.ts:836-973` (`approvePendingHeal`, `rejectPendingHeal`)
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:300-369`, `src/shared/schemas.ts`, `src/server/s
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healOrchestrator.ts:122` (`compactHealSamples`, `healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:28`, `src/server/store/blueprintStore.ts:812` (`approvePendingHeal`, `rejectPendingHeal`), `src/server/routes/apiRouter.ts:1002` (`POST /api/sites/:slug/heals/:eventId/approve|reject`, `GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:623` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/healing/healOrchestrator.ts:123` (`compactHealSamples`, `healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:28`, `src/server/store/blueprintStore.ts:836` (`approvePendingHeal`, `rejectPendingHeal`), `src/server/routes/apiRouter.ts:1040` (`POST /api/sites/:slug/heals/:eventId/approve|reject`, `GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:718` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/discovery/discoverSite.ts` (initial discovery creates a revision, not a heal event)
 
 ## Surfaces

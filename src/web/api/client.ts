@@ -1,4 +1,5 @@
 import type {
+  ActionRequest,
   BlueprintRevision,
   CapturedApiEndpoint,
   CodeModeExecuteResult,
@@ -120,6 +121,8 @@ function notifyIfUnauthorized(status: number, skipAuthEvent?: boolean): void {
   }
 }
 
+export type RequestAnswer = 'send' | 'decline';
+
 export type LabSiteKey = LabSite;
 
 export interface DiscoverSitePayload {
@@ -206,6 +209,7 @@ export interface UpdateSettingsPayload {
   defaultTimeoutMs?: number;
   maxRetries?: number;
   respectRobots?: boolean;
+  answerInAiApp?: boolean;
 }
 
 export interface WebhookTestResponse {
@@ -663,7 +667,7 @@ export const api = {
     slug: string,
     toolName: string,
     payload: InvokeToolPayload,
-  ): Promise<ExecutionResult> {
+  ): Promise<ExecutionResult | { request: ActionRequest }> {
     const res = await fetch(
       `/api/sites/${encodeURIComponent(slug)}/tools/${encodeURIComponent(toolName)}/invoke`,
       {
@@ -708,7 +712,19 @@ export const api = {
           : `Request failed (${res.status})`;
       throw new ApiError(msg, res.status, parsed);
     }
-    return candidate as unknown as ExecutionResult;
+    return candidate as unknown as ExecutionResult | { request: ActionRequest };
+  },
+
+  async listRequests(): Promise<ActionRequest[]> {
+    return (await requestJson<{ requests: ActionRequest[] }>('/api/requests')).requests;
+  },
+
+  async answerRequest(id: string, answer: RequestAnswer): Promise<void> {
+    await requestJson(`/api/requests/${id}/${answer}`, { method: 'POST' });
+  },
+
+  async clearRequests(): Promise<void> {
+    await requestJson('/api/requests', { method: 'DELETE' });
   },
 
   async checkSite(slug: string): Promise<HealthCheckResult> {
@@ -1090,7 +1106,10 @@ export const api = {
   },
 };
 
-export function subscribeStudioEvents(onEvent: (event: StudioEvent) => void): () => void {
+export function subscribeStudioEvents(
+  onConnected: () => void,
+  onEvent: (event: StudioEvent) => void,
+): () => void {
   let disposed = false;
   let retryAttempt = 0;
   let retryTimer: number | null = null;
@@ -1148,6 +1167,7 @@ export function subscribeStudioEvents(onEvent: (event: StudioEvent) => void): ()
         return;
       }
       retryAttempt = 0;
+      onConnected();
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';

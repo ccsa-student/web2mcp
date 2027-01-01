@@ -102,10 +102,10 @@ for (const group of SEMANTIC_SYNONYM_GROUPS) {
   }
 }
 
-const STRICT_PRICE_SYMBOL_RE =
+export const STRICT_PRICE_SYMBOL_RE =
   /(?:[£$€¥₹]\s*\d+(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:,\d{3})*(?:\.\d{1,2})?\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|£|\$|€))/i;
 
-const STRICT_CURRENCY_SYMBOL_RE =
+export const STRICT_CURRENCY_SYMBOL_RE =
   /^(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|\$|€|£|¥|₹)$/i;
 
 export function expandTokensWithSynonyms(tokens: string[]): string[] {

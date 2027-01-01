@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
 import { suggestedApis } from '../shared/capturedApis';
 import { branchName, findBranch } from '../shared/siteTree';
-import type { SiteBlueprint, StudioEvent } from '../shared/types';
+import type { ActionRequest, SiteBlueprint, StudioEvent } from '../shared/types';
 import {
   api,
   ApiError,
@@ -18,6 +18,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { DiscoverModal } from './components/DiscoverModal';
 import { DriftLabPanel } from './components/DriftLabPanel';
 import { HealTimeline } from './components/HealTimeline';
+import { RequestsPanel } from './components/RequestsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar, type StudioTab } from './components/Sidebar';
 import { SiteMap } from './components/SiteMap';
@@ -28,12 +29,20 @@ import {
   type ToastMessage,
 } from './components/ui';
 
+declare global {
+  interface Window {
+    web2mcpDesktop?: { onOpenRequests(listener: () => void): void };
+  }
+}
+
 function newerOf(held: SiteBlueprint | undefined, incoming: SiteBlueprint): SiteBlueprint {
   return held?.id === incoming.id && held.updatedAt > incoming.updatedAt ? held : incoming;
 }
 
 export function App() {
   const [sites, setSites] = useState<SiteBlueprint[]>([]);
+  const [requests, setRequests] = useState<ActionRequest[]>([]);
+  const lastRequestsLoad = useRef(0);
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('playground');
   const [loadingSites, setLoadingSites] = useState(true);
@@ -62,25 +71,28 @@ export function App() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
 
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const pushToast = useCallback(
     (
       tone: ToastMessage['tone'],
       title: string,
       description?: string,
       action?: ToastMessage['action'],
+      requestId?: string,
     ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, tone, title, description, action }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, action ? 12000 : 4500);
+      setToasts((prev) => [...prev.slice(-3), { id, tone, title, description, action, requestId }]);
+      const expire = () => {
+        if (document.querySelector('#notices:hover')) window.setTimeout(expire, 1000);
+        else dismissToast(id);
+      };
+      window.setTimeout(expire, action ? 12000 : 4500);
     },
-    [],
+    [dismissToast],
   );
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
 
   const loadSites = useCallback(async (options?: { silent?: boolean }) => {
     const silent = Boolean(options?.silent);
@@ -117,6 +129,43 @@ export function App() {
     }
   }, []);
 
+  const loadRequests = useCallback(async () => {
+    const load = ++lastRequestsLoad.current;
+    const list = await api.listRequests();
+    if (load === lastRequestsLoad.current) setRequests(list);
+    return list;
+  }, []);
+
+  const showAsked = useCallback(
+    (asked: ActionRequest) => {
+      setRequests((prev) => [asked, ...prev.filter(({ id }) => id !== asked.id)]);
+      void loadRequests().catch(() => undefined);
+    },
+    [loadRequests],
+  );
+
+  useLayoutEffect(() => {
+    const isDone = (requestId: string) =>
+      activeTab === 'requests' || requests.some(({ id, state }) => id === requestId && state !== 'waiting');
+    for (const { id, requestId } of toasts) if (requestId && isDone(requestId)) dismissToast(id);
+  }, [toasts, activeTab, requests, dismissToast]);
+
+  const announceRequest = useCallback(
+    async ({ type, data }: StudioEvent) => {
+      const list = await loadRequests().catch(() => undefined);
+      const request = list?.find(({ id }) => id === data?.requestId);
+      if (type !== 'request_waiting' || request?.state !== 'waiting' || request.origin === 'Studio') return;
+      pushToast(
+        'warning',
+        `${request.siteName} is waiting for your answer`,
+        request.toolName,
+        { label: 'Open', onClick: () => setActiveTab('requests') },
+        request.id,
+      );
+    },
+    [loadRequests, pushToast],
+  );
+
   const announceProposal = useCallback(
     async ({ siteId, siteSlug, summary, data }: StudioEvent) => {
       const list = await loadSites({ silent: true });
@@ -150,6 +199,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    window.web2mcpDesktop?.onOpenRequests(() => setActiveTab('requests'));
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     const boot = async () => {
       try {
@@ -180,9 +233,11 @@ export function App() {
     if (!studioReady || authModalOpen || (authRequired && !hasToken)) {
       return;
     }
-    return subscribeStudioEvents((event) => {
+    const reloadRequests = () => void loadRequests().catch(() => undefined);
+    return subscribeStudioEvents(reloadRequests, (event) => {
       if (
         event.type === 'site_updated' ||
+        event.type === 'request_updated' ||
         event.type === 'heal_event' ||
         event.type === 'pending_heal' ||
         event.type === 'watchdog_result'
@@ -197,7 +252,9 @@ export function App() {
         setStudioRefreshNonce((n) => n + 1);
       }
 
-      if (event.type === 'pending_growth') {
+      if (event.type === 'request_waiting' || event.type === 'request_updated') {
+        void announceRequest(event);
+      } else if (event.type === 'pending_growth') {
         void announceProposal(event);
       } else if (event.type === 'pending_heal') {
         pushToast(
@@ -260,7 +317,17 @@ export function App() {
         }
       }
     });
-  }, [studioReady, authModalOpen, authRequired, hasToken, loadSites, pushToast, announceProposal]);
+  }, [
+    studioReady,
+    authModalOpen,
+    authRequired,
+    hasToken,
+    loadSites,
+    loadRequests,
+    pushToast,
+    announceProposal,
+    announceRequest,
+  ]);
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -407,13 +474,14 @@ export function App() {
         sites={sites}
         activeSlug={activeSlug}
         activeTab={activeTab}
+        waitingCount={requests.filter(({ state }) => state === 'waiting').length}
         loading={loadingSites}
         mobileOpen={mobileMenuOpen}
         onOpenMobile={() => setMobileMenuOpen(true)}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onSelectSite={(slug) => {
           setActiveSlug(slug);
-          if (activeTab === 'settings') setActiveTab('playground');
+          if (activeTab === 'settings' || activeTab === 'requests') setActiveTab('playground');
         }}
         onSelectTab={setActiveTab}
         onOpenDiscover={() => setDiscoverOpen(true)}
@@ -443,6 +511,9 @@ export function App() {
               }
               onRequestedToolShown={() => setRequestedTool(null)}
               contentChangeSignal={contentChangeSignal}
+              requests={requests}
+              onRequestsChanged={loadRequests}
+              onAsked={showAsked}
               onSiteUpdated={upsertSite}
               onOpenDiscover={() => setDiscoverOpen(true)}
               onJumpToHealLog={() => setActiveTab('heal-log')}
@@ -471,6 +542,10 @@ export function App() {
                   onToast={pushToast}
                   onOpenDiscover={() => setDiscoverOpen(true)}
                 />
+              )}
+
+              {activeTab === 'requests' && (
+                <RequestsPanel requests={requests} onChanged={loadRequests} onToast={pushToast} />
               )}
 
               {activeTab === 'heal-log' && (

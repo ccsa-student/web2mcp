@@ -21,8 +21,10 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { effectOf } from '../../shared/requests';
 import { branchName, branchTools } from '../../shared/siteTree';
 import type {
+  ActionRequest,
   CodeModeExecuteResult,
   ExecutionResult,
   ExitUse,
@@ -37,6 +39,7 @@ import {
   buildDefaultMcpConfigs,
   type McpConfigResponse,
 } from '../api/client';
+import { RequestCard } from './RequestCard';
 import {
   CanaryBadge,
   cn,
@@ -44,6 +47,7 @@ import {
   EmptyState,
   ErrorBanner,
   formatDuration,
+  Modal,
   TierBadge,
   ToolModeBadges,
 } from './ui';
@@ -53,6 +57,9 @@ interface ToolPlaygroundProps {
   requestedTool?: { toolName: string; nonce: number } | null;
   onRequestedToolShown: () => void;
   contentChangeSignal?: { siteSlug: string; toolName?: string; nonce: number } | null;
+  requests: ActionRequest[];
+  onRequestsChanged: () => Promise<unknown>;
+  onAsked: (request: ActionRequest) => void;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onOpenDiscover: () => void;
   onJumpToHealLog?: () => void;
@@ -162,6 +169,10 @@ function shortKindTag(tool: ToolSpec): string {
   if (tool.kind === 'detail') return 'DTL';
   if (tool.kind === 'action') return 'ACT';
   return 'META';
+}
+
+function mayRunAlone(tool: ToolSpec): boolean {
+  return tool.kind !== 'action' && effectOf(tool) === 'reads';
 }
 
 function opensPages(tool: ToolSpec): boolean {
@@ -307,6 +318,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   requestedTool,
   onRequestedToolShown,
   contentChangeSignal,
+  requests,
+  onRequestsChanged,
+  onAsked,
   onSiteUpdated,
   onOpenDiscover,
   onJumpToHealLog,
@@ -331,6 +345,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [askedId, setAskedId] = useState<string | null>(null);
   const [snippetTab, setSnippetTab] = useState<SnippetTab>('curl');
   const [mcpConfig, setMcpConfig] = useState<McpConfigResponse | null>(null);
   const [openApiJson, setOpenApiJson] = useState<Record<string, unknown> | null>(null);
@@ -362,6 +377,17 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   const autoRunOnOpenRef = useRef(autoRunOnOpen);
   autoRunOnOpenRef.current = autoRunOnOpen;
 
+  const questionRef = useRef<HTMLDivElement>(null);
+  const refreshRef = useRef<HTMLButtonElement>(null);
+  const asked = requests.find(({ id }) => id === askedId);
+  const isAsking = asked !== undefined;
+
+  useEffect(() => {
+    if (!isAsking) return;
+    questionRef.current?.focus({ preventScroll: true });
+    return () => refreshRef.current?.focus();
+  }, [isAsking]);
+
   const activeToolIndex = useMemo(() => {
     if (!site || site.tools.length === 0) return -1;
     const idx = site.tools.findIndex((t) => t.name === selectedToolName);
@@ -379,11 +405,12 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
   const linkedCollectionTool: ToolSpec | null = useMemo(() => {
     if (!site || !activeTool || !opensPages(activeTool)) return null;
+    const readingTools = site.tools.filter((t) => effectOf(t) === 'reads');
     if (activeTool.sourceCollectionTool) {
-      const explicit = site.tools.find((t) => t.name === activeTool.sourceCollectionTool);
+      const explicit = readingTools.find((t) => t.name === activeTool.sourceCollectionTool);
       if (explicit) return explicit;
     }
-    return site.tools.find((t) => t.kind === 'collection') ?? null;
+    return readingTools.find((t) => t.kind === 'collection') ?? null;
   }, [site, activeTool]);
 
   const clearPendingFilterDebounce = () => {
@@ -454,6 +481,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         ...(hasCache && opts.skipCache ? { skipCache: true } : {}),
       });
       if (seq !== runSeqRef.current) return;
+      if ('request' in res) {
+        onAsked(res.request);
+        setAskedId(res.request.id);
+        return;
+      }
       playgroundLastResultByKey.set(buildToolCacheKey(targetSite.slug, targetTool.name), res);
       setResult(res);
       if (res.ok && (targetTool.kind === 'collection' || targetTool.kind === 'search')) {
@@ -560,7 +592,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       currentTool &&
       currentSite.slug === contentChangeSignal.siteSlug &&
       (!contentChangeSignal.toolName || currentTool.name === contentChangeSignal.toolName) &&
-      currentTool.kind !== 'action' &&
+      mayRunAlone(currentTool) &&
       autoRunOnOpenRef.current
     ) {
       void executeToolRun(
@@ -628,7 +660,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     const cachedResult = playgroundLastResultByKey.get(key) ?? null;
     setResult(cachedResult);
 
-    if (currentTool.kind !== 'action' && autoRunOnOpenRef.current && cachedResult === null) {
+    if (mayRunAlone(currentTool) && autoRunOnOpenRef.current && cachedResult === null) {
       const coerced = coerceToolParams(currentTool, restoreParamValues(currentSite.slug, currentTool));
       void executeToolRun(currentSite, currentTool, coerced, {
         skipHealing: skipHealingRef.current,
@@ -704,7 +736,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         skipHealing,
         disableLlm: true,
       });
-      if (res.ok) {
+      if (!('request' in res) && res.ok) {
         captureCollectionItems(site.slug, res.data);
       }
     } catch (err) {
@@ -765,7 +797,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     playgroundLastParamsByKey.set(buildToolCacheKey(site.slug, activeTool.name), next);
 
     clearPendingFilterDebounce();
-    if (activeTool.kind !== 'action' && (stageView === 'table' || stageView === 'json')) {
+    if (mayRunAlone(activeTool) && (stageView === 'table' || stageView === 'json')) {
       const targetSite = site;
       const targetTool = activeTool;
       filterDebounceRef.current = window.setTimeout(() => {
@@ -783,7 +815,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     const defaults = buildDefaultParamValues(activeTool);
     setParamValues(defaults);
     playgroundLastParamsByKey.set(buildToolCacheKey(site.slug, activeTool.name), defaults);
-    if (activeTool.kind !== 'action') {
+    if (mayRunAlone(activeTool)) {
       void executeToolRun(site, activeTool, coerceToolParams(activeTool, defaults), {
         skipHealing,
         skipCache,
@@ -1094,6 +1126,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
 
             <div className="flex items-center">
               <button
+                ref={refreshRef}
                 type="button"
                 disabled={running || !activeTool}
                 onClick={() => void handleRefresh()}
@@ -1813,6 +1846,22 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
           )}
         </div>
       </section>
+
+      {asked && (
+        <Modal
+          open
+          onClose={() => setAskedId(null)}
+          title={asked.state === 'waiting' ? 'Send this?' : `Request ${asked.id}`}
+        >
+          <div ref={questionRef} tabIndex={-1} className="focus:outline-none">
+            <RequestCard
+              request={asked}
+              onChanged={onRequestsChanged}
+              onAnswered={(answer) => answer === 'decline' && setAskedId(null)}
+            />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

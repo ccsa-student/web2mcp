@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { isSensitiveHeaderName } from '../../shared/headerNames.js';
+import { effectOf } from '../../shared/requests.js';
 import type {
   AppSettings,
   BlueprintRevision,
@@ -59,6 +60,7 @@ export interface SaveSiteOptions {
   source?: RevisionSource;
   healEventId?: string;
   createRevision?: boolean;
+  replaces?: string;
 }
 
 export interface ListHealEventsFilter {
@@ -77,6 +79,7 @@ export interface UpdateSettingsPatch {
   defaultTimeoutMs?: number;
   maxRetries?: number;
   respectRobots?: boolean;
+  answerInAiApp?: boolean;
 }
 
 export interface BlueprintStore {
@@ -157,6 +160,15 @@ function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+export function keepChanges(restoredTools: ToolSpec[], currentTools: ToolSpec[]): ToolSpec[] {
+  const changing = currentTools
+    .filter((tool) => effectOf(tool) === 'changes')
+    .flatMap(({ id, name }) => [id, name]);
+  return restoredTools.map((tool) =>
+    changing.includes(tool.id) || changing.includes(tool.name) ? { ...tool, effect: 'changes' } : tool,
+  );
+}
+
 export function maskApiKey(apiKey?: string): string | undefined {
   if (!apiKey || apiKey.trim().length === 0) return undefined;
   const trimmed = apiKey.trim();
@@ -200,7 +212,7 @@ async function ensureDir(dirPath: string): Promise<void> {
   await fsp.mkdir(dirPath, { recursive: true });
 }
 
-async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
+export async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   const dir = path.dirname(filePath);
   await ensureDir(dir);
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -497,6 +509,17 @@ export function createBlueprintStore(
     return deepClone(revision);
   }
 
+  const nextVersion = (site: SiteBlueprint): Promise<number> =>
+    withLock(`rev:${site.id}`, async () => {
+      const revisions = await readRevisionsRaw(site.id);
+      const next = Math.max(site.version, ...revisions.map(({ version }) => version)) + 1;
+      const recorded = revisions.find(({ version }) => version === site.version);
+      if (!recorded || recorded.blueprint.createdAt === site.createdAt) return next;
+      const reason = 'Site before the next change';
+      await saveRevisionInternal(site.id, { ...site, version: next }, { reason, source: 'discovery' });
+      return next + 1;
+    });
+
   const store: BlueprintStore = {
     dataDir: resolvedDir,
 
@@ -520,8 +543,12 @@ export function createBlueprintStore(
       return withLock('sites', async () => {
         const sites = await readSitesRaw();
         const now = new Date().toISOString();
+        const replaced = sites.filter(
+          ({ id, slug }) => id === blueprint.id || slug === blueprint.slug || id === options.replaces,
+        );
         const saved: SiteBlueprint = {
           ...deepClone(blueprint),
+          tools: keepChanges(deepClone(blueprint.tools), replaced.flatMap(({ tools }) => tools)),
           createdAt: blueprint.createdAt || now,
           updatedAt: now,
         };
@@ -567,11 +594,11 @@ export function createBlueprintStore(
         const mutation = mutator(deepClone(current), latestTool);
         if (!mutation || latestTool?.id !== mutation.tool.id) return undefined;
 
-        const fromVersion = current.version;
-        const toVersion = fromVersion + 1;
+        const toVersion = await nextVersion(current);
+        const fromVersion = toVersion - 1;
         const now = new Date().toISOString();
         const updated = deepClone(current);
-        updated.tools[toolIdx] = deepClone(mutation.tool);
+        updated.tools[toolIdx] = deepClone({ ...mutation.tool, effect: current.tools[toolIdx].effect });
 
         if (mutation.capturedApis && mutation.capturedApis.length > 0) {
           const mergedApis = [...(updated.capturedApis ?? [])];
@@ -641,7 +668,7 @@ export function createBlueprintStore(
           id: current.id,
           createdAt: current.createdAt,
           updatedAt: new Date().toISOString(),
-          version: current.version + 1,
+          version: await nextVersion(current),
         };
         sites[idx] = updated;
         await writeSitesEncrypted(sites);
@@ -737,17 +764,14 @@ export function createBlueprintStore(
         const target = revisions.find((r) => r.version === targetVersion);
         if (!target) return undefined;
 
-        const maxVersion = revisions.reduce(
-          (max, rev) => (rev.version > max ? rev.version : max),
-          current.version,
-        );
         const now = new Date().toISOString();
         const restored: SiteBlueprint = {
           ...deepClone(target.blueprint),
           id: current.id,
           agentGrowth: current.agentGrowth,
           published: current.published,
-          version: maxVersion + 1,
+          tools: keepChanges(target.blueprint.tools, current.tools),
+          version: await nextVersion(current),
           updatedAt: now,
         };
         sites[idx] = restored;
@@ -1055,6 +1079,7 @@ export function createBlueprintStore(
             : {}),
           ...(patch.maxRetries !== undefined ? { maxRetries: patch.maxRetries } : {}),
           ...(patch.respectRobots !== undefined ? { respectRobots: patch.respectRobots } : {}),
+          ...(patch.answerInAiApp !== undefined ? { answerInAiApp: patch.answerInAiApp } : {}),
           llm: nextLlm,
           webhook: nextWebhook,
           updatedAt: new Date().toISOString(),

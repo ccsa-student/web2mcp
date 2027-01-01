@@ -37,7 +37,7 @@ When no `--data-dir` or `WEB2MCP_DATA_DIR` is set, blueprints and encrypted sess
 
 ### Desktop App (Electron)
 
-An Electron desktop wrapper lives in `desktop/` and ships the local server and Studio UI in a native window with a system tray icon, clean browser shutdown on quit, and GitHub Releases auto-update support (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`):
+An Electron desktop wrapper lives in `desktop/` and ships the local server and Studio UI in a native window with a system tray icon, clean browser shutdown on quit, and GitHub Releases auto-update support (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`). It also notifies you when a tool [waits for your yes](#asking-first):
 
 ```bash
 npm run desktop:install
@@ -95,6 +95,37 @@ Three buttons on the Map tab look for JSON APIs. The results appear under **Sugg
 
 Published and script suggestions are stored with the site. Recorded ones stay in memory until web2mcp stops, with field names but without the answers' values. Whether a call only reads is judged by its method and words, so some harmless calls are left out, and you should still look at an address before you add it.
 
+## Asking First
+
+Some tools change a website: they send a form, place an order or save a setting. web2mcp shows you the exact values of every such call first. One yes sends once. Without a yes, nothing is sent.
+
+**Which tools ask.** On the Blueprint tab, **What it does** says **Reads** or **Changes the site** for every tool. A tool set to **Reads** runs without asking, also in scheduled checks, so if one of your tools sends something, set it to **Changes the site**. Action macros (saved clicks and inputs) start that way, all other tools as Reads. For now, macros can only be added through the API (`POST /api/sites/:slug/tools` with `actionSteps`).
+
+**Where you answer.** Studio (`web2mcp serve --open`) or the desktop app must be running on the same data folder; your AI app does not start it. Open **Requests** there, read the values, then press **Send** or **Don't send**. The desktop app notifies you, unless its window is in front or the request came from Studio; a click opens **Requests**.
+
+**In your AI app.** If your AI app runs web2mcp itself (`web2mcp install <slug> --client claude`) and supports such questions, you can tick **Settings > Also let me answer in my AI app** and press **Save Settings**. The question then appears in both places, or only in Studio if it is over 4,000 characters, and the first answer counts.
+
+**How long it waits.** A request expires after 15 minutes, and a site can have 5 waiting. The agent's call returns after at most 45 seconds; later, the agent can look up the result with `check_request`.
+
+**What the result means:**
+
+| Result | Meaning |
+| --- | --- |
+| **Accepted** | All steps ran and the site answered. This does not prove that it worked, so read what the site said. |
+| **Unclear** | It may or may not have worked. Check the website before you send it again. |
+| **Not sent**, **Declined**, **Expired** | Nothing was sent. |
+
+web2mcp never sends a request again by itself, but a website's own page can repeat a form. Asking for the same thing within 10 minutes of an Accepted or Unclear result shows a warning. **Requests** keeps the last 200, with their values encrypted on disk.
+
+**What you should know:**
+
+- **Other programs can answer too.** Any program that can reach web2mcp, such as an AI agent that can run commands on this computer, could press Send and read all requests with their values. `WEB2MCP_API_TOKEN` does not prevent this, because AI apps connected over HTTP hold the same token. An AI app that shows the question could also answer it itself.
+- **Accepted can be wrong.** Opening another page, or data that the page sends to its own address, counts as an answer if no error code comes back. The site may have refused your values, or the order may never have gone out.
+- **Unclear can mean that it worked.** For example, the answer opened in a new window, the last step sent nothing (such as closing a box), the page sent in the background to another address (`api.example.com` from `app.example.com`), or web2mcp or the computer stopped midway.
+- **"Are you sure?" boxes do not work yet.** web2mcp always answers no, so the result is Unclear.
+- **A wrong button can be pressed.** If a button or field is gone, web2mcp uses the one that fits its description best. The result says which it used.
+- **Results are shared per site.** Any AI app connected to the same site can read a result with `check_request`. The values you sent are left out, but the page's text may repeat them.
+
 ## Rotate Proxies
 
 Paste proxies that you already have into **Settings > Proxies** (`http://user:password@host:port`, `host:port` or `host:port:user:password`) and switch them on. web2mcp then spreads its website visits over them. It does not find or sell any, and SOCKS is not supported.
@@ -130,14 +161,14 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 
 ### Connect Anywhere
 - Serve tools over **Streamable HTTP** (`/mcp/:slug`), **stdio**, or the one-command `mcp <url>` CLI.
-- Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox.
-- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. Exported servers do not check inputs for action words such as `logout`.
-- Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec.
+- Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox. Tools that change the site are offered as normal tools beside it, because code cannot call them.
+- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. Tools that change the site are left out, because nobody could be asked; the exported README lists them.
+- Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec. A tool that changes the site answers `202` with a request and a `statusUrl` to check it.
 
 ### Authenticated & Interactive Sites
 - Use the sandboxed **Visual Field Picker** to click elements on a sanitized snapshot and tune container or field selectors using **Parent**, **Child**, and **Undo** nudge controls with live match previews.
 - Log in interactively with `web2mcp login <slug>` to save cookies and storage in an AES-256-GCM encrypted local **Session Vault** with strict origin scoping.
-- Run **Interactive Action Macros** (`click`, `fill`, `select`, `wait`, `scroll`) for dynamic flows, complete with self-healing step selectors.
+- Run **Interactive Action Macros** (`click`, `fill`, `select`, `wait`, `scroll`) for dynamic flows, complete with self-healing step selectors. They [ask you first](#asking-first).
 
 ### Studio UI & Developer QoL
 - Navigate sites, tools, and quick actions from anywhere with the `Ctrl+K` / `Cmd+K` command palette.
@@ -163,14 +194,14 @@ All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_
 | Command | Example | Purpose |
 | --- | --- | --- |
 | `serve` | `web2mcp serve --open` | Start the Studio UI, REST API, and Streamable HTTP MCP server (and optionally open the browser). |
-| `mcp` | `web2mcp mcp https://books.toscrape.com/ --code-mode` | Serve a saved slug or discover a URL over stdio MCP (`--print-config` prints client JSON; `serve-mcp` alias supported). |
+| `mcp` | `web2mcp mcp https://books.toscrape.com/ --code-mode` | Serve a saved slug or discover a URL over stdio MCP (`--print-config` prints client JSON; `serve-mcp` alias supported). `--refresh` reads a saved site again: tools found again are replaced, but tools you edited or added in Studio are left alone and ones you renamed or deleted do not return. Your settings, other tools and branches stay, and you can roll back. It says what it changed, and stops without changing anything if the page now leads to a login or another host. |
 | `install` | `web2mcp install books --client claude --dry-run` | Add a saved site to Claude Desktop, Cursor, or Antigravity config (`--mode http`, `--code-mode`). |
-| `discover` | `web2mcp discover https://books.toscrape.com/ --slug books` | Crawl a site and save its blueprint (`--allow-localhost`, `--headless` supported). |
+| `discover` | `web2mcp discover https://books.toscrape.com/ --slug books` | Crawl a site and save its blueprint (`--allow-localhost`, `--headless` supported). With the slug of a saved site at the same address, it refreshes that site. |
 | `list` (`ls`) | `web2mcp ls --json` | List all saved sites in the current data directory. |
 | `status` | `web2mcp status books --json` | Inspect health, versions, tools, and session info for a saved site (or omit slug for summary). |
 | `login` | `web2mcp login my-site` | Open a browser session and store encrypted cookies/storage locally. |
 | `export` | `web2mcp export books --out ./books-mcp` | Generate a standalone portable MCP server folder with redacted header placeholders. |
-| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). |
+| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). A tool that changes the site waits up to 45 seconds for your answer in Studio. |
 | `check` | `web2mcp check books` | Run a health check against a saved site. |
 | `doctor` | `web2mcp doctor --json` | Check Node, browser/Playwright readiness, data store, and config health. |
 
@@ -179,7 +210,7 @@ All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_
 Copy [.env.example](.env.example) to `.env` if you want to configure ports, data directories, auth tokens, or LLM provider keys (like `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`). Environment variables always take precedence over `.env`, and API keys loaded from the environment are never written to disk.
 
 - **Localhost by default:** The server binds to `127.0.0.1:4321` and refuses to bind to non-loopback hosts unless `WEB2MCP_API_TOKEN` or `WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true` is set.
-- **Optional Bearer auth:** Setting `WEB2MCP_API_TOKEN` protects `/api/*`, `/api/v1/*`, and `/mcp/*` using timing-safe Bearer or `X-API-Key` verification while keeping the Studio unlock screen loadable.
+- **Optional Bearer auth:** Setting `WEB2MCP_API_TOKEN` protects `/api/*`, `/api/v1/*`, and `/mcp/*` using timing-safe Bearer or `X-API-Key` verification while keeping the Studio unlock screen loadable. It does not separate you from your AI apps: see [Asking First](#asking-first).
 - **SSRF, DNS-rebinding, CORS & Host guards:** Outgoing fetches and headless requests block private/link-local/metadata IPs after DNS resolution, validate redirect hops manually, and strip sensitive headers cross-origin. Loopback mode rejects foreign `Origin` and `Host` headers.
 - **Saved request headers stay hidden:** Headers saved with a site, such as an API key, are encrypted on disk. If a page or an error repeats a saved credential, agents, REST callers and OpenAPI readers see `[hidden header]` instead. Very short values are not covered, and the management API behind Studio does return them, so set a token before others can reach it.
 - **robots.txt is your choice:** **Settings > Respect robots.txt** is off by default. When on, agents cannot explore pages that the site asks robots to avoid, and their tool calls cannot lead there. Tools that you added for such a page yourself, your own runs, REST calls and health checks still work. If the file was never read, the first agent call reads it; if that fails, agents are refused for an hour. If it is too long to read fully (over 1,000 rules or 500 KB), agents stay off the whole site.

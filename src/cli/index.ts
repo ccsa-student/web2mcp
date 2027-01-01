@@ -6,12 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
 import { closeHeadlessBrowser, headersForSameHost, resolveSafeUrl } from '../server/discovery/fetcher.js';
+import type { PublishedFindings } from '../server/discovery/publishedSources.js';
 import { openVisibleBrowser } from '../server/discovery/visibleBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
+import type { PageLink } from '../server/growth/linkPatterns.js';
+import { refreshSite, type RefreshReport } from '../server/growth/siteRefresh.js';
+import { isRedirectedToAuthUrl } from '../server/healing/authGuard.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { proxyForPage, useProxies, windowProxy } from '../server/proxy/proxyPool.js';
-import { createBlueprintStore } from '../server/store/blueprintStore.js';
+import { createRequestDesk } from '../server/requests/requestDesk.js';
+import { createBlueprintStore, type BlueprintStore, type SaveSiteOptions } from '../server/store/blueprintStore.js';
 import { resolveDefaultDataDir } from '../server/store/dataDir.js';
 import { loadDotEnv } from '../server/store/envLoader.js';
 import {
@@ -19,6 +24,8 @@ import {
   type PlaywrightStorageState,
 } from '../server/store/sessionVault.js';
 import { createWatchdogScheduler } from '../server/watchdog/scheduler.js';
+import { effectOf, REQUEST_LIMITS, requestMessage } from '../shared/requests.js';
+import type { SiteBlueprint } from '../shared/types.js';
 import {
   installMcpClientConfig,
   type InstallMode,
@@ -101,6 +108,100 @@ function resolveExplicitDataDir(args: string[]): string | undefined {
   return undefined;
 }
 
+function refuse(message: string): never {
+  console.error(`Error: ${message}`);
+  process.exit(1);
+}
+
+function refuseSlug(slug: string): never {
+  refuse(`slug "${slug}" belongs to another site.`);
+}
+
+function refuseOtherPage({ slug, url }: SiteBlueprint, asked: string, read: string, slugFlag?: string): void {
+  if (![asked, read].map(normalizeUrlForLookup).includes(normalizeUrlForLookup(url))) {
+    if (slugFlag) refuseSlug(slugFlag);
+    refuse(`"${slug}" is saved for ${url}. Add --slug <name> to save this page as a site of its own.`);
+  }
+  if (isRedirectedToAuthUrl(url, read)) {
+    refuse(`${url} redirected to a login page. "${slug}" was not changed. Run "web2mcp login ${slug}" and try again.`);
+  }
+  if (!headersForSameHost(url, read, {})) {
+    refuse(`${url} redirected to ${new URL(read).host}. "${slug}" was not changed.`);
+  }
+}
+
+async function discoverAndSave(
+  store: BlueprintStore,
+  url: string,
+  args: string[],
+  known: SiteBlueprint | undefined,
+  options: { useHeadless?: boolean; sessionKeys: (string | undefined)[]; reason: string },
+): Promise<SiteBlueprint> {
+  const slug = getFlagValue(args, '--slug');
+  const owner = slug ? await store.getSite(slug) : undefined;
+  if (slug && owner && owner.id !== known?.id) refuseSlug(slug);
+
+  const sessionVault = createSessionVault(store.dataDir);
+  let storageState: PlaywrightStorageState | undefined;
+  for (const key of new Set(options.sessionKeys)) {
+    storageState = key ? await sessionVault.loadSession(key) : undefined;
+    if (storageState) {
+      console.error(`[web2mcp] loaded saved session for "${key}"`);
+      break;
+    }
+  }
+  console.error(`[web2mcp] discovering ${url}...`);
+  const settings = await store.getSettings();
+  const name = getFlagValue(args, '--name');
+  let links: PageLink[] = [];
+  let findings: PublishedFindings | undefined;
+  const found = await discoverSite({
+    url,
+    name: name ?? known?.name,
+    allowLocalhost: hasFlag(args, '--allow-localhost') || known?.allowLocalhost || settings.allowLocalhost,
+    useHeadless: options.useHeadless || undefined,
+    headers: known && headersForSameHost(known.url, url, known.headers),
+    storageState,
+    timeoutMs: settings.defaultTimeoutMs,
+    maxRetries: settings.maxRetries,
+    llmConfig: settings.llm,
+    readPublished: true,
+    compareWithBrowser: true,
+    respectRobots: settings.respectRobots,
+    ...(hasFlag(args, '--ai') ? { aiAssist: true } : {}),
+    onPage: (page) => {
+      links = page.links;
+      if (known) refuseOtherPage(known, url, page.url, slug);
+    },
+    onPublished: (published) => {
+      findings = published;
+    },
+  });
+  const saveOptions: SaveSiteOptions = { reason: options.reason, source: 'discovery' };
+  if (known && (owner || !slug)) {
+    let report: RefreshReport = {};
+    const refreshed = await store.mutateSite(
+      known.id,
+      (latest) => {
+        const result = refreshSite(latest, { found, links, findings });
+        report = result.report;
+        return { ...result.site, name: name ?? latest.name };
+      },
+      saveOptions,
+    );
+    if (!refreshed) throw new Error(`Site "${known.slug}" was deleted while its page was being read.`);
+    const earlier = (await store.listRevisions(known.id)).filter(({ version }) => version < refreshed.version).at(-1);
+    const rollback = earlier ? ` Studio can roll it back to version ${earlier.version}.` : '';
+    console.error(`[web2mcp] refreshed "${refreshed.slug}" to version ${refreshed.version}.${rollback}`);
+    if (refreshed.url !== known.url) console.error(`[web2mcp]   new address: ${refreshed.url}`);
+    for (const [what, names] of Object.entries(report)) {
+      if (names.length) console.error(`[web2mcp]   ${what}: ${names.join(', ')}`);
+    }
+    return refreshed;
+  }
+  return store.saveSite({ ...found, slug: slug ?? found.slug }, { ...saveOptions, replaces: known?.id });
+}
+
 async function main(): Promise<void> {
   loadDotEnv();
   const argv = process.argv.slice(2);
@@ -160,7 +261,7 @@ async function main(): Promise<void> {
       const host = getFlagValue(cmdArgs, '--host') ?? process.env.HOST ?? '127.0.0.1';
       const baseUrl = process.env.PUBLIC_BASE_URL ?? `http://${host}:${port}`;
       assertSafeBindConfig(host, process.env);
-      const { app, watchdog, close } = createApp({ store, baseUrl, bindHost: host, startWatchdog: false });
+      const { app, watchdog, requests, close } = createApp({ store, baseUrl, bindHost: host, startWatchdog: false });
       const server = http.createServer(app);
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -177,7 +278,8 @@ async function main(): Promise<void> {
       const shutdown = () => {
         if (shuttingDown) return;
         shuttingDown = true;
-        setTimeout(() => process.exit(1), 5000).unref();
+        server.close();
+        void requests.idle().then(() => setTimeout(() => process.exit(1), 5000).unref());
         void close().finally(() => {
           server.close(() => process.exit(0));
         });
@@ -194,32 +296,12 @@ async function main(): Promise<void> {
         printCommandHelp('discover', console.error);
         process.exit(1);
       }
-      const name = getFlagValue(cmdArgs, '--name');
       const slug = getFlagValue(cmdArgs, '--slug');
-      const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
-      const useHeadless = hasFlag(cmdArgs, '--headless');
-      const aiAssist = hasFlag(cmdArgs, '--ai');
-      const settings = await store.getSettings();
-
-      const bp = await discoverSite({
-        url,
-        name,
-        allowLocalhost: allowLocalhost || settings.allowLocalhost,
-        useHeadless: useHeadless || undefined,
-        timeoutMs: settings.defaultTimeoutMs,
-        maxRetries: settings.maxRetries,
-        llmConfig: settings.llm,
-        readPublished: true,
-        compareWithBrowser: true,
-        respectRobots: settings.respectRobots,
-        ...(aiAssist ? { aiAssist: true } : {}),
-      });
-      if (slug) {
-        bp.slug = slug;
-      }
-      const saved = await store.saveSite(bp, {
+      const known = slug ? await store.getSite(slug) : undefined;
+      const { headers: _, ...saved } = await discoverAndSave(store, url, cmdArgs, known, {
+        useHeadless: hasFlag(cmdArgs, '--headless') || known?.useHeadless,
+        sessionKeys: known ? [known.id, known.slug, deriveSlugFromUrl(url)] : [],
         reason: `CLI discovery from ${url}`,
-        source: 'discovery',
       });
       console.log(JSON.stringify(saved, null, 2));
       return;
@@ -298,15 +380,12 @@ async function main(): Promise<void> {
       }
 
       const slugFlag = getFlagValue(cmdArgs, '--slug');
-      const nameFlag = getFlagValue(cmdArgs, '--name');
       const useHeadless = hasFlag(cmdArgs, '--headless');
       const allowLocalhost = hasFlag(cmdArgs, '--allow-localhost');
-      const aiAssist = hasFlag(cmdArgs, '--ai');
       const refresh = hasFlag(cmdArgs, '--refresh');
       const printConfig = hasFlag(cmdArgs, '--print-config');
       const codeModeFlag = hasFlag(cmdArgs, '--code-mode');
       const sessionVault = createSessionVault(store.dataDir);
-      const settings = await store.getSettings();
 
       let blueprint = await store.getSite(target);
       let normalizedUrl: string;
@@ -322,56 +401,18 @@ async function main(): Promise<void> {
           process.exit(1);
         }
         normalizedUrl = parsedUrl.toString();
-        const derivedSlug = deriveSlugFromUrl(normalizedUrl);
         blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
-        if (!blueprint) {
-          blueprint = await store.getSite(derivedSlug);
-        }
-        if (!blueprint) {
-          const allSites = await store.listSites();
-          blueprint = allSites.find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
-        }
+        blueprint ??= (await store.listSites()).find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
+        if (!slugFlag) blueprint ??= await store.getSite(deriveSlugFromUrl(normalizedUrl));
       }
 
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);
 
       if (!blueprint || refresh) {
-        const candidateKeys = Array.from(
-          new Set([blueprint?.id, slugFlag, derivedSlug].filter((k): k is string => Boolean(k))),
-        );
-        let storageState: PlaywrightStorageState | undefined;
-        for (const key of candidateKeys) {
-          storageState = await sessionVault.loadSession(key);
-          if (storageState) {
-            console.error(`[web2mcp] loaded saved session for "${key}"`);
-            break;
-          }
-        }
-        console.error(`[web2mcp] discovering ${normalizedUrl}...`);
-        const discovered = await discoverSite({
-          url: normalizedUrl,
-          name: nameFlag ?? blueprint?.name,
-          allowLocalhost: allowLocalhost || blueprint?.allowLocalhost || settings.allowLocalhost,
+        blueprint = await discoverAndSave(store, normalizedUrl, cmdArgs, blueprint, {
           useHeadless: useHeadless || blueprint?.useHeadless,
-          headers: blueprint && headersForSameHost(blueprint.url, normalizedUrl, blueprint.headers),
-          storageState,
-          timeoutMs: settings.defaultTimeoutMs,
-          maxRetries: settings.maxRetries,
-          llmConfig: settings.llm,
-          readPublished: true,
-          compareWithBrowser: true,
-          respectRobots: settings.respectRobots,
-          ...(aiAssist ? { aiAssist: true } : {}),
-        });
-        if (slugFlag) {
-          discovered.slug = slugFlag;
-        } else if (blueprint) {
-          discovered.id = blueprint.id;
-          discovered.slug = blueprint.slug;
-        }
-        blueprint = await store.saveSite(discovered, {
+          sessionKeys: [blueprint?.id, slugFlag, derivedSlug],
           reason: `Instant MCP CLI discovery from ${normalizedUrl}`,
-          source: 'discovery',
         });
         console.error(`[web2mcp] saved blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
       } else {
@@ -721,6 +762,17 @@ async function main(): Promise<void> {
       const autoHeal = !hasFlag(cmdArgs, '--no-heal');
       const dryRun = hasFlag(cmdArgs, '--dry-run');
       const executor = createDefaultToolExecutor(store);
+      const tool = site.tools.find(({ name }) => name === toolName);
+      if (tool && effectOf(tool) === 'changes' && !dryRun) {
+        const desk = createRequestDesk({ store, executeToolFn: executor });
+        const asked = await desk.propose(site, toolName, params, { origin: 'Command line' });
+        console.error(requestMessage(asked));
+        const request = await desk.waitFor(asked.id, REQUEST_LIMITS.callMs);
+        console.error(requestMessage(request));
+        console.log(JSON.stringify(request, null, 2));
+        if (request.state !== 'accepted') process.exitCode = 2;
+        return;
+      }
       const result = await executor(site, toolName, params, {
         autoHeal,
         dryRun,

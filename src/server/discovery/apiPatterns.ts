@@ -33,15 +33,15 @@ export const PATTERN_LIMITS = { names: 100, params: 20, leftOut: 10 };
 const ALIKE_TO_MERGE = 3;
 
 const PLAIN_PARAM_WORDS = 'set start stop run like mark'.split(' ');
-const NOUNS = [
+export const NOUNS = [
   ...PLAIN_PARAM_WORDS,
   ...(
     'import archive transfer upload purchase refund trigger invite block lock release charge patch merge deposit ' +
     'reserve close move claim complete trash'
   ).split(' '),
 ];
-const READ_WORDS = 'get list find search read fetch show count view describe'.split(' ');
-const WRITE_WORDS = new Set([
+export const READ_WORDS = 'get list find search read fetch show count view describe'.split(' ');
+export const WRITE_WORDS = new Set([
   ...NOUNS,
   ...(
     'add create update edit save insert modify replace rename delete remove cancel clear destroy wipe purge erase drop ' +
@@ -53,12 +53,12 @@ const WRITE_WORDS = new Set([
     'apply put'
   ).split(' '),
 ]);
-const JOINED_VERB = /^(delete|remove|reset|create|update|clear|empty|send)(.+)$|(delete|remove|reset|create|update|clear|empty|send)$/;
-const WORD_ENDING =
+export const JOINED_VERB = /^(delete|remove|reset|create|update|clear|empty|send)(.+)$|(delete|remove|reset|create|update|clear|empty|send)$/;
+export const WORD_ENDING =
   /^(s|rs?|ers?|ed|ing|ly|ances?|d(at|by|on|after|before|since)?|(date|time|timestamp)s?)$/;
-const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
-const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
-const SEARCH_KEY = /^(q|query|search)$/i;
+export const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
+export const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
+export const SEARCH_KEY = /^(q|query|search)$/i;
 const READING_VERBS = 'search find query filter browse lookup suggest autocomplete'.split(' ');
 const KEPT_WORDS = new Set(
   ('saved stored recent last my personal shared custom named default favorite favourite new history alert alerts preset ' +

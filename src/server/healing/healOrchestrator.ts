@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
+import { effectOf } from '../../shared/requests.js';
 import { pageUrlOf } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
@@ -302,12 +303,13 @@ export async function healToolOnHtml(
     options.beforeData !== undefined
       ? options.beforeData
       : extractToolData(html, tool, url, {}, $).data;
-  const beforeSamples = compactHealSamples(rawBeforeData);
+  const samplesOf = (data: unknown) => (effectOf(tool) === 'changes' ? [] : compactHealSamples(data));
+  const beforeSamples = samplesOf(rawBeforeData);
 
   if (repairedTool && winningTier && winningCanary) {
     preserveOrHealPagination($, tool, repairedTool, url);
     const afterExtraction = winningExtraction ?? extractToolData(html, repairedTool, url, {}, $);
-    const afterSamples = compactHealSamples(afterExtraction.data);
+    const afterSamples = samplesOf(afterExtraction.data);
 
     if (effectivePolicy === 'propose') {
       const pendingEvent: HealEvent = {
@@ -362,10 +364,10 @@ export async function healToolOnHtml(
     if (store) {
       const atomicRes = await store.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
         tool: repairedTool!,
-        status: 'healed',
+        ...(effectOf(tool) === 'reads'
+          ? { status: 'healed', lastCheckedAt: now, clearLastError: true }
+          : {}),
         lastHealedAt: now,
-        lastCheckedAt: now,
-        clearLastError: true,
         reason: healReason,
         source: tierToRevisionSource(winningTier!),
         healEventId: eventId,
@@ -431,13 +433,15 @@ export async function healToolOnHtml(
 
   if (store) {
     await store.appendHealEvent(failedEvent);
-    await store.updateSiteStatus(blueprint.id, {
-      status: 'broken',
-      lastCheckedAt: now,
-      lastError: lastCanaryRejection
-        ? `Canary rejected heal for "${tool.name}": ${lastCanaryRejection.notes.join('; ')}`
-        : `Self-healing failed for "${tool.name}": ${triggerReason}`,
-    });
+    if (effectOf(tool) === 'reads') {
+      await store.updateSiteStatus(blueprint.id, {
+        status: 'broken',
+        lastCheckedAt: now,
+        lastError: lastCanaryRejection
+          ? `Canary rejected heal for "${tool.name}": ${lastCanaryRejection.notes.join('; ')}`
+          : `Self-healing failed for "${tool.name}": ${triggerReason}`,
+      });
+    }
   }
 
   return {

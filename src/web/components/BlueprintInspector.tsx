@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { findApiTool } from '../../shared/capturedApis';
+import { effectOf } from '../../shared/requests';
 import type {
   CapturedApiEndpoint,
   ExtractionStrategy,
@@ -32,6 +33,7 @@ import type {
   HealPolicy,
   SessionStatus,
   SiteBlueprint,
+  ToolEffect,
   ToolKind,
   ToolSpec,
   ValueType,
@@ -109,6 +111,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
   const [confirmClearSession, setConfirmClearSession] = useState(false);
   const [clearingSession, setClearingSession] = useState(false);
 
+  const [toolToTrust, setToolToTrust] = useState<ToolSpec | null>(null);
   const [toolToDelete, setToolToDelete] = useState<string | null>(null);
   const [confirmDeleteSite, setConfirmDeleteSite] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -298,6 +301,18 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       onToast('error', 'Cache TTL update failed', msg);
     } finally {
       setSavingToolCacheId(null);
+    }
+  };
+
+  const saveEffect = async ({ id, name }: ToolSpec, effect: ToolEffect) => {
+    setToolToTrust(null);
+    setError(null);
+    try {
+      const latest = (await api.getSite(site.slug)).tools.find((tool) => tool.id === id);
+      if (!latest) throw new Error(`Tool "${name}" no longer exists`);
+      onSiteUpdated(await api.saveTool(site.slug, { ...latest, effect }, `Set what ${name} does to ${effect}`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save what the tool does');
     }
   };
 
@@ -1109,6 +1124,26 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-white/70 p-3">
+                    <label
+                      htmlFor={`effect-${tool.id}`}
+                      className="text-[10px] font-semibold uppercase tracking-wider text-[#707781]"
+                    >
+                      What it does<span className="sr-only">: {tool.name}</span>
+                    </label>
+                    <select
+                      id={`effect-${tool.id}`}
+                      value={effectOf(tool)}
+                      onChange={(e) =>
+                        e.target.value === 'reads' ? setToolToTrust(tool) : void saveEffect(tool, 'changes')
+                      }
+                      className="rounded-md border border-[#CAD0D9] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#1C1D1F] focus:border-[#386BE5] focus:outline-none"
+                    >
+                      <option value="reads">Reads</option>
+                      <option value="changes">Changes the site</option>
+                    </select>
+                  </div>
+
                   {tool.kind !== 'action' && (
                     <div className="flex flex-col gap-2 rounded-lg border border-[#E4E7EC] bg-white/70 p-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
@@ -1515,6 +1550,15 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={toolToTrust !== null}
+        title="Run without asking?"
+        description={`web2mcp will run "${toolToTrust?.name}" without asking you, including in scheduled checks.`}
+        confirmLabel="Set to Reads"
+        onConfirm={() => toolToTrust && void saveEffect(toolToTrust, 'reads')}
+        onCancel={() => setToolToTrust(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(toolToDelete)}

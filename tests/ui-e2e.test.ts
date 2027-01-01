@@ -13,10 +13,12 @@ import {
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { openVisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
+import { requestMessage } from '../src/shared/requests.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
-import type { ExecutionResult, SiteBlueprint } from '../src/shared/types.js';
+import type { ActionRequest, ExecutionResult, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 import { startLocalProxy, type LocalProxy } from './helpers/localProxy.js';
+import { startOrderSite, type OrderSite } from './helpers/orderSite.js';
 import { startRecordedSite, type RecordedSite } from './helpers/recordedSite.js';
 
 interface PlaywrightLocator {
@@ -29,6 +31,7 @@ interface PlaywrightLocator {
   getByText(text: string | RegExp, options?: { exact?: boolean }): PlaywrightLocator;
   getByPlaceholder(text: string | RegExp): PlaywrightLocator;
   click(options?: { timeout?: number }): Promise<void>;
+  dblclick(options?: { delay?: number }): Promise<void>;
   check(options?: { timeout?: number }): Promise<void>;
   uncheck(options?: { timeout?: number }): Promise<void>;
   fill(value: string, options?: { timeout?: number }): Promise<void>;
@@ -42,6 +45,8 @@ interface PlaywrightLocator {
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
   evaluate<T>(read: (element: Element) => T): Promise<T>;
+  scrollIntoViewIfNeeded(): Promise<void>;
+  boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
 }
 
 interface PlaywrightFrameLocator {
@@ -54,11 +59,14 @@ interface PlaywrightDownload {
 }
 
 interface PlaywrightRoute {
+  abort(): Promise<void>;
+  continue(): Promise<void>;
   fetch(): Promise<unknown>;
   fulfill(options: { response?: unknown; status?: number; json?: unknown }): Promise<void>;
 }
 
 interface PlaywrightPage {
+  addInitScript(script: string): Promise<void>;
   on(event: 'console', listener: (msg: { type(): string; text(): string }) => void): void;
   on(event: 'pageerror', listener: (err: Error) => void): void;
   on(event: 'request', listener: (request: { url(): string }) => void): void;
@@ -77,9 +85,20 @@ interface PlaywrightPage {
   keyboard: {
     press(key: string): Promise<void>;
   };
+  clock: {
+    install(): Promise<void>;
+    runFor(ms: number): Promise<void>;
+  };
+  mouse: {
+    move(x: number, y: number): Promise<void>;
+    click(x: number, y: number): Promise<void>;
+    down(options: { clickCount: number }): Promise<void>;
+    up(options: { clickCount: number }): Promise<void>;
+  };
   waitForResponse(matches: (response: { url(): string }) => boolean): Promise<{ text(): Promise<string> }>;
   waitForEvent(event: 'download', options?: { timeout?: number }): Promise<PlaywrightDownload>;
   waitForTimeout(timeout: number): Promise<void>;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
   route(url: string, handler: (route: PlaywrightRoute) => Promise<void>): Promise<void>;
   evaluate<T>(fn: () => T): Promise<Awaited<T>>;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<Buffer>;
@@ -2123,5 +2142,421 @@ describe('Proxies in Studio', () => {
     await press('Add');
     await visible(panel().getByText(`4 · ${'a'.repeat(52)}.example:8000`));
     await assertNoHorizontalOverflow(page, 'proxies 390x844 with a long host');
+  }, 60000);
+});
+
+describe('Requests in Studio', () => {
+  let dir: string;
+  let shop: OrderSite;
+  let studio: Web2McpApp;
+  let server: http.Server;
+  let baseUrl: string;
+  let browser: PlaywrightBrowser;
+  let contexts: PlaywrightContext[];
+  let page: PlaywrightPage;
+  const onRequestWaiting = vi.fn();
+
+  beforeAll(async () => {
+    const moduleName = 'playwright-core';
+    const { chromium } = (await import(moduleName)) as PlaywrightModule;
+    browser = await chromium.launch({ headless: true, executablePath: getHeadlessEnvironmentStatus().browserPath });
+  }, 60000);
+  afterAll(() => browser?.close(), 60000);
+
+  beforeEach(async () => {
+    onRequestWaiting.mockReset();
+    contexts = [];
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-requests-'));
+    shop = await startOrderSite();
+    studio = createApp({ store: createBlueprintStore(dir), apiToken: '', onRequestWaiting });
+    server = http.createServer(studio.app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await saveTools([shop.tool]);
+    page = await open(1440, 900);
+  }, 60000);
+
+  afterEach(async () => {
+    await Promise.all(contexts.map((context) => context.close()));
+    await studio.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await shop.close();
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }, 60000);
+
+  const saveTools = (tools: ToolSpec[]) =>
+    studio.store.saveSite({
+      id: 'site_shop',
+      slug: 'shop',
+      name: 'Lamp shop',
+      url: shop.url,
+      origin: shop.url,
+      description: '',
+      status: 'healthy',
+      version: 1,
+      allowLocalhost: true,
+      tools,
+      createdAt: '2026-12-31T00:00:00.000Z',
+      updatedAt: '2026-12-31T00:00:00.000Z',
+    });
+  const visible = (locator: PlaywrightLocator) => locator.waitFor({ state: 'visible', timeout: 15000 });
+  const hidden = (locator: PlaywrightLocator) => locator.waitFor({ state: 'hidden', timeout: 15000 });
+  const button = (name: string, on: PlaywrightPage | PlaywrightLocator = page) =>
+    on.getByRole('button', { name, exact: true });
+  const tab = (name: RegExp) => page.locator('header nav').getByRole('button', { name }).click();
+  const card = (id: string) => page.getByRole('article', { name: `Request ${id}` });
+  const middle = async (locator: PlaywrightLocator) => {
+    const { x, y, width, height } = (await locator.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+
+  async function open(width: number, height: number): Promise<PlaywrightPage> {
+    const context = await browser.newContext({ viewport: { width, height } });
+    contexts.push(context);
+    const opened = await context.newPage();
+    await opened.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    return opened;
+  }
+
+  async function ask(note: string): Promise<ActionRequest> {
+    const response = await fetch(`${baseUrl}/api/v1/shop/place_order`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note }),
+    });
+    return ((await response.json()) as { request: ActionRequest }).request;
+  }
+
+  it('opens the requests when the desktop app asks for them', async () => {
+    await page.addInitScript(
+      'window.web2mcpDesktop = { onOpenRequests: (listener) => { window.openRequests = listener; } };',
+    );
+    await page.reload();
+    await vi.waitFor(
+      () => page.evaluate(() => (window as unknown as { openRequests(): void }).openRequests()),
+      15000,
+    );
+    await visible(page.getByRole('heading', { name: 'Requests' }));
+  }, 60000);
+
+  it('asks before it sends what was typed', async () => {
+    const listTool: ToolSpec = {
+      ...shop.tool,
+      id: 'list',
+      name: 'list_orders',
+      kind: 'collection',
+      effect: 'changes',
+      actionSteps: undefined,
+    };
+    await saveTools([listTool, shop.tool]);
+    const calls: string[] = [];
+    page.on('request', (request) => calls.push(request.url()));
+    const count = (end: string) => calls.filter((url) => url.endsWith(end)).length;
+    await page.reload();
+    for (const name of ['list_orders', 'place_order']) {
+      await page.locator(`[data-tool-name="${name}"]`).click();
+      await page.locator('#param-note').fill('Ada');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    }
+    expect(count('/invoke')).toBe(0);
+
+    const question = page.getByRole('dialog', { name: 'Send this?' });
+    await button('Refresh').click();
+    await visible(question.getByText('Fill note with "Ada"'));
+    expect(await page.evaluate(() => document.activeElement!.textContent)).toContain('Fill note with "Ada"');
+    await button("Don't send", question).click();
+    await hidden(question);
+    await vi.waitFor(async () =>
+      expect(await button('Refresh').evaluate((element) => element === document.activeElement)).toBe(true),
+    );
+
+    await button('Refresh').click();
+    await button('Send', question).dblclick();
+    await visible(page.getByRole('dialog').getByText(/Thank you, Ada/));
+    expect(shop.orders).toEqual([{ note: 'Ada' }]);
+    expect(count('/send')).toBe(1);
+  }, 60000);
+
+  it('shows what waits from anywhere until it is answered', async () => {
+    const note = `<b>Ada</b>${' '.repeat(300)}${'x'.repeat(3000)}END`;
+    await tab(/Blueprint/);
+    await visible(page.getByLabel('What it does: place_order'));
+    await ask(note);
+    await visible(page.locator('header nav').getByRole('button', { name: 'Requests 1 waiting' }));
+
+    const phone = await open(390, 844);
+    await phone.getByRole('button', { name: 'Open navigation, 1 waiting' }).click();
+    await phone.locator('aside nav').getByRole('button', { name: 'Requests 1 waiting' }).click();
+    const value = phone.getByRole('article').locator('dd').nth(1);
+    await visible(value);
+    expect(await value.textContent()).toBe(note);
+    expect(
+      await value.evaluate(
+        ({ scrollWidth, clientWidth, scrollHeight, clientHeight }) =>
+          scrollWidth <= clientWidth && scrollHeight <= clientHeight,
+      ),
+    ).toBe(true);
+    await assertNoHorizontalOverflow(phone, 'requests 390x844');
+
+    await page.getByRole('status').getByRole('button', { name: 'Open' }).click();
+    await visible(page.getByRole('article').getByText(/asked by REST/));
+    await button("Don't send", phone).click();
+    await visible(page.getByRole('article').getByText('The answer was no. Nothing was sent.'));
+    expect(await button('Send').count()).toBe(0);
+    expect(shop.orders).toEqual([]);
+
+    await page.reload();
+    await tab(/Requests/);
+    const log = page.getByRole('region', { name: 'Log' });
+    await visible(log.getByText(/Declined answered in Studio/));
+    await button('Clear log').click();
+    await hidden(log);
+    expect(await studio.requests.list()).toEqual([]);
+  }, 60000);
+
+  it('sends only the request that was double clicked', async () => {
+    await tab(/Requests/);
+    await ask('Ada');
+    const second = card((await ask('x'.repeat(725))).id);
+    await visible(card((await ask('x'.repeat(9000))).id));
+    const send = button('Send', second);
+    await send.evaluate((element) => element.scrollIntoView());
+    const top = () => second.evaluate((element) => element.getBoundingClientRect().top);
+    const topBefore = await top();
+    await send.dblclick({ delay: 30 });
+    const topAfter = await top();
+    await visible(second.getByText('Accepted.', { exact: true }));
+    expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'accepted', 'waiting']);
+    expect(topAfter).toBe(topBefore);
+  }, 60000);
+
+  it('sends nothing when Open is double clicked', async () => {
+    await page.setViewportSize({ width: 1600, height: 725 });
+    await tab(/Requests/);
+    const send = button('Send', card((await ask('Ada')).id));
+    await visible(send);
+    const sendY = (await middle(send)).y;
+    await tab(/Settings/);
+    await ask('Bob');
+    const openToast = button('Open');
+    await visible(openToast);
+    await page.setViewportSize({ width: 1600, height: Math.round(725 + sendY - (await middle(openToast)).y) });
+    const { x, y } = await middle(openToast);
+    await page.mouse.click(x, y);
+    await visible(send);
+    await page.waitForTimeout(100);
+    const box = (await send.boundingBox())!;
+    expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height).toBe(true);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(500);
+    expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'waiting']);
+  }, 60000);
+
+  it('sends nothing when Clear log is double clicked', async () => {
+    await tab(/Requests/);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const declined = card((await ask('Ada')).id);
+    await ask('Bob');
+    await visible(card((await ask('Cid')).id));
+    await button("Don't send", declined).click();
+    await visible(declined.getByText('Declined.', { exact: true }));
+    const clear = button('Clear log');
+    await clear.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await clear.boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await hidden(clear);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await page.waitForTimeout(500);
+    expect((await studio.requests.list()).map(({ state }) => state)).toEqual(['waiting', 'waiting']);
+  }, 60000);
+
+  it('keeps every Send in place when an earlier result arrives', async () => {
+    await saveTools([{ ...shop.tool, urlTemplate: `${shop.url}/order?answer=never` }]);
+    await tab(/Requests/);
+    const first = card((await ask('A'.repeat(2000))).id);
+    await ask('Bob');
+    const third = card((await ask('Cid')).id);
+    await visible(third);
+    await button('Send', first).click();
+    await vi.waitFor(() => expect(shop.orders).toHaveLength(1), 30000);
+    const aimed = button('Send', third);
+    await aimed.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await aimed.boundingBox())!;
+    shop.release();
+    await visible(first.getByText('Accepted.', { exact: true }));
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await vi.waitFor(() => expect(shop.orders).toHaveLength(2), 30000);
+    shop.release();
+    expect(shop.orders[1].note).toBe('Cid');
+    await first.getByText('What the site said', { exact: true }).click();
+    await visible(first.getByText(/Thank you, AAA/));
+  }, 90000);
+
+  it('keeps every Send in place when an earlier request was interrupted', async () => {
+    await tab(/Requests/);
+    const { id } = await ask('Ada');
+    const send = button('Send', card((await ask('Bob')).id));
+    await visible(send);
+    const before = await middle(send);
+    const claim = { answer: 'send', at: '2026-12-31T00:00:00.000Z' };
+    await fsp.writeFile(path.join(dir, 'requests', id, 'claim.json'), JSON.stringify(claim));
+    await visible(page.getByRole('region', { name: 'Log' }).getByText('Unclear'));
+    expect(await middle(send)).toEqual(before);
+    await visible(card(id).getByText('Unclear.', { exact: true }));
+    await button('Clear log').click();
+    await hidden(card(id));
+  }, 60000);
+
+  it('keeps the notices while the mouse is on one', async () => {
+    await vi.waitFor(() => expect(studio.eventBus.getClientCount()).toBe(1), 15000);
+    await page.clock.install();
+    await ask('Ada');
+    await ask('Bob');
+    const close = button('Dismiss notification');
+    await visible(close.nth(1));
+    const { x, y } = await middle(close.nth(1));
+    await page.mouse.move(x, y);
+    await page.clock.runFor(20000);
+    expect(await close.count()).toBe(2);
+    await page.mouse.click(x, y);
+    await hidden(close.nth(1));
+    await page.clock.runFor(20000);
+    expect(await close.count()).toBe(1);
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(20000);
+    await hidden(close);
+  }, 60000);
+
+  it('drops the notice once the request is seen or answered', async () => {
+    await vi.waitFor(() => expect(studio.eventBus.getClientCount()).toBe(1), 15000);
+    const notice = button('Open');
+    const { id } = await ask('Ada');
+    await visible(notice);
+    const { x, y } = await middle(notice);
+    await page.mouse.move(x, y);
+    await studio.requests.answer(id, 'decline', 'ai_app');
+    await hidden(notice);
+
+    await ask('Bob');
+    await visible(notice);
+    await tab(/Requests/);
+    const seen = card((await ask('Cid')).id);
+    await visible(seen);
+    await tab(/Settings/);
+    await hidden(seen);
+    expect(await notice.count()).toBe(0);
+  }, 60000);
+
+  it('says that an answer is folded, and announces the note', async () => {
+    const [fill, click] = shop.tool.actionSteps!;
+    await saveTools([{ ...shop.tool, actionSteps: [fill, { ...click, selector: '#send' }] }]);
+    await tab(/Requests/);
+    const request = await ask('Ada');
+    const asked = card(request.id);
+    await button('Send', asked).click();
+    const folded = asked.locator('summary');
+    await visible(folded);
+    expect(await folded.textContent()).toBe(
+      'What the site said · Used "#place-order" because "#send" was gone.',
+    );
+    const status = (await asked.getByRole('status').textContent())!;
+    expect(status).toContain(requestMessage({ ...request, state: 'accepted' }));
+    expect(status).toContain('Used "#place-order" because "#send" was gone.');
+  }, 60000);
+
+  it('asks even if the list of requests cannot be loaded', async () => {
+    await visible(page.locator('#param-note'));
+    await page.route('**/api/requests', (route) => route.abort());
+    await page.locator('#param-note').fill('Ada');
+    await button('Refresh').click();
+    await visible(page.getByRole('dialog', { name: 'Send this?' }).getByText('Fill note with "Ada"'));
+  }, 60000);
+
+  it('tells an answer that came too late from one that got lost', async () => {
+    await tab(/Requests/);
+    const late = await ask('Ada');
+    await page.route(`**/${late.id}/send`, async (route) => {
+      await studio.requests.answer(late.id, 'decline', 'ai_app');
+      await route.continue();
+    });
+    await button('Send', card(late.id)).click();
+    await visible(card(late.id).getByText('Declined.', { exact: true }));
+
+    const lost = await ask('Bob');
+    await visible(card(lost.id));
+    expect(await page.getByRole('article').nth(1).getAttribute('aria-label')).toBe(`Request ${lost.id}`);
+    expect(await button('Open').count()).toBe(0);
+    let isOffline = true;
+    await page.route(`**/${lost.id}/send`, (route) => (isOffline ? route.abort() : route.continue()));
+    await button('Send', card(lost.id)).click();
+    await visible(card(lost.id).getByText(/may not have arrived/));
+    isOffline = false;
+    await button('Send', card(lost.id)).click();
+    await visible(card(lost.id).getByText('Accepted.', { exact: true }));
+    expect(shop.orders).toEqual([{ note: 'Bob' }]);
+    const log = page.getByRole('region', { name: 'Log' });
+    await visible(log.getByText(/Declined answered in the AI app/));
+    await visible(log.getByText(/Accepted answered in Studio/));
+  }, 60000);
+
+  it('catches up after the connection was lost', async () => {
+    await visible(page.locator('#param-note'));
+    await vi.waitFor(() => expect(studio.eventBus.getClientCount()).toBe(1), 15000);
+    let reconnect = () => {};
+    const isBack = new Promise<void>((resolve) => (reconnect = resolve));
+    const onReconnecting = vi.fn();
+    await page.route('**/api/events', async (route) => {
+      onReconnecting();
+      await isBack;
+      await route.continue();
+    });
+    server.closeAllConnections();
+    await vi.waitFor(() => expect(onReconnecting).toHaveBeenCalled(), 15000);
+    await ask('Ada');
+    await vi.waitFor(() => expect(onRequestWaiting).toHaveBeenCalled(), 15000);
+    reconnect();
+    await visible(page.locator('header nav').getByRole('button', { name: 'Requests 1 waiting' }));
+  }, 60000);
+
+  it('lets a tool run without asking only after a warning', async () => {
+    await tab(/Blueprint/);
+    const effect = page.getByLabel('What it does: place_order');
+    const badge = page.getByText('Changes', { exact: true });
+    await visible(badge);
+    await saveTools([{ ...shop.tool, description: 'Edited elsewhere' }]);
+    const savedTool = async () => (await studio.store.getSite('shop'))!.tools[0];
+    const editedElsewhere = await savedTool();
+
+    await effect.selectOption('reads');
+    const warning = page.getByRole('dialog', { name: 'Run without asking?' });
+    await visible(
+      warning.getByText('web2mcp will run "place_order" without asking you, including in scheduled checks.'),
+    );
+    await button('Cancel', warning).click();
+    expect(await effect.inputValue()).toBe('changes');
+    expect(await savedTool()).toEqual(editedElsewhere);
+
+    await effect.selectOption('reads');
+    await button('Set to Reads', warning).click();
+    await hidden(badge);
+    expect(await savedTool()).toEqual({ ...editedElsewhere, effect: 'reads' });
+
+    await effect.selectOption('changes');
+    await visible(badge);
+  }, 60000);
+
+  it('keeps the choice to answer in the AI app', async () => {
+    const box = page.getByRole('checkbox', { name: /^Also let me answer in my AI app/ });
+    await tab(/Settings/);
+    await visible(box);
+    expect(await box.isChecked()).toBe(false);
+    await box.check();
+    await button('Save Settings').click();
+    await visible(page.getByText('Settings saved'));
+    await page.reload();
+    await tab(/Settings/);
+    await vi.waitFor(async () => expect(await box.isChecked()).toBe(true), 15000);
   }, 60000);
 });

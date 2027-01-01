@@ -29,5 +29,8 @@
     "electron": "^35.1.5",
     "electron-builder": "^25.1.8",
     "typescript": "^5.8.2"
+  },
+  "allowScripts": {
+    "electron": true
   }
 }

@@ -20,7 +20,7 @@ export interface Tier1Result {
   attempt: HealAttempt;
 }
 
-const JSONLD_FIELD_PATHS: Record<string, string[]> = {
+export const JSONLD_FIELD_PATHS: Record<string, string[]> = {
   title: ['name', 'headline', 'title'],
   name: ['name', 'headline', 'title'],
   description: ['description', 'abstract'],
@@ -36,7 +36,7 @@ const JSONLD_FIELD_PATHS: Record<string, string[]> = {
   category: ['category', 'articleSection'],
 };
 
-const OG_FIELD_KEYS: Record<string, string[]> = {
+export const OG_FIELD_KEYS: Record<string, string[]> = {
   title: ['og:title', 'twitter:title'],
   name: ['og:title', 'twitter:title'],
   description: ['og:description', 'description', 'twitter:description'],

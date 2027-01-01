@@ -1,9 +1,11 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { REQUEST_LIMITS } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import { discoverSite } from '../discovery/discoverSite.js';
 import { createSiteGrower } from '../growth/siteGrower.js';
 import { executeTool } from '../healing/healingEngine.js';
 import { withExits } from '../proxy/proxyPool.js';
+import { createRequestDesk } from '../requests/requestDesk.js';
 import { createBlueprintStore, type BlueprintStore } from '../store/blueprintStore.js';
 import { createSessionVault, type SessionVault } from '../store/sessionVault.js';
 import {
@@ -41,17 +43,18 @@ export function createStdioToolExecutor(
         blueprint: site,
         toolName,
         params,
-        store: opts?.dryRun ? undefined : store,
+        store,
         sessionVault: effectiveVault,
         autoHeal: opts?.autoHeal ?? true,
         dryRun: opts?.dryRun,
         allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost,
         llmConfig: settings.llm,
         fetchOptions: {
-          timeoutMs: settings.defaultTimeoutMs,
+          timeoutMs: Math.max(settings.defaultTimeoutMs, opts?.approval ? REQUEST_LIMITS.answerMs : 0),
           maxRetries: settings.maxRetries,
           checkUrl: opts?.checkUrl,
         },
+        approval: opts?.approval,
       }),
     );
   };
@@ -83,6 +86,7 @@ export async function runStdioMcp(
   }
 
   const executeToolFn = createStdioToolExecutor(store, vault);
+  const requests = createRequestDesk({ store, executeToolFn });
   const serverOptions: McpServerFactoryOptions = {
     store,
     executeToolFn,
@@ -94,11 +98,14 @@ export async function runStdioMcp(
       sessionVault: vault,
       notificationHub,
     }),
+    requests,
+    local: true,
     ...(codeMode !== undefined ? { codeMode } : {}),
   };
   const server = createSiteMcpServer(blueprint, serverOptions);
   notificationHub?.register(blueprint.slug, server);
 
+  process.stdout.on('error', () => {});
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const effectiveCodeMode = codeMode ?? Boolean(blueprint.mcpCodeMode);
@@ -120,7 +127,10 @@ export async function runStdioMcp(
     clearInterval(syncTimer);
     notificationHub?.unregister(blueprint.slug, server);
     void transport.close().finally(() => {
-      void server.close().finally(() => process.exit(0));
+      void server
+        .close()
+        .finally(() => requests.idle())
+        .finally(() => process.exit(0));
     });
   };
   process.once('SIGINT', shutdown);

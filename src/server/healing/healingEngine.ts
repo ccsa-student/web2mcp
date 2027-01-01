@@ -1,5 +1,7 @@
 import * as cheerio from 'cheerio';
+import { effectOf } from '../../shared/requests.js';
 import type {
+  Approval,
   CapturedApiEndpoint,
   ExecutionResult,
   HealPolicy,
@@ -10,6 +12,7 @@ import type {
   ToolHealthSummary,
   ToolSpec,
 } from '../../shared/types.js';
+import { pageUrlOf } from '../../shared/siteTree.js';
 import { isActionCall, isWriteCall } from '../discovery/apiPatterns.js';
 import {
   fetchPage,
@@ -84,6 +87,7 @@ export interface ExecuteToolOptions {
   llmConfig?: LlmProviderConfig;
   fetchOptions?: Partial<FetchOptions>;
   llmFetchImpl?: typeof fetch;
+  approval?: Approval;
 }
 
 export interface CheckSiteHealthOptions {
@@ -214,6 +218,40 @@ function pickBestDetailUrlFromItems(
   return bestMatch;
 }
 
+async function refuseWithoutYes(
+  { approval, blueprint, store }: ExecuteToolOptions,
+  tool: ToolSpec,
+  startedAt: number,
+): Promise<ExecutionResult | undefined> {
+  if (approval) return undefined;
+  const stored = (await store?.getSite(blueprint.id))?.tools.find(({ id }) => id === tool.id);
+  if (effectOf(tool) === 'reads' && (!stored || effectOf(stored) === 'reads')) return undefined;
+
+  const error = `"${tool.name}" changes the site, so it needs the user's yes. Call it as a normal tool, not from code or a check.`;
+  return {
+    ok: false,
+    siteId: blueprint.id,
+    toolName: tool.name,
+    url: tool.urlTemplate,
+    blueprintVersion: blueprint.version,
+    data: null,
+    itemCount: 0,
+    healed: false,
+    validation: {
+      valid: false,
+      failureKind: 'empty_page',
+      itemCount: 0,
+      requiredCoverage: 0,
+      typeAccuracy: 0,
+      issues: [error],
+    },
+    error,
+    errorKind: 'needs_approval',
+    durationMs: Date.now() - startedAt,
+    executedAt: new Date().toISOString(),
+  };
+}
+
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   return executeToolInternal(options, true);
 }
@@ -225,12 +263,6 @@ async function executeToolInternal(
   const startedAt = Date.now();
   const { blueprint, toolName, params = {}, store } = options;
   const effectiveHealPolicy: HealPolicy = blueprint.healPolicy ?? 'auto';
-  const autoHeal =
-    effectiveHealPolicy === 'off'
-      ? false
-      : options.skipHealing
-        ? false
-        : (options.autoHeal ?? true);
   const activeCache = options.responseCache ?? toolResponseCache;
   const now = new Date().toISOString();
 
@@ -262,6 +294,19 @@ async function executeToolInternal(
     };
   }
 
+  const refused = await refuseWithoutYes(options, tool, startedAt);
+  if (refused) return refused;
+
+  const autoHeal =
+    effectiveHealPolicy === 'off' ||
+    options.skipHealing ||
+    (options.approval && tool.kind !== 'action')
+      ? false
+      : (options.autoHeal ?? true);
+  const fetchOptions = options.approval
+    ? { ...options.fetchOptions, maxRetries: 0, useHeadless: false }
+    : options.fetchOptions;
+
   let effectiveParams = params;
   let resolvedFromQuery = false;
 
@@ -282,6 +327,7 @@ async function executeToolInternal(
         const collectionRes = await executeToolInternal(
           {
             ...options,
+            approval: undefined,
             toolName: sourceTool.name,
             params: {},
             dryRun: options.dryRun || isCustomUrl,
@@ -322,6 +368,8 @@ async function executeToolInternal(
             executedAt: now,
           };
         }
+        const refusedSince = await refuseWithoutYes(options, tool, startedAt);
+        if (refusedSince) return refusedSince;
         effectiveParams = { ...params, url: matched.url };
         resolvedFromQuery = true;
       }
@@ -347,19 +395,18 @@ async function executeToolInternal(
   const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
 
   const cacheTtlSeconds = tool.cacheTtlSeconds ?? 0;
-  const canReadCache =
-    cacheTtlSeconds > 0 && !options.skipCache && !options.dryRun && tool.kind !== 'action';
-  const canWriteCache = cacheTtlSeconds > 0 && !options.dryRun && tool.kind !== 'action';
-  const cacheKey =
-    canReadCache || canWriteCache
-      ? buildResponseCacheKey({
-          siteId: blueprint.id,
-          siteVersion: blueprint.version,
-          toolName: tool.name,
-          params,
-          hasSession: sessionCtx.hasSession,
-        })
-      : '';
+  const canWriteCache =
+    cacheTtlSeconds > 0 && !options.dryRun && !options.approval && tool.kind !== 'action';
+  const canReadCache = canWriteCache && !options.skipCache;
+  const cacheKey = canWriteCache
+    ? buildResponseCacheKey({
+        siteId: blueprint.id,
+        siteVersion: blueprint.version,
+        toolName: tool.name,
+        params,
+        hasSession: sessionCtx.hasSession,
+      })
+    : '';
 
   if (canReadCache) {
     const cached = activeCache.get(cacheKey);
@@ -380,17 +427,18 @@ async function executeToolInternal(
       targetUrl,
       params,
       allowLocalhost,
-      timeoutMs: options.fetchOptions?.timeoutMs ?? Math.max(defaultTimeoutMs, 20000),
+      timeoutMs: fetchOptions?.timeoutMs ?? Math.max(defaultTimeoutMs, 20000),
       autoHeal,
       healPolicy: effectiveHealPolicy,
       responseCache: activeCache,
       persistStore,
-      fetchOptions: options.fetchOptions,
+      fetchOptions,
       llmConfig: effectiveLlmConfig,
       llmFetchImpl: options.llmFetchImpl,
       sessionCtx,
       startedAt,
       now,
+      approval: options.approval,
       healHtml: healToolOnHtml,
     });
   }
@@ -408,19 +456,20 @@ async function executeToolInternal(
       healPolicy: effectiveHealPolicy,
       responseCache: activeCache,
       persistStore,
-      fetchOptions: options.fetchOptions,
+      fetchOptions,
       llmConfig: effectiveLlmConfig,
       llmFetchImpl: options.llmFetchImpl,
       sessionVault: options.sessionVault,
       sessionCtx,
       startedAt,
       now,
+      approval: options.approval,
       allowFallback,
       tryDomFallback: () =>
         tryDomFallback(
           options,
           tool,
-          allowFallback,
+          allowFallback && !options.approval,
           persistStore,
           startedAt,
           now,
@@ -442,9 +491,12 @@ async function executeToolInternal(
   } catch {
     isSameOriginTarget = false;
   }
+  const isHydrationOnlyTool =
+    tool.fields.length > 0 &&
+    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
   const useHeadless =
-    options.fetchOptions?.useHeadless ??
-    (tool.kind === 'detail' && !isSameOriginTarget
+    fetchOptions?.useHeadless ??
+    (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)
       ? false
       : (tool.useHeadless ?? blueprint.useHeadless));
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
@@ -456,13 +508,13 @@ async function executeToolInternal(
   );
 
   const baseFetchOptions: FetchOptions = {
-    timeoutMs: options.fetchOptions?.timeoutMs ?? defaultTimeoutMs,
-    maxRetries: options.fetchOptions?.maxRetries ?? defaultMaxRetries,
-    retryDelayMs: options.fetchOptions?.retryDelayMs,
+    timeoutMs: fetchOptions?.timeoutMs ?? defaultTimeoutMs,
+    maxRetries: fetchOptions?.maxRetries ?? defaultMaxRetries,
+    retryDelayMs: fetchOptions?.retryDelayMs,
     headers: attachCookieHeader(
       {
         ...(getSameOriginHeaders(targetUrl, blueprint.origin, blueprint.headers) ?? {}),
-        ...(options.fetchOptions?.headers ?? {}),
+        ...(fetchOptions?.headers ?? {}),
       },
       sessionCookie,
     ),
@@ -472,12 +524,14 @@ async function executeToolInternal(
       ? { storageState: sessionCtx.storageState }
       : {}),
     ...(scrollPasses ? { scrollPasses } : {}),
-    headlessAdapter: options.fetchOptions?.headlessAdapter,
-    fetchImpl: options.fetchOptions?.fetchImpl,
-    lookupImpl: options.fetchOptions?.lookupImpl,
-    checkUrl: options.fetchOptions?.checkUrl,
+    ...(useHeadless && tool.containerSelector ? { waitForSelector: tool.containerSelector } : {}),
+    headlessAdapter: fetchOptions?.headlessAdapter,
+    fetchImpl: fetchOptions?.fetchImpl,
+    lookupImpl: fetchOptions?.lookupImpl,
+    checkUrl: fetchOptions?.checkUrl,
   };
 
+  options.approval?.onAct();
   let fetched;
   try {
     fetched = await fetchPage(targetUrl, baseFetchOptions);
@@ -562,7 +616,7 @@ async function executeToolInternal(
       },
     );
 
-    if (persistStore) {
+    if (persistStore && !options.approval) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'degraded',
         lastCheckedAt: now,
@@ -604,8 +658,45 @@ async function executeToolInternal(
   const allCapturedApis: CapturedApiEndpoint[] = [];
   mergeCapturedApis(allCapturedApis, fetched.capturedApis);
 
-  const $ = cheerio.load(fetched.html);
-  const extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+  let $ = cheerio.load(fetched.html);
+  let extraction = extractToolData(fetched.html, tool, fetched.url, params, $);
+
+  const shouldRetryHeadlessHydration =
+    useHeadless &&
+    extraction.rawItemCount === 0 &&
+    (tool.baselineSampleCount ?? 0) >= 2 &&
+    ((tool.kind === 'search' && !tool.params.some((p) => p.in === 'query')) ||
+      (!hasActiveSearchFilter(tool, params) &&
+        tool.kind === 'collection' &&
+        $('body').text().replace(/\s+/g, ' ').trim().length < 200));
+
+  if (shouldRetryHeadlessHydration) {
+    try {
+      const retryFetched = await fetchPage(targetUrl, {
+        ...baseFetchOptions,
+        timeoutMs: Math.max(baseFetchOptions.timeoutMs ?? 15000, 25000),
+        scrollPasses: Math.max(scrollPasses ?? 1, 2),
+      });
+      if (retryFetched.ok && retryFetched.html.length > 0) {
+        const $retry = cheerio.load(retryFetched.html);
+        const retryExtraction = extractToolData(
+          retryFetched.html,
+          tool,
+          retryFetched.url,
+          params,
+          $retry,
+        );
+        if (retryExtraction.rawItemCount > 0) {
+          fetched = retryFetched;
+          $ = $retry;
+          extraction = retryExtraction;
+          mergeCapturedApis(allCapturedApis, retryFetched.capturedApis);
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
 
   if (
     extraction.rawItemCount === 0 &&
@@ -628,10 +719,63 @@ async function executeToolInternal(
     allowEmptySearch,
   });
 
+  const hasQueryParamSearch =
+    !options.approval &&
+    tool.kind === 'search' &&
+    tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'query') &&
+    typeof (params.query ?? params.q) === 'string' &&
+    String(params.query ?? params.q).trim().length > 0;
+  if (hasQueryParamSearch && (!validation.valid || extraction.rawItemCount === 0)) {
+    try {
+      const listFetch = await fetchPage(pageUrlOf(blueprint, tool), baseFetchOptions);
+      if (listFetch.ok && listFetch.html.length > 0) {
+        const $list = cheerio.load(listFetch.html);
+        const listTool: ToolSpec = {
+          ...tool,
+          params: tool.params.map((p) =>
+            p.name === 'query' || p.name === 'q' ? { ...p, in: 'filter' as const } : p,
+          ),
+        };
+        const listExtraction = extractToolData(listFetch.html, listTool, listFetch.url, params, $list);
+        const listItems = Array.isArray(listExtraction.data) ? listExtraction.data : [];
+        if (listExtraction.rawItemCount > 0 && listItems.length > 0) {
+          return {
+            ok: true,
+            siteId: blueprint.id,
+            toolName,
+            url: listFetch.url,
+            sourceMode: 'html',
+            blueprintVersion: blueprint.version,
+            data: listItems,
+            itemCount: listItems.length,
+            healed: false,
+            validation: {
+              valid: true,
+              failureKind: 'none',
+              itemCount: listItems.length,
+              requiredCoverage: 1,
+              typeAccuracy: 1,
+              issues: [],
+            },
+            durationMs: Date.now() - startedAt,
+            executedAt: now,
+          };
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
+
   const scrollPassesUsed = fetched.renderedWithHeadless ? scrollPasses : undefined;
 
   if (validation.valid) {
-    if (persistStore && blueprint.status !== 'healthy' && blueprint.status !== 'healed') {
+    if (
+      persistStore &&
+      !options.approval &&
+      blueprint.status !== 'healthy' &&
+      blueprint.status !== 'healed'
+    ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
         lastCheckedAt: now,
@@ -644,9 +788,9 @@ async function executeToolInternal(
       initialUrl: fetched.url,
       initialCheerio: $,
       initialExtraction: extraction,
-      params,
+      params: options.approval ? { ...params, maxPages: 1 } : params,
       baseFetchOptions,
-      overrideHeaders: options.fetchOptions?.headers,
+      overrideHeaders: fetchOptions?.headers,
       allowLocalhost,
       sessionVault: options.sessionVault,
       sessionCtx,
@@ -759,7 +903,7 @@ async function executeToolInternal(
       initialExtraction: healedExtraction,
       params,
       baseFetchOptions,
-      overrideHeaders: options.fetchOptions?.headers,
+      overrideHeaders: fetchOptions?.headers,
       allowLocalhost,
       sessionVault: options.sessionVault,
       sessionCtx,
@@ -819,7 +963,8 @@ export async function checkSiteHealth(
   let anyFailed = false;
   let allTransient = true;
 
-  for (const tool of currentBlueprint.tools) {
+  const readingTools = currentBlueprint.tools.filter((tool) => effectOf(tool) === 'reads');
+  for (const tool of readingTools) {
     if (options.store) {
       const fresh = await options.store.getSite(currentBlueprint.id);
       if (fresh) currentBlueprint = fresh;
@@ -865,13 +1010,16 @@ export async function checkSiteHealth(
   }
 
   const checkedAt = new Date().toISOString();
-  const status: SiteStatus = anyFailed
-    ? allTransient
-      ? 'degraded'
-      : 'broken'
-    : healedAny
-      ? 'healed'
-      : 'healthy';
+  const status: SiteStatus =
+    toolResults.length === 0
+      ? currentBlueprint.status
+      : anyFailed
+        ? allTransient
+          ? 'degraded'
+          : 'broken'
+        : healedAny
+          ? 'healed'
+          : 'healthy';
 
   if (options.store) {
     const firstErr = toolResults.find((t) => !t.ok)?.error;
@@ -879,7 +1027,7 @@ export async function checkSiteHealth(
       status,
       lastCheckedAt: checkedAt,
       ...(healedAny ? { lastHealedAt: checkedAt } : {}),
-      lastError: anyFailed ? firstErr : undefined,
+      ...(toolResults.length > 0 ? { lastError: firstErr } : {}),
     });
   }
 

@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { findApiTool, HOST_NAME } from '../../shared/capturedApis.js';
+import { effectOf, requestMessage } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   CapturedApiEndpoint,
@@ -54,7 +56,8 @@ import {
 } from '../mcp/mcpServerFactory.js';
 import { isLoopbackHost, type SecurityStatus } from '../middleware/security.js';
 import { generateOpenApiSpec } from '../openapi/generator.js';
-import type { BlueprintStore, SaveSiteOptions } from '../store/blueprintStore.js';
+import { RequestError, type RequestDesk } from '../requests/requestDesk.js';
+import { StoreHttpError, type BlueprintStore, type SaveSiteOptions } from '../store/blueprintStore.js';
 import { MOST_PROXIES, parseProxyLines, readDirectHost } from '../proxy/proxyList.js';
 import { dropUnused, NoProxyError, proxyOverview, testProxies } from '../proxy/proxyPool.js';
 import { hideHeaders, hideInError, hideInResult, hidingHeaders } from '../store/headerPrivacy.js';
@@ -73,6 +76,7 @@ export interface ApiRouterDeps {
   watchdog: WatchdogScheduler;
   grower: SiteGrower;
   recorder: SessionRecorder;
+  requests: RequestDesk;
   notificationHub?: McpNotificationHub;
   eventBus?: StudioEventBus;
   sessionVault?: SessionVault;
@@ -204,12 +208,24 @@ function isMaskedPlaceholder(value: string): boolean {
   return trimmed === '***' || trimmed.includes('***') || trimmed.includes('•••');
 }
 
-function asyncHandler(
+export function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void> | void,
 ): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
+}
+
+function hasSameRecipe(...tools: ToolSpec[]): boolean {
+  const [before, after] = tools.map((tool) =>
+    JSON.parse(JSON.stringify({ ...tool, cacheTtlSeconds: undefined, effect: undefined, editedByUser: undefined })),
+  );
+  return isDeepStrictEqual(before, after);
+}
+
+function withoutTool(site: SiteBlueprint, { name, branchId }: ToolSpec): SiteBlueprint {
+  const tools = site.tools.filter((tool) => tool.name !== name);
+  return branchId ? { ...site, tools } : { ...site, tools, removedTools: [...(site.removedTools ?? []), name] };
 }
 
 async function editSite(
@@ -364,6 +380,15 @@ async function handleToolInvocation(
     (settings.allowLocalhost && isLocalLabTarget(site.url) ? true : undefined);
 
   try {
+    if (effectOf(tool) === 'changes' && !dryRun) {
+      const request = await deps.requests.propose(site, tool.name, params, {
+        origin: options.fromV1Alias ? 'REST' : 'Studio',
+      });
+      const statusUrl = `/api/requests/${request.id}`;
+      res.status(202).json({ request, message: requestMessage(request), statusUrl });
+      return;
+    }
+
     const result: ExecutionResult = await deps.executeToolFn(site, tool.name, params, {
       autoHeal,
       dryRun,
@@ -435,7 +460,9 @@ async function handleToolInvocation(
           ? 404
           : result.errorKind === 'auth_expired'
             ? 401
-            : 502;
+            : result.errorKind === 'needs_approval'
+              ? 409
+              : 502;
 
     res.status(statusCode).json({
       ...hideInResult(site, result),
@@ -445,6 +472,10 @@ async function handleToolInvocation(
     const error = hideInError(site, err);
     if (err instanceof UnsafeUrlError) {
       res.status(403).json({ ok: false, error, errorKind: 'invalid_input' });
+      return;
+    }
+    if (err instanceof RequestError) {
+      res.status(err.statusCode).json({ ok: false, error });
       return;
     }
     res.status(502).json({
@@ -632,13 +663,20 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       site.id,
       (latest) => {
         const tools = [...latest.tools];
-        const index = tools.findIndex((t) => t.name === tool.name || t.id === tool.id);
+        const isReplaced = (t: ToolSpec) => t.name === tool.name || t.id === tool.id;
+        if (tools.filter(isReplaced).length > 1) throw new StoreHttpError(409, `Another tool is already named "${tool.name}".`);
+        const index = tools.findIndex(isReplaced);
+        const stored: ToolSpec | undefined = tools[index];
         existed = index >= 0;
-        if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
+        if (tool.branchId && stored?.branchId !== tool.branchId) return null;
+        const label = stored && effectOf(stored) === 'changes' ? 'changes' : undefined;
+        const isUntouched = stored && !stored.editedByUser && hasSameRecipe(stored, tool);
+        tool = { ...tool, effect: tool.effect ?? label, editedByUser: isUntouched ? undefined : true };
         tools[existed ? index : tools.length] = tool;
         options.reason =
           reason ?? (existed ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`);
-        return { ...latest, tools };
+        const { removedTools } = stored && stored.name !== tool.name ? withoutTool(latest, stored) : latest;
+        return { ...latest, tools, removedTools };
       },
       options,
     );
@@ -768,8 +806,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       deps,
       site.id,
       (latest) => {
-        const tools = latest.tools.filter((t) => t.name !== toolName);
-        return tools.length === latest.tools.length ? null : { ...latest, tools };
+        const tool = latest.tools.find(({ name }) => name === toolName);
+        return tool ? withoutTool(latest, tool) : null;
       },
       { reason: `Deleted tool "${toolName}"`, source: 'manual' },
     );

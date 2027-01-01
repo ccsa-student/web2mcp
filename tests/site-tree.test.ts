@@ -17,7 +17,7 @@ import {
   paramsForSample,
   patternOf,
 } from '../src/server/growth/linkPatterns.js';
-import { buildToolRequestUrl } from '../src/server/healing/toolUrlBuilder.js';
+import { buildToolRequestUrl, hasFilledAddress } from '../src/server/healing/toolUrlBuilder.js';
 import { revisionSourceSchema, siteBlueprintSchema, studioEventTypeSchema } from '../src/shared/schemas.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
 import type { SiteBlueprint, SiteBranch, ToolSpec } from '../src/shared/types.js';
@@ -147,6 +147,7 @@ describe('link patterns', () => {
     const tool = buildPatternTemplate('/cat/{slug}.html?id', sample) as ToolSpec;
     expect(buildToolRequestUrl(tool)).toBe(sample);
     expect(buildToolRequestUrl(tool, { slug: 'two words', id: '7' })).toBe(`${B}/cat/two%20words.html?id=7`);
+    expect(hasFilledAddress(tool, `${B}/cat/../dog.html`)).toBe(true);
   });
 
   it('survives malformed escapes and does not double-encode', () => {

@@ -42,17 +42,27 @@ function wereRulesRead({ published }: SiteBlueprint): boolean {
   return published !== undefined && Date.parse(published.robotsReadAt) > 0;
 }
 
+export async function urlCheckFor(
+  stored: SiteBlueprint,
+  toolName: string,
+  store: BlueprintStore,
+  readRules?: (siteId: string) => Promise<SiteBlueprint>,
+): Promise<{ site: SiteBlueprint; checkUrl?: UrlCheck }> {
+  const { respectRobots } = await store.getSettings();
+  const site = respectRobots && readRules && !wereRulesRead(stored) ? await readRules(stored.id) : stored;
+  const rules = await respectedRules(store, site);
+  const tool = site.tools.find(({ name }) => name === toolName);
+  const checkUrl = rules && !isDisallowedByDefault(site.published?.rules, tool) ? robotsCheck(site.origin, rules) : undefined;
+  return { site, checkUrl };
+}
+
 export function respectingRobots(
   executeToolFn: McpToolExecutor,
   store: BlueprintStore,
   readRules?: (siteId: string) => Promise<SiteBlueprint>,
 ): McpToolExecutor {
   return async (stored, toolName, params, options) => {
-    const { respectRobots } = await store.getSettings();
-    const site = respectRobots && readRules && !wereRulesRead(stored) ? await readRules(stored.id) : stored;
-    const rules = await respectedRules(store, site);
-    const tool = site.tools.find(({ name }) => name === toolName);
-    const checkUrl = rules && !isDisallowedByDefault(site.published?.rules, tool) ? robotsCheck(site.origin, rules) : undefined;
+    const { site, checkUrl } = await urlCheckFor(stored, toolName, store, readRules);
     return executeToolFn(site, toolName, params, { ...options, checkUrl });
   };
 }

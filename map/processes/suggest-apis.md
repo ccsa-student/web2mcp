@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 description: Suggest reading API calls from published files, a recorded browsing session or a site's scripts, without calling them before the user adds one
 consumes: [../objects/blueprint/site-blueprint.md, ../objects/blueprint/site-tree.md, ../objects/runtime/app-settings.md, ../objects/runtime/session-vault.md]
@@ -25,15 +25,15 @@ A description, a script or a recording shows what an address looks like, not tha
 
 ## Steps
 
-1. **Published files:** `readPublished` (`src/server/discovery/publishedSources.ts:215`) reads robots.txt, up to 6 sitemap files and the first OpenAPI or Swagger JSON found at 8 usual addresses (`src/server/discovery/publishedSources.ts:32-41`), without login and with at most 15 requests. `addPublished` (`src/server/discovery/publishedSources.ts:270`) adds sitemap pages as branches and API operations as suggestions. Called by discovery (`src/server/discovery/discoverSite.ts:264`), by the first mapping and by `POST /api/sites/:slug/published` (`src/server/routes/apiRouter.ts:886`).
-2. **Recording:** `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) opens one visible browser window for at most 30 minutes and watches its JSON calls. Only the computer that runs web2mcp can start it (`src/server/routes/apiRouter.ts:849-851`). `judgeCall` (`src/server/discovery/recordedCall.ts:111`) sorts out changing calls and other hosts, `toSuggestion` (`src/server/discovery/recordedCall.ts:248`) keeps the shape. Suggestions live in the recorder until web2mcp stops. After a login in the window, the user is asked whether to save it in the Session Vault.
+1. **Published files:** `readPublished` (`src/server/discovery/publishedSources.ts:215`) reads robots.txt, up to 6 sitemap files and the first OpenAPI or Swagger JSON found at 8 usual addresses (`src/server/discovery/publishedSources.ts:32-41`), without login and with at most 15 requests. `addPublished` (`src/server/discovery/publishedSources.ts:270`) adds sitemap pages as branches and API operations as suggestions. Called by discovery (`src/server/discovery/discoverSite.ts:276`), by the first mapping and by `POST /api/sites/:slug/published` (`src/server/routes/apiRouter.ts:924`).
+2. **Recording:** `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) opens one visible browser window for at most 30 minutes and watches its JSON calls. Only the computer that runs web2mcp can start it (`src/server/routes/apiRouter.ts:887-889`). `judgeCall` (`src/server/discovery/recordedCall.ts:111`) sorts out changing calls and other hosts, `toSuggestion` (`src/server/discovery/recordedCall.ts:248`) keeps the shape. Suggestions live in the recorder until web2mcp stops. After a login in the window, the user is asked whether to save it in the Session Vault.
 3. **Scripts:** `searchScripts` (`src/server/growth/siteGrower.ts:494`) loads the home page and an example page of up to 4 live branches. `readSiteScripts` (`src/server/discovery/scriptFiles.ts:83`) reads up to 40 script files without login, only from the site's own hosts unless the user names others. `addScriptApis` (`src/server/discovery/scriptApis.ts:252`) turns the addresses into GET suggestions. Scripts are read as text, never run.
 4. **Reads only:** `src/server/discovery/apiPatterns.ts` decides by method, address words and inputs (`isWriteLike`, `src/server/discovery/apiPatterns.ts:145`; `isReadingCall`, `src/server/discovery/apiPatterns.ts:292`). `groupApiCalls` (`src/server/discovery/apiPatterns.ts:377`) makes the patterns, `src/server/discovery/privateNames.ts` keeps secrets and personal values out.
-5. **List:** `suggestedApis` (`src/shared/capturedApis.ts:6`). Dismissed published and script suggestions are remembered, at most 200 (`src/server/routes/apiRouter.ts:811-842`); a removed recorded one is forgotten (`src/server/routes/apiRouter.ts:783-809`).
+5. **List:** `suggestedApis` (`src/shared/capturedApis.ts:6`). Dismissed published and script suggestions are remembered, at most 200 (`src/server/routes/apiRouter.ts:849-880`); a removed recorded one is forgotten (`src/server/routes/apiRouter.ts:821-847`).
 
 ## If you change this
 
-- **Hits:** in `src/server/discovery/`: `publishedSources.ts`, `apiSpec.ts`, `sessionRecorder.ts`, `recordedCall.ts`, `visibleBrowser.ts`, `scriptFiles.ts`, `scriptScanner.ts`, `scriptReader.ts`, `scriptApis.ts`, `apiPatterns.ts`, `privateNames.ts`; `src/shared/robots.ts`, `src/web/components/SuggestedApis.tsx`, `src/web/components/RecordingPanel.tsx`, `tests/published-sources.test.ts`, `tests/api-spec.test.ts`, `tests/session-recording.test.ts`, `tests/script-apis.test.ts`. The rules of `apiPatterns.ts` also guard the inputs of tool runs, for JSON tools (`isWriteCall`, `src/server/healing/healingEngine.ts:333`) and page tools (`isActionCall`, `src/server/healing/healingEngine.ts:337`; in a path only the action words that the tree skips count, `isBareAction` in `src/server/growth/linkPatterns.ts`), but not in exported servers; and endpoint rediscovery (`src/server/healing/jsonHealer.ts:408`)
+- **Hits:** in `src/server/discovery/`: `publishedSources.ts`, `apiSpec.ts`, `sessionRecorder.ts`, `recordedCall.ts`, `visibleBrowser.ts`, `scriptFiles.ts`, `scriptScanner.ts`, `scriptReader.ts`, `scriptApis.ts`, `apiPatterns.ts`, `privateNames.ts`; `src/shared/robots.ts`, `src/web/components/SuggestedApis.tsx`, `src/web/components/RecordingPanel.tsx`, `tests/published-sources.test.ts`, `tests/api-spec.test.ts`, `tests/session-recording.test.ts`, `tests/script-apis.test.ts`. The rules of `apiPatterns.ts` also guard the inputs of tool runs, for JSON tools (`isWriteCall`, `src/server/healing/healingEngine.ts:381`) and page tools (`isActionCall`, `src/server/healing/healingEngine.ts:385`; in a path only the action words that the tree skips count, `isBareAction` in `src/server/growth/linkPatterns.ts`), also in exported servers, which carry a copy ([portable-exporter.md](../objects/runtime/portable-exporter.md)); and endpoint rediscovery (`src/server/healing/jsonHealer.ts:408`)
 - **Does not hit:** MCP answers, OpenAPI or exports: suggestions are not shown there (`shareableApis`, `src/server/store/headerPrivacy.ts:112`)
 
 ## Surfaces
@@ -42,7 +42,7 @@ A description, a script or a recording shows what an address looks like, not tha
 |---|---|
 | Map tab (`SiteMap.tsx`, `RecordingPanel.tsx`, `SuggestedApis.tsx`) | starts all three, lists, adds, dismisses |
 | `/api/sites/:slug/published`, `/recording`, `/scripts`, `/apis` | routes behind it |
-| `SiteBlueprint.published` / `scripts` | what was read last (`src/shared/types.ts:221-239`) |
+| `SiteBlueprint.published` / `scripts` | what was read last (`src/shared/types.ts:230-248`) |
 
 ## See
 

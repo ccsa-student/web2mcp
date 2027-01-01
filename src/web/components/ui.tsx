@@ -17,6 +17,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import { effectOf } from '../../shared/requests';
 import type { HealTier, SiteStatus, ToolSpec, ValueType } from '../../shared/types';
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
@@ -147,9 +148,14 @@ export const CanaryBadge: React.FC<{ passed: boolean }> = ({ passed }) =>
   );
 
 export const ToolModeBadges: React.FC<{
-  tool: Pick<ToolSpec, 'sourceMode' | 'method' | 'isGraphql' | 'kind'>;
+  tool: Pick<ToolSpec, 'sourceMode' | 'method' | 'isGraphql' | 'kind' | 'effect'>;
 }> = ({ tool }) => (
   <>
+    {effectOf(tool) === 'changes' && (
+      <span className="inline-flex items-center rounded border border-[#F59E0B]/35 bg-[#FFFBEB] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#92400E]">
+        Changes
+      </span>
+    )}
     {tool.sourceMode === 'json_api' && (
       <span className="inline-flex items-center gap-1 rounded border border-[#386BE5]/30 bg-[#EDF2FF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#2458B3]">
         <Zap className="h-2.5 w-2.5 shrink-0" />
@@ -440,6 +446,7 @@ export interface ToastMessage {
   title: string;
   description?: string;
   action?: { label: string; onClick: () => void };
+  requestId?: string;
 }
 
 export const ToastContainer: React.FC<{
@@ -448,7 +455,10 @@ export const ToastContainer: React.FC<{
 }> = ({ toasts, onDismiss }) => {
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div
+      id="notices"
+      className="fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
+    >
       {toasts.map((t) => {
         const icon =
           t.tone === 'success' ? (

@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 entity: src/server/healing/responseCache.ts
 description: Bounded in-memory LRU and per-tool TTL response cache keyed by site, version, tool, session presence, and sorted params
@@ -23,7 +23,7 @@ Repeated agent or playground tool invocations against unchanged pages waste late
 - Methods: `get(key)` (TTL check, LRU recency promotion, returns deep-cloned `{ result, ageMs }`), `set(key, result, ttlSeconds)` (prunes expired entries, evicts oldest LRU key when at `maxEntries`), `invalidateSite(siteId)`, `clear()`, `size()`
 - Default instance: `toolResponseCache` (used by `executeTool`, `apiRouter`, and `blueprintStore.approvePendingHeal`)
 
-Citations: `src/server/healing/responseCache.ts:3-136`, `src/server/healing/healingEngine.ts:349-374`
+Citations: `src/server/healing/responseCache.ts:3-136`, `src/server/healing/healingEngine.ts:397-421`
 
 ## Connected to
 
@@ -34,14 +34,14 @@ Citations: `src/server/healing/responseCache.ts:3-136`, `src/server/healing/heal
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:349` (`executeTool` cache lookup, write, and heal invalidation), `src/server/healing/jsonApiExecutor.ts`, `src/server/store/blueprintStore.ts:812` (`approvePendingHeal`), `src/server/routes/apiRouter.ts` (`skipCache` forwarding + invalidation on site/tool/rollback/session mutations), `src/web/components/BlueprintInspector.tsx`, `src/web/components/ToolPlayground.tsx`, `tests/healing-trust.test.ts`
+- **Hits:** `src/server/healing/healingEngine.ts:397` (`executeTool` cache lookup, write, and heal invalidation), `src/server/healing/jsonApiExecutor.ts`, `src/server/store/blueprintStore.ts:836` (`approvePendingHeal`), `src/server/routes/apiRouter.ts` (`skipCache` forwarding + invalidation on site/tool/rollback/session mutations), `src/web/components/BlueprintInspector.tsx`, `src/web/components/ToolPlayground.tsx`, `tests/healing-trust.test.ts`
 - **Does not hit:** `src/server/discovery/discoverSite.ts` or `src/server/healing/actionExecutor.ts` (`action` tools never read or write the response cache)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `executeTool` (`src/server/healing/healingEngine.ts:349`) | reads on `!skipCache && !dryRun`, writes on success, invalidates on heal |
+| `executeTool` (`src/server/healing/healingEngine.ts:397`) | reads on `!skipCache && !dryRun`, writes on success, neither for an approved run, invalidates on heal |
 | `apiRouter.ts` / `blueprintStore.ts` | calls `invalidateSite(siteId)` on site/tool/session/rollback/approval changes |
 | `BlueprintInspector.tsx` | configures `ToolSpec.cacheTtlSeconds` (`0`–`3600`s) and shows `Cache <N>s` badge |
 | `ToolPlayground.tsx` | exposes `Bypass Cache` (`skipCache`) toggle and `Cached (<N>ms old)` badge |

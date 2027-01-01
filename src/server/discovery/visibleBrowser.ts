@@ -72,6 +72,7 @@ export async function openVisibleBrowser({
     headless,
     handleSIGINT: false,
     handleSIGTERM: false,
+    handleSIGHUP: false,
     ...(browserPath ? { executablePath: browserPath } : {}),
   });
   const close = () => browser.close().catch(() => undefined);

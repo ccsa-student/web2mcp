@@ -179,6 +179,7 @@ function buildSpaActionBlueprint(baseUrl: string, selector: string, fallbacks: s
         name: 'load_featured_gadgets',
         description: 'Clicks the Load Featured button and extracts featured gadgets',
         kind: 'action',
+        effect: 'reads',
         method: 'GET',
         urlTemplate: `${baseUrl}/lab/spa`,
         sourceMode: 'html',

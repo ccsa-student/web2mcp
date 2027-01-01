@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 entity: src/shared/siteTree.ts
 description: Branches of a site (groups of similar pages) with their state, on/off switch and proposed tools, shown on the Map tab
@@ -25,7 +25,7 @@ A site can have thousands of pages but only a few kinds of page. Grouping addres
 - Result: `proposedTools` and `sampleItems` (from the proposal), `contentKeys` (to notice the same content at two places), `landedUrl`, `duplicateOf`, `grownBy`, `exploredAt`, `error`
 - Limits (`TREE_LIMITS`): 3 levels, 60 branches, 25 explored branches per site, 10 explored by agents per hour; a sitemap adds at most 20 branches and none beyond 45
 
-Citations: `src/shared/types.ts:127-154`, `src/shared/schemas.ts:142`, `src/shared/schemas.ts:153`, `src/shared/siteTree.ts:4-11`, `src/shared/siteTree.ts:28-36`, `src/server/growth/treeBuilder.ts:13`, `src/server/growth/treeBuilder.ts:32-54`, `src/server/growth/treeBuilder.ts:67-98`
+Citations: `src/shared/types.ts:136-163`, `src/shared/schemas.ts:145`, `src/shared/schemas.ts:156`, `src/shared/siteTree.ts:4-11`, `src/shared/siteTree.ts:28-36`, `src/server/growth/treeBuilder.ts:13`, `src/server/growth/treeBuilder.ts:32-54`, `src/server/growth/treeBuilder.ts:67-98`
 
 ## Connected to
 
@@ -36,14 +36,15 @@ Citations: `src/shared/types.ts:127-154`, `src/shared/schemas.ts:142`, `src/shar
 
 ## If you change this
 
-- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:234`, `src/server/mcp/codeModeSandbox.ts:113`, `src/server/openapi/generator.ts:223`, `src/server/export/portableExporter.ts:2009`, `src/server/routes/apiRouter.ts:309`, `src/server/watchdog/scheduler.ts:132`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
+- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:266`, `src/server/mcp/codeModeSandbox.ts:113`, `src/server/openapi/generator.ts:105`, `src/server/export/portableExporter.ts:2588`, `src/server/routes/apiRouter.ts:325`, `src/server/watchdog/scheduler.ts:133`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (repairs a tool, whichever branch it is on)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:526`) | writes the first tree from the links of the home page |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:598`) | writes the first tree from the links of the home page |
+| `refreshSite` (`src/server/growth/siteRefresh.ts:23`) | adds newly found branches when the command line refreshes the site; stored ones stay as they are |
 | `siteGrower.ts` | grows, approves, switches and removes branches |
 | `SiteMap.tsx`, `BranchTree.tsx`, `BranchDetails.tsx` | show the Map tab |
 | `explore_page` (`src/server/mcp/explorePage.ts:42`) | lists the branches for agents |

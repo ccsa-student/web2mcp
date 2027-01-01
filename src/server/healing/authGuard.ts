@@ -13,7 +13,7 @@ export const AUTH_EXPIRED_ERROR = 'Session expired — re-authenticate via web2m
 export const BOT_BLOCKED_ERROR =
   'Blocked by anti-bot challenge — manual access or browser session required';
 
-const AUTH_PATH_RE = /(?:^|\/)(?:login|signin|sign-in|log-in|auth)(?:\/|$)/i;
+export const AUTH_PATH_RE = /(?:^|\/)(?:login|signin|sign-in|log-in|auth)(?:\/|$)/i;
 const PASSWORD_INPUT_RE = /<input\b[^>]*\btype\s*=\s*(?:"password"|'password'|password\b)/i;
 const BOT_CHALLENGE_STATUS_CODES = new Set([403, 429, 503]);
 const BOT_CHALLENGE_MAX_HTML_CHARS = 60_000;

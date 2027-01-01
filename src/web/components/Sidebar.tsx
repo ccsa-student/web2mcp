@@ -11,12 +11,13 @@ import {
 import type { SiteBlueprint } from '../../shared/types';
 import { cn, StatusBadge } from './ui';
 
-export type StudioTab = 'playground' | 'map' | 'blueprint' | 'heal-log' | 'drift-lab' | 'settings';
+export type StudioTab = 'playground' | 'map' | 'blueprint' | 'requests' | 'heal-log' | 'drift-lab' | 'settings';
 
 interface SidebarProps {
   sites: SiteBlueprint[];
   activeSlug: string | null;
   activeTab: StudioTab;
+  waitingCount: number;
   loading: boolean;
   mobileOpen: boolean;
   onOpenMobile: () => void;
@@ -32,15 +33,25 @@ const NAV_ITEMS: Array<{ id: StudioTab; label: string }> = [
   { id: 'playground', label: 'Playground' },
   { id: 'map', label: 'Map' },
   { id: 'blueprint', label: 'Blueprint' },
+  { id: 'requests', label: 'Requests' },
   { id: 'heal-log', label: 'Self-Heal Log' },
   { id: 'drift-lab', label: 'Drift Lab' },
   { id: 'settings', label: 'Settings' },
 ];
 
+const WaitingCount: React.FC<{ count: number; className?: string }> = ({ count, className }) =>
+  count > 0 && (
+    <span className={cn('rounded-full bg-[#B45309] px-1.5 font-mono text-[10px] leading-4 text-[#FFFFFF]', className)}>
+      {count}
+      <span className="sr-only"> waiting</span>
+    </span>
+  );
+
 export const Sidebar: React.FC<SidebarProps> = ({
   sites,
   activeSlug,
   activeTab,
+  waitingCount,
   loading,
   mobileOpen,
   onOpenMobile,
@@ -87,14 +98,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E4E7EC] bg-[#FAFAFB] px-3 sm:px-5 lg:px-6">
-        <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-initial lg:gap-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2 xl:flex-initial xl:gap-4">
           <button
             type="button"
             onClick={onOpenMobile}
-            aria-label="Open navigation"
-            className="shrink-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] p-1.5 text-[#1C1D1F] transition-colors duration-75 hover:border-[#505967] lg:hidden"
+            aria-label={waitingCount > 0 ? `Open navigation, ${waitingCount} waiting` : 'Open navigation'}
+            className="relative shrink-0 rounded border border-[#CAD0D9] bg-[#FFFFFF] p-1.5 text-[#1C1D1F] transition-colors duration-75 hover:border-[#505967] xl:hidden"
           >
             <Menu className="h-4 w-4" />
+            <WaitingCount count={waitingCount} className="absolute -right-2 -top-1.5" />
           </button>
 
           <button
@@ -117,7 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label="Select site"
               aria-expanded={siteMenuOpen}
               onClick={() => setSiteMenuOpen((v) => !v)}
-              className="flex h-[30px] w-full max-w-[172px] items-center justify-between gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 text-[12.5px] font-medium text-[#1C1D1F] transition-colors duration-75 hover:border-[#505967] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30 sm:w-auto sm:max-w-[260px] sm:gap-2 sm:px-2.5"
+              className="flex h-[30px] w-full max-w-[172px] items-center justify-between gap-1.5 rounded border border-[#CAD0D9] bg-[#FFFFFF] px-2 text-[12.5px] font-medium text-[#1C1D1F] transition-colors duration-75 hover:border-[#505967] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/30 sm:w-auto sm:max-w-[min(100%,260px)] sm:gap-2 sm:px-2.5"
             >
               {activeSite ? (
                 <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
@@ -216,7 +228,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        <nav aria-label="Studio sections" className="hidden h-full items-stretch gap-1 lg:flex">
+        <nav aria-label="Studio sections" className="hidden h-full items-stretch gap-1 xl:flex">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -225,13 +237,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 className={cn(
-                  'relative -mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 xl:px-3.5 text-[13px] transition-colors duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#386BE5]/60',
+                  'relative -mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 text-[13px] transition-colors duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#386BE5]/60',
                   active
                     ? 'border-[#386BE5] font-medium text-[#1C1D1F]'
                     : 'border-transparent font-normal text-[#707781] hover:text-[#1C1D1F]',
                 )}
               >
                 <span>{item.label}</span>
+                {item.id === 'requests' && <WaitingCount count={waitingCount} />}
                 {item.id === 'blueprint' && activeSite && (
                   <span className="font-mono text-[10px] text-[#707781]">
                     {String(activeSite.tools.length).padStart(2, '0')}
@@ -264,7 +277,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </header>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex xl:hidden">
           <div
             className="fixed inset-0 bg-[#1C1D1F]/30"
             onClick={onCloseMobile}
@@ -325,6 +338,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     >
                       <span>{item.label}</span>
+                      {item.id === 'requests' && <WaitingCount count={waitingCount} />}
                       {active && <span className="h-1.5 w-1.5 rounded-full bg-[#386BE5]" />}
                     </button>
                   );

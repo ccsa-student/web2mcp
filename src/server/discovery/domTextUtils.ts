@@ -18,9 +18,15 @@ export const SKIP_ANCESTOR_TAGS = new Set([
 ]);
 export const STRUCTURAL_CONTAINER_TAGS = new Set(['article', 'li', 'div', 'section', 'tr']);
 export const SKIP_CHROME_TOKEN_RE =
-  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|topbar|dropdown|menu|toolbar|footer|header|consent|cmplz|onetrust|gdpr|cookie[-_]?(?:banner|notice|bar|law|policy|settings))(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:paging|pagination|pager|breadcrumbs?|sidebar|sidenav|navbar|topbar|dropdown|mobile[-_]?nav|mobile[-_]?menu|menu|toolbar|footer|header|consent|cmplz|onetrust|gdpr|cookie[-_]?(?:banner|notice|bar|law|policy|settings))(?:$|[-_\s])/i;
+export const NEGATED_CHROME_TOKEN_RE =
+  /(?:^|[-_\s])(?:no|without|non|hide|hidden|disable|disabled|has|with)[-_](?:sidebar|sidenav|navbar|menu|toolbar|footer|header)(?:$|[-_\s])/i;
+export const LAYOUT_COLUMN_CHROME_EXCEPTION_RE =
+  /(?:^|[-_\s])(?:main[-_]?col(?:umn)?|col(?:umn)?s?|content|grid|layout|container|wrapper|wrap|page|shell|push|pull|offset|shift)(?:$|[-_\s])/i;
+export const BOILERPLATE_HEADING_RE =
+  /^(?:footer|header|navigation|menu|main\s+menu|search|subscribe|newsletter|cookie|cookies|cookie\s+settings|skip\s+to\b.*|privacy|terms|more\s+from\b.*|related(?:\s+(?:posts|articles|stories))?|share|table\s+of\s+contents|apple\s+footer|power\s+user\s+menu|follow\s+us|sign\s+in|log\s+in|sign\s+up)$/i;
 export const CONTENT_CHROME_EXCEPTION_RE =
-  /(?:^|[-_\s])(?:card|item|article|post|product|panel|modal|entry|story|job|repo)-(?:header|footer)(?:$|[-_\s])/i;
+  /(?:^|[-_\s])(?:card|item|article|post|single-post|product|panel|modal|entry|story|job|repo)[-_]+(?:header|footer)(?:$|[-_\s])/i;
 export const LAYOUT_WRAPPER_CHROME_RE =
   /(?:^|[-_\s])(?:wrap(?:per)?|layout|shell)-(?:footer|header)|(?:footer|header)-(?:wrap(?:per)?|layout|shell)(?:$|[-_\s])/i;
 export const RICH_CARD_TOKEN_RE =
@@ -64,7 +70,8 @@ export const KNOWN_FIELD_PATTERNS: Array<{ name: string; tokens: string[] }> = [
   { name: 'stock', tokens: ['stock', 'availability', 'status', 'inventory', 'badge'] },
   { name: 'sku', tokens: ['sku', 'code', 'id', 'isbn', 'ref'] },
   { name: 'date', tokens: ['date', 'time', 'published', 'updated', 'posted', 'created'] },
-  { name: 'author', tokens: ['author', 'byline', 'seller', 'brand', 'vendor', 'publisher'] },
+  { name: 'author', tokens: ['author', 'byline', 'seller', 'brand', 'vendor', 'publisher', 'writer'] },
+  { name: 'role', tokens: ['role', 'position', 'jobtitle', 'designation'] },
   { name: 'location', tokens: ['location', 'city', 'country', 'address', 'region', 'remote'] },
 ];
 
@@ -169,6 +176,62 @@ const GENERIC_FIELD_STOPWORDS = new Set([
   'pb',
   'pl',
   'pr',
+  'transition',
+  'transform',
+  'animate',
+  'animation',
+  'duration',
+  'ease',
+  'opacity',
+  'fade',
+  'slide',
+  'zoom',
+  'scale',
+  'badge',
+  'pill',
+  'label',
+  'meta',
+  'sub',
+  'wrapper',
+  'container',
+  'panel',
+  'tile',
+  'element',
+  'component',
+  'module',
+  'section',
+  'block',
+  'entry',
+  'all',
+  'auto',
+  'full',
+  'fit',
+  'min',
+  'max',
+  'screen',
+  'inherit',
+  'current',
+  'transparent',
+  'white',
+  'black',
+  'gray',
+  'slate',
+  'zinc',
+  'neutral',
+  'stone',
+  'prose',
+  'group',
+  'peer',
+  'sr',
+  'sep',
+  'visible',
+  'invisible',
+  'first',
+  'last',
+  'odd',
+  'even',
+  'blog',
+  'news',
 ]);
 
 export function isRankValueSeries(values: string[]): boolean {
@@ -208,7 +271,17 @@ export function pluralizeEntity(token: string): string {
   return `${lower}s`;
 }
 
+export function isBoilerplateHeadingText(raw: string): boolean {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return true;
+  return BOILERPLATE_HEADING_RE.test(cleaned);
+}
+
 export function isSkippedChromeElement(el: Element): boolean {
+  const tag = getElementTag(el);
+  if (tag === 'body' || tag === 'html' || tag === 'main') {
+    return false;
+  }
   const role = (el.attribs?.role ?? '').toLowerCase();
   if (
     role === 'navigation' ||
@@ -225,11 +298,18 @@ export function isSkippedChromeElement(el: Element): boolean {
     .filter((name) => !/[([:]/.test(name))
     .join(' ');
   const id = el.attribs?.id ?? '';
-  const matchesChrome = (val: string) =>
-    val.length > 0 &&
-    SKIP_CHROME_TOKEN_RE.test(val) &&
-    !CONTENT_CHROME_EXCEPTION_RE.test(val) &&
-    !LAYOUT_WRAPPER_CHROME_RE.test(val);
+  const matchesChrome = (val: string) => {
+    if (val.length === 0) return false;
+    const tokens = val.split(/\s+/).filter(Boolean);
+    return tokens.some(
+      (tok) =>
+        SKIP_CHROME_TOKEN_RE.test(tok) &&
+        !NEGATED_CHROME_TOKEN_RE.test(tok) &&
+        !CONTENT_CHROME_EXCEPTION_RE.test(tok) &&
+        !LAYOUT_WRAPPER_CHROME_RE.test(tok) &&
+        !LAYOUT_COLUMN_CHROME_EXCEPTION_RE.test(tok),
+    );
+  };
   return matchesChrome(cls) || matchesChrome(id);
 }
 
@@ -270,7 +350,14 @@ export function isInsideSkippedLandmark($: CheerioAPI, el: Element): boolean {
     if (curr.type === 'tag') {
       const elem = curr as Element;
       const tag = getElementTag(elem);
-      if (SKIP_ANCESTOR_TAGS.has(tag)) return true;
+      if (tag === 'header') {
+        const insideContent =
+          $(elem).closest('article, main').length > 0 &&
+          !/(?:navigation|menubar)/i.test(elem.attribs?.role ?? '');
+        if (!insideContent) return true;
+      } else if (SKIP_ANCESTOR_TAGS.has(tag)) {
+        return true;
+      }
       if (!crossedMain && isSkippedChromeElement(elem)) {
         if (wrapsThePage($, elem)) {
           crossedMain = true;
@@ -293,51 +380,103 @@ export function withoutLabel(text: string, label: string): string {
   return lead.length <= 40 && lead.endsWith(':') && whole.startsWith(lead) && rest ? rest : whole;
 }
 
-const BLOCK_TAGS = new Set(
-  'address article aside blockquote br dd div dl dt figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tbody td tfoot th thead tr ul'.split(
-    ' ',
-  ),
-);
+const BLOCK_TEXT_BREAK_TAGS = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'br',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'figcaption',
+  'figure',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+]);
 
-export function spacedText(node: AnyNode): string {
-  if (node.type === 'text') return node.data;
-  if (node.type !== 'tag') return '';
-  const inner = node.children.map(spacedText).join('');
-  return BLOCK_TAGS.has(node.name) ? ` ${inner} ` : inner;
+const SKIP_TEXT_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+
+function collectNodeTextWithBreaks(node: AnyNode, parts: string[]): void {
+  if (node.type === 'text') {
+    const data = (node as unknown as { data?: string }).data ?? '';
+    if (data) parts.push(data);
+    return;
+  }
+  if (node.type !== 'tag') return;
+  const el = node as Element;
+  const tag = getElementTag(el);
+  if (SKIP_TEXT_CONTENT_TAGS.has(tag)) return;
+  const isBlock = BLOCK_TEXT_BREAK_TAGS.has(tag);
+  if (isBlock) parts.push(' ');
+  const children = el.children ?? [];
+  for (const child of children) {
+    collectNodeTextWithBreaks(child, parts);
+  }
+  if (isBlock) parts.push(' ');
 }
 
 export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): string {
   if ($el.length === 0) return '';
-  if ($el.find('switch').length === 0) {
-    return withoutLabel($el.toArray().map(spacedText).join(''), $el.children().first().text());
-  }
-  const $clone = $el.clone();
-  $clone.find('switch').each((_, sw) => {
-    const children = $(sw)
-      .children()
-      .toArray()
-      .filter((c): c is Element => c.type === 'tag');
-    if (children.length <= 1) return;
-    let chosen: Element | undefined = children.find((c) => {
-      const lang = (c.attribs?.systemLanguage ?? c.attribs?.systemlanguage ?? '').trim().toLowerCase();
-      return lang === 'en' || lang.startsWith('en-');
-    });
-    if (!chosen) {
-      chosen = children.find((c) => {
-        const lang = (c.attribs?.systemLanguage ?? c.attribs?.systemlanguage ?? '').trim();
-        return lang.length === 0;
+  let $target = $el;
+  if ($el.find('switch').length > 0) {
+    const $clone = $el.clone();
+    $clone.find('switch').each((_, sw) => {
+      const children = $(sw)
+        .children()
+        .toArray()
+        .filter((c): c is Element => c.type === 'tag');
+      if (children.length <= 1) return;
+      let chosen: Element | undefined = children.find((c) => {
+        const lang = (c.attribs?.systemLanguage ?? c.attribs?.systemlanguage ?? '').trim().toLowerCase();
+        return lang === 'en' || lang.startsWith('en-');
       });
-    }
-    if (!chosen) {
-      chosen = children[children.length - 1];
-    }
-    for (const child of children) {
-      if (child !== chosen) {
-        $(child).remove();
+      if (!chosen) {
+        chosen = children.find((c) => {
+          const lang = (c.attribs?.systemLanguage ?? c.attribs?.systemlanguage ?? '').trim();
+          return lang.length === 0;
+        });
       }
-    }
-  });
-  return $clone.toArray().map(spacedText).join('').replace(/\s+/g, ' ').trim();
+      if (!chosen) {
+        chosen = children[children.length - 1];
+      }
+      for (const child of children) {
+        if (child !== chosen) {
+          $(child).remove();
+        }
+      }
+    });
+    $target = $clone;
+  }
+  const parts: string[] = [];
+  for (let i = 0; i < $target.length; i++) {
+    collectNodeTextWithBreaks($target[i], parts);
+    parts.push(' ');
+  }
+  return withoutLabel(parts.join(''), $target.children().first().text());
 }
 
 export function isBrittleSelector(selector: string): boolean {
@@ -405,7 +544,19 @@ const INLINE_TAGS = new Set('strong em b i small mark abbr br bdi bdo sup sub u 
 
 export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
   const tag = getElementTag(el);
-  if (['img', 'time', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a'].includes(tag)) {
+  if (tag === 'a') {
+    if (
+      $(el).find('h1, h2, h3, h4, h5, h6, p, article, section').length > 0 ||
+      $(el).children('div').length >= 2
+    ) {
+      return false;
+    }
+    return true;
+  }
+  if (tag === 'p') {
+    return $(el).find('h1, h2, h3, h4, h5, h6, div, ul, ol, table').length === 0;
+  }
+  if (['img', 'time', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
     return true;
   }
   const childBlockTags = $(el)
@@ -562,6 +713,27 @@ const KNOWN_ENTITY_NAMES = [
   'concepts',
   'topic',
   'topics',
+  'person',
+  'people',
+  'member',
+  'members',
+  'speaker',
+  'speakers',
+  'leader',
+  'leaders',
+  'staff',
+  'profile',
+  'profiles',
+  'news',
+  'announcement',
+  'announcements',
+  'press',
+  'release',
+  'releases',
+  'update',
+  'updates',
+  'guide',
+  'guides',
 ];
 
 export function inferEntityName(elements: Element[], url: string): string {

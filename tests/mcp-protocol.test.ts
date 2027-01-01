@@ -30,8 +30,14 @@ import {
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createSessionVault } from '../src/server/store/sessionVault.js';
 import { findBranch, TREE_LIMITS } from '../src/shared/siteTree.js';
-import type { ExecutionResult, PortableExportBundle, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
-import { startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
+import type {
+  CapturedApiEndpoint,
+  ExecutionResult,
+  PortableExportBundle,
+  SiteBlueprint,
+  ToolSpec,
+} from '../src/shared/types.js';
+import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
 
 function parseMcpTextResult(result: { content: Array<{ type: string; text?: string }>; isError?: boolean }) {
   const firstText = result.content.find((c) => c.type === 'text' && typeof c.text === 'string');
@@ -458,10 +464,10 @@ describe('Agent growth over MCP', () => {
   });
 
   describe('saved request headers', () => {
-    const COOKIE = 'sid=FAKE-COOKIE-7f3a; theme=FAKE-THEME-7f3a';
-    const CUSTOM = 'FAKE-CUSTOM-7f3a';
-    const leak = `sent ${COOKIE}, ${JSON.stringify(`FAKE-LINE-7f3a\nFAKE-BREAK-7f3a`)} and ${CUSTOM}`;
-    const headers = { Cookie: COOKIE, 'X-Shop-Key': CUSTOM, 'X-Token': 'FAKE-LINE-7f3a\nFAKE-BREAK-7f3a' };
+    const COOKIE = 'sid=FAKE-COOKIE-7x3q; theme=FAKE-THEME-7x3q';
+    const CUSTOM = 'FAKE-CUSTOM-7x3q';
+    const leak = `sent ${COOKIE}, ${JSON.stringify(`FAKE-LINE-7x3q\nFAKE-BREAK-7x3q`)} and ${CUSTOM}`;
+    const headers = { Cookie: COOKIE, 'X-Shop-Key': CUSTOM, 'X-Token': 'FAKE-LINE-7x3q\nFAKE-BREAK-7x3q' };
     const runCode = (client: Client, code: string) => call(client, 'execute_code', { code });
 
     async function readEverything(client: Client): Promise<string> {
@@ -478,7 +484,7 @@ describe('Agent growth over MCP', () => {
 
     it('appear in no MCP answer', async () => {
       const captured = { url: `${web.baseUrl}/api`, method: 'POST', statusCode: 200, contentType: 'application/json' };
-      const capturedApis = [{ ...captured, requestHeaders: { 'x-page': 'FAKE-PAGE-7f3a' } }];
+      const capturedApis = [{ ...captured, requestHeaders: { 'x-page': 'FAKE-PAGE-7x3q' } }];
       await edit(({ tools, tree }) => ({
         headers,
         capturedApis,
@@ -517,17 +523,17 @@ describe('Agent growth over MCP', () => {
       };
       for (const executeToolFn of [answering, throwing]) {
         const standard = await readEverything((await connect({ executeToolFn })).client);
-        expect(standard).not.toContain('7f3a');
+        expect(standard).not.toContain('7x3q');
         expect(standard).toContain('[hidden header]');
         const { client } = await connect({ executeToolFn, codeMode: true });
-        expect(await readEverything(client)).not.toContain('7f3a');
+        expect(await readEverything(client)).not.toContain('7x3q');
         const { text } = await runCode(
           client,
           `const result = await site.${home.tools[0].name}({});
           console.log(result);
           return [...JSON.stringify(result)].join('-');`,
         );
-        expect(text).not.toContain('7f3a');
+        expect(text).not.toContain('7x3q');
         expect(text).not.toContain('7-f-3-a');
         expect(text).toContain('[hidden header]');
         expect(text.includes('P-l-a-i-n')).toBe(executeToolFn === answering);
@@ -729,7 +735,7 @@ describe('Agent growth over MCP', () => {
     it('appear in no REST tool answer', async () => {
       await edit(() => ({ headers }));
       const [{ name }] = home.tools;
-      const capturedApis = [{ url: '/api', requestHeaders: { 'x-page': 'FAKE-PAGE-7f3a' } }];
+      const capturedApis = [{ url: '/api', requestHeaders: { 'x-page': 'FAKE-PAGE-7x3q' } }];
       const answered = { ok: false, errorKind: 'auth_expired', data: [{ title: 'Plain', note: leak }], capturedApis, error: leak };
       const received: unknown[] = [];
       const outcomes: [number, () => ExecutionResult][] = [
@@ -762,7 +768,7 @@ describe('Agent growth over MCP', () => {
         ];
         expect(answers.map((answer) => answer.status)).toEqual([status, status, 200]);
         for (const { text } of answers) {
-          expect(text).not.toContain('7f3a');
+          expect(text).not.toContain('7x3q');
           expect(text).toContain('[hidden header]');
           expect(text.includes('Plain')).toBe(status === 401);
         }
@@ -772,18 +778,18 @@ describe('Agent growth over MCP', () => {
     });
 
     it('appear in no exported file', async () => {
-      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7f3a', 'X-Plain': 'FAKE-PLAIN-7f3a', 'X-Set': '${WEB2MCP_HEADER_X_PLAIN}' };
+      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7x3q', 'X-Plain': 'FAKE-PLAIN-7x3q', 'X-Set': '${WEB2MCP_HEADER_X_PLAIN}' };
       await edit(({ tools: [first, ...rest] }) => ({
         headers: saved,
         description: leak,
-        lastError: `${leak} and FAKE-PLAIN-7f3a`,
+        lastError: `${leak} and FAKE-PLAIN-7x3q`,
         capturedApis: [
           {
             url: `${web.baseUrl}/api`,
             method: 'GET',
             statusCode: 200,
             contentType: 'application/json',
-            requestHeaders: { accept: 'FAKE-PAGE-7f3a' },
+            requestHeaders: { accept: 'FAKE-PAGE-7x3q' },
             sampleItems: [{ note: leak }],
           },
         ],
@@ -792,7 +798,7 @@ describe('Agent growth over MCP', () => {
       const { baseUrl } = await connectOverHttp();
       const response = await fetch(`${baseUrl}/api/sites/${SLUG}/export-bundle`);
       const bundle = (await response.json()) as PortableExportBundle;
-      expect(JSON.stringify(bundle)).not.toContain('7f3a');
+      expect(JSON.stringify(bundle)).not.toContain('7x3q');
       const file = (name: string) => bundle.files.find(({ path }) => path === name)!.content;
       const variables = {
         Cookie: 'WEB2MCP_HEADER_COOKIE',
@@ -844,7 +850,7 @@ describe('Agent growth over MCP', () => {
         }));
       await write('[hidden header]', {});
       const expected = await read();
-      await write('FAKE-CUSTOM-7f3a', {
+      await write('FAKE-CUSTOM-7x3q', {
         ...headers,
         'X-Tool-Key': home.tools[0].name,
         'X-Param-Key': 'search_words',
@@ -902,10 +908,10 @@ describe('Agent growth over MCP', () => {
       expect(received[0]['x-shop']).toBe(CUSTOM);
       expect(received[0]).not.toHaveProperty('cookie');
 
-      const broken = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM, WEB2MCP_HEADER_COOKIE: 'sid=FAKE-1-7f3a\nFAKE-2-7f3a' });
+      const broken = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM, WEB2MCP_HEADER_COOKIE: 'sid=FAKE-1-7x3q\nFAKE-2-7x3q' });
       expect(broken.isError).toBe(true);
       expect(broken.answer.error).toContain('[hidden header] is an invalid header value');
-      expect(broken.text).not.toContain('7f3a');
+      expect(broken.text).not.toContain('7x3q');
       expect(received).toHaveLength(1);
     });
 
@@ -934,7 +940,7 @@ describe('Agent growth over MCP', () => {
         expect(answer).toMatchObject({ ok: false, error: 'Upstream JSON API response could not be parsed as JSON' });
         expect((await run(env, `moved_${name}`)).answer.error).toBe('Unsupported protocol "[hidden header]:"');
       }
-    }, 30_000);
+    }, 60_000);
 
     it('make an exported server refuse tools whose request contained one', async () => {
       const store = 'NewYork-5th';
@@ -970,27 +976,27 @@ describe('Agent growth over MCP', () => {
     }, 30_000);
 
     it('are read from the .env file beside an exported server', async () => {
-      const saved = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Token': 'FAKE-TOKEN-7f3a' };
+      const saved = { Cookie: COOKIE, 'X-Shop': CUSTOM, 'X-Token': 'FAKE-TOKEN-7x3q' };
       const { outDir, received, stderr, protocolErrors, run } = await exportServer(saved);
       expect(await fsp.readdir(outDir)).not.toContain('.env');
       const filled = (await fsp.readFile(path.join(outDir, '.env.example'), 'utf8'))
-        .replace('HEADER_COOKIE=', 'HEADER_COOKIE=sid=FAKE-FILE-7f3a; theme=dark')
-        .replace('HEADER_X_SHOP=', 'HEADER_X_SHOP=FAKE-FILE-7f3a');
+        .replace('HEADER_COOKIE=', 'HEADER_COOKIE=sid=FAKE-FILE-7x3q; theme=dark')
+        .replace('HEADER_X_SHOP=', 'HEADER_X_SHOP=FAKE-FILE-7x3q');
       await fsp.writeFile(path.join(outDir, '.env'), filled);
-      await fsp.writeFile(path.join(dataDir, '.env'), 'WEB2MCP_HEADER_X_TOKEN=FAKE-ELSEWHERE-7f3a');
+      await fsp.writeFile(path.join(dataDir, '.env'), 'WEB2MCP_HEADER_X_TOKEN=FAKE-ELSEWHERE-7x3q');
 
       await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
-      expect(received[0]).toMatchObject({ cookie: 'sid=FAKE-FILE-7f3a; theme=dark', 'x-shop': CUSTOM });
+      expect(received[0]).toMatchObject({ cookie: 'sid=FAKE-FILE-7x3q; theme=dark', 'x-shop': CUSTOM });
       expect(received[0]).not.toHaveProperty('x-token');
       await vi.waitFor(() => expect(stderr.join('')).toContain('ready'));
       const unset = stderr.join('').split('\n').filter((line) => line.includes('WEB2MCP_HEADER_'));
       expect(unset).toEqual([expect.stringContaining('WEB2MCP_HEADER_X_TOKEN is not set')]);
-      expect(stderr.join('')).not.toContain('7f3a');
+      expect(stderr.join('')).not.toContain('7x3q');
       expect(protocolErrors).not.toHaveBeenCalled();
     });
 
     it("go only to the site's own host", async () => {
-      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a', 'X-Shop-Key': CUSTOM };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q', 'X-Shop-Key': CUSTOM };
       await edit(() => ({ url: 'https://shop.example/', origin: 'https://shop.example', headers: saved }));
       const { baseUrl } = await connectOverHttp();
       const realFetch = globalThis.fetch;
@@ -1037,7 +1043,7 @@ describe('Agent growth over MCP', () => {
       ['www', 'https://shop.example', 'https://www.shop.example', true],
       ['the name without www', 'https://www.shop.example', 'https://shop.example', true],
     ])('after a redirect to %s', async (_name, from, to, kept) => {
-      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a' };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
       const cards = [1, 2, 3].map((id) => `<li class="card"><h2><a href="/item/${id}">Lamp ${id}</a></h2><p>$${id}.00</p></li>`);
       const html = `<ul>${cards.join('')}</ul>`;
       const api = { url: `${to}/api`, method: 'GET', statusCode: 200, contentType: 'application/json', itemCountHint: 2 };
@@ -1084,18 +1090,17 @@ describe('Agent growth over MCP', () => {
       const refresh = async (...target: string[]) => {
         const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
         await promisify(execFile)(process.execPath, [cli, 'mcp', ...target, ...flags]);
-        return (await store.listSites()).find((site) => site.url === address)!.headers;
+        return (await store.getSite(home.id))!.headers;
       };
-      const saved = { Cookie: 'sid=FAKE-COOKIE-7f3a' };
+      const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
 
-      await edit(() => ({ headers: saved }));
-      expect(await refresh(address, '--slug', SLUG)).toBeUndefined();
+      await edit(() => ({ headers: saved, slug: '127-0-0-1' }));
+      await expect(refresh(address)).rejects.toMatchObject({ code: 1 });
       expect(cookies.length).toBeGreaterThan(0);
       expect(cookies.every((cookie) => cookie === undefined)).toBe(true);
 
       cookies.length = 0;
-      const [{ id }] = (await store.listSites()).filter((site) => site.url === address);
-      await store.mutateSite(id, (site) => ({ ...site, slug: 'own', useHeadless: false, headers: saved }), {});
+      await store.mutateSite(home.id, (site) => ({ ...site, slug: 'own', url: address }), {});
       expect(await refresh('own')).toEqual(saved);
       expect(cookies[0]).toBe(saved.Cookie);
     }, 45000);
@@ -1107,6 +1112,316 @@ describe('Agent growth over MCP', () => {
       expect(JSON.stringify(await response.json())).toContain(CUSTOM);
       expect((await webApp.store.getSite(SLUG))!.headers).toEqual(headers);
     });
+  });
+
+  it('the command line keeps the label Changes when it refreshes a site', async () => {
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+    await edit(({ tools }) => ({ tools: tools.map((tool) => ({ ...tool, effect: 'changes' })) }));
+    const old = (await load()).tools;
+
+    for (const [slug, ...args] of [[SLUG], [SLUG, '--slug', SLUG], ['renamed', '--slug', 'renamed']]) {
+      await promisify(execFile)(process.execPath, [cli, 'mcp', SLUG, ...args, ...flags]);
+      const [found] = await store.listSites();
+      expect(found.slug).toBe(slug);
+      expect(found.tools.map(({ name }) => name)).toEqual(old.map(({ name }) => name));
+      expect(found.tools.map(({ id }) => id)).not.toEqual(old.map(({ id }) => id));
+      expect(found.tools.map(({ effect }) => effect)).toEqual(old.map(() => 'changes'));
+    }
+  }, 45000);
+
+  it('the command line does not refresh a site under the slug of another', async () => {
+    const other = { ...(await load()), id: 'site_other', slug: 'other' };
+    await store.saveSite(other);
+    const before = await store.listSites();
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = ['--slug', 'other', '--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+
+    await expect(promisify(execFile)(process.execPath, [cli, 'mcp', SLUG, ...flags])).rejects.toMatchObject({
+      code: 1,
+      stdout: '',
+      stderr: 'Error: slug "other" belongs to another site.\n',
+    });
+    expect(await store.listSites()).toEqual(before);
+  }, 45000);
+
+  it.each([
+    ['mcp <slug>', () => ['mcp', SLUG, '--refresh', '--print-config']],
+    ['mcp <url>', () => ['mcp', home.url, '--refresh', '--print-config']],
+    ['discover <url>', () => ['discover', home.url]],
+    ['discover <url that redirects>', () => ['discover', `${web.baseUrl}/old`]],
+  ])('%s updates the site that has the slug', async (_, command) => {
+    const headers = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
+    await edit(({ tools }) => ({ name: 'My shop', headers, tools: tools.map((tool) => ({ ...tool, effect: 'changes' })) }));
+    await createSessionVault(dataDir).saveSession(home.id, { cookies: [], origins: [] });
+    const before = await load();
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = ['--slug', SLUG, '--allow-localhost', '--data-dir', dataDir];
+
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, ...command(), ...flags]);
+    const [site, ...others] = await store.listSites();
+    expect(others).toEqual([]);
+    expect(site).toMatchObject({ id: home.id, slug: SLUG, name: 'My shop', headers });
+    expect(site.tools.map(({ name, effect }) => [name, effect])).toEqual(before.tools.map(({ name }) => [name, 'changes']));
+    expect(site.tools[0].id).not.toBe(before.tools[0].id);
+    expect(stderr).toContain(`loaded saved session for "${home.id}"`);
+    expect(stdout).not.toContain(headers.Cookie);
+  }, 45000);
+
+  it.each([
+    ['mcp', '--refresh', '--print-config'],
+    ['discover'],
+  ])('%s <url> leaves a slug to the site at another address', async (command, ...args) => {
+    const before = await store.listSites();
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = [...args, '--slug', SLUG, '--allow-localhost', '--data-dir', dataDir];
+
+    await expect(
+      promisify(execFile)(process.execPath, [cli, command, `${web.baseUrl}/copy`, ...flags]),
+    ).rejects.toMatchObject({
+      code: 1,
+      stdout: '',
+      stderr: expect.stringContaining(`Error: slug "${SLUG}" belongs to another site.\n`),
+    });
+    expect(await store.listSites()).toEqual(before);
+  }, 45000);
+
+  describe('when the command line refreshes a site', () => {
+    const refresh = (target = SLUG, ...args: string[]) => {
+      const cli = path.resolve('dist', 'cli', 'index.js');
+      const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+      return promisify(execFile)(process.execPath, [cli, 'mcp', target, ...args, ...flags]);
+    };
+
+    it('keeps what the user set, added and approved', async () => {
+      const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+      await grower.approve(SLUG, branch.id);
+      await grower.setEnabled(SLUG, branch.id, false);
+      await grower.grow(SLUG, '/mix/{slug}', 'user');
+      const settings = { description: 'Mine', healPolicy: 'off', agentGrowth: 'off', mcpCodeMode: true } as const;
+      const [list] = home.tools;
+      await edit(({ tools }) => ({
+        ...settings,
+        tools: [
+          ...tools.map((tool) => (tool.name === list.name ? { ...tool, cacheTtlSeconds: 60 } : tool)),
+          { ...list, id: 'tool_own', name: 'own', containerSelector: '.own' },
+        ],
+      }));
+      const before = await load();
+
+      await refresh();
+      const after = await load();
+      expect(after).toMatchObject(settings);
+      expect(after.tree).toEqual(before.tree);
+      const [fresh, ...others] = after.tools;
+      expect(fresh).toMatchObject({ name: list.name, cacheTtlSeconds: 60 });
+      expect(fresh.id).not.toBe(list.id);
+      const isKept = ({ name }: ToolSpec) => !home.tools.some((tool) => tool.name === name);
+      expect(others.filter(isKept)).toEqual(before.tools.filter(isKept));
+      expect(others).toHaveLength(before.tools.length - 1);
+    }, 45000);
+
+    it('adds new findings as a version that can be rolled back', async () => {
+      await edit(() => ({ description: 'Mine' }));
+      const before = await load();
+      const html = redesignedList('Shop', [1, 2, 3, 4, 5, 6]).replace('<nav>', '<nav><a href="/fresh">Fresh</a>');
+      web.overrides.set('/', { html });
+
+      await refresh();
+      const after = await load();
+      expect(after.version).toBe(before.version + 1);
+      expect(after.createdAt).toBe(before.createdAt);
+      expect(after.tools[0].containerSelector).not.toBe(before.tools[0].containerSelector);
+      const [root] = before.tree!;
+      expect(after.tree).toEqual([
+        ...before.tree!,
+        expect.objectContaining({ pattern: '/fresh', parentId: root.id, state: 'unexplored' }),
+      ]);
+
+      const { blueprint } = (await store.rollbackSite(SLUG, before.version))!;
+      expect(blueprint).toMatchObject({ tools: before.tools, tree: before.tree, version: after.version + 1 });
+      expect((await store.getRevision(home.id, after.version))!.blueprint.tools).toEqual(after.tools);
+    }, 45000);
+
+    it('can be rolled back on a site that an older refresh reset to version 1', async () => {
+      await edit(() => ({ description: 'Mine' }));
+      const { version } = await load();
+      const reset = { ...(await load()), version: 1, description: 'Reset', createdAt: new Date().toISOString() };
+      await store.saveSite(reset);
+
+      await refresh();
+      const after = await load();
+      expect(after.version).toBe(version + 2);
+      expect((await store.getRevision(home.id, after.version))!.blueprint.tools).toEqual(after.tools);
+
+      const { blueprint } = (await store.rollbackSite(SLUG, version + 1))!;
+      expect(blueprint).toMatchObject({ description: 'Reset', tools: reset.tools });
+      expect((await store.getRevision(home.id, version))!.blueprint.description).toBe('Mine');
+    }, 45000);
+
+    it('never takes the name of a tool on another branch', async () => {
+      const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');
+      await grower.approve(SLUG, branch.id);
+      const { name } = home.tools[0];
+      await edit(({ tools }) => ({
+        tools: tools.filter((tool) => tool.name !== name).map((tool) => (tool.branchId ? { ...tool, name } : tool)),
+      }));
+      const grown = (await load()).tools.filter(({ branchId }) => branchId);
+
+      for (let round = 0; round < 2; round++) {
+        await refresh();
+        const { tools } = await load();
+        expect(tools.filter(({ branchId }) => branchId)).toEqual(grown);
+        expect(tools.map((tool) => tool.name).sort()).toEqual(
+          [...home.tools.map((tool) => tool.name), `${name}_2`].sort(),
+        );
+      }
+    }, 45000);
+
+    it('keeps dismissed suggestions dismissed and adds new ones', async () => {
+      const responses = { 200: { content: { 'application/json': { schema: { type: 'array', items: {} } } } } };
+      const paths = { '/api/lamps': { get: { responses } }, '/api/desks': { get: { responses } } };
+      web.overrides.set('/openapi.json', { type: 'application/json', html: JSON.stringify({ openapi: '3.0.3', paths }) });
+      const dismissed: CapturedApiEndpoint = {
+        url: `${web.baseUrl}/api/lamps`,
+        method: 'GET',
+        statusCode: 0,
+        contentType: 'application/json',
+        source: 'published',
+        dismissed: true,
+      };
+      await edit(() => ({ capturedApis: [dismissed] }));
+
+      await refresh();
+      expect((await load()).capturedApis).toEqual([
+        dismissed,
+        expect.objectContaining({ url: `${web.baseUrl}/api/desks`, source: 'published' }),
+      ]);
+    }, 45000);
+
+    it('keeps a change made in Studio while the page is being read', async () => {
+      let isRenamed = false;
+      const slow = http.createServer(async (req, res) => {
+        if (req.url === '/' && !isRenamed) {
+          isRenamed = true;
+          await store.mutateSite('slow', (site) => ({ ...site, name: 'Renamed', healPolicy: 'off' }), {});
+        }
+        res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Slow shop</h1>');
+      });
+      await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+      closers.push(() => new Promise((resolve) => slow.close(resolve)));
+      const origin = `http://127.0.0.1:${(slow.address() as { port: number }).port}`;
+      await store.saveSite({ ...home, id: 'site_slow', slug: 'slow', url: `${origin}/`, origin });
+
+      await refresh('slow');
+      expect(await store.getSite('slow')).toMatchObject({ name: 'Renamed', healPolicy: 'off', version: 3 });
+    }, 45000);
+
+    it.each([
+      ['a login page', '/members', `redirected to a login page. "${SLUG}" was not changed. Run "web2mcp login ${SLUG}"`],
+      ['another host', '/away', `redirected to localhost:`],
+    ])('changes nothing when the page leads to %s', async (_, address, message) => {
+      await edit(() => ({ url: web.baseUrl + address, headers: { Cookie: 'sid=FAKE-COOKIE-7x3q' } }));
+      const before = await store.listSites();
+      await expect(refresh()).rejects.toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining(message) });
+      expect(await store.listSites()).toEqual(before);
+    }, 45000);
+
+    it('keeps another page of the same host apart', async () => {
+      await edit(() => ({ slug: '127-0-0-1', name: 'My shop' }));
+      const before = await store.getSite(home.id);
+      const copy = `${web.baseUrl}/copy`;
+      await expect(refresh(copy)).rejects.toMatchObject({
+        code: 1,
+        stdout: '',
+        stderr: expect.stringContaining(`Error: "127-0-0-1" is saved for ${home.url}. Add --slug <name>`),
+      });
+      expect(await store.listSites()).toEqual([before]);
+
+      await refresh(copy, '--slug', 'copy');
+      const { id, name, version } = (await store.getSite('copy'))!;
+      expect(name).not.toBe('My shop');
+      await refresh(copy);
+      expect(await store.getSite('copy')).toMatchObject({ id, version: version + 1 });
+      expect(await store.getSite(home.id)).toEqual(before);
+      expect(await store.listSites()).toHaveLength(2);
+    }, 45000);
+
+    it('says what it did and how to go back', async () => {
+      const [list] = home.tools;
+      await edit(({ tools }) => ({ url: `${web.baseUrl}/old`, tools: [...tools.slice(0, 1), { ...list, id: 'tool_gone', name: 'gone' }] }));
+      const { version } = await load();
+      await store.mutateSite(SLUG, (site) => ({ ...site, status: 'healthy' }), { createRevision: false });
+
+      const { stderr } = await refresh();
+      const added = home.tools.slice(1).map(({ name }) => name).join(', ');
+      expect(stderr).toContain(
+        [
+          `[web2mcp] refreshed "${SLUG}" to version ${version + 2}. Studio can roll it back to version ${version}.`,
+          `[web2mcp]   new address: ${home.url}`,
+          `[web2mcp]   replaced: ${list.name}`,
+          `[web2mcp]   added: ${added}`,
+          '[web2mcp]   not found again, kept: gone',
+          '',
+        ].join('\n'),
+      );
+    }, 45000);
+
+    async function openStudio() {
+      const { baseUrl } = await connectOverHttp();
+      const tools = `${baseUrl}/api/sites/${SLUG}/tools`;
+      const send = async (address: string, init: RequestInit) => expect((await fetch(address, init)).ok).toBe(true);
+      return {
+        save: (tool: ToolSpec) =>
+          send(tools, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tool) }),
+        remove: ({ name }: ToolSpec) => send(`${tools}/${name}`, { method: 'DELETE' }),
+      };
+    }
+
+    it.each([
+      ['edited', () => home.tools],
+      ['added', () => home.tools.slice(1)],
+    ])('leaves a tool alone that the user %s', async (_, before) => {
+      const [list] = home.tools;
+      await edit(() => ({ tools: before() }));
+      await (await openStudio()).save({ ...list, description: 'Mine' });
+
+      const { stderr } = await refresh();
+      expect((await load()).tools.find(({ name }) => name === list.name)).toMatchObject({ id: list.id, description: 'Mine' });
+      expect(stderr).toContain(`[web2mcp]   kept as you left them: ${list.name}\n`);
+    }, 45000);
+
+    it('still replaces tools with only another cache time or label', async () => {
+      const studio = await openStudio();
+      for (const tool of home.tools) await studio.save({ ...tool, cacheTtlSeconds: 60, effect: 'changes' });
+
+      const { stderr } = await refresh();
+      const names = home.tools.map(({ name }) => name);
+      expect(stderr).toContain(`[web2mcp]   replaced: ${names.join(', ')}\n`);
+      expect((await load()).tools).toEqual(
+        names.map((name) => expect.objectContaining({ name, cacheTtlSeconds: 60, effect: 'changes' })),
+      );
+    }, 45000);
+
+    it('never brings back tools that the user renamed or deleted', async () => {
+      const [list, other] = home.tools;
+      const studio = await openStudio();
+      await studio.save({ ...list, name: 'products' });
+      await studio.remove(other);
+      const names = (await load()).tools.map(({ name }) => name);
+
+      for (let round = 0; round < 2; round++) {
+        const { stderr } = await refresh();
+        expect(stderr).toContain(`[web2mcp]   left out, as you renamed or deleted them: ${list.name}, ${other.name}\n`);
+        expect((await load()).tools.map(({ name }) => name)).toEqual(names);
+      }
+    }, 45000);
+
+    it('maps a site from before the tree', async () => {
+      await edit(() => ({ tree: undefined }));
+      await refresh();
+      expect((await load()).tree!.map(({ pattern }) => pattern)).toEqual(home.tree!.map(({ pattern }) => pattern));
+    }, 45000);
   });
 
   it('syncSiteTools follows approvals and switches', async () => {

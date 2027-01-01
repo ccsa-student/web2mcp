@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   ExecutionResult,
@@ -129,7 +130,7 @@ function defaultParamsOf({ params }: ToolSpec): Record<string, unknown> | undefi
 }
 
 function checkableTools(site: SiteBlueprint): ToolSpec[] {
-  return liveTools(site).filter((tool) => defaultParamsOf(tool));
+  return liveTools(site).filter((tool) => effectOf(tool) === 'reads' && defaultParamsOf(tool));
 }
 
 function otherExamples(site: SiteBlueprint, tool: ToolSpec): Record<string, string>[] {
@@ -446,7 +447,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       status,
       lastCheckedAt: checkedAt,
       ...(healedAny ? { lastHealedAt: checkedAt } : {}),
-      ...(firstError ? { lastError: firstError } : { lastError: undefined }),
+      ...(total > 0 ? { lastError: firstError } : {}),
     });
 
     if (healedAny || movedAny || status !== previousStatus) {

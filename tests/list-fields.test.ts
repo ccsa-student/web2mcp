@@ -396,12 +396,12 @@ describe('linked headings with a box of their own', () => {
   const tile = (n: number) => `<article class="tile">${kicker(n)}<h3><a href="/story/${n}">Story ${n}</a></h3></article>`;
   const entry = (n: number) => `<li>${kicker(n)}<h4><a href="/story/${n}">Story ${n}</a></h4></li>`;
   const cell = (n: number) =>
-    `<tr><td><img src="/s${n}.png" alt=""></td><td><article>${kicker(n)}<h3><a href="/story/${n}">Story ${n}</a></h3></article></td></tr>`;
+    `<tr><td><img src="/s${n}.png" alt=""></td><td><ul><li>${kicker(n)}<h3><a href="/story/${n}">Story ${n}</a></h3></li></ul></td></tr>`;
   const paper = (extra: string) =>
     `<main><div class="grid">${times(5, tile).join('')}</div><ol>${times(4, (n) => entry(n + 5)).join('')}</ol><table>${times(4, (n) => cell(n + 9)).join('')}</table>${extra}</main>`;
   const stories = (count: number) => times(count, (n) => ({ title: `Story ${n}`, url: `https://shop.example/story/${n}` }));
 
-  const told = stories(13).map((story, i) => ({ ...story, kicker: `Topic ${i + 1}` }));
+  const told = stories(13).map((story, i) => ({ ...story, category: `Topic ${i + 1}` }));
 
   it('return what the article or list entry around each heading says of it', () => {
     expect(headlines(paper(''))?.items).toEqual(told);
@@ -531,7 +531,7 @@ describe('what the page says beside its list items', () => {
   it('returns the date a short line names as a field of its own', () => {
     const [list] = listsOf(`<ul>${times(6, (n) => firm(n, `0040${n} - Founded on ${n} May 2016`)).join('')}</ul>`);
 
-    expect(list.items.map((item) => item.date)).toEqual(times(6, (n) => `${n} May 2016`));
+    expect(list.items.map((item) => item.date)).toEqual(times(6, (n) => `2016-05-0${n}`));
   });
 
   it('returns no such date where one line in three names none', () => {

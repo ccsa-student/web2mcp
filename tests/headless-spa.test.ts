@@ -139,7 +139,9 @@ describe('Real Playwright + Edge Headless SPA Discovery, Self-Healing, MCP & SSR
     await open('/moves', checkUrl).catch(() => undefined);
     expect(privateHits).toBe(0);
     expect((await open('/to-private')).ok).toBe(true);
-    expect(privateHits).toBeGreaterThan(0);
+    expect(privateHits).toBe(1);
+    await open('/moves');
+    expect(privateHits).toBe(2);
   }, 60000);
 
   it('static HTTP fetch sees zero gadget items on /lab/spa while auto-SPA discovery switches to Playwright+Edge and captures /lab/spa/api/catalog', async () => {

@@ -11,7 +11,7 @@ import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import { inRun } from '../proxy/proxyPool.js';
-import { isRepeatable } from './apiPatterns.js';
+import { isActionCall, isRepeatable } from './apiPatterns.js';
 import {
   compactSampleItems,
   isNonPrimaryApiCandidate,
@@ -34,7 +34,7 @@ import {
   proposeDiscoveryWithLlm,
   shouldUpgradeWithLlmProposal,
 } from './llmDiscovery.js';
-import { addPublished, readPublished } from './publishedSources.js';
+import { addPublished, readPublished, type PublishedFindings } from './publishedSources.js';
 import { extractStructuredData } from './structuredExtractor.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
@@ -50,6 +50,7 @@ export interface DiscoverSiteOptions extends FetchOptions {
   readPublished?: boolean;
   respectRobots?: boolean;
   onPage?: (page: { url: string; links: PageLink[] }) => void;
+  onPublished?: (findings: PublishedFindings) => void;
 }
 
 function slugifySiteName(name: string, parsedUrl: URL): string {
@@ -136,8 +137,19 @@ function hasWeakCollectionDiscovery(tools: ToolSpec[]): boolean {
   if (collectionTools.length === 0) {
     return true;
   }
-  const maxItems = Math.max(...collectionTools.map((t) => t.baselineSampleCount ?? 0));
-  return maxItems <= 2;
+  const best = collectionTools.reduce((acc, t) =>
+    (t.baselineSampleCount ?? 0) > (acc.baselineSampleCount ?? 0) ? t : acc,
+  );
+  if ((best.baselineSampleCount ?? 0) <= 3) {
+    return true;
+  }
+  if (best.fields.length === 1) {
+    return true;
+  }
+  if (!best.fields.some((f) => f.name === 'title' || f.name === 'name')) {
+    return true;
+  }
+  return false;
 }
 
 function shownShare($: cheerio.CheerioAPI, tools: ToolSpec[], $shown: cheerio.CheerioAPI): { shown: number; listed: number } {
@@ -331,46 +343,106 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
   }
 
   const findings = await reading;
+  if (findings) options.onPublished?.(findings);
   const checkUrl = robotsCheck(parsedUrl.origin, options.respectRobots ? enforcedRules(findings ?? {}) : undefined);
+  const isOwn = (address: string) => URL.canParse(address) && new URL(address).origin === parsedUrl.origin;
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i];
 
     if (tool.kind === 'detail' && tool.urlTemplate !== fetched.url) {
       if (options.skipLinkedDetail) continue;
       try {
-        let detailSameOrigin = false;
-        try {
-          detailSameOrigin = new URL(tool.urlTemplate).origin === parsedUrl.origin;
-        } catch {
-          detailSameOrigin = false;
+        const detailTimeout = Math.min(options.timeoutMs ?? 15000, 15000);
+        const sourceCol = tool.sourceCollectionTool
+          ? tools.find((t) => t.name === tool.sourceCollectionTool)
+          : undefined;
+        const candidateUrls: string[] = [tool.urlTemplate];
+        if (sourceCol) {
+          const urlField = sourceCol.fields.find((f) => f.valueType === 'url');
+          for (const raw of urlField?.fingerprint.sampleValues ?? []) {
+            try {
+              const abs = new URL(raw, fetched.url).toString();
+              if (!candidateUrls.includes(abs) && candidateUrls.length < 5 && !isActionCall(tool, abs)) {
+                candidateUrls.push(abs);
+              }
+            } catch {
+              continue;
+            }
+          }
         }
-        const detailFetch = await fetchPage(tool.urlTemplate, {
-          timeoutMs: Math.min(options.timeoutMs ?? 8000, 8000),
-          maxRetries: 0,
-          headers: getSameOriginHeaders(tool.urlTemplate, parsedUrl.origin, headers),
-          allowLocalhost: options.allowLocalhost,
-          useHeadless: detailSameOrigin ? Boolean(fetched.renderedWithHeadless) : false,
-          ...(detailSameOrigin && options.storageState ? { storageState: options.storageState } : {}),
-          headlessAdapter: options.headlessAdapter,
-          fetchImpl: options.fetchImpl,
-          lookupImpl: options.lookupImpl,
-          checkUrl,
-        });
-        if (detailFetch.ok && detailFetch.html.length > 0) {
-          const $detail = cheerio.load(detailFetch.html);
-          const refined = buildDetailTool($detail, detailFetch.url, tool.name, tool.params);
-          if (refined && refined.fields.length > 0) {
-            tool.fields = refined.fields;
+        candidateUrls.sort((a, b) => Number(isOwn(b)) - Number(isOwn(a)));
+        candidateUrls.splice(3);
+
+        let bestDetailFetch: typeof fetched | undefined;
+        let bestDetail$: cheerio.CheerioAPI | null = null;
+        let bestRefined: ToolSpec | undefined;
+
+        for (const candUrl of candidateUrls) {
+          const detailHeaders = getSameOriginHeaders(candUrl, parsedUrl.origin, headers);
+          const storageState = isOwn(candUrl) ? options.storageState : undefined;
+          const visit = (useHeadless: boolean) =>
+            fetchPage(candUrl, {
+              timeoutMs: detailTimeout,
+              maxRetries: 0,
+              headers: detailHeaders,
+              allowLocalhost: options.allowLocalhost,
+              useHeadless,
+              storageState,
+              headlessAdapter: options.headlessAdapter,
+              fetchImpl: options.fetchImpl,
+              lookupImpl: options.lookupImpl,
+              checkUrl,
+            }).catch(() => undefined);
+          let detailFetch = await visit(false);
+          let $detail = detailFetch?.ok && detailFetch.html.length > 0 ? cheerio.load(detailFetch.html) : null;
+          let refined = $detail && detailFetch ? buildDetailTool($detail, detailFetch.url, tool.name, tool.params) : undefined;
+          const hasHydrationRecipe = Boolean(
+            refined && refined.fields.length >= 3 && refined.fields.every((f) => f.strategy === 'hydration'),
+          );
+          if (isOwn(candUrl) && Boolean(fetched.renderedWithHeadless) && !hasHydrationRecipe) {
+            const headlessDetailFetch = await visit(true);
+            if (headlessDetailFetch?.ok && headlessDetailFetch.html.length > 0) {
+              const $headlessDetail = cheerio.load(headlessDetailFetch.html);
+              const headlessRefined = buildDetailTool(
+                $headlessDetail,
+                headlessDetailFetch.url,
+                tool.name,
+                tool.params,
+              );
+              if (
+                headlessRefined &&
+                (!refined || headlessRefined.fields.length > refined.fields.length)
+              ) {
+                detailFetch = headlessDetailFetch;
+                $detail = $headlessDetail;
+                refined = headlessRefined;
+              }
+            }
+          }
+          if (refined && (!bestRefined || refined.fields.length > bestRefined.fields.length)) {
+            bestDetailFetch = detailFetch;
+            bestDetail$ = $detail;
+            bestRefined = refined;
+          }
+          const hasDesc = Boolean(refined?.fields.some((f) => f.name === 'description'));
+          if (refined && refined.fields.length >= 2 && hasDesc) {
+            break;
+          }
+        }
+
+        if (bestDetailFetch && bestDetailFetch.ok && bestDetailFetch.html.length > 0 && bestDetail$) {
+          if (bestRefined && bestRefined.fields.length > 0) {
+            tool.fields = bestRefined.fields;
           }
           const detailExtraction = extractToolData(
-            detailFetch.html,
+            bestDetailFetch.html,
             tool,
-            detailFetch.url,
+            bestDetailFetch.url,
             {},
-            $detail,
+            bestDetail$,
           );
-          const detailValidation = validateExtraction(tool, detailExtraction, detailFetch.html, {
-            httpStatus: detailFetch.statusCode,
+          const detailValidation = validateExtraction(tool, detailExtraction, bestDetailFetch.html, {
+            httpStatus: bestDetailFetch.statusCode,
           });
           tool.baselineSampleCount = detailExtraction.rawItemCount;
           if (detailValidation.valid) {

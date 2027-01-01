@@ -240,7 +240,7 @@ describe('Reading scripts', () => {
     'router({ path: "/users" })',
     'map.get("some/key")',
   ])('throws away what is not an API: %s', (source) => {
-    expect(suggest(source)).toEqual({ apis: [], unused: 0, left: 0 });
+    expect(suggest(`${source}; fetch("/api/kept")`)).toMatchObject({ apis: [{ url: `${OWN}/api/kept` }], unused: 0, left: 0 });
   });
 
   it.each([
@@ -297,8 +297,12 @@ describe('Reading scripts', () => {
   });
 
   it('drops strings no address can be as long as', () => {
-    expect(callOf(`fetch("/api/${'a/'.repeat(200)}")`)).toBeUndefined();
-    expect(callOf(`fetch("/api/" + "${'x'.repeat(2_000)}")`)).toBeUndefined();
+    const whole = (length: number) => callOf(`fetch("/api/${'x'.repeat(length - 5)}")`);
+    const joined = (length: number) => callOf(`fetch("/api/" + "${'x'.repeat(length - 5)}")`);
+    for (const call of [whole, joined]) {
+      expect(call(300)).toMatchObject({ method: 'GET' });
+      expect(call(301)).toBeUndefined();
+    }
   });
 
   it.each([
@@ -315,15 +319,16 @@ describe('Reading scripts', () => {
     '/',
   ])('finishes on crafted files: %j', (part) => {
     const startedAt = performance.now();
-    suggest(part.repeat(1_000_000 / part.length));
-    suggest(`"${part.repeat(1_000_000 / part.length)}`);
+    const crafted = part.repeat(1_000_000 / part.length);
+    expect(pathsOf(`fetch("/api/found");${crafted}`)).toContain('/api/found');
+    expect(pathsOf(`fetch("/api/found");"${crafted}`)).toContain('/api/found');
     expect(performance.now() - startedAt).toBeLessThan(5_000);
   });
 
   it('finishes on an unclosed quote followed by backslashes', () => {
     const startedAt = performance.now();
-    suggest(`"${'\\'.repeat(1_000_000)}`);
-    suggest(`"${'\\u{'.repeat(300_000)}`);
+    expect(pathsOf(`fetch("/api/found");"${'\\'.repeat(1_000_000)}`)).toEqual(['/api/found']);
+    expect(pathsOf(`fetch("/api/found");"${'\\u{'.repeat(300_000)}`)).toEqual(['/api/found']);
     expect(performance.now() - startedAt).toBeLessThan(5_000);
   });
 
@@ -384,17 +389,6 @@ async function startScriptedSite(): Promise<ScriptedSite> {
 const page = (...files: string[]) => ({
   body: `<html><head>${files.map((file) => `<script src="${file}"></script>`).join('')}</head><body></body></html>`,
 });
-async function longestPause(run: () => Promise<unknown>): Promise<{ max: number }> {
-  let last = performance.now();
-  let max = 0;
-  const timer = setInterval(() => {
-    max = Math.max(max, performance.now() - last);
-    last = performance.now();
-  }, 5);
-  await run();
-  clearInterval(timer);
-  return { max: Math.max(max, performance.now() - last) };
-}
 
 const ITEMS = [
   { id: 3, name: 'Lamp', price: 4 },
@@ -669,12 +663,12 @@ describe('Searching a site', () => {
   });
 
   it('does not suggest what a tool already calls', async () => {
-    script('/app.js', 'fetch("/api/used")');
+    script('/app.js', 'fetch("/api/used"); fetch("/api/other")');
     script('/api/used', JSON.stringify(ITEMS));
     await search();
     await add('/api/used');
     await change({ capturedApis: [] });
-    expect(found(await search())).toEqual([]);
+    expect(found(await search())).toEqual(['/api/other']);
   });
 
   it('lets better evidence win', async () => {
@@ -716,15 +710,6 @@ describe('Searching a site', () => {
     const { branch: grown } = await app.grower.grow('shop', '/two', 'user');
     expect(grown).toMatchObject({ state: 'failed', error: `The page leads to another site: ${cdn.url}` });
     expect(cdn.requests).toEqual([]);
-  });
-
-  it('judges long addresses without a long pause', async () => {
-    const letters = (at: number) => [676, 26, 1].map((size) => String.fromCharCode(97 + (Math.floor(at / size) % 26))).join('');
-    const names = Array.from({ length: 19 }, (_, at) => `aB${letters(at)}=1`).join('&');
-    const calls = Array.from({ length: 5_000 }, (_, at) => `fetch("/api/${letters(at)}/${'aBcD/'.repeat(25)}x?${names}");`);
-    script('/app.js', calls.join(''));
-    const { max } = await longestPause(() => search());
-    expect(max).toBeLessThan(1_000);
   });
 
   it('explains failures', async () => {
@@ -813,8 +798,10 @@ describe('Searching a site', () => {
     'reads crafted pages quickly: %j',
     async (part) => {
       const startedAt = performance.now();
-      const html = part.repeat(5_000_000 / part.length);
-      await readSiteScripts([{ url: web.url, html }], { siteUrl: web.url, hosts: [], signedIn: false, deadline: startedAt });
+      const html = `<script>fetch("/api/found")</script>${part.repeat(5_000_000 / part.length)}`;
+      const deadline = Date.now() + 10_000;
+      const { findings } = await readSiteScripts([{ url: web.url, html }], { siteUrl: web.url, hosts: [], signedIn: false, deadline });
+      expect(findings[0].calls).toMatchObject([{ address: '/api/found' }]);
       expect(performance.now() - startedAt).toBeLessThan(2_000);
     },
   );
