@@ -10,6 +10,7 @@ import {
   NOUN_PHRASE,
   PAGE_TITLE,
   SEARCH_KEY,
+  VERB_AFTER_ID,
   VERBS_ON_THINGS,
   type ActionMatcher,
 } from './actionWords.js';
@@ -25,6 +26,8 @@ const EXTENSION = /\.(html?|xhtml|php|aspx?|jspx?|cfm|cgi)$/i;
 const ID = /^(\d+|.*[-_]\d+|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12})$/i;
 const ITEM_KEY = /^(?!(page|variant|utm|campaign|session)[-_]id$)(.*[-_])?id$/i;
 const ADDRESS = /^\/|:\/\//;
+const YEAR = /^(19|20)\d\d$/;
+const MAX_READ_LENGTH = 2_000;
 const SIBLINGS_TO_COLLAPSE = 5;
 const MAX_SEGMENTS = 30;
 
@@ -242,6 +245,10 @@ function isPhrase(name: string, phrase: RegExp): boolean {
   return phrase.test(name) && !NOUN_PHRASE.test(name);
 }
 
+function isRecordId(name: string): boolean {
+  return ID.test(name) && !YEAR.test(name);
+}
+
 function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
   const { pathname, hash, searchParams } = new URL(url);
   const segments = (pathname + hash).split('/').map(plainName);
@@ -251,7 +258,10 @@ function namesAction(url: string, { phrase, start, opening }: ActionMatcher): bo
     ((beforeId || !PAGE_TITLE.test(name)) &&
       (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name))));
   return (
-    segments.some((name, at) => isAction(name, ID.test(segments[at + 1] ?? ''))) ||
+    segments.some(
+      (name, at) =>
+        isAction(name, ID.test(segments[at + 1] ?? '')) || (VERB_AFTER_ID.test(name) && isRecordId(segments[at - 1] ?? '')),
+    ) ||
     [...searchParams].some(([key, value]) => {
       const parts = partsOf(value);
       if (SEARCH_KEY.test(key)) return parts.some((part) => ENDS_LOGIN.test(part));
@@ -264,11 +274,11 @@ function namesAction(url: string, { phrase, start, opening }: ActionMatcher): bo
 }
 
 export function isActionLink(url: string): boolean {
-  return namesAction(url, ACTIONS) || changesCartOrAccount(url);
+  return url.length > MAX_READ_LENGTH || namesAction(url, ACTIONS) || changesCartOrAccount(url);
 }
 
 export function isChangingLink(url: string): boolean {
-  return namesAction(url, CHANGES) || changesCartOrAccount(url);
+  return url.length > MAX_READ_LENGTH || namesAction(url, CHANGES) || changesCartOrAccount(url);
 }
 
 export function isPagerLink({ text }: PageLink): boolean {

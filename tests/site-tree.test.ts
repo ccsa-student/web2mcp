@@ -126,7 +126,11 @@ describe('link patterns', () => {
       '/?page=logout /?route=account/logout /?task=user.logout /?action=wp_delete_item /?remove_item=ab /?addToCart=5 ' +
       '/ticket?id=1&action=close /ticket?id=1&action=publish /ticket?id=1&action=archive /ticket?id=1&action=update ' +
       '/ticket?id=1&action=save /ticket?id=1&action=send /ticket?id=1&action=reopen /ticket?id=1&action=restore ' +
-      '/ticket?id=1&do=clear /ticket?id=1&op=trash /kostenpflichtig-bestellen /me-deconnecter /purchase/3 /follow/3 /purchase-orders/5/cancel'
+      '/ticket?id=1&do=clear /ticket?id=1&op=trash /kostenpflichtig-bestellen /me-deconnecter /purchase/3 /follow/3 /purchase-orders/5/cancel ' +
+      '/tickets/1/close /order/1/refund /posts/1/publish /issues/3/reopen /orders/3/complete /friends/3/block /message/3/archive ' +
+      '/reports/5/restore /tickets/1/schlie%C3%9Fen /tickets/1/fermer /tickets/1/cl%C3%B4turer /tickets/1/cerrar ' +
+      '/fermer-session /fermer-la-session /sitzung-beenden /reservieren/1 /abo-beenden /vertrag-beenden /se-desinscrire ' +
+      '/desabonnement /finalizar-sesion'
     ).split(' '),
   )('recognises the action in %s', (path) => {
     expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
@@ -143,7 +147,8 @@ describe('link patterns', () => {
       '/prices?account=3&series=close /account?next=/account/close ' +
       '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free ' +
       '/ticket?id=1&action=view /ticket?id=1&action=list /ticket?id=1&action=show /ticket?id=1&action=history /ticket?id=1&action=comments ' +
-      '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3'
+      '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3 ' +
+      '/2024/archive /2024/close /publish /refund /docs/complete'
     ).split(' '),
   )('finds no action in %s', (path) => {
     expect(isActionLink(B + path)).toBe(false);
@@ -153,6 +158,12 @@ describe('link patterns', () => {
     for (const path of ['/login', '/cart', '/cart?page=2', '/cart?status=empty', '/shopping-cart', '/checkout', '/register/5', '/anmelden', '/panier', '/iniciar-sesion']) {
       expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, false]);
     }
+  });
+
+  it('skips an address too long to read without stalling', () => {
+    const long = `${B}/${'cart'.repeat(25_000)}`;
+    expect([isActionLink(long), isChangingLink(long)]).toEqual([true, true]);
+    expect(createTree(HOME, links(long))[1]).toMatchObject({ state: 'skipped' });
   });
 
   it('reads only page extensions as file types', () => {

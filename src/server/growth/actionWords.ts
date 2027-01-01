@@ -15,14 +15,15 @@ const HARMLESS_TO_OPEN = 'log-in sign-in sign-up register cart basket check-out'
 const PAGE_ACTIONS = [
   'purchase like place-order order-now reorder reserve renew end-session log-me-out add-to-bag',
   'abmelden abmeldung ausloggen kaufen bestellen nachbestellen buchen bezahlen löschen entfernen stornieren kündigen',
+  'reservieren sitzung-beenden abo-beenden vertrag-beenden',
   'widerrufen abbestellen abonnieren hinzufügen in-den-warenkorb in-den-einkaufswagen in-den-korb bestätigen absenden',
   'abschicken abstimmen aktivieren deaktivieren zurücksetzen ablehnen akzeptieren absagen',
   'déconnexion déconnecter se-déconnecter acheter payer réserver supprimer effacer retirer annuler résilier ajouter',
   'valider confirmer envoyer s-abonner désabonner se-désabonner désinscrire désinscription activer désactiver',
-  'accepter refuser approuver réinitialiser',
+  'accepter refuser approuver réinitialiser fermer-session fermer-la-session se-désinscrire désabonnement',
   'cerrar-sesión desconectar desconectarse salir comprar pagar reservar eliminar borrar quitar cancelar anular añadir',
   'cerrar-la-sesión agregar suscribirse darse-de-baja dar-de-baja confirmar enviar votar activar',
-  'desactivar aceptar rechazar restablecer',
+  'desactivar aceptar rechazar restablecer finalizar-sesión',
   'esci disconnetti scollegati acquista compra paga prenota elimina cancella rimuovi annulla disdici aggiungi',
   'conferma invia vota disiscriviti attiva disattiva accetta rifiuta',
   'sair terminar-sessão encerrar-sessão excluir apagar remover adicionar assinar ativar desativar',
@@ -121,6 +122,10 @@ export const ENDS_LOGIN = new RegExp(`^(?:${spell(LOGIN_ENDS)})$`, 'i');
 export const NOUN_PHRASE = /^(purchase[-_]?orders?|follow[-_]?ups?)$/i;
 export const ACTION_ON_ITEM = new RegExp(
   `^(?:${spell(`${SITE_ACTIONS} cancel destroy erase supprimer effacer annuler eliminar borrar cancelar`)})[-_.]`,
+  'i',
+);
+export const VERB_AFTER_ID = new RegExp(
+  `^(?:${spell('close reopen publish archive refund complete block restore schließen fermer clôturer cerrar')})$`,
   'i',
 );
 export const PAGE_TITLE =

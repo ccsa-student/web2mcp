@@ -803,8 +803,8 @@ describe('Discovery & Fetcher', () => {
     });
 
     it('opens no ticket action as the linked item', async () => {
-      const { seen, detail } = await discoverItems(['/ticket?id=1&action=close', '/item/2']);
-      expect([...seen.keys()].filter((url) => /action=close/.test(url))).toEqual([]);
+      const { seen, detail } = await discoverItems(['/tickets/1/close', '/ticket?id=1&action=close', '/item/2']);
+      expect([...seen.keys()].filter((url) => /close/.test(url))).toEqual([]);
       expect(detail?.urlTemplate).toBe('https://shop.example/item/2');
     });
 
