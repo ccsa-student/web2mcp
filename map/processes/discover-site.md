@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 description: Discover a website via HTTP/Playwright, analyze DOM/structured data, probe XHR APIs, read published files, start the page tree, and save a v1 blueprint
 consumes: [../objects/runtime/app-settings.md, ../objects/runtime/blueprint-store.md]
@@ -25,15 +25,15 @@ Comparing static HTTP and headless passes (keeping whichever scores higher) avoi
 
 ## Steps
 
-1. Validate request and resolve `allowLocalhost` (exempting local `/lab/*` targets) in `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:495-554`) or CLI `discover` (`src/cli/index.ts:190-225`).
+1. Validate request and resolve `allowLocalhost` (exempting local `/lab/*` targets) in `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:513-572`) or CLI `discover` (`src/cli/index.ts:193-228`).
 2. Fetch initial page with SSRF/DNS-rebinding protection (`assertSafeResolvedUrl`) and streaming size/timeout caps via `fetchPage` (`src/server/discovery/fetcher.ts:602`) inside `discoverSite` (`src/server/discovery/discoverSite.ts:158`).
-3. If the static HTML looks like an empty SPA shell or yields weak collections and `detectHeadlessEnvironment().ready` (`src/server/discovery/headlessBrowser.ts:347`), re-fetch via `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:1145`), capturing up to 15 XHR JSON endpoints (up to 10 MB per response).
+3. If the static HTML looks like an empty SPA shell or yields weak collections and `detectHeadlessEnvironment().ready` (`src/server/discovery/headlessBrowser.ts:374`), re-fetch via `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:1291`), capturing up to 15 XHR JSON endpoints (up to 10 MB per response).
 4. Extract JSON-LD, OpenGraph, meta, hydration, and feeds via `extractStructuredData` (`src/server/discovery/structuredExtractor.ts:42`), and detect repeating collections (`domCollectionDetector.ts` / `domFieldExtractor.ts` / `domTextUtils.ts`), search forms, pagination (`detectPaginationSelector`, `src/server/discovery/domAnalyzer.ts:28`), and detail tools via `analyzeDomForTools` (`src/server/discovery/domAnalyzer.ts:274`).
 5. Compute `SemanticFingerprint` per container and field (`buildSemanticFingerprint`, `src/server/discovery/fingerprint.ts:125`).
 6. Probe captured GET/POST/GraphQL JSON endpoints via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:395`), rank candidates with `scoreCapturedApiForPromotion` and gate non-primary endpoints with `isNonPrimaryApiCandidate` (`src/server/discovery/apiPromoter.ts:211-217`), detect JSON pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:908`), and auto-promote the best verified primary endpoint via `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1146`), linking `fallbackToolName` to the primary DOM collection tool.
 7. Meanwhile read robots.txt, the sitemap and an API description (`readPublished`, `src/server/discovery/discoverSite.ts:236`; see [suggest-apis.md](suggest-apis.md)). With `respectRobots` on, linked item pages that robots.txt disallows are not opened (`src/server/discovery/discoverSite.ts:306`).
 8. Group the links of the page into branches (`createTree`, `src/server/discovery/discoverSite.ts:498`). Only Home has tools; other branches wait for [grow-site.md](grow-site.md), which calls `discoverSite` again for each example page.
-9. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:516`).
+9. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:523`).
 
 ## If you change this
 
@@ -44,8 +44,8 @@ Comparing static HTTP and headless passes (keeping whichever scores higher) avoi
 
 | Surface | Role |
 |---|---|
-| `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:495`) | HTTP trigger |
-| `web2mcp discover <url>` (`src/cli/index.ts:190`) | CLI trigger |
+| `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:513`) | HTTP trigger |
+| `web2mcp discover <url>` (`src/cli/index.ts:193`) | CLI trigger |
 | `siteGrower.ts` | calls it for each explored page, with `skipLinkedDetail` and `checkUrl` |
 | `DiscoverModal.tsx` (`src/web/components/DiscoverModal.tsx`) | Studio UI trigger |
 

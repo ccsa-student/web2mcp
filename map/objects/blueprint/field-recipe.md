@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 entity: src/shared/types.ts
 description: Extraction recipe and SemanticFingerprint for a single field in HTML or JSON responses
@@ -23,18 +23,18 @@ Selectors and JSON keys break when sites redeploy, hash CSS classes, or rename A
 - Typing & validation: `valueType` (`ValueType`), `required`, `multiple`, `transform` (`FieldTransform`)
 - Healing anchor: `fingerprint: SemanticFingerprint` (`valueType`, `regexHint`, `lengthMin/Max/Avg`, `semanticTokens`, `preferredTags`, `attributeHints`, `structuralDepth`, `sampleValues`)
 
-Citations: `src/shared/types.ts:36-63`, `src/shared/schemas.ts:47-74`, `src/server/discovery/fingerprint.ts:125`
+Citations: `src/shared/types.ts:37-64`, `src/shared/schemas.ts:48-75`, `src/server/discovery/fingerprint.ts:125`
 
 ## Connected to
 
 - **owns:** `SemanticFingerprint` (inline value object)
 - **owned-by:** [tool-spec.md](tool-spec.md)
 - **joins:** [heal-event.md](../healing/heal-event.md) (via `SelectorDiff.fieldName`)
-- **looks-like-but-is-not:** `ToolParam` (`src/shared/types.ts:65`) — params are tool inputs; `FieldRecipe` defines extracted outputs.
+- **looks-like-but-is-not:** `ToolParam` (`src/shared/types.ts:66`) — params are tool inputs; `FieldRecipe` defines extracted outputs.
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fingerprint.ts:125`, `src/server/healing/contractValidator.ts:377` (`extractFieldFromScope`), `src/server/healing/tier2Synthesizer.ts:675`, `src/server/healing/jsonHealer.ts:186`, `src/server/openapi/generator.ts:39`
+- **Hits:** `src/server/discovery/fingerprint.ts:125`, `src/server/healing/contractValidator.ts:377` (`extractFieldFromScope`), `src/server/healing/tier2Synthesizer.ts:675`, `src/server/healing/jsonHealer.ts:186`, `src/server/openapi/generator.ts:40`
 - **Does not hit:** `src/server/store/blueprintStore.ts` (persists `FieldRecipe` opaquely inside `SiteBlueprint`)
 
 ## Surfaces

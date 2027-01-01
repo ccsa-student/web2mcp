@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 entity: src/shared/types.ts
 description: Top-level discovered site record holding tools, page tree, origin, status, version, and captured APIs
@@ -25,7 +25,7 @@ Separating site-level identity (`id`, `slug`, `origin`, `headers`, `useHeadless`
 - Last readings: `published?: PublishedSources` (robots.txt rules, sitemap and API description), `scripts?: ScriptSearch`
 - Timestamps: `createdAt`, `updatedAt`, `lastCheckedAt`, `lastHealedAt`, `lastError`
 
-Citations: `src/shared/types.ts:3`, `src/shared/types.ts:249-277`, `src/shared/schemas.ts`
+Citations: `src/shared/types.ts:3`, `src/shared/types.ts:257-285`, `src/shared/schemas.ts`
 
 ## Connected to
 
@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:249-277`, `src/shared/s
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:242` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:516` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:532`, `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/shared/schemas.ts:244` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:523` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:626`, `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
 
 ## Surfaces
@@ -44,8 +44,8 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:249-277`, `src/shared/s
 | Surface | Role |
 |---|---|
 | `discoverSite` (`src/server/discovery/discoverSite.ts:158`) | writes initial v1 blueprint |
-| `apiRouter` (`src/server/routes/apiRouter.ts:470`) | reads / creates / patches / deletes |
-| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:532`) | reads tools & exposes `site://<slug>/spec` |
+| `apiRouter` (`src/server/routes/apiRouter.ts:488`) | reads / creates / patches / deletes |
+| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:626`) | reads tools & exposes `site://<slug>/spec` |
 | `BlueprintInspector.tsx` (`src/web/components/BlueprintInspector.tsx`) | reads & triggers tool edits/promotions |
 
 ## See

@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 entity: src/server/proxy/proxyPool.ts
 description: Rotation of website visits over the user's own HTTP proxies, with pauses for broken ones and no silent direct visit
@@ -26,18 +26,18 @@ A run must look like one visitor, so it keeps one proxy; the next run takes the 
 - One visit tries at most 3 proxies. A visit with a login chooses its proxy by host name, so that a session keeps its address
 - `ExecutionResult.exits`: which proxy served a run, and which failed before it; given to Studio only
 
-Citations: `src/shared/types.ts:468-503`, `src/server/proxy/proxyList.ts:5`, `src/server/proxy/proxyRotation.ts:4-7`, `src/server/proxy/proxyRotation.ts:92-131`, `src/server/proxy/proxyPool.ts:29-30`, `src/server/proxy/proxyPool.ts:212-244`, `src/server/store/blueprintStore.ts:419-422`
+Citations: `src/shared/types.ts:478-513`, `src/server/proxy/proxyList.ts:5`, `src/server/proxy/proxyRotation.ts:4-7`, `src/server/proxy/proxyRotation.ts:92-131`, `src/server/proxy/proxyPool.ts:29-30`, `src/server/proxy/proxyPool.ts:212-244`, `src/server/store/blueprintStore.ts:426-429`
 
 ## Connected to
 
 - **owns:** the health map and the open tunnels
-- **owned-by:** [app-settings.md](app-settings.md) (`proxies`); switched on per process by `useProxies` (`src/server/app.ts:136`, `src/cli/index.ts:155`)
+- **owned-by:** [app-settings.md](app-settings.md) (`proxies`); switched on per process by `useProxies` (`src/server/app.ts:143`, `src/cli/index.ts:157`)
 - **joins:** [execution-result.md](../healing/execution-result.md) (`exits`, set by `withExits`)
 - **looks-like-but-is-not:** the loopback relay (`openRelay`, `src/server/proxy/proxyPool.ts:306`), a small local proxy that lets one headless page use the chosen proxy. It is not part of the list.
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:764` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:259` (`web2mcp login`), `src/server/routes/apiRouter.ts:1439-1512`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
+- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:798` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:262` (`web2mcp login`), `src/server/routes/apiRouter.ts:1461-1534`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
 - **Does not hit:** `src/server/watchdog/webhookNotifier.ts`, AI provider calls, exported servers and `scripts/eval-live.ts`: these always connect directly
 
 ## Surfaces

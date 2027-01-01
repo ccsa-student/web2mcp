@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2026-12-31
+verified: 2027-01-01
 branch: main
 description: Restore a SiteBlueprint to a historical BlueprintRevision by creating a new forward version
 consumes: [../objects/healing/blueprint-revision.md, ../objects/runtime/blueprint-store.md]
@@ -25,22 +25,22 @@ Appending a forward version instead of truncating history preserves auditability
 
 ## Steps
 
-1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:969-999`).
-2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:726-768`).
+1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:991-1021`).
+2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:733-776`).
 3. Find the target revision (`revisions.find(r => r.version === targetVersion)`); return `404` if missing.
-4. Compute `maxVersion + 1`, deep-clone `target.blueprint` preserving `id`, `agentGrowth` and `published` of the current site, and atomically write `data/sites.json`.
-5. Lock `rev:<siteId>` and append the new `BlueprintRevision` with `source: 'rollback'` (`src/server/store/blueprintStore.ts:756-761`).
+4. Compute `maxVersion + 1`, deep-clone `target.blueprint` preserving `id`, `agentGrowth` and `published` of the current site, keep the label Changes of every tool that has it now (`keepChanges`, `src/server/store/blueprintStore.ts:162`), and atomically write `data/sites.json`.
+5. Lock `rev:<siteId>` and append the new `BlueprintRevision` with `source: 'rollback'` (`src/server/store/blueprintStore.ts:764-769`).
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:726`, `src/server/routes/apiRouter.ts:969`, `src/web/components/HealTimeline.tsx`, `tests/store.test.ts`
+- **Hits:** `src/server/store/blueprintStore.ts:733`, `src/server/routes/apiRouter.ts:991`, `src/web/components/HealTimeline.tsx`, `tests/store.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/discovery/discoverSite.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:969`) | HTTP trigger |
+| `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:991`) | HTTP trigger |
 | `HealTimeline.tsx` (`src/web/components/HealTimeline.tsx`) | Studio UI rollback action |
 
 ## See

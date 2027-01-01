@@ -10,6 +10,18 @@ Today web2mcp's tools read. This lets an AI app also **do** things on a site whe
 
 **It has failed if** a site is changed without a yes, a form is sent twice, an agent can approve its own request through a tool, or an agent is buried in tools nobody chose.
 
+## What Part 1 does differently
+
+Part 1 (asking first) is built. Where it differs from the text below, the code and the README are right:
+
+- Effects are only Reads and Changes. Downloads and their log come with Part 3.
+- There is no "Refused" result. Accepted means that all steps ran and the site answered, whatever it said. Not sent is an extra result, for a failure before anything could change.
+- Checks leave Changes tools out completely; they do not open the page to look for the form.
+- In Code Mode, Changes tools are also offered as normal tools.
+- A question over 4,000 characters is asked only in Studio.
+- `check_request` never returns the values, but the page's text may repeat them.
+- The tests use a small local order site. The Drift Lab practice site is still to come.
+
 ## Approaches
 
 **How actions are found**
