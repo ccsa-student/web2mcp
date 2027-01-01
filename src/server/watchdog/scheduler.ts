@@ -9,7 +9,8 @@ import type {
   ToolHealthSummary,
   ToolSpec,
 } from '../../shared/types.js';
-import { isActionLink, paramsForSample } from '../growth/linkPatterns.js';
+import { isActionLink, isChangingLink, paramsForSample } from '../growth/linkPatterns.js';
+import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
 import type { StudioEventBus } from '../routes/eventBus.js';
@@ -129,8 +130,16 @@ function defaultParamsOf({ params }: ToolSpec): Record<string, unknown> | undefi
   );
 }
 
+function opensAction(tool: ToolSpec): boolean {
+  try {
+    return isChangingLink(buildToolRequestUrl(tool));
+  } catch {
+    return false;
+  }
+}
+
 function checkableTools(site: SiteBlueprint): ToolSpec[] {
-  return liveTools(site).filter((tool) => effectOf(tool) === 'reads' && defaultParamsOf(tool));
+  return liveTools(site).filter((tool) => effectOf(tool) === 'reads' && defaultParamsOf(tool) && !opensAction(tool));
 }
 
 function otherExamples(site: SiteBlueprint, tool: ToolSpec): Record<string, string>[] {

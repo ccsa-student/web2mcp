@@ -1,7 +1,8 @@
 import { unescape } from 'node:querystring';
 import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
 import type { CapturedApiEndpoint, SiteBlueprint, ToolParam, ToolSpec } from '../../shared/types.js';
-import { isActionLink, isBareAction } from '../growth/linkPatterns.js';
+import { ACTION_KEY, ACTIONS, CHANGING_VERBS, SEARCH_KEY } from '../growth/actionWords.js';
+import { isBareAction } from '../growth/linkPatterns.js';
 import { toSnakeCaseIdentifier } from './apiPromoter.js';
 import {
   isHarmless,
@@ -43,22 +44,17 @@ export const NOUNS = [
 export const READ_WORDS = 'get list find search read fetch show count view describe'.split(' ');
 export const WRITE_WORDS = new Set([
   ...NOUNS,
+  ...CHANGING_VERBS,
   ...(
-    'add create update edit save insert modify replace rename delete remove cancel clear destroy wipe purge erase drop ' +
-    'empty truncate terminate flush restore undo rollback send submit publish unpublish buy pay redeem ' +
-    'withdraw subscribe unsubscribe follow unfollow unlike enable disable activate deactivate reset revoke ' +
-    'approve reject accept decline confirm restart execute toggle increment assign ' +
-    'unassign ban unban unblock unlock suspend disconnect kill shut shutdown reboot rotate generate regenerate deploy ' +
-    'uninstall logout pause resume reopen install grant deny migrate expire invalidate dismiss void write overwrite ' +
-    'apply put'
+    'create update edit save insert modify replace rename clear drop empty truncate flush restore undo rollback send ' +
+    'publish execute toggle increment assign unassign unlock kill shut rotate generate regenerate ' +
+    'deploy uninstall pause resume reopen install grant deny migrate expire invalidate void write overwrite apply put'
   ).split(' '),
 ]);
 export const JOINED_VERB = /^(delete|remove|reset|create|update|clear|empty|send)(.+)$|(delete|remove|reset|create|update|clear|empty|send)$/;
 export const WORD_ENDING =
   /^(s|rs?|ers?|ed|ing|ly|ances?|d(at|by|on|after|before|since)?|(date|time|timestamp)s?)$/;
 export const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
-export const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
-export const SEARCH_KEY = /^(q|query|search)$/i;
 const READING_VERBS = 'search find query filter browse lookup suggest autocomplete'.split(' ');
 const KEPT_WORDS = new Set(
   ('saved stored recent last my personal shared custom named default favorite favourite new history alert alerts preset ' +
@@ -143,15 +139,15 @@ export function isActionCall({ sourceMode, kind, urlTemplate, params }: ToolSpec
 }
 
 export function isWriteLike(url: string, readTemplate?: string): boolean {
-  const { origin, pathname, searchParams } = new URL(url);
+  const { pathname, searchParams } = new URL(url);
   const query = [...searchParams];
   const segments = pathname.split('/').filter(Boolean).map((part) => unescape(part).replace(/\{[^{}]*\}/g, ' '));
   const last = wordsOf(segments.at(-1) ?? '').filter(isWriteWord);
   const lastPart = readTemplate?.split(/[?#]/)[0].split('/').filter(Boolean).at(-1);
   if (lastPart && !lastPart.includes('{') && last.every((word) => NOUNS.includes(word))) segments.pop();
-  const checked = new URLSearchParams(query.filter(([key]) => !SEARCH_KEY.test(key)));
+  const named = [...pathname.split('/'), ...query.filter(([key]) => !SEARCH_KEY.test(key)).flat()];
   return (
-    isActionLink(`${origin}${pathname}?${checked}`) ||
+    named.some((part) => ACTIONS.opening.test(part)) ||
     segments.some(hasWriteWord) ||
     query.some(([key, value]) => isWriteParam(key, value))
   );

@@ -114,7 +114,7 @@ export function splitBranch(tree: SiteBranch[], branch: SiteBranch): SiteBranch[
         depth: branch.depth,
         samples: [url],
         linkCount: 1,
-        state: 'unexplored',
+        state: isActionLink(url) ? 'skipped' : 'unexplored',
       }),
     );
 }

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 import type { FieldRecipe, ToolParam, ToolSpec, ValueType } from '../../shared/types.js';
+import { isChangingLink } from '../growth/linkPatterns.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import {
   cssEscapeIdent,
@@ -631,7 +632,7 @@ export function analyzeDomForTools(
             const parsedItem = new URL(rawHref, url);
             if (parsedItem.protocol !== 'http:' && parsedItem.protocol !== 'https:') continue;
             if (parsedItem.href === parsedBase.href) continue;
-            if (NON_DETAIL_EXT_RE.test(parsedItem.pathname)) continue;
+            if (NON_DETAIL_EXT_RE.test(parsedItem.pathname) || isChangingLink(parsedItem.href)) continue;
             if (
               parsedItem.origin !== parsedBase.origin &&
               NON_DETAIL_HOST_RE.test(parsedItem.hostname)

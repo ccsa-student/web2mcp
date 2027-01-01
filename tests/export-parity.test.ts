@@ -468,7 +468,7 @@ describe('An exported server refuses inputs as the app does', () => {
   }
 
   it.each<[string, ToolSpec, Record<string, unknown>, string]>([
-    ...['logout', 'Delete', 'logout.php', 'delete/5', 'sign-out', 'log%6Fut'].map(
+    ...['logout', 'Delete', 'logout.php', 'delete/5', 'sign-out', 'log%6Fut', 'buy', 'logoff', 'Kündigen', 'déconnexion'].map(
       (slug): [string, ToolSpec, Record<string, unknown>, string] => [`a page /account/${slug}`, page(), { slug }, OPENS_ACTION],
     ),
     ...['delete', 'logout', 'clear_cart', 'resetall'].map(
@@ -494,6 +494,7 @@ describe('An exported server refuses inputs as the app does', () => {
   it.each<[string, ToolSpec, Record<string, unknown>]>([
     ['a word inside a longer name', page(), { slug: 'vote-2026-results' }],
     ['a word the tree does not skip', page(), { slug: 'archive' }],
+    ['a word with an object', page(), { slug: 'cancel-order' }],
     ['a search for such a word', page(), { q: 'delete' }],
     ['a reading action', page(), { action: 'get_import' }],
     ['a word that only looks joined', page(), { action: 'preset' }],

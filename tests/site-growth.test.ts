@@ -572,6 +572,24 @@ describe('site growth', () => {
     expect(web.total()).toBe(0);
   });
 
+  it('opens the safe examples of a branch that was stored with others', async () => {
+    const samples = ['abmelden', 'a', 'b', 'logoff'].map((name) => `${web.baseUrl}/cat/${name}`);
+    await edit(({ tree }) => ({
+      tree: tree!.map((branch) => (branch.pattern === '/cat/{slug}' ? { ...branch, samples } : branch)),
+    }));
+    expect((await createGrower().grow(SLUG, '/cat/{slug}', 'user')).branch).toMatchObject({ state: 'pending' });
+    expect([...web.requests.keys()].filter((path) => path.startsWith('/cat/')).sort()).toEqual(['/cat/a', '/cat/b']);
+  });
+
+  it('follows no redirect to an action', async () => {
+    web.overrides.set('/gone', { status: 302, location: '/logoff' });
+    expect((await createGrower().grow(SLUG, '/gone', 'user')).branch).toMatchObject({
+      state: 'failed',
+      error: 'The page leads to an address that performs an action, so it was not opened',
+    });
+    expect(web.requests.has('/logoff')).toBe(false);
+  });
+
   it('lets a user retry a failed branch but not an agent within the hour', async () => {
     const grower = createGrower();
     const failed = await grower.grow(SLUG, '/gone', 'agent');
@@ -1425,6 +1443,12 @@ describe('site growth', () => {
       calls.length = 0;
       await watchdog.runCheckNow(SLUG);
       expect(calls.sort()).toEqual(['home', ...grownNames(1, 12)].sort());
+    });
+
+    it('leaves out tools whose address performs an action', async () => {
+      const at = (name: string, address: string) => ({ ...home.tools[0], id: name, name, urlTemplate: web.baseUrl + address });
+      await edit(() => ({ tools: [at('buy', '/buy/3'), at('clear', '/cart/clear'), at('cart', '/cart'), at('home', '/')] }));
+      expect(await round(createWatchdog(), { full: true })).toEqual({ status: 'healthy', calls: ['cart', 'home'] });
     });
 
     it('keeps its place when tools come and go', async () => {

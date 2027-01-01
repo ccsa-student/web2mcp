@@ -12,6 +12,7 @@ import {
   collectPageLinks,
   groupLinks,
   isActionLink,
+  isChangingLink,
   isPagerLink,
   matchesPattern,
   paramsForSample,
@@ -103,6 +104,50 @@ describe('link patterns', () => {
       expect(isActionLink(B + p)).toBe(true);
     }
     expect(isActionLink(`${B}/search?q=voter+turnout`)).toBe(false);
+  });
+
+  it.each(
+    (
+      '/buy/3 /order/3/cancel /logoff /LogOff.aspx /cancelOrder.do /cancel-order-123 /deleteaccount /%64elete /app#/logout ' +
+      '/logout;jsessionid=1 /abmelden /konto/k%C3%BCndigen /konto/kuendigen /konto-loeschen /in-den-warenkorb/5 /d%C3%A9connexion ' +
+      '/deconnexion /compte/supprimer-mon-compte /acheter/3 /cerrar-sesi%C3%B3n /comprar/3 /cancelar-pedido /esci /sair /uitloggen ' +
+      '/logout-confirm /logout-redirect /logout_everywhere /sign-out-of-all-devices /do_logout /doLogout /my-account/customer-logout ' +
+      '/unsubscribe-newsletter-weekly /vote-up/3 /UpVote/3 /delete-photo/5 /delete_file/5 /delete-address/2 /delete-thread/9 ' +
+      '/remove-card/1 /remove-friend/3 /remove-before/3 /hide-story/3 /hide-recipe/3 /cancel-trip/5 ' +
+      '/cancel-trip?id=5 /cancel-trip?tripId=5 /cancel-plan /cancel-trial /cancel-my-plan /reorder/3 /reserve/3 /renew/3 /withdraw ' +
+      '/buy-it-again/3 /clear-cart /add-to-bag /in-den-einkaufswagen /vertrag-kuendigen /zahlungspflichtig-bestellen /ajouter-au-panier /anadir-a-la-cesta ' +
+      '/adicionar-ao-carrinho /cancelar-plano /annulla-abbonamento /toevoegen-aan-winkelwagen /in-winkelmand ' +
+      '/cart/clear /cart/empty /cart/update.js /cart?clear=1 /cart/change?line=1&quantity=0 /cart/3/update /cart/update_qty /update-cart ' +
+      '/shopping_cart.php?action=update_product /?route=checkout/cart/clear /clear-shopping-cart ' +
+      '/warenkorb/leeren /warenkorb-leeren /warenkorb/%C3%A4ndern /panier/vider /vider-mon-panier /carrito/vaciar /carrello/svuota ' +
+      '/carrinho/esvaziar /winkelwagen/legen /account/close /my-account/close /account?close=1 /close-account /konto/schliessen ' +
+      '/konto/schlie%C3%9Fen /konto-schliessen /compte/fermer /compte/cl%C3%B4turer /fermer-mon-compte /cuenta/cerrar /conta/encerrar ' +
+      '/cart/remove-line/2 /cart-remove/2 /delete_confirm.php?id=3 /delete-playlist /user/3/delete-avatar /?q=user/logout ' +
+      '/?page=logout /?route=account/logout /?task=user.logout /?action=wp_delete_item /?remove_item=ab /?addToCart=5'
+    ).split(' '),
+  )('recognises the action in %s', (path) => {
+    expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
+  });
+
+  it.each(
+    (
+      '/buying-guide /cancellation-policy /products/remove-before-flight /products/buy-me-a-coffee-mug /vote-2026-results ' +
+      '/products/remove-before-flight?variant=12345 /products/flag-of-france?variant=40123 /vote-2026-results?page=2 ' +
+      '/hide-and-seek?id=4 /blog/cancel-culture?page=2 /blog/cancel-culture?page_id=2 /checkout-info?store=3 ' +
+      '/plans/3 /free-trial /reserve-a-table /products/reserve-cabernet /reorder-point-formula ' +
+      '/flag-of-france /hide-and-seek /blog/cancel-culture /help/how-to-log-out /orders /order/3 /checkout-info ' +
+      '/close /clear /empty /update/3 /change /account /account/3 /accounting/close /cartridge/change /golf-cart/change-tires ' +
+      '/prices?account=3&series=close /account?next=/account/close ' +
+      '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free'
+    ).split(' '),
+  )('finds no action in %s', (path) => {
+    expect(isActionLink(B + path)).toBe(false);
+  });
+
+  it('tells pages that are harmless to open from actions', () => {
+    for (const path of ['/login', '/cart', '/cart?page=2', '/cart?status=empty', '/shopping-cart', '/checkout', '/register/5', '/anmelden', '/panier', '/iniciar-sesion']) {
+      expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, false]);
+    }
   });
 
   it('reads only page extensions as file types', () => {
@@ -337,6 +382,16 @@ describe('site tree', () => {
     ]);
     expect(patterns(tree)).toEqual(['/', '/login']);
     expect(tree[1].state).toBe('skipped');
+  });
+
+  it('splits action pages off as skipped', () => {
+    const [root] = createTree(HOME, []);
+    const samples = ['https://shop.test/x/a', 'https://shop.test/x/abmelden'];
+    const branch = { ...root, id: 'mixed', parentId: root.id, pattern: '/x/{slug}', samples };
+    expect(splitBranch([root, branch], branch).map(({ pattern, state }) => [pattern, state])).toEqual([
+      ['/x/a', 'unexplored'],
+      ['/x/abmelden', 'skipped'],
+    ]);
   });
 
   it('keeps action links out of the samples of an explorable branch', () => {

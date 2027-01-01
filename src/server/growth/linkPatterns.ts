@@ -1,5 +1,17 @@
 import type { CheerioAPI } from 'cheerio';
 import type { ToolParam } from '../../shared/types.js';
+import {
+  ACTION_KEY,
+  ACTION_ON_ITEM,
+  ACTIONS,
+  BARE_ACTION,
+  CHANGES,
+  ENDS_LOGIN,
+  PAGE_TITLE,
+  SEARCH_KEY,
+  VERBS_ON_THINGS,
+  type ActionMatcher,
+} from './actionWords.js';
 
 export interface PageLink {
   url: string;
@@ -10,11 +22,8 @@ const TRACKING_KEY = /^(utm_.*|fbclid|gclid|ref)$/i;
 const ASSET = /\.(png|jpe?g|gif|webp|svg|ico|css|m?js|json|xml|rss|atom|txt|csv|pdf|zip|gz|tar|exe|dmg|mp3|mp4|webm|woff2?|ttf|eot)$/i;
 const EXTENSION = /\.(html?|xhtml|php|aspx?|jspx?|cfm|cgi)$/i;
 const ID = /^(\d+|.*[-_]\d+|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12})$/i;
-const ACTION_WORD =
-  '(add[-_]?to[-_]?cart|upvote|downvote|vote|log[-_]?out|log[-_]?in|sign[-_]?out|sign[-_]?in|sign[-_]?up|register|delete|remove|unsubscribe|cart|basket|check[-_]?out|flag|hide|fave|submit|reply)';
-const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_.].*)?$`, 'i');
-const ACTION_QUERY = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
-export const BARE_ACTION = new RegExp(`^${ACTION_WORD}$`, 'i');
+const ITEM_KEY = /^(?!(page|variant|utm|campaign|session)[-_]id$)(.*[-_])?id$/i;
+const ADDRESS = /^\/|:\/\//;
 const SIBLINGS_TO_COLLAPSE = 5;
 const MAX_SEGMENTS = 30;
 
@@ -200,12 +209,62 @@ export function collectPageLinks($: CheerioAPI, pageUrl: string): PageLink[] {
   return [...links.values()];
 }
 
-export function isActionLink(url: string): boolean {
-  const { pathname, searchParams } = new URL(url);
-  return (
-    pathname.split('/').some((segment) => ACTION_SEGMENT.test(segment)) ||
-    [...searchParams].flat().some((part) => ACTION_QUERY.test(part))
+function plainName(text: string): string {
+  return decodeSegment(text)
+    .replace(/[;?#].*$/, '')
+    .replace(/\.\w+$/, '')
+    .replace(/([a-z\d])([A-Z])/g, '$1-$2');
+}
+
+function partsOf(value: string): string[] {
+  return value.split(/[/.:]/).map(plainName);
+}
+
+function changesCartOrAccount(url: string): boolean {
+  const { pathname, hash, searchParams } = new URL(url);
+  const names = (pathname + hash).split('/').map(plainName);
+  const verbs = [...names];
+  for (const [key, value] of searchParams) {
+    if (SEARCH_KEY.test(key)) continue;
+    const parts = ADDRESS.test(value) ? [] : partsOf(value);
+    names.push(plainName(key), ...parts);
+    verbs.push(plainName(key), ...(ACTION_KEY.test(key) || value.includes('/') ? parts : []));
+  }
+  return VERBS_ON_THINGS.some(
+    ({ thing, verb, both }) =>
+      names.some((name) => both.test(name)) ||
+      (names.some((name) => thing.test(name)) && verbs.some((name) => verb.test(name))),
   );
+}
+
+function namesAction(url: string, { whole, phrase, start, opening }: ActionMatcher): boolean {
+  const { pathname, hash, searchParams } = new URL(url);
+  const segments = (pathname + hash).split('/').map(plainName);
+  const hasItem = [...searchParams].some(([key, value]) => ITEM_KEY.test(plainName(key)) && ID.test(value));
+  const isAction = (name: string, beforeId = false) =>
+    phrase.test(name) ||
+    ((beforeId || !PAGE_TITLE.test(name)) &&
+      (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name))));
+  return (
+    segments.some((name, at) => isAction(name, ID.test(segments[at + 1] ?? ''))) ||
+    [...searchParams].some(([key, value]) => {
+      const parts = partsOf(value);
+      if (SEARCH_KEY.test(key)) return parts.some((part) => ENDS_LOGIN.test(part));
+      const name = plainName(key);
+      if (phrase.test(name) || start.test(name)) return true;
+      if (ADDRESS.test(value)) return false;
+      const words = ACTION_KEY.test(key) ? parts.flatMap((part) => part.split(/[-_ ]/)) : [];
+      return parts.some((part) => isAction(part)) || words.some((word) => whole.test(word));
+    })
+  );
+}
+
+export function isActionLink(url: string): boolean {
+  return namesAction(url, ACTIONS) || changesCartOrAccount(url);
+}
+
+export function isChangingLink(url: string): boolean {
+  return namesAction(url, CHANGES) || changesCartOrAccount(url);
 }
 
 export function isBareAction(word: string): boolean {

@@ -199,7 +199,7 @@ describe('published files', () => {
       sitemap([
         'https://other.test/a',
         'ftp://127.0.0.1/a',
-        ...own(['/logout', '/a.pdf', '/100%-free', '/private/a', `/${'a'.repeat(2_000)}`, '/fine']),
+        ...own(['/logout', '/buy/3', '/a.pdf', '/100%-free', '/private/a', `/${'a'.repeat(2_000)}`, '/fine']),
       ]),
     );
     expect((await read())!.pages).toEqual(own(['/fine']));

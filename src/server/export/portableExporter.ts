@@ -7,16 +7,14 @@ import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from
 import { DATE_WITHIN_RE } from '../discovery/fingerprint.js';
 import { PREFERRED_COLLECTION_KEYS } from '../discovery/apiPromoter.js';
 import {
-  ACTION_KEY,
   JOINED_VERB,
   NOT_JOINED,
   NOUNS,
   READ_WORDS,
-  SEARCH_KEY,
   WORD_ENDING,
   WRITE_WORDS,
 } from '../discovery/apiPatterns.js';
-import { BARE_ACTION } from '../growth/linkPatterns.js';
+import { ACTION_KEY, BARE_ACTION, SEARCH_KEY } from '../growth/actionWords.js';
 import { AUTH_PATH_RE } from '../healing/authGuard.js';
 import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
 import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
