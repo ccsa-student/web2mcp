@@ -47,10 +47,10 @@ export function applyRepair(
   latest: ToolSpec,
   diffs: SelectorDiff[],
 ): AppliedRepair | undefined {
-  const moved = SOURCE.filter((key) => !isSame([key], base, repaired));
-  if (moved.some((key) => !isSame([key], latest, base) && !isSame([key], latest, repaired))) {
+  if (SOURCE.some((key) => !isSame([key], latest, base) && !isSame([key], latest, repaired))) {
     return undefined;
   }
+  const moved = SOURCE.filter((key) => !isSame([key], base, repaired));
 
   const fields = [...latest.fields];
   const steps = [...(latest.actionSteps ?? [])];

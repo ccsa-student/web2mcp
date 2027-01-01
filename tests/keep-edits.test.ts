@@ -59,6 +59,12 @@ const API: ToolSpec = {
   ],
 };
 
+const WORKING: ToolSpec = {
+  ...LIST,
+  containerSelector: '.card',
+  fields: [field('title', '.title'), field('price', '.price')],
+};
+
 const ROWS = [['Lamp', 'from 10'], ['Desk', 'from 20'], ['Chair', 'from 30']];
 const PAGE = `${ROWS.map(
   ([title, price]) => `<div class="card"><h3 class="title">${title}</h3><b class="price">${price}</b></div>`,
@@ -168,6 +174,19 @@ describe('A repair keeps the edits made meanwhile', () => {
     expect(healEvent.triggerReason).toBe('The tool was changed while it was being repaired, so the repair was not saved');
     expect(await stored()).toMatchObject({ version: 2, status: 'healthy', tools: [mine] });
     expect(await store.listHealEvents()).toEqual([]);
+  });
+
+  it.each([
+    { base: WORKING, mine: { containerSelector: '.card-wrapper' } },
+    { base: WORKING, mine: { urlTemplate: `${SHOP}/books` } },
+    { base: API, mine: { itemsJsonPath: 'mine' } },
+  ])('and applies nothing when only a field was repaired and the place of the rows was changed ($mine)', ({ base, mine }) => {
+    const repaired =
+      base.sourceMode === 'json_api'
+        ? withField(base, 'price', { selector: 'newPrice', jsonPath: 'newPrice' })
+        : withField(base, 'price', { selector: '.sale' });
+    expect(applyRepair(base, repaired, base, [])).toBeDefined();
+    expect(applyRepair(base, repaired, { ...base, ...mine }, [])).toBeUndefined();
   });
 
   describe('when a proposal is approved', () => {
