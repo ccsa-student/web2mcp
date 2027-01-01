@@ -25,7 +25,7 @@ Comparing static HTTP and headless passes (keeping whichever scores higher) avoi
 
 ## Steps
 
-1. Validate request and resolve `allowLocalhost` (exempting local `/lab/*` targets) in `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:513-572`) or CLI `discover` (`src/cli/index.ts:266-282`).
+1. Validate request and resolve `allowLocalhost` (exempting local `/lab/*` targets) in `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:513-572`) or CLI `discover` (`src/cli/index.ts:291-307`).
 2. Fetch initial page with SSRF/DNS-rebinding protection (`assertSafeResolvedUrl`) and streaming size/timeout caps via `fetchPage` (`src/server/discovery/fetcher.ts:602`) inside `discoverSite` (`src/server/discovery/discoverSite.ts:170`).
 3. If the static HTML looks like an empty SPA shell or yields weak collections and `detectHeadlessEnvironment().ready` (`src/server/discovery/headlessBrowser.ts:374`), re-fetch via `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts:1291`), capturing up to 15 XHR JSON endpoints (up to 10 MB per response).
 4. Extract JSON-LD, OpenGraph, meta, hydration, and feeds via `extractStructuredData` (`src/server/discovery/structuredExtractor.ts:42`), and detect repeating collections (`domCollectionDetector.ts` / `domFieldExtractor.ts` / `domTextUtils.ts`), search forms, pagination (`detectPaginationSelector`, `src/server/discovery/domAnalyzer.ts:28`), and detail tools via `analyzeDomForTools` (`src/server/discovery/domAnalyzer.ts:274`).
@@ -33,8 +33,8 @@ Comparing static HTTP and headless passes (keeping whichever scores higher) avoi
 6. Probe captured GET/POST/GraphQL JSON endpoints via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:395`), rank candidates with `scoreCapturedApiForPromotion` and gate non-primary endpoints with `isNonPrimaryApiCandidate` (`src/server/discovery/apiPromoter.ts:211-217`), detect JSON pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:908`), and auto-promote the best verified primary endpoint via `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1146`), linking `fallbackToolName` to the primary DOM collection tool.
 7. Meanwhile read robots.txt, the sitemap and an API description (`readPublished`, `src/server/discovery/discoverSite.ts:248`; see [suggest-apis.md](suggest-apis.md)). With `respectRobots` on, linked item pages that robots.txt disallows are not opened (`src/server/discovery/discoverSite.ts:319`).
 8. Group the links of the page into branches (`createTree`, `src/server/discovery/discoverSite.ts:570`). Only Home has tools; other branches wait for [grow-site.md](grow-site.md), which calls `discoverSite` again for each example page.
-9. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:539`). If it replaces a stored site (same id, same slug, or `replaces`, which `web2mcp mcp <slug> --slug <new> --refresh` passes for the copy it makes), tools that were Changes there stay Changes. On the command line, `discover` and `mcp --refresh` share `discoverAndSave` (`src/cli/index.ts:115-177`): a `--slug` that is already stored updates that site in place if the address, or the one it redirects to, is that site's. Otherwise the command stops and stores nothing.
-10. Updating a stored site, with or without `--slug`, goes through `mutateSite` and `refreshSite` (`src/server/growth/siteRefresh.ts:19`): the findings are laid over the latest stored site, as its next version. Settings, name, description, branches, used or dismissed suggestions and tools that were not found again stay. A tool found again is replaced, but keeps its cache time and the label Changes; if a tool of another branch has its name, the new one gets a number.
+9. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:539`). If it replaces a stored site (same id, same slug, or `replaces`, which `web2mcp mcp <slug> --slug <new> --refresh` passes for the copy it makes), tools that were Changes there stay Changes. On the command line, `discover` and `mcp --refresh` share `discoverAndSave` (`src/cli/index.ts:133-202`): a `--slug` that is already stored updates that site in place if the address, or the one it redirects to, is that site's. Otherwise the command stops and stores nothing. It also stops (`refuseOtherPage`, `src/cli/index.ts:120`) when the stored page redirects to a login page, to another host or from https to http, and when an address without `--slug` only shares its host with a stored site.
+10. Updating a stored site, with or without `--slug`, goes through `mutateSite` and `refreshSite` (`src/server/growth/siteRefresh.ts:23`): the findings are laid over the latest stored site, as its next version. Settings, name, description, branches, used or dismissed suggestions and tools that were not found again stay. A tool found again is replaced, but keeps its cache time and the label Changes; if a tool of another branch has its name, the new one gets a number. The command then prints which tools were replaced, added or not found again, and the version to roll back to.
 
 ## If you change this
 
@@ -46,7 +46,7 @@ Comparing static HTTP and headless passes (keeping whichever scores higher) avoi
 | Surface | Role |
 |---|---|
 | `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:513`) | HTTP trigger |
-| `web2mcp discover <url>` (`src/cli/index.ts:266`) | CLI trigger |
+| `web2mcp discover <url>` (`src/cli/index.ts:291`) | CLI trigger |
 | `siteGrower.ts` | calls it for each explored page, with `skipLinkedDetail` and `checkUrl` |
 | `DiscoverModal.tsx` (`src/web/components/DiscoverModal.tsx`) | Studio UI trigger |
 

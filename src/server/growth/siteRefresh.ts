@@ -1,5 +1,5 @@
 import { findApiTool } from '../../shared/capturedApis.js';
-import type { CapturedApiEndpoint, SiteBlueprint } from '../../shared/types.js';
+import type { CapturedApiEndpoint, SiteBlueprint, ToolSpec } from '../../shared/types.js';
 import { headersForSameHost } from '../discovery/fetcher.js';
 import { addPublished, type PublishedFindings } from '../discovery/publishedSources.js';
 import { keepChanges } from '../store/blueprintStore.js';
@@ -13,18 +13,26 @@ export interface FreshReading {
   findings?: PublishedFindings;
 }
 
+export type RefreshReport = Record<string, string[]>;
+
+const namesOf = (tools: ToolSpec[]) => tools.map(({ name }) => name);
+
 const keyOf = ({ method, url, graphqlOperationName }: CapturedApiEndpoint) =>
   `${method} ${url} ${graphqlOperationName}`;
 
-export function refreshSite(site: SiteBlueprint, { found, links, findings }: FreshReading): SiteBlueprint {
+export function refreshSite(
+  site: SiteBlueprint,
+  { found, links, findings }: FreshReading,
+): { site: SiteBlueprint; report: RefreshReport } {
   const fresh = withFreeNames(found.tools, site.tools.filter(({ branchId }) => branchId));
-  const known = new Set(site.tools.map(({ name }) => name));
+  const findAgain = (tool: ToolSpec) => fresh.find(({ name }) => name === tool.name);
+  const added = fresh.filter(({ name }) => !namesOf(site.tools).includes(name));
   const tools = [
     ...site.tools.map((tool) => {
-      const again = fresh.find(({ name }) => name === tool.name);
+      const again = findAgain(tool);
       return again ? { ...again, cacheTtlSeconds: tool.cacheTtlSeconds } : tool;
     }),
-    ...fresh.filter(({ name }) => !known.has(name)),
+    ...added,
   ];
   const root = site.tree?.find(({ parentId }) => !parentId);
   const keptApis = (site.capturedApis ?? []).filter((api) => api.source || findApiTool(site, api));
@@ -43,5 +51,12 @@ export function refreshSite(site: SiteBlueprint, { found, links, findings }: Fre
     tree: root ? addLinks(site.tree!, root.id, links) : createTree(found.url, links),
     capturedApis: [...keptApis, ...freshApis],
   };
-  return findings ? addPublished(refreshed, findings, found.updatedAt) : refreshed;
+  return {
+    site: findings ? addPublished(refreshed, findings, found.updatedAt) : refreshed,
+    report: {
+      replaced: namesOf(site.tools.filter(findAgain)),
+      added: namesOf(added),
+      'not found again, kept': namesOf(site.tools.filter((tool) => !tool.branchId && !findAgain(tool))),
+    },
+  };
 }

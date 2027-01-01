@@ -1090,18 +1090,17 @@ describe('Agent growth over MCP', () => {
       const refresh = async (...target: string[]) => {
         const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
         await promisify(execFile)(process.execPath, [cli, 'mcp', ...target, ...flags]);
-        return (await store.listSites()).find((site) => site.url === address)!.headers;
+        return (await store.getSite(home.id))!.headers;
       };
       const saved = { Cookie: 'sid=FAKE-COOKIE-7x3q' };
 
       await edit(() => ({ headers: saved, slug: '127-0-0-1' }));
-      expect(await refresh(address)).toBeUndefined();
+      await expect(refresh(address)).rejects.toMatchObject({ code: 1 });
       expect(cookies.length).toBeGreaterThan(0);
       expect(cookies.every((cookie) => cookie === undefined)).toBe(true);
 
       cookies.length = 0;
-      const [{ id }] = (await store.listSites()).filter((site) => site.url === address);
-      await store.mutateSite(id, (site) => ({ ...site, slug: 'own', useHeadless: false, headers: saved }), {});
+      await store.mutateSite(home.id, (site) => ({ ...site, slug: 'own', url: address }), {});
       expect(await refresh('own')).toEqual(saved);
       expect(cookies[0]).toBe(saved.Cookie);
     }, 45000);
@@ -1188,10 +1187,10 @@ describe('Agent growth over MCP', () => {
   }, 45000);
 
   describe('when the command line refreshes a site', () => {
-    const refresh = (slug = SLUG) => {
+    const refresh = (target = SLUG, ...args: string[]) => {
       const cli = path.resolve('dist', 'cli', 'index.js');
       const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
-      return promisify(execFile)(process.execPath, [cli, 'mcp', slug, ...flags]);
+      return promisify(execFile)(process.execPath, [cli, 'mcp', target, ...args, ...flags]);
     };
 
     it('keeps what the user set, added and approved', async () => {
@@ -1312,6 +1311,56 @@ describe('Agent growth over MCP', () => {
 
       await refresh('slow');
       expect(await store.getSite('slow')).toMatchObject({ name: 'Renamed', healPolicy: 'off', version: 3 });
+    }, 45000);
+
+    it.each([
+      ['a login page', '/members', `redirected to a login page. "${SLUG}" was not changed. Run "web2mcp login ${SLUG}"`],
+      ['another host', '/away', `redirected to localhost:`],
+    ])('changes nothing when the page leads to %s', async (_, address, message) => {
+      await edit(() => ({ url: web.baseUrl + address, headers: { Cookie: 'sid=FAKE-COOKIE-7x3q' } }));
+      const before = await store.listSites();
+      await expect(refresh()).rejects.toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining(message) });
+      expect(await store.listSites()).toEqual(before);
+    }, 45000);
+
+    it('keeps another page of the same host apart', async () => {
+      await edit(() => ({ slug: '127-0-0-1', name: 'My shop' }));
+      const before = await store.getSite(home.id);
+      const copy = `${web.baseUrl}/copy`;
+      await expect(refresh(copy)).rejects.toMatchObject({
+        code: 1,
+        stdout: '',
+        stderr: expect.stringContaining(`Error: "127-0-0-1" is saved for ${home.url}. Add --slug <name>`),
+      });
+      expect(await store.listSites()).toEqual([before]);
+
+      await refresh(copy, '--slug', 'copy');
+      const { id, name, version } = (await store.getSite('copy'))!;
+      expect(name).not.toBe('My shop');
+      await refresh(copy);
+      expect(await store.getSite('copy')).toMatchObject({ id, version: version + 1 });
+      expect(await store.getSite(home.id)).toEqual(before);
+      expect(await store.listSites()).toHaveLength(2);
+    }, 45000);
+
+    it('says what it did and how to go back', async () => {
+      const [list] = home.tools;
+      await edit(({ tools }) => ({ url: `${web.baseUrl}/old`, tools: [...tools.slice(0, 1), { ...list, id: 'tool_gone', name: 'gone' }] }));
+      const { version } = await load();
+      await store.mutateSite(SLUG, (site) => ({ ...site, status: 'healthy' }), { createRevision: false });
+
+      const { stderr } = await refresh();
+      const added = home.tools.slice(1).map(({ name }) => name).join(', ');
+      expect(stderr).toContain(
+        [
+          `[web2mcp] refreshed "${SLUG}" to version ${version + 2}. Studio can roll it back to version ${version}.`,
+          `[web2mcp]   new address: ${home.url}`,
+          `[web2mcp]   replaced: ${list.name}`,
+          `[web2mcp]   added: ${added}`,
+          '[web2mcp]   not found again, kept: gone',
+          '',
+        ].join('\n'),
+      );
     }, 45000);
 
     it('maps a site from before the tree', async () => {

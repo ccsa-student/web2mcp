@@ -39,7 +39,7 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--headless            Force headless browser rendering during discovery',
       '--ai                  Use configured LLM for AI-assisted discovery',
       '--allow-localhost     Allow discovering localhost URLs',
-      '--refresh             Re-discover even if a saved blueprint exists',
+      '--refresh             Read a saved site again, keep your settings and say what changed',
       '--print-config        Print MCP client JSON config instead of starting stdio',
       '--code-mode           Enable sandboxed MCP Code Mode (describe_tools + execute_code)',
       '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',

@@ -10,7 +10,8 @@ import type { PublishedFindings } from '../server/discovery/publishedSources.js'
 import { openVisibleBrowser } from '../server/discovery/visibleBrowser.js';
 import { writePortableExportToDir } from '../server/export/portableExporter.js';
 import type { PageLink } from '../server/growth/linkPatterns.js';
-import { refreshSite } from '../server/growth/siteRefresh.js';
+import { refreshSite, type RefreshReport } from '../server/growth/siteRefresh.js';
+import { isRedirectedToAuthUrl } from '../server/healing/authGuard.js';
 import { runStdioMcp } from '../server/mcp/stdioRunner.js';
 import { assertSafeBindConfig } from '../server/middleware/security.js';
 import { proxyForPage, useProxies, windowProxy } from '../server/proxy/proxyPool.js';
@@ -107,9 +108,26 @@ function resolveExplicitDataDir(args: string[]): string | undefined {
   return undefined;
 }
 
-function refuseSlug(slug: string): never {
-  console.error(`Error: slug "${slug}" belongs to another site.`);
+function refuse(message: string): never {
+  console.error(`Error: ${message}`);
   process.exit(1);
+}
+
+function refuseSlug(slug: string): never {
+  refuse(`slug "${slug}" belongs to another site.`);
+}
+
+function refuseOtherPage({ slug, url }: SiteBlueprint, asked: string, read: string, slugFlag?: string): void {
+  if (![asked, read].map(normalizeUrlForLookup).includes(normalizeUrlForLookup(url))) {
+    if (slugFlag) refuseSlug(slugFlag);
+    refuse(`"${slug}" is saved for ${url}. Add --slug <name> to save this page as a site of its own.`);
+  }
+  if (isRedirectedToAuthUrl(url, read)) {
+    refuse(`${url} redirected to a login page. "${slug}" was not changed. Run "web2mcp login ${slug}" and try again.`);
+  }
+  if (!headersForSameHost(url, read, {})) {
+    refuse(`${url} redirected to ${new URL(read).host}. "${slug}" was not changed.`);
+  }
 }
 
 async function discoverAndSave(
@@ -152,25 +170,32 @@ async function discoverAndSave(
     ...(hasFlag(args, '--ai') ? { aiAssist: true } : {}),
     onPage: (page) => {
       links = page.links;
+      if (known) refuseOtherPage(known, url, page.url, slug);
     },
     onPublished: (published) => {
       findings = published;
     },
   });
-  const addresses = [url, found.url].map(normalizeUrlForLookup);
-  if (slug && owner && !addresses.includes(normalizeUrlForLookup(owner.url))) refuseSlug(slug);
-
   const saveOptions: SaveSiteOptions = { reason: options.reason, source: 'discovery' };
   if (known && (owner || !slug)) {
+    let report: RefreshReport = {};
     const refreshed = await store.mutateSite(
       known.id,
       (latest) => {
-        const site = refreshSite(latest, { found, links, findings });
-        return { ...site, name: name ?? site.name };
+        const result = refreshSite(latest, { found, links, findings });
+        report = result.report;
+        return { ...result.site, name: name ?? latest.name };
       },
       saveOptions,
     );
     if (!refreshed) throw new Error(`Site "${known.slug}" was deleted while its page was being read.`);
+    const earlier = (await store.listRevisions(known.id)).filter(({ version }) => version < refreshed.version).at(-1);
+    const rollback = earlier ? ` Studio can roll it back to version ${earlier.version}.` : '';
+    console.error(`[web2mcp] refreshed "${refreshed.slug}" to version ${refreshed.version}.${rollback}`);
+    if (refreshed.url !== known.url) console.error(`[web2mcp]   new address: ${refreshed.url}`);
+    for (const [what, names] of Object.entries(report)) {
+      if (names.length) console.error(`[web2mcp]   ${what}: ${names.join(', ')}`);
+    }
     return refreshed;
   }
   return store.saveSite({ ...found, slug: slug ?? found.slug }, { ...saveOptions, replaces: known?.id });
@@ -375,15 +400,9 @@ async function main(): Promise<void> {
           process.exit(1);
         }
         normalizedUrl = parsedUrl.toString();
-        const derivedSlug = deriveSlugFromUrl(normalizedUrl);
         blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
-        if (!blueprint) {
-          blueprint = await store.getSite(derivedSlug);
-        }
-        if (!blueprint) {
-          const allSites = await store.listSites();
-          blueprint = allSites.find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
-        }
+        blueprint ??= (await store.listSites()).find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
+        if (!slugFlag) blueprint ??= await store.getSite(deriveSlugFromUrl(normalizedUrl));
       }
 
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);

@@ -31,13 +31,13 @@ Citations: `src/shared/types.ts:478-513`, `src/server/proxy/proxyList.ts:5`, `sr
 ## Connected to
 
 - **owns:** the health map and the open tunnels
-- **owned-by:** [app-settings.md](app-settings.md) (`proxies`); switched on per process by `useProxies` (`src/server/app.ts:143`, `src/cli/index.ts:230`)
+- **owned-by:** [app-settings.md](app-settings.md) (`proxies`); switched on per process by `useProxies` (`src/server/app.ts:143`, `src/cli/index.ts:255`)
 - **joins:** [execution-result.md](../healing/execution-result.md) (`exits`, set by `withExits`)
 - **looks-like-but-is-not:** the loopback relay (`openRelay`, `src/server/proxy/proxyPool.ts:306`), a small local proxy that lets one headless page use the chosen proxy. It is not part of the list.
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:798` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:316` (`web2mcp login`), `src/server/routes/apiRouter.ts:1461-1534`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
+- **Hits:** `src/server/discovery/fetcher.ts:536` (page fetches and file reads), `src/server/discovery/headlessBrowser.ts:798` (headless pages), `src/server/discovery/sessionRecorder.ts` (recording window), `src/cli/index.ts:341` (`web2mcp login`), `src/server/routes/apiRouter.ts:1461-1534`, `src/web/components/ProxySettings.tsx`, `src/web/components/ToolPlayground.tsx`, `scripts/demo-proxies.ts`, `tests/proxies.test.ts`
 - **Does not hit:** `src/server/watchdog/webhookNotifier.ts`, AI provider calls, exported servers and `scripts/eval-live.ts`: these always connect directly
 
 ## Surfaces
