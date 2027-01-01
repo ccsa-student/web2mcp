@@ -25,6 +25,8 @@ const TRACKING_KEY = /^(utm_.*|fbclid|gclid|ref)$/i;
 const ASSET = /\.(png|jpe?g|gif|webp|svg|ico|css|m?js|json|xml|rss|atom|txt|csv|pdf|zip|gz|tar|exe|dmg|mp3|mp4|webm|woff2?|ttf|eot)$/i;
 const EXTENSION = /\.(html?|xhtml|php|aspx?|jspx?|cfm|cgi)$/i;
 const ID = /^(\d+|.*[-_]\d+|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12})$/i;
+const LONG_HEX = /^(?=.*\d)[\da-f]{12,}$/i;
+const SHORT_CODE = /^(?!v\d+$|[a-z]\d+[a-z]$)(?=.*[a-z])(?=(?:[a-z]*\d){2})[a-z\d]{4,12}$/i;
 const ITEM_KEY = /^(?!(page|variant|utm|campaign|session)[-_]id$)(.*[-_])?id$/i;
 const ADDRESS = /^\/|:\/\//;
 const DATE = /^(19|20)\d\d([-_]\d\d?){0,2}$/;
@@ -216,12 +218,19 @@ export function collectPageLinks($: CheerioAPI, pageUrl: string): PageLink[] {
   return [...links.values()];
 }
 
-function plainName(text: string): string {
+function bareName(text: string): string {
   return decodeSegment(text)
     .slice(0, MAX_NAME_LENGTH)
     .replace(/[;?#].*$/, '')
-    .replace(/\.\w+$/, '')
-    .replace(/([a-z\d])([A-Z])/g, '$1-$2');
+    .replace(/\.\w+$/, '');
+}
+
+function plainName(text: string): string {
+  return bareName(text).replace(/([a-z\d])([A-Z])/g, '$1-$2');
+}
+
+function isRecordId(text: string): boolean {
+  return ID.test(text) || LONG_HEX.test(text) || SHORT_CODE.test(text);
 }
 
 function partsOf(value: string): string[] {
@@ -255,31 +264,33 @@ function endsDate(segments: string[], at: number): boolean {
   return DATE.test(segments[start]);
 }
 
-function actsOnRecord(segments: string[], at: number): boolean {
+function actsOnRecord(segments: string[], ids: boolean[], at: number): boolean {
   const name = segments[at];
-  if (!VERB_AFTER_ID.test(name) || !ID.test(segments[at - 1] ?? '')) return false;
+  if (!VERB_AFTER_ID.test(name) || !ids[at - 1]) return false;
   return !DATE_PAGE_NAME.test(name) || !endsDate(segments, at - 1);
 }
 
-function cancelsRecord(segments: string[], at: number, hasItem: boolean): boolean {
-  const besideId = hasItem || ID.test(segments[at - 1] ?? '') || ID.test(segments[at + 1] ?? '');
+function cancelsRecord(segments: string[], ids: boolean[], at: number, hasItem: boolean): boolean {
+  const besideId = hasItem || ids[at - 1] || ids[at + 1];
   return besideId && ACTION_NOUN.test(segments[at]);
 }
 
 function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
   const { pathname, hash, searchParams } = new URL(url);
-  const segments = (pathname + hash).split('/').map(plainName);
-  const hasItem = [...searchParams].some(([key, value]) => ITEM_KEY.test(plainName(key)) && ID.test(value));
+  const parts = (pathname + hash).split('/');
+  const segments = parts.map(plainName);
+  const ids = parts.map((part) => isRecordId(bareName(part)));
+  const hasItem = [...searchParams].some(([key, value]) => ITEM_KEY.test(plainName(key)) && isRecordId(value));
   const isAction = (name: string, beforeId = false) =>
     isPhrase(name, phrase) ||
     ((beforeId || !PAGE_TITLE.test(name)) &&
-      (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name))));
+      (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name) && !NOUN_PHRASE.test(name))));
   return (
     segments.some(
       (name, at) =>
-        isAction(name, ID.test(segments[at + 1] ?? '')) ||
-        actsOnRecord(segments, at) ||
-        cancelsRecord(segments, at, hasItem),
+        isAction(name, ids[at + 1]) ||
+        actsOnRecord(segments, ids, at) ||
+        cancelsRecord(segments, ids, at, hasItem),
     ) ||
     [...searchParams].some(([key, value]) => {
       const parts = partsOf(value);

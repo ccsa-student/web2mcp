@@ -160,6 +160,39 @@ describe('link patterns', () => {
     expect(isActionLink(B + path)).toBe(false);
   });
 
+  it.each(
+    (
+      '/reise-stornieren/5 /reise-stornieren?id=5 /reise_stornieren/5.html /foto-loeschen/5 /foto-l%C3%B6schen/5 /bild-entfernen/5 ' +
+      '/nachricht-loeschen/5 /anzeige-loeschen/5 /adresse-loeschen/3 /auftrag-stornieren/5 /zimmer-buchen/5 /rechnung-bezahlen/5 ' +
+      '/ware-bestellen/5 /lampe-kaufen/5 /zimmer-kuendigen/5 /reis-annuleren/5 /bericht-verwijderen/5 /contract-opzeggen/5 ' +
+      '/kamer-boeken/5 /rekening-betalen/5 /lamp-kopen/5 /buy-ticket/3 /buy-lamp/3 /pay-invoice/3 /purchase-ticket/3 ' +
+      '/withdraw-application/3 /confirm-payment/3 /approve-request/3 /reject-request/3 /terminate-contract/3 /revoke-key/3 ' +
+      '/disable-key/3 /deactivate-key/3 /acheter-billet/3 /payer-facture/3 /retirer-photo/3 /comprar-boleto/3 /pagar-factura/3 ' +
+      '/quitar-foto/3 /rimuovi-foto/3 /annulla-viaggio/3 /buy-ticket?id=3 /desconexion /desconexi%C3%B3n /profil-loeschen ' +
+      '/supprimer-profil /supprimer-mon-profil /eliminar-perfil /eliminar-mi-perfil /supprimer-adresse /eliminar-direcci%C3%B3n ' +
+      '/nachricht-loeschen /foto-loeschen /bild-entfernen /anzeige-loeschen /orders/507f1f77bcf86cd799439011/close ' +
+      '/orders/507f1f77bcf86cd799439011/refund /orders/507F1F77BCF86CD799439011/refund /cancel-trip/507f1f77bcf86cd799439011 ' +
+      '/cancel-trip?id=507f1f77bcf86cd799439011 /order/AB12CD/close /orders/AB12CD/refund /orders/ab12cd/refund /storno/AB12'
+    ).split(' '),
+  )('recognises the verb, thing or code in %s', (path) => {
+    expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
+  });
+
+  it.each(
+    (
+      '/hilfe/wie-konto-loeschen /reise-stornieren /zimmer-buchen /hilfe/wie-konto-loeschen?page=2 /products/buy-me-a-coffee-mug ' +
+      '/pay-monthly /approve-request /purchase-orders/507f1f77bcf86cd799439011 /docs/v2/publish /api/v10/archive /api/v100/refund ' +
+      '/guides/i18n/publish /cancel-culture/mp3 /orders/pending/refund /storno/web2 /profil /perfil /adresse /foto /desconexion-digital'
+    ).split(' '),
+  )('finds no action in the longer name or word of %s', (path) => {
+    expect(isActionLink(B + path)).toBe(false);
+  });
+
+  it('keeps codes and hex ids out of stored patterns', () => {
+    expect(patternOf(`${B}/orders/507f1f77bcf86cd799439011`)).toBe('/orders/507f1f77bcf86cd799439011');
+    expect(patternOf(`${B}/orders/AB12CD`)).toBe('/orders/AB12CD');
+  });
+
   it('tells pages that are harmless to open from actions', () => {
     for (const path of ['/login', '/cart', '/cart?page=2', '/cart?status=empty', '/shopping-cart', '/checkout', '/register/5', '/anmelden', '/panier', '/iniciar-sesion', '/finalizar-compra']) {
       expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, false]);

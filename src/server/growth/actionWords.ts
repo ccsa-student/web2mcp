@@ -21,7 +21,7 @@ const PAGE_ACTIONS = [
   'finalizar-pedido realizar-pedido hacer-pedido fazer-pedido bestelling-plaatsen darme-de-baja cerrar-mi-sesión',
   'widerrufen abbestellen abonnieren hinzufügen in-den-warenkorb in-den-einkaufswagen in-den-korb bestätigen absenden',
   'abschicken abstimmen aktivieren deaktivieren zurücksetzen ablehnen akzeptieren absagen',
-  'déconnexion déconnecter se-déconnecter acheter payer réserver supprimer effacer retirer annuler résilier ajouter',
+  'déconnexion desconexión déconnecter se-déconnecter acheter payer réserver supprimer effacer retirer annuler résilier ajouter',
   'valider confirmer envoyer s-abonner désabonner se-désabonner désinscrire désinscription activer désactiver',
   'accepter refuser approuver réinitialiser fermer-session fermer-la-session se-désinscrire désabonnement',
   'cerrar-sesión desconectar desconectarse salir comprar pagar reservar eliminar borrar quitar cancelar anular añadir',
@@ -61,6 +61,7 @@ const THINGS = [
   'usuario pedido artículo producto bolsa reserva suscripción comentario contrato',
   'ordine articolo prodotto prenotazione abbonamento contratto produto sacola assinatura plano',
   'bestelling reservering',
+  'profil perfil adresse dirección nachricht foto bild anzeige mensaje anuncio mensagem annonce messaggio bericht',
 ].join(' ');
 const SMALL_WORDS =
   'do confirm perform wp sso up down now again all my your this it a free to from the jetzt erneut hier alle ' +
@@ -123,8 +124,17 @@ export const ACTIONS = matcherOf(
 export const BARE_ACTION = ACTIONS.whole;
 export const ENDS_LOGIN = new RegExp(`^(?:${spell(LOGIN_ENDS)})$`, 'i');
 export const NOUN_PHRASE = /^(purchase[-_]?orders?|follow[-_]?ups?)$/i;
+const VERBS_BEFORE_ITEM = [
+  SITE_ACTIONS,
+  'cancel destroy erase buy pay purchase withdraw confirm approve reject terminate revoke disable deactivate',
+  'supprimer effacer annuler acheter payer retirer eliminar borrar cancelar comprar pagar quitar annulla rimuovi',
+].join(' ');
+const VERBS_AFTER_ITEM = [
+  'stornieren löschen entfernen kündigen buchen bezahlen bestellen kaufen',
+  'annuleren verwijderen opzeggen boeken betalen kopen',
+].join(' ');
 export const ACTION_ON_ITEM = new RegExp(
-  `^(?:${spell(`${SITE_ACTIONS} cancel destroy erase supprimer effacer annuler eliminar borrar cancelar`)})[-_.]`,
+  `^(?:${spell(VERBS_BEFORE_ITEM)})[-_.]|[-_](?:${spell(VERBS_AFTER_ITEM)})$`,
   'i',
 );
 export const VERB_AFTER_ID = new RegExp(
