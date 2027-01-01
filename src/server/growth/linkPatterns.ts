@@ -2,6 +2,7 @@ import type { CheerioAPI } from 'cheerio';
 import type { ToolParam } from '../../shared/types.js';
 import {
   ACTION_KEY,
+  ACTION_NOUN,
   ACTION_ON_ITEM,
   ACTIONS,
   CHANGES,
@@ -260,6 +261,11 @@ function actsOnRecord(segments: string[], at: number): boolean {
   return !DATE_PAGE_NAME.test(name) || !endsDate(segments, at - 1);
 }
 
+function cancelsRecord(segments: string[], at: number, hasItem: boolean): boolean {
+  const besideId = hasItem || ID.test(segments[at - 1] ?? '') || ID.test(segments[at + 1] ?? '');
+  return besideId && ACTION_NOUN.test(segments[at]);
+}
+
 function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
   const { pathname, hash, searchParams } = new URL(url);
   const segments = (pathname + hash).split('/').map(plainName);
@@ -270,7 +276,10 @@ function namesAction(url: string, { phrase, start, opening }: ActionMatcher): bo
       (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name))));
   return (
     segments.some(
-      (name, at) => isAction(name, ID.test(segments[at + 1] ?? '')) || actsOnRecord(segments, at),
+      (name, at) =>
+        isAction(name, ID.test(segments[at + 1] ?? '')) ||
+        actsOnRecord(segments, at) ||
+        cancelsRecord(segments, at, hasItem),
     ) ||
     [...searchParams].some(([key, value]) => {
       const parts = partsOf(value);
@@ -278,7 +287,10 @@ function namesAction(url: string, { phrase, start, opening }: ActionMatcher): bo
       const name = plainName(key);
       if (isPhrase(name, phrase) || start.test(name)) return true;
       if (ADDRESS.test(value)) return false;
-      return parts.some((part) => isAction(part)) || (ACTION_KEY.test(key) && hasWriteWord(value));
+      return (
+        parts.some((part) => isAction(part)) ||
+        (ACTION_KEY.test(key) && (hasWriteWord(value) || parts.some((part) => ACTION_NOUN.test(part))))
+      );
     })
   );
 }

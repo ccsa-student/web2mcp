@@ -130,7 +130,11 @@ describe('link patterns', () => {
       '/tickets/1/close /order/1/refund /posts/1/publish /issues/3/reopen /orders/3/complete /friends/3/block /message/3/archive ' +
       '/reports/5/restore /tickets/1/schlie%C3%9Fen /tickets/1/fermer /tickets/1/cl%C3%B4turer /tickets/1/cerrar ' +
       '/fermer-session /fermer-la-session /sitzung-beenden /reservieren/1 /abo-beenden /vertrag-beenden /se-desinscrire ' +
-      '/desabonnement /finalizar-sesion /orders/2024/refund /tickets/2024/5/close /invoices/2024-12/refund'
+      '/desabonnement /finalizar-sesion /orders/2024/refund /tickets/2024/5/close /invoices/2024-12/refund ' +
+      '/sofort-kaufen /sofortkaufen /jetztkaufen /in-den-warenkorb-legen /in-den-einkaufswagen-legen /bestellung-aufgeben ' +
+      '/passer-commande /passer-la-commande /mettre-au-panier /mettre-dans-le-panier /finalizar-pedido /realizar-pedido /fazer-pedido ' +
+      '/bestelling-plaatsen /darme-de-baja /cerrar-mi-sesion /storno/3 /bestellung/3/storno /commande/annulation/3 ' +
+      '/order/3/cancellation /storno.php?id=3 /bestellung?action=storno'
     ).split(' '),
   )('recognises the action in %s', (path) => {
     expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
@@ -148,14 +152,16 @@ describe('link patterns', () => {
       '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free ' +
       '/ticket?id=1&action=view /ticket?id=1&action=list /ticket?id=1&action=show /ticket?id=1&action=history /ticket?id=1&action=comments ' +
       '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3 ' +
-      '/2024/archive /2024/05/archive /2024/05/12/archive /blog/2024-05/archive /publish /refund /docs/complete'
+      '/2024/archive /2024/05/archive /2024/05/12/archive /blog/2024-05/archive /publish /refund /docs/complete ' +
+      '/storno /stornobedingungen /help/cancellation /sofort-lieferbar /bestellung-verfolgen /passer-au-numerique /mettre-en-valeur ' +
+      '/finalizar /aufgeben /in-den-warenkorb-gelegt-was-nun'
     ).split(' '),
   )('finds no action in %s', (path) => {
     expect(isActionLink(B + path)).toBe(false);
   });
 
   it('tells pages that are harmless to open from actions', () => {
-    for (const path of ['/login', '/cart', '/cart?page=2', '/cart?status=empty', '/shopping-cart', '/checkout', '/register/5', '/anmelden', '/panier', '/iniciar-sesion']) {
+    for (const path of ['/login', '/cart', '/cart?page=2', '/cart?status=empty', '/shopping-cart', '/checkout', '/register/5', '/anmelden', '/panier', '/iniciar-sesion', '/finalizar-compra']) {
       expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, false]);
     }
   });

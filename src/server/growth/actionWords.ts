@@ -16,6 +16,9 @@ const PAGE_ACTIONS = [
   'purchase like place-order order-now buy-now reorder reserve renew end-session log-me-out add-to-bag',
   'abmelden abmeldung ausloggen kaufen bestellen nachbestellen buchen bezahlen löschen entfernen stornieren kündigen',
   'reservieren sitzung-beenden abo-beenden vertrag-beenden',
+  'sofort-kaufen jetzt-kaufen in-den-warenkorb-legen in-den-einkaufswagen-legen in-den-korb-legen bestellung-aufgeben',
+  'passer-commande passer-la-commande passer-ma-commande mettre-au-panier mettre-dans-le-panier',
+  'finalizar-pedido realizar-pedido hacer-pedido fazer-pedido bestelling-plaatsen darme-de-baja cerrar-mi-sesión',
   'widerrufen abbestellen abonnieren hinzufügen in-den-warenkorb in-den-einkaufswagen in-den-korb bestätigen absenden',
   'abschicken abstimmen aktivieren deaktivieren zurücksetzen ablehnen akzeptieren absagen',
   'déconnexion déconnecter se-déconnecter acheter payer réserver supprimer effacer retirer annuler résilier ajouter',
@@ -34,7 +37,7 @@ const PAGE_ACTIONS = [
 const PAGES_HARMLESS_TO_OPEN = [
   'anmelden einloggen registrieren warenkorb einkaufswagen kasse connexion se-connecter s-inscrire panier',
   'iniciar-sesión acceder registrarse carrito cesta accedi registrati carrello entrar iniciar-sessão carrinho',
-  'inloggen aanmelden winkelwagen winkelmand',
+  'inloggen aanmelden winkelwagen winkelmand finalizar-compra',
 ].join(' ');
 
 const CART = 'cart basket warenkorb einkaufswagen panier carrito cesta carrello carrinho winkelwagen winkelmand';
@@ -126,6 +129,10 @@ export const ACTION_ON_ITEM = new RegExp(
 );
 export const VERB_AFTER_ID = new RegExp(
   `^(?:${spell('close reopen publish archive refund complete block restore schließen fermer clôturer cerrar')})$`,
+  'i',
+);
+export const ACTION_NOUN = new RegExp(
+  `^(?:${spell('storno stornierung annulation cancellation cancelación anulación cancelamento annullamento annulering')})$`,
   'i',
 );
 export const PAGE_TITLE =
