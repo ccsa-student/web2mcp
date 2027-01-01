@@ -137,4 +137,10 @@ describe('a command shown to copy', () => {
       }),
     ).toBe('node "/Users/a/Application Support/index.js" mcp "https://shop.example/?a=1&b=2" --data-dir C:\\data');
   });
+  it('keeps a shell from expanding what is in a URL', () => {
+    const address = 'https://x.example/odata?$top=10&a=$(echo${IFS}INJECTED)&b=`id`';
+    expect(commandLine({ command: 'web2mcp', args: ['mcp', new URL(address).href] })).toBe(
+      'web2mcp mcp "https://x.example/odata?%24top=10&a=%24(echo%24{IFS}INJECTED)&b=%60id%60"',
+    );
+  });
 });

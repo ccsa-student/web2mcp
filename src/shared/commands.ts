@@ -5,5 +5,8 @@ export function npxCommand(cliArgs: string[]): { command: string; args: string[]
 }
 
 export function commandLine({ command, args }: { command: string; args: string[] }): string {
-  return [command, ...args].map((part) => (/^[\w@%+=:,./\\-]+$/.test(part) ? part : `"${part}"`)).join(' ');
+  return [command, ...args]
+    .map((part) => (/^https?:\/\//i.test(part) ? part.replaceAll('$', '%24').replaceAll('`', '%60') : part))
+    .map((part) => (/^[\w@%+=:,./\\-]+$/.test(part) ? part : `"${part}"`))
+    .join(' ');
 }
