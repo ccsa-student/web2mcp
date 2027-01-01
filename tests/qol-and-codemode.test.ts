@@ -26,6 +26,7 @@ import {
   generateCodeModeSdkTypes,
 } from '../src/server/mcp/codeModeSandbox.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { NPM_PACKAGE_PUBLISHED } from '../src/shared/npmPackage.js';
 import { buildZipBytes } from '../src/web/utils/zipBuilder.js';
 
 const execFileAsync = promisify(execFile);
@@ -685,7 +686,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       const instantCodeJson = JSON.parse(instantCodeRes.stdout) as {
         entry: { command: string; args: string[] };
       };
-      expect(instantCodeJson.entry.command).toBe('npx');
+      expect(instantCodeJson.entry.command).toBe(NPM_PACKAGE_PUBLISHED ? 'npx' : 'node');
       expect(instantCodeJson.entry.args).toContain('mcp');
       expect(instantCodeJson.entry.args).toContain('--code-mode');
     }, 45000);
@@ -743,12 +744,12 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       const mcpSlugJson = JSON.parse(mcpSlugRes.stdout) as {
         slug: string;
         url: string;
-        npx: { mcpServers: Record<string, { command: string; args: string[] }> };
+        npx?: { mcpServers: Record<string, { command: string; args: string[] }> };
         local: { mcpServers: Record<string, { command: string; args: string[] }> };
       };
       expect(mcpSlugJson.slug).toBe('cleanup-shop');
       expect(mcpSlugJson.url).toBe(`${baseUrl}/lab/shop`);
-      expect(mcpSlugJson.npx.mcpServers['web2mcp-cleanup-shop']?.command).toBe('npx');
+      expect(mcpSlugJson.npx === undefined).toBe(!NPM_PACKAGE_PUBLISHED);
       expect(mcpSlugJson.local.mcpServers['web2mcp-cleanup-shop']?.command).toBe('node');
     }, 60000);
   });

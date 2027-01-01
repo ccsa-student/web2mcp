@@ -21,6 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { commandLine, npxCommand } from '../../shared/commands';
 import { effectOf } from '../../shared/requests';
 import { branchName, branchTools } from '../../shared/siteTree';
 import type {
@@ -886,9 +887,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       site.url,
       site.mcpCodeMode ? 'code' : undefined,
     );
-  const instantCliCommand = effectiveMcp.instantCommand
-    ? [effectiveMcp.instantCommand.command, ...effectiveMcp.instantCommand.args].join(' ')
-    : `npx web2mcp mcp ${site.url}`;
+  const instantCliCommand = commandLine(
+    effectiveMcp.instantCommand ??
+      npxCommand(['mcp', site.url]) ?? { command: 'web2mcp', args: ['mcp', site.url] },
+  );
   const openApiUrl = `${window.location.origin}/api/sites/${encodeURIComponent(site.slug)}/openapi.json`;
   const activeToolHasCache = Boolean(activeTool && (activeTool.cacheTtlSeconds ?? 0) > 0);
 

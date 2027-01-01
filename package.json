@@ -1,11 +1,12 @@
 {
-  "name": "web2mcp",
+  "name": "unlatch",
   "version": "0.1.0",
   "description": "Turn any website into a self-healing MCP server and REST API",
   "license": "Apache-2.0",
   "author": "Constantin Ahrens",
   "type": "module",
   "bin": {
+    "unlatch": "./dist/cli/index.js",
     "web2mcp": "./dist/cli/index.js"
   },
   "files": [

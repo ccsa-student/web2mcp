@@ -24,14 +24,20 @@ Open `http://127.0.0.1:4321` for the Studio UI. Your tools are served at:
 - **REST Tool Invocation:** `http://127.0.0.1:4321/api/v1/<slug>/<toolName>`
 - **Built-in Drift Lab:** `http://127.0.0.1:4321/lab/shop`, `/lab/jobs`, and `/lab/spa`
 
-### Install Globally (`npm` / `npx`)
+### Install from Source
 
-Install from npm (or run without installing via `npx`) and launch the Studio UI straight into your browser:
+web2mcp is not on npm yet. The npm package named `web2mcp` belongs to someone else and is not this project, so do not install or run it. Get web2mcp from its source repository instead, then open the Studio UI straight in your browser:
 
 ```bash
-npm install -g web2mcp
+git clone https://github.com/ccsa-student/web2mcp.git
+cd web2mcp
+npm install
+npm run build
+npm link
 web2mcp serve --open
 ```
+
+`npm link` makes the `web2mcp` command work in every folder.
 
 When no `--data-dir` or `WEB2MCP_DATA_DIR` is set, blueprints and encrypted sessions are stored in your OS user-data directory (`%APPDATA%\web2mcp` on Windows, `~/Library/Application Support/web2mcp` on macOS, or `~/.local/share/web2mcp` on Linux). `playwright-core` is listed as an optional dependency so headless SPA features work automatically using your installed Edge or Chrome browser.
 
@@ -58,7 +64,7 @@ web2mcp install books --client claude
 web2mcp install books --client cursor
 ```
 
-Run `npm link` once after `npm run build` to enable the `web2mcp` command globally, or use `npm run cli -- <command>` without linking.
+The `web2mcp` command comes from `npm link` (see [Install from Source](#install-from-source)). Without it, use `npm run cli -- <command>` inside the repository.
 
 > **Windows PowerShell note:** If script execution policy blocks `npm` or `npx`, use `npm.cmd` and `npx.cmd` instead.
 

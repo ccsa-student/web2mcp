@@ -48,3 +48,13 @@
 - Run the 70-site benchmark, or one category or site of it: `npm.cmd run benchmark -- --only "company blogs" --json-out data/benchmark.json`
 - Check zero-comments guard: `npx.cmd vitest run tests/no-comments.test.ts`
 - Verify map links: `python -I map/_tools/links.py .`
+
+## Publishing to npm (owner only, not done yet)
+
+The package is `unlatch`; the command stays `web2mcp` (`unlatch` is a second name for it, so that `npx unlatch` works). While `NPM_PACKAGE_PUBLISHED` in `src/shared/npmPackage.ts` is `false`, nothing shows an npx command. First publish:
+
+1. `npm login`
+2. `npm view unlatch` must answer "not found" (E404). If someone else has the name, stop: choose another one in `package.json`, the lock file, `bin` and `NPM_PACKAGE_NAME`.
+3. Set `NPM_PACKAGE_PUBLISHED` to `true`. In README.md, replace the whole "Install from Source" section with an "Install from npm" section holding `npm install -g unlatch`, `web2mcp serve --open` and, to run without installing, `npx -y unlatch mcp <url>`; change the link to it under "Instant MCP CLI" too. Do not push yet.
+4. `npm publish` (it builds first).
+5. If it worked, push. If it failed, undo step 3.
