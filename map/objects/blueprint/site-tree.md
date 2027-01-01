@@ -20,7 +20,7 @@ A site can have thousands of pages but only a few kinds of page. Grouping addres
 ## Shape
 
 - Place: `id`, `parentId` (missing only on Home), `pattern`, `depth`, `samples` (at most 10 example addresses), `linkCount`
-- State: `unexplored` | `pending` | `live` | `duplicate` | `empty` | `failed` | `skipped` | `split`. Home starts `live`. `skipped` marks addresses that perform an action, such as `/logout`: they are never opened. `split` means that the pages differ too much for one tool, so the branch got children
+- State: `unexplored` | `pending` | `live` | `duplicate` | `empty` | `failed` | `skipped` | `split`. Home starts `live`. `skipped` marks addresses that perform an action, such as `/logout`, `/buy/3` or `?action=close`: they are never opened by exploring, health checks or linked items. The rules are in `src/server/growth/linkPatterns.ts` and their words in `src/server/growth/actionWords.ts`. A word inside a longer name does not count (`/buying-guide`, `/purchase-orders`), but a name that starts with one, such as `/delete-old-files`, does. `split` means that the pages differ too much for one tool, so the branch got children
 - Switch: `enabled`. The tools of a switched-off branch are hidden from agents, `/api/v1`, OpenAPI and exports; its children have their own switch
 - Result: `proposedTools` and `sampleItems` (from the proposal), `contentKeys` (to notice the same content at two places), `landedUrl`, `duplicateOf`, `grownBy`, `exploredAt`, `error`
 - Limits (`TREE_LIMITS`): 3 levels, 60 branches, 25 explored branches per site, 10 explored by agents per hour; a sitemap adds at most 20 branches and none beyond 45
@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:136-163`, `src/shared/schemas.ts:145`, `src/shar
 
 ## If you change this
 
-- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:266`, `src/server/mcp/codeModeSandbox.ts:113`, `src/server/openapi/generator.ts:105`, `src/server/export/portableExporter.ts:2601`, `src/server/routes/apiRouter.ts:325`, `src/server/watchdog/scheduler.ts:133`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
+- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/actionWords.ts` (the action words), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:266`, `src/server/mcp/codeModeSandbox.ts:113`, `src/server/openapi/generator.ts:105`, `src/server/export/portableExporter.ts:2724`, `src/server/routes/apiRouter.ts:325`, `src/server/watchdog/scheduler.ts:147`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (repairs a tool, whichever branch it is on)
 
 ## Surfaces

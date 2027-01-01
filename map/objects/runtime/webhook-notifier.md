@@ -28,7 +28,7 @@ Citations: `src/shared/types.ts:467-479`, `src/server/watchdog/webhookNotifier.t
 ## Connected to
 
 - **owns:** outbound HMAC-signed webhook HTTP requests
-- **owned-by:** `createWatchdogScheduler` (`src/server/watchdog/scheduler.ts:148`) and `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1444`)
+- **owned-by:** `createWatchdogScheduler` (`src/server/watchdog/scheduler.ts:162`) and `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1444`)
 - **joins:** [app-settings.md](app-settings.md) (`settings.webhook`)
 - **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:456`) — MCP notifications push `notifications/resources/updated` over connected MCP transports; webhooks push HTTP POSTs to external alerting endpoints.
 
