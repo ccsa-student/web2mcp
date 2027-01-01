@@ -13,7 +13,7 @@ const SITE_ACTIONS = 'vote flag hide fave submit reply';
 const HARMLESS_TO_OPEN = 'log-in sign-in sign-up register cart basket check-out';
 
 const PAGE_ACTIONS = [
-  'purchase like place-order order-now reorder reserve renew end-session log-me-out add-to-bag',
+  'purchase like place-order order-now buy-now reorder reserve renew end-session log-me-out add-to-bag',
   'abmelden abmeldung ausloggen kaufen bestellen nachbestellen buchen bezahlen löschen entfernen stornieren kündigen',
   'reservieren sitzung-beenden abo-beenden vertrag-beenden',
   'widerrufen abbestellen abonnieren hinzufügen in-den-warenkorb in-den-einkaufswagen in-den-korb bestätigen absenden',

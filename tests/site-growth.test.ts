@@ -1624,6 +1624,21 @@ describe('site growth', () => {
         expect(web.requests.has('/logoff')).toBe(false);
       });
 
+      it('still sees an expired login behind a long sign-in address', async () => {
+        await growCategories();
+        web.overrides.set('/cat/a', { status: 302, location: `/login?SAMLRequest=${'a'.repeat(2_500)}` });
+        const run = createDefaultToolExecutor(store);
+        const kinds: unknown[] = [];
+        await round(
+          createWatchdog(async (...args) => {
+            const result = await run(...args);
+            if (!result.ok) kinds.push(result.errorKind);
+            return result;
+          }),
+        );
+        expect(kinds).toEqual(['auth_expired']);
+      });
+
       it('records the original failure when no example works', async () => {
         await growCategories();
         for (const letter of ['a', 'b', 'c', 'd']) web.overrides.set(`/cat/${letter}`, gone);

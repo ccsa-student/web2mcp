@@ -108,7 +108,7 @@ describe('link patterns', () => {
 
   it.each(
     (
-      '/buy/3 /order/3/cancel /logoff /LogOff.aspx /cancelOrder.do /cancel-order-123 /deleteaccount /%64elete /app#/logout ' +
+      '/buy/3 /buynow/3 /buynow?id=3 /order/3/cancel /logoff /LogOff.aspx /cancelOrder.do /cancel-order-123 /deleteaccount /%64elete /app#/logout ' +
       '/logout;jsessionid=1 /abmelden /konto/k%C3%BCndigen /konto/kuendigen /konto-loeschen /in-den-warenkorb/5 /d%C3%A9connexion ' +
       '/deconnexion /compte/supprimer-mon-compte /acheter/3 /cerrar-sesi%C3%B3n /comprar/3 /cancelar-pedido /esci /sair /uitloggen ' +
       '/logout-confirm /logout-redirect /logout_everywhere /sign-out-of-all-devices /do_logout /doLogout /my-account/customer-logout ' +
@@ -148,7 +148,7 @@ describe('link patterns', () => {
       '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free ' +
       '/ticket?id=1&action=view /ticket?id=1&action=list /ticket?id=1&action=show /ticket?id=1&action=history /ticket?id=1&action=comments ' +
       '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3 ' +
-      '/2024/archive /2024/close /publish /refund /docs/complete'
+      '/2024/archive /2024/05/archive /2024/05/12/archive /blog/2024-05/archive /2024/close /publish /refund /docs/complete'
     ).split(' '),
   )('finds no action in %s', (path) => {
     expect(isActionLink(B + path)).toBe(false);
@@ -162,8 +162,13 @@ describe('link patterns', () => {
 
   it('skips an address too long to read without stalling', () => {
     const long = `${B}/${'cart'.repeat(25_000)}`;
-    expect([isActionLink(long), isChangingLink(long)]).toEqual([true, true]);
-    expect(createTree(HOME, links(long))[1]).toMatchObject({ state: 'skipped' });
+    const value = 'a'.repeat(2_500);
+    const started = performance.now();
+    isActionLink(long);
+    isChangingLink(long);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(isChangingLink(`${B}/login?SAMLRequest=${value}`)).toBe(false);
+    expect(isChangingLink(`${B}/logout?x=${value}`)).toBe(true);
   });
 
   it('reads only page extensions as file types', () => {
