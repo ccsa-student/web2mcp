@@ -200,7 +200,7 @@ const CHECK_REQUEST = {
 
 const CODE_MODE_TOOLS = ['describe_tools', 'execute_code'];
 const ADDRESS = /https?:\/\/(?:\[hidden header\]|[^\s"])+/gi;
-const LOGIN = /(?<=https?:\/\/)[^\s/?#"]*@/gi;
+const LOGIN = /(?<=https?:\/\/)[^\s/?#"\\]*@/gi;
 
 interface AgentTool {
   description: string;

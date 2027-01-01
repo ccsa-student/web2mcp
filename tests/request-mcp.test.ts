@@ -259,7 +259,7 @@ describe('AI apps', () => {
       ok: false,
       url: 'http://ada:p%40ss@shop.test/thanks',
       error: `Moved from ${SHOP}/a?key=${saved}&name=${name} to "HTTP://ada:pass@other.test/b?name=${name}", then stopped`,
-      data: { text: 'Go to http://ada:pass@shop.test/orders or mail help@shop.test', next: `${SHOP}/@ada` },
+      data: { text: 'Go to http://ada:pass@shop.test/orders or http://shop.test\nhelp@shop.test', next: `${SHOP}/@ada` },
     } as unknown as ExecutionResult);
     const client = await connect();
     const { request } = (await order(client)).answer;
@@ -267,7 +267,7 @@ describe('AI apps', () => {
     expect((await check(client, request)).answer).toMatchObject({
       url: 'http://shop.test/thanks',
       error: 'Moved from the page to "the page", then stopped',
-      data: { text: 'Go to http://shop.test/orders or mail help@shop.test', next: `${SHOP}/@ada` },
+      data: { text: 'Go to http://shop.test/orders or http://shop.test\nhelp@shop.test', next: `${SHOP}/@ada` },
     });
   });
 
