@@ -24,7 +24,7 @@ Rolling back creates a new forward version (`source: 'rollback'`) instead of del
 - Numbering: a change gets the number after the highest one in the history (`nextVersion`, `src/server/store/blueprintStore.ts:512`). If the history has another site under the current number, because a refresh used to start again at version 1, the current site is recorded first.
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/server/store/blueprintStore.ts:486-510`, `src/server/store/blueprintStore.ts:753-792`
+Citations: `src/shared/types.ts:289-307`, `src/shared/schemas.ts:276-295`, `src/server/store/blueprintStore.ts:486-510`, `src/server/store/blueprintStore.ts:753-792`
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:287-305`, `src/shared/schemas.ts:274-293`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:486` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:962` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/store/blueprintStore.ts:486` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:978` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/healing/healingEngine.ts` (delegates revision creation to `store.updateSiteToolAtomic`) or `src/server/mcp/mcpServerFactory.ts`
 
 ## Surfaces

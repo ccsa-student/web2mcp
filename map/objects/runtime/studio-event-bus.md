@@ -23,7 +23,7 @@ Pushing live events over a lightweight SSE endpoint eliminates blind polling in 
 - Bus methods: `emit(event)` (writes `id:` + JSON `data:` SSE frames), `attachSseHandler(req, res)` (sets SSE headers, writes `: connected\n\n`, registers idempotent `close`/`error` cleanup), `getClientCount()`, `closeAll()` (called by `createApp().close()`)
 - Heartbeat: single shared 25s interval (`options.heartbeatMs`), `.unref()`'d and cleared whenever `clients.size === 0`
 
-Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:602-622`, `src/server/routes/apiRouter.ts:480`, `src/server/app.ts:148`
+Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:604-624`, `src/server/routes/apiRouter.ts:493`, `src/server/app.ts:148`
 
 ## Connected to
 
@@ -34,14 +34,14 @@ Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:602-622`,
 
 ## If you change this
 
-- **Hits:** `src/server/routes/eventBus.ts`, `src/server/routes/apiRouter.ts:480` (`GET /api/events` and `emit` calls on discover/invoke/approve/reject/rollback), `src/server/watchdog/scheduler.ts`, `src/server/app.ts` (`eventBus` export + `closeAll()` in `close()`), `src/web/api/client.ts` (`subscribeStudioEvents`), `src/web/App.tsx`, `tests/healing-trust.test.ts`
+- **Hits:** `src/server/routes/eventBus.ts`, `src/server/routes/apiRouter.ts:493` (`GET /api/events` and `emit` calls on discover/invoke/approve/reject/rollback), `src/server/watchdog/scheduler.ts`, `src/server/app.ts` (`eventBus` export + `closeAll()` in `close()`), `src/web/api/client.ts` (`subscribeStudioEvents`), `src/web/App.tsx`, `tests/healing-trust.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/store/blueprintStore.ts` (events are emitted by the router, the watchdog, the site grower and `app.ts`)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `GET /api/events` (`src/server/routes/apiRouter.ts:480`) | attaches SSE clients behind `/api` auth & CORS middleware |
+| `GET /api/events` (`src/server/routes/apiRouter.ts:493`) | attaches SSE clients behind `/api` auth & CORS middleware |
 | `siteGrower.ts` | emits `site_updated` and `pending_growth` (a branch explored by an agent waits for approval) |
 | `apiRouter.ts` & `scheduler.ts` | emits `site_updated`, `heal_event`, `pending_heal`, `watchdog_result`, `auth_expired` |
 | `app.ts:188-202` | emits `request_waiting` and `request_updated`, also for requests of other processes, with the number and state but no values ([action-request.md](action-request.md)) |

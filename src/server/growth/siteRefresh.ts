@@ -26,11 +26,14 @@ export function refreshSite(
 ): { site: SiteBlueprint; report: RefreshReport } {
   const fresh = withFreeNames(found.tools, site.tools.filter(({ branchId }) => branchId));
   const findAgain = (tool: ToolSpec) => fresh.find(({ name }) => name === tool.name);
-  const added = fresh.filter(({ name }) => !namesOf(site.tools).includes(name));
+  const unknown = fresh.filter(({ name }) => !namesOf(site.tools).includes(name));
+  const isRemoved = ({ name }: ToolSpec) => site.removedTools?.includes(name);
+  const added = unknown.filter((tool) => !isRemoved(tool));
+  const own = site.tools.filter(({ branchId }) => !branchId);
   const tools = [
     ...site.tools.map((tool) => {
       const again = findAgain(tool);
-      return again ? { ...again, cacheTtlSeconds: tool.cacheTtlSeconds } : tool;
+      return again && !tool.editedByUser ? { ...again, cacheTtlSeconds: tool.cacheTtlSeconds } : tool;
     }),
     ...added,
   ];
@@ -54,9 +57,11 @@ export function refreshSite(
   return {
     site: findings ? addPublished(refreshed, findings, found.updatedAt) : refreshed,
     report: {
-      replaced: namesOf(site.tools.filter(findAgain)),
+      replaced: namesOf(own.filter((tool) => !tool.editedByUser && findAgain(tool))),
       added: namesOf(added),
-      'not found again, kept': namesOf(site.tools.filter((tool) => !tool.branchId && !findAgain(tool))),
+      'kept as you left them': namesOf(own.filter((tool) => tool.editedByUser)),
+      'not found again, kept': namesOf(own.filter((tool) => !tool.editedByUser && !findAgain(tool))),
+      'left out, as you renamed or deleted them': namesOf(unknown.filter(isRemoved)),
     },
   };
 }

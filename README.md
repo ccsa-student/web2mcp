@@ -194,7 +194,7 @@ All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_
 | Command | Example | Purpose |
 | --- | --- | --- |
 | `serve` | `web2mcp serve --open` | Start the Studio UI, REST API, and Streamable HTTP MCP server (and optionally open the browser). |
-| `mcp` | `web2mcp mcp https://books.toscrape.com/ --code-mode` | Serve a saved slug or discover a URL over stdio MCP (`--print-config` prints client JSON; `serve-mcp` alias supported). `--refresh` reads a saved site again: tools found again are replaced, your settings, other tools and branches stay, and you can roll back. It says what it changed, and stops without changing anything if the page now leads to a login or another host. |
+| `mcp` | `web2mcp mcp https://books.toscrape.com/ --code-mode` | Serve a saved slug or discover a URL over stdio MCP (`--print-config` prints client JSON; `serve-mcp` alias supported). `--refresh` reads a saved site again: tools found again are replaced, but tools you edited or added in Studio are left alone and ones you renamed or deleted do not return. Your settings, other tools and branches stay, and you can roll back. It says what it changed, and stops without changing anything if the page now leads to a login or another host. |
 | `install` | `web2mcp install books --client claude --dry-run` | Add a saved site to Claude Desktop, Cursor, or Antigravity config (`--mode http`, `--code-mode`). |
 | `discover` | `web2mcp discover https://books.toscrape.com/ --slug books` | Crawl a site and save its blueprint (`--allow-localhost`, `--headless` supported). With the slug of a saved site at the same address, it refreshes that site. |
 | `list` (`ls`) | `web2mcp ls --json` | List all saved sites in the current data directory. |

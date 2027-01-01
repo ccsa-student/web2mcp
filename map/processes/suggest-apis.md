@@ -25,11 +25,11 @@ A description, a script or a recording shows what an address looks like, not tha
 
 ## Steps
 
-1. **Published files:** `readPublished` (`src/server/discovery/publishedSources.ts:215`) reads robots.txt, up to 6 sitemap files and the first OpenAPI or Swagger JSON found at 8 usual addresses (`src/server/discovery/publishedSources.ts:32-41`), without login and with at most 15 requests. `addPublished` (`src/server/discovery/publishedSources.ts:270`) adds sitemap pages as branches and API operations as suggestions. Called by discovery (`src/server/discovery/discoverSite.ts:248`), by the first mapping and by `POST /api/sites/:slug/published` (`src/server/routes/apiRouter.ts:907`).
-2. **Recording:** `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) opens one visible browser window for at most 30 minutes and watches its JSON calls. Only the computer that runs web2mcp can start it (`src/server/routes/apiRouter.ts:870-872`). `judgeCall` (`src/server/discovery/recordedCall.ts:111`) sorts out changing calls and other hosts, `toSuggestion` (`src/server/discovery/recordedCall.ts:248`) keeps the shape. Suggestions live in the recorder until web2mcp stops. After a login in the window, the user is asked whether to save it in the Session Vault.
+1. **Published files:** `readPublished` (`src/server/discovery/publishedSources.ts:215`) reads robots.txt, up to 6 sitemap files and the first OpenAPI or Swagger JSON found at 8 usual addresses (`src/server/discovery/publishedSources.ts:32-41`), without login and with at most 15 requests. `addPublished` (`src/server/discovery/publishedSources.ts:270`) adds sitemap pages as branches and API operations as suggestions. Called by discovery (`src/server/discovery/discoverSite.ts:248`), by the first mapping and by `POST /api/sites/:slug/published` (`src/server/routes/apiRouter.ts:923`).
+2. **Recording:** `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) opens one visible browser window for at most 30 minutes and watches its JSON calls. Only the computer that runs web2mcp can start it (`src/server/routes/apiRouter.ts:886-888`). `judgeCall` (`src/server/discovery/recordedCall.ts:111`) sorts out changing calls and other hosts, `toSuggestion` (`src/server/discovery/recordedCall.ts:248`) keeps the shape. Suggestions live in the recorder until web2mcp stops. After a login in the window, the user is asked whether to save it in the Session Vault.
 3. **Scripts:** `searchScripts` (`src/server/growth/siteGrower.ts:494`) loads the home page and an example page of up to 4 live branches. `readSiteScripts` (`src/server/discovery/scriptFiles.ts:83`) reads up to 40 script files without login, only from the site's own hosts unless the user names others. `addScriptApis` (`src/server/discovery/scriptApis.ts:252`) turns the addresses into GET suggestions. Scripts are read as text, never run.
 4. **Reads only:** `src/server/discovery/apiPatterns.ts` decides by method, address words and inputs (`isWriteLike`, `src/server/discovery/apiPatterns.ts:145`; `isReadingCall`, `src/server/discovery/apiPatterns.ts:292`). `groupApiCalls` (`src/server/discovery/apiPatterns.ts:377`) makes the patterns, `src/server/discovery/privateNames.ts` keeps secrets and personal values out.
-5. **List:** `suggestedApis` (`src/shared/capturedApis.ts:6`). Dismissed published and script suggestions are remembered, at most 200 (`src/server/routes/apiRouter.ts:832-863`); a removed recorded one is forgotten (`src/server/routes/apiRouter.ts:804-830`).
+5. **List:** `suggestedApis` (`src/shared/capturedApis.ts:6`). Dismissed published and script suggestions are remembered, at most 200 (`src/server/routes/apiRouter.ts:848-879`); a removed recorded one is forgotten (`src/server/routes/apiRouter.ts:820-846`).
 
 ## If you change this
 
@@ -42,7 +42,7 @@ A description, a script or a recording shows what an address looks like, not tha
 |---|---|
 | Map tab (`SiteMap.tsx`, `RecordingPanel.tsx`, `SuggestedApis.tsx`) | starts all three, lists, adds, dismisses |
 | `/api/sites/:slug/published`, `/recording`, `/scripts`, `/apis` | routes behind it |
-| `SiteBlueprint.published` / `scripts` | what was read last (`src/shared/types.ts:228-246`) |
+| `SiteBlueprint.published` / `scripts` | what was read last (`src/shared/types.ts:229-247`) |
 
 ## See
 

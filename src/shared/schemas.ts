@@ -138,6 +138,7 @@ export const toolSpecSchema = z.object({
   lastVerifiedAt: z.string().optional(),
   branchId: z.string().optional(),
   useHeadless: z.boolean().optional(),
+  editedByUser: z.literal(true).optional(),
 });
 
 export const branchStateSchema = z.enum([
@@ -259,6 +260,7 @@ export const siteBlueprintSchema = z.object({
   capturedApis: z.array(capturedApiEndpointSchema).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   tools: z.array(toolSpecSchema),
+  removedTools: z.array(z.string()).optional(),
   tree: z.array(siteBranchSchema).optional(),
   agentGrowth: agentGrowthPolicySchema.optional(),
   published: publishedSourcesSchema.optional(),

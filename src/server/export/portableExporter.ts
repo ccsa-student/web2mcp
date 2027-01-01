@@ -2522,6 +2522,7 @@ export function buildPortableExportBundle(
       tree: undefined,
       published: undefined,
       scripts: undefined,
+      removedTools: undefined,
       capturedApis: shareableApis(blueprint.capturedApis)?.filter((api) => !findApiTool({ tools: leftOut }, api)),
     }),
     headers,

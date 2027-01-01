@@ -23,18 +23,18 @@ User-configured webhook URLs are a classic SSRF vector. Validating every target 
 - Config (`WebhookConfig` / `PublicWebhookConfig`): `enabled`, `url?`, `secret?` (masked as `hasSecret` + `secretMasked`), `notifyOnHeal`, `notifyOnFailure`, `notifyOnAuthExpired`
 - Delivery: `POST` JSON, `X-Web2MCP-Signature: sha256=<hex>` when `secret` is set, 5s timeout, manual redirect rejection
 
-Citations: `src/shared/types.ts:464-476`, `src/server/watchdog/webhookNotifier.ts:5-120`, `src/server/watchdog/scheduler.ts:475-526`
+Citations: `src/shared/types.ts:466-478`, `src/server/watchdog/webhookNotifier.ts:5-120`, `src/server/watchdog/scheduler.ts:475-526`
 
 ## Connected to
 
 - **owns:** outbound HMAC-signed webhook HTTP requests
-- **owned-by:** `createWatchdogScheduler` (`src/server/watchdog/scheduler.ts:148`) and `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1427`)
+- **owned-by:** `createWatchdogScheduler` (`src/server/watchdog/scheduler.ts:148`) and `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1443`)
 - **joins:** [app-settings.md](app-settings.md) (`settings.webhook`)
 - **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:456`) — MCP notifications push `notifications/resources/updated` over connected MCP transports; webhooks push HTTP POSTs to external alerting endpoints.
 
 ## If you change this
 
-- **Hits:** `src/server/watchdog/scheduler.ts:475-526`, `src/server/routes/apiRouter.ts:1427-1459`, `src/server/store/blueprintStore.ts:181` (`maskSettings`), `src/web/components/SettingsPanel.tsx`, `tests/v3-pillars.test.ts`
+- **Hits:** `src/server/watchdog/scheduler.ts:475-526`, `src/server/routes/apiRouter.ts:1443-1475`, `src/server/store/blueprintStore.ts:181` (`maskSettings`), `src/web/components/SettingsPanel.tsx`, `tests/v3-pillars.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/discovery/discoverSite.ts`
 
 ## Surfaces
@@ -42,7 +42,7 @@ Citations: `src/shared/types.ts:464-476`, `src/server/watchdog/webhookNotifier.t
 | Surface | Role |
 |---|---|
 | `scheduler.ts:475-526` | fires on `healed`, `failure`, and `auth_expired` |
-| `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1427`) | sends `test` ping using saved or override config |
+| `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1443`) | sends `test` ping using saved or override config |
 | `SettingsPanel.tsx` | configures URL, masked secret, toggles, and Send Test Ping |
 
 ## See

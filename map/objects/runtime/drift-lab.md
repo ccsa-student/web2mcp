@@ -28,7 +28,7 @@ Testing self-healing against live third-party websites is flaky and non-reproduc
 - Not part of the lab: robots.txt, a sitemap or an API description, so **Check published files** finds nothing here
 - Controller API: `router`, `getLabState()`, `getSiteState(site)`, `setLabVersion(site, version)`, `getLabRawHtml(site, version)`
 
-Citations: `src/shared/types.ts:534-549`, `src/server/lab/driftLabRouter.ts:49-55`, `src/server/lab/driftLabRouter.ts:129-516`
+Citations: `src/shared/types.ts:536-551`, `src/server/lab/driftLabRouter.ts:49-55`, `src/server/lab/driftLabRouter.ts:129-516`
 
 ## Connected to
 

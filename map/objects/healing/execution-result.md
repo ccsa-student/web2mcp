@@ -25,18 +25,18 @@ Every caller needs both the extracted `data` and machine-readable trust signals 
 - Failure classification: `error?: string`, `errorKind?: 'transient_http' | 'dom_drift' | 'validation_failed' | 'invalid_input' | 'not_found' | 'auth_expired' | 'bot_blocked' | 'needs_approval'` (a changing tool was run without the user's yes, and nothing was sent)
 - `note?: string`: which selector an action run used instead of a lost one
 
-Citations: `src/shared/types.ts:378-414`, `src/server/healing/healingEngine.ts:255`, `src/server/healing/authGuard.ts:138`
+Citations: `src/shared/types.ts:380-416`, `src/server/healing/healingEngine.ts:255`, `src/server/healing/authGuard.ts:138`
 
 ## Connected to
 
 - **owns:** `ValidationResult`, optional [heal-event.md](heal-event.md)
 - **owned-by:** transient (returned per invocation, not persisted directly)
 - **joins:** [site-blueprint.md](../blueprint/site-blueprint.md) (by `siteId` + `blueprintVersion`), [tool-spec.md](../blueprint/tool-spec.md) (by `toolName`)
-- **looks-like-but-is-not:** `HealthCheckResult` (`src/shared/types.ts:425`) — a health check aggregates multiple `ToolHealthSummary` outcomes for a site.
+- **looks-like-but-is-not:** `HealthCheckResult` (`src/shared/types.ts:427`) — a health check aggregates multiple `ToolHealthSummary` outcomes for a site.
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:255`, `src/server/routes/apiRouter.ts:294` (`handleToolInvocation` HTTP status mapping including `auth_expired -> 401` and `needs_approval -> 409`), `src/server/mcp/mcpServerFactory.ts`, `src/server/openapi/generator.ts`, `src/server/watchdog/scheduler.ts:247`, `src/web/components/ToolPlayground.tsx`
+- **Hits:** `src/server/healing/healingEngine.ts:255`, `src/server/routes/apiRouter.ts:307` (`handleToolInvocation` HTTP status mapping including `auth_expired -> 401` and `needs_approval -> 409`), `src/server/mcp/mcpServerFactory.ts`, `src/server/openapi/generator.ts`, `src/server/watchdog/scheduler.ts:247`, `src/web/components/ToolPlayground.tsx`
 - **Does not hit:** `src/server/store/blueprintStore.ts` (never persisted to disk)
 
 ## Surfaces

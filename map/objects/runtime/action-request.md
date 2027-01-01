@@ -26,7 +26,7 @@ A yes must cover what is really sent, and must send it once even though Studio, 
 - Never leaves the desk: `params` and `recipe` (`shown`, `src/server/requests/requestDesk.ts:54`). Agents also never get `values` and `steps` (`requestAnswer`, `src/server/mcp/mcpServerFactory.ts:329`), but the page's own text may repeat a value
 - `REQUEST_LIMITS` (`src/shared/requests.ts:3`): answer a call within 45 s, expire after 15 min, 5 waiting per site, warn about the same values for 10 min, `sending` for at most 2 min, keep 200
 
-Citations: `src/shared/types.ts:78-82`, `src/shared/types.ts:624-657`, `src/shared/requests.ts:3-32`, `src/server/requests/requestDesk.ts:127-291`, `src/server/requests/requestFiles.ts:64-207`
+Citations: `src/shared/types.ts:78-82`, `src/shared/types.ts:626-659`, `src/shared/requests.ts:3-32`, `src/server/requests/requestDesk.ts:127-291`, `src/server/requests/requestFiles.ts:64-207`
 
 ## Connected to
 
@@ -37,7 +37,7 @@ Citations: `src/shared/types.ts:78-82`, `src/shared/types.ts:624-657`, `src/shar
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:221` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:364`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:370`, `src/server/openapi/generator.ts:288`, `src/cli/index.ts:765`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
+- **Hits:** `src/server/healing/healingEngine.ts:221` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:364`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:383`, `src/server/openapi/generator.ts:288`, `src/cli/index.ts:765`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/growth/siteGrower.ts`
 
 ## Surfaces

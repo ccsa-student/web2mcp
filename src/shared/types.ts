@@ -129,6 +129,7 @@ export interface ToolSpec {
   lastVerifiedAt?: string;
   branchId?: string;
   useHeadless?: boolean;
+  editedByUser?: true;
 }
 
 export type BranchState =
@@ -272,6 +273,7 @@ export interface SiteBlueprint {
   capturedApis?: CapturedApiEndpoint[];
   headers?: Record<string, string>;
   tools: ToolSpec[];
+  removedTools?: string[];
   tree?: SiteBranch[];
   agentGrowth?: AgentGrowthPolicy;
   published?: PublishedSources;

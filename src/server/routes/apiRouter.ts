@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { findApiTool, HOST_NAME } from '../../shared/capturedApis.js';
@@ -213,6 +214,18 @@ export function asyncHandler(
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
+}
+
+function hasSameRecipe(...tools: ToolSpec[]): boolean {
+  const [before, after] = tools.map((tool) =>
+    JSON.parse(JSON.stringify({ ...tool, cacheTtlSeconds: undefined, effect: undefined, editedByUser: undefined })),
+  );
+  return isDeepStrictEqual(before, after);
+}
+
+function withoutTool(site: SiteBlueprint, { name, branchId }: ToolSpec): SiteBlueprint {
+  const tools = site.tools.filter((tool) => tool.name !== name);
+  return branchId ? { ...site, tools } : { ...site, tools, removedTools: [...(site.removedTools ?? []), name] };
 }
 
 async function editSite(
@@ -652,14 +665,17 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const isReplaced = (t: ToolSpec) => t.name === tool.name || t.id === tool.id;
         if (tools.filter(isReplaced).length > 1) throw new StoreHttpError(409, `Another tool is already named "${tool.name}".`);
         const index = tools.findIndex(isReplaced);
+        const stored: ToolSpec | undefined = tools[index];
         existed = index >= 0;
-        if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
-        const label = existed && effectOf(tools[index]) === 'changes' ? 'changes' : undefined;
-        tool = { ...tool, effect: tool.effect ?? label };
+        if (tool.branchId && stored?.branchId !== tool.branchId) return null;
+        const label = stored && effectOf(stored) === 'changes' ? 'changes' : undefined;
+        const isUntouched = stored && !stored.editedByUser && hasSameRecipe(stored, tool);
+        tool = { ...tool, effect: tool.effect ?? label, editedByUser: isUntouched ? undefined : true };
         tools[existed ? index : tools.length] = tool;
         options.reason =
           reason ?? (existed ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`);
-        return { ...latest, tools };
+        const { removedTools } = stored && stored.name !== tool.name ? withoutTool(latest, stored) : latest;
+        return { ...latest, tools, removedTools };
       },
       options,
     );
@@ -789,8 +805,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       deps,
       site.id,
       (latest) => {
-        const tools = latest.tools.filter((t) => t.name !== toolName);
-        return tools.length === latest.tools.length ? null : { ...latest, tools };
+        const tool = latest.tools.find(({ name }) => name === toolName);
+        return tool ? withoutTool(latest, tool) : null;
       },
       { reason: `Deleted tool "${toolName}"`, source: 'manual' },
     );

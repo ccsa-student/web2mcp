@@ -27,7 +27,7 @@ Separating `AppSettings` from `PublicAppSettings` guarantees that raw LLM API ke
 - `answerInAiApp` (off by default), **Also let me answer in my AI app**: a waiting request is also asked in the AI app, if web2mcp runs over stdio and the app supports questions ([action-request.md](action-request.md))
 - `proxies` ([proxy-pool.md](proxy-pool.md)): not in `PublicAppSettings`; read and written only through `/api/proxies`
 
-Citations: `src/shared/types.ts:438-532`, `src/shared/schemas.ts:385-468`, `src/server/store/blueprintStore.ts:181`, `src/server/watchdog/webhookNotifier.ts:35`
+Citations: `src/shared/types.ts:440-534`, `src/shared/schemas.ts:387-470`, `src/server/store/blueprintStore.ts:181`, `src/server/watchdog/webhookNotifier.ts:35`
 
 ## Connected to
 
@@ -38,7 +38,7 @@ Citations: `src/shared/types.ts:438-532`, `src/shared/schemas.ts:385-468`, `src/
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:385` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:1393-1459` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
+- **Hits:** `src/shared/schemas.ts:387` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:1409-1475` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

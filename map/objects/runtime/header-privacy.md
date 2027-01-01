@@ -34,8 +34,8 @@ Citations: `src/server/store/headerPrivacy.ts:8-36`, `src/server/store/headerPri
 
 ## If you change this
 
-- **Hits:** `src/server/mcp/mcpServerFactory.ts:320` (agents), `src/server/mcp/mcpServerFactory.ts:330` (answers about requests), `src/server/requests/requestDesk.ts:137` (results of approved runs), `src/server/routes/apiRouter.ts:454-459` (REST), `src/server/routes/apiRouter.ts:1174` (OpenAPI), `src/server/routes/apiRouter.ts:1237` (Code Mode over REST), `src/server/export/portableExporter.ts:2519`, `tests/mcp-protocol.test.ts`
-- **Does not hit:** `GET /api/sites/:slug` (`src/server/routes/apiRouter.ts:574`). The management routes behind Studio return the headers as saved, so set `WEB2MCP_API_TOKEN` when others can reach the server
+- **Hits:** `src/server/mcp/mcpServerFactory.ts:320` (agents), `src/server/mcp/mcpServerFactory.ts:330` (answers about requests), `src/server/requests/requestDesk.ts:137` (results of approved runs), `src/server/routes/apiRouter.ts:467-472` (REST), `src/server/routes/apiRouter.ts:1190` (OpenAPI), `src/server/routes/apiRouter.ts:1253` (Code Mode over REST), `src/server/export/portableExporter.ts:2519`, `tests/mcp-protocol.test.ts`
+- **Does not hit:** `GET /api/sites/:slug` (`src/server/routes/apiRouter.ts:587`). The management routes behind Studio return the headers as saved, so set `WEB2MCP_API_TOKEN` when others can reach the server
 
 ## Surfaces
 

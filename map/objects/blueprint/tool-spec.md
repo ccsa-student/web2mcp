@@ -20,13 +20,14 @@ One unified spec handles HTML DOM extraction (`sourceMode: 'html'`), **Direct JS
 ## Shape
 
 - Identity & HTTP: `id`, `name`, `description`, `kind` (`collection` | `detail` | `search` | `structured` | `action`), `method` (`GET` | `POST`), `urlTemplate`
-- Effect: `effect?: 'reads' | 'changes'`, **What it does** in Studio. Read it only through `effectOf` (`src/shared/requests.ts:13`): without a label, `action` tools change and all others read. A changing tool runs only after the user's yes ([action-request.md](../runtime/action-request.md)). Only the user's routes set it; a repair, a rollback, finding the site again or a save without the label never turns Changes into Reads. Saving without the label does drop Reads, so an action asks again (`src/server/routes/apiRouter.ts:657-658`). A save whose `id` and `name` belong to two different tools gets 409 and changes nothing (`src/server/routes/apiRouter.ts:653`)
+- Effect: `effect?: 'reads' | 'changes'`, **What it does** in Studio. Read it only through `effectOf` (`src/shared/requests.ts:13`): without a label, `action` tools change and all others read. A changing tool runs only after the user's yes ([action-request.md](../runtime/action-request.md)). Only the user's routes set it; a repair, a rollback, finding the site again or a save without the label never turns Changes into Reads. Saving without the label does drop Reads, so an action asks again (`src/server/routes/apiRouter.ts:671-673`). A save whose `id` and `name` belong to two different tools gets 409 and changes nothing (`src/server/routes/apiRouter.ts:666`)
 - Mode, GraphQL, Action & pagination: `sourceMode?: 'html' | 'json_api'`, `fallbackToolName?: string`, `requestBodyTemplate?`, `isGraphql?: boolean`, `actionSteps?: ActionStep[]`, `jsonPagination?: JsonPaginationConfig`
+- The user's own: `editedByUser?: true`, set when the tool is added or edited through `POST /api/sites/:slug/tools`, but not for a new cache time or label only. A refresh from the command line leaves such a tool alone
 - Place in the site: `branchId?` (the branch it belongs to; without it, Home), `useHeadless?` (this page needs a browser), `sourceCollectionTool?` (the list that a detail tool looks a `query` up in)
 - Container / JSON root: `containerSelector`, `containerFallbackSelectors`, `containerFingerprint`, `paginationSelector`, `itemsJsonPath`, `minItems`
 - Contract & caching: `params: ToolParam[]` (`in`: `query` | `path` | `filter` | `url` | `body` | `variable`), `fields: FieldRecipe[]`, `cacheTtlSeconds?: number` (`0`–`3600`s, `0` disables caching), `baselineSampleCount`, `lastVerifiedAt`
 
-Citations: `src/shared/types.ts:66-132`, `src/shared/schemas.ts`
+Citations: `src/shared/types.ts:66-133`, `src/shared/schemas.ts`
 
 ## Connected to
 

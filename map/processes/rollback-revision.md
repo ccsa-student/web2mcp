@@ -25,7 +25,7 @@ Appending a forward version instead of truncating history preserves auditability
 
 ## Steps
 
-1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:991-1021`).
+1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:1007-1037`).
 2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:753-792`).
 3. Find the target revision (`revisions.find(r => r.version === targetVersion)`); return `404` if missing.
 4. Number it after the highest version in the history (`nextVersion`, `src/server/store/blueprintStore.ts:512`), deep-clone `target.blueprint` preserving `id`, `agentGrowth` and `published` of the current site, keep the label Changes of every tool that has it now, found by id or name (`keepChanges`, `src/server/store/blueprintStore.ts:163`), and atomically write `data/sites.json`.
@@ -33,14 +33,14 @@ Appending a forward version instead of truncating history preserves auditability
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:753`, `src/server/routes/apiRouter.ts:991`, `src/web/components/HealTimeline.tsx`, `tests/store.test.ts`
+- **Hits:** `src/server/store/blueprintStore.ts:753`, `src/server/routes/apiRouter.ts:1007`, `src/web/components/HealTimeline.tsx`, `tests/store.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/discovery/discoverSite.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:991`) | HTTP trigger |
+| `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:1007`) | HTTP trigger |
 | `HealTimeline.tsx` (`src/web/components/HealTimeline.tsx`) | Studio UI rollback action |
 
 ## See

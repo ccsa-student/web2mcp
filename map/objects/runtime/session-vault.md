@@ -22,7 +22,7 @@ Authenticated websites require browser cookies without leaking credentials onto 
 - Files under `dataDir`: `sessions/<safeSiteId>.enc.json` (AES-256-GCM envelope with AAD `web2mcp:session:v1:<safeId>`), `.session-key` (`0o600`)
 - Methods: `saveSession`, `loadSession`, `getSessionStatus` (metadata-only `SessionStatus`), `deleteSession`, `buildCookieHeaderForUrl` (RFC 6265 domain/path/expiry/secure matching)
 
-Citations: `src/shared/types.ts:456-462`, `src/server/store/sessionVault.ts:30-38`, `src/server/store/sessionVault.ts:237-481`
+Citations: `src/shared/types.ts:458-464`, `src/server/store/sessionVault.ts:30-38`, `src/server/store/sessionVault.ts:237-481`
 
 ## Connected to
 
@@ -33,7 +33,7 @@ Citations: `src/shared/types.ts:456-462`, `src/server/store/sessionVault.ts:30-3
 
 ## If you change this
 
-- **Hits:** `src/server/healing/authGuard.ts`, `src/server/routes/apiRouter.ts:1102-1165` (`GET|PUT|DELETE /api/sites/:slug/session`), `src/cli/index.ts` (`web2mcp login`), `tests/v3-pillars.test.ts`
+- **Hits:** `src/server/healing/authGuard.ts`, `src/server/routes/apiRouter.ts:1118-1181` (`GET|PUT|DELETE /api/sites/:slug/session`), `src/cli/index.ts` (`web2mcp login`), `tests/v3-pillars.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces
@@ -42,7 +42,7 @@ Citations: `src/shared/types.ts:456-462`, `src/server/store/sessionVault.ts:30-3
 |---|---|
 | `web2mcp login <url-or-slug>` (`src/cli/index.ts`) | captures visible browser login & writes encrypted session |
 | `createSessionRecorder` (`src/server/discovery/sessionRecorder.ts`) | saves the login of a recording window when the user agrees |
-| `GET/PUT/DELETE /api/sites/:slug/session` (`src/server/routes/apiRouter.ts:1102-1165`) | metadata inspection, upload, and clear |
+| `GET/PUT/DELETE /api/sites/:slug/session` (`src/server/routes/apiRouter.ts:1118-1181`) | metadata inspection, upload, and clear |
 | `executeTool` / `authGuard.ts` (`src/server/healing/authGuard.ts:46`) | reads cookies & detects `auth_expired` without mutating blueprints |
 | `BlueprintInspector.tsx` | displays `SessionStatus` card & clear confirmation |
 

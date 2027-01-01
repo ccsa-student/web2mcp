@@ -1363,6 +1363,56 @@ describe('Agent growth over MCP', () => {
       );
     }, 45000);
 
+    async function openStudio() {
+      const { baseUrl } = await connectOverHttp();
+      const tools = `${baseUrl}/api/sites/${SLUG}/tools`;
+      const send = async (address: string, init: RequestInit) => expect((await fetch(address, init)).ok).toBe(true);
+      return {
+        save: (tool: ToolSpec) =>
+          send(tools, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tool) }),
+        remove: ({ name }: ToolSpec) => send(`${tools}/${name}`, { method: 'DELETE' }),
+      };
+    }
+
+    it.each([
+      ['edited', () => home.tools],
+      ['added', () => home.tools.slice(1)],
+    ])('leaves a tool alone that the user %s', async (_, before) => {
+      const [list] = home.tools;
+      await edit(() => ({ tools: before() }));
+      await (await openStudio()).save({ ...list, description: 'Mine' });
+
+      const { stderr } = await refresh();
+      expect((await load()).tools.find(({ name }) => name === list.name)).toMatchObject({ id: list.id, description: 'Mine' });
+      expect(stderr).toContain(`[web2mcp]   kept as you left them: ${list.name}\n`);
+    }, 45000);
+
+    it('still replaces tools with only another cache time or label', async () => {
+      const studio = await openStudio();
+      for (const tool of home.tools) await studio.save({ ...tool, cacheTtlSeconds: 60, effect: 'changes' });
+
+      const { stderr } = await refresh();
+      const names = home.tools.map(({ name }) => name);
+      expect(stderr).toContain(`[web2mcp]   replaced: ${names.join(', ')}\n`);
+      expect((await load()).tools).toEqual(
+        names.map((name) => expect.objectContaining({ name, cacheTtlSeconds: 60, effect: 'changes' })),
+      );
+    }, 45000);
+
+    it('never brings back tools that the user renamed or deleted', async () => {
+      const [list, other] = home.tools;
+      const studio = await openStudio();
+      await studio.save({ ...list, name: 'products' });
+      await studio.remove(other);
+      const names = (await load()).tools.map(({ name }) => name);
+
+      for (let round = 0; round < 2; round++) {
+        const { stderr } = await refresh();
+        expect(stderr).toContain(`[web2mcp]   left out, as you renamed or deleted them: ${list.name}, ${other.name}\n`);
+        expect((await load()).tools.map(({ name }) => name)).toEqual(names);
+      }
+    }, 45000);
+
     it('maps a site from before the tree', async () => {
       await edit(() => ({ tree: undefined }));
       await refresh();

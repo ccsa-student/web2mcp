@@ -25,7 +25,7 @@ An agent that can add its own tools could wander through a whole site or go live
 
 ## Steps
 
-1. Start: `POST /api/sites/:slug/tree/:branchId/grow` (`src/server/routes/apiRouter.ts:924`) for the user, `runExplorePage` (`src/server/mcp/mcpServerFactory.ts:227`) for an agent. `explore_page` without input lists the branches (`src/server/mcp/explorePage.ts:42`). It is offered in both MCP modes unless `agentGrowth` is `off` (`src/server/mcp/mcpServerFactory.ts:286-293`).
+1. Start: `POST /api/sites/:slug/tree/:branchId/grow` (`src/server/routes/apiRouter.ts:940`) for the user, `runExplorePage` (`src/server/mcp/mcpServerFactory.ts:227`) for an agent. `explore_page` without input lists the branches (`src/server/mcp/explorePage.ts:42`). It is offered in both MCP modes unless `agentGrowth` is `off` (`src/server/mcp/mcpServerFactory.ts:286-293`).
 2. A site from before the tree is mapped first (`mapHome`, `src/server/growth/siteGrower.ts:419`): links of the home page, then robots.txt, sitemap and API description.
 3. `needsExploring` (`src/server/growth/siteGrower.ts:552-582`) answers from the store if the branch was explored before. It refuses action addresses, a branch whose parent is neither live nor split, more than 25 explored branches, and more than 10 by agents within an hour. Agents wait an hour before they retry a failed branch.
 4. With `respectRobots` on, agents are refused branches that robots.txt disallows (`src/server/growth/siteGrower.ts:566`) and every address on the way is checked (`robotsCheck`, `src/server/growth/robotsPolicy.ts:22`). Rules older than 24 hours are read again first; if that fails, so does the branch (`src/server/growth/siteGrower.ts:734-738`). Growth by the user is not affected.
@@ -37,7 +37,7 @@ An agent that can add its own tools could wander through a whole site or go live
 
 ## If you change this
 
-- **Hits:** `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, `src/server/routes/apiRouter.ts:920-943`, `src/web/components/SiteMap.tsx`, `src/web/components/BranchDetails.tsx`, `tests/site-growth.test.ts`, `tests/site-tree.test.ts`
+- **Hits:** `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, `src/server/routes/apiRouter.ts:936-959`, `src/web/components/SiteMap.tsx`, `src/web/components/BranchDetails.tsx`, `tests/site-growth.test.ts`, `tests/site-tree.test.ts`
 - **Does not hit:** `src/server/export/portableExporter.ts` (an exported server has no growth)
 
 ## Surfaces

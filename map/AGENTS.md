@@ -10,7 +10,7 @@ Walkable map of `web2mcp` nouns, verbs, and change impacts. Source code under `s
 | **Studio UI** | `src/web/` (React + Vite + Tailwind app, built to `dist/web/`) |
 | **Direct JSON API / GraphQL / POST API** | `ToolSpec.sourceMode === 'json_api'` (`isGraphql`, `requestBodyTemplate` in `src/shared/types.ts`, `src/server/discovery/apiPromoter.ts`) |
 | **Action Macro** | `ToolSpec.kind === 'action'` (`src/server/discovery/actionRunner.ts`, `src/server/healing/actionExecutor.ts`) |
-| **Requests** tab, **Send** / **Don't send** | `ActionRequest` (`src/shared/types.ts:635`), `createRequestDesk` (`src/server/requests/requestDesk.ts`), `RequestsPanel.tsx`, `RequestCard.tsx` |
+| **Requests** tab, **Send** / **Don't send** | `ActionRequest` (`src/shared/types.ts:637`), `createRequestDesk` (`src/server/requests/requestDesk.ts`), `RequestsPanel.tsx`, `RequestCard.tsx` |
 | **What it does**: Reads / Changes the site | `ToolSpec.effect`, `effectOf` (`src/shared/requests.ts:13`) |
 | **Also let me answer in my AI app** | `AppSettings.answerInAiApp`, `askInApp` (`src/server/mcp/askInApp.ts`) |
 | **Session Vault** | `createSessionVault` (`src/server/store/sessionVault.ts`, `src/server/healing/authGuard.ts`, `web2mcp login`) |
