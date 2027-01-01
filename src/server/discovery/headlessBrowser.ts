@@ -806,7 +806,6 @@ export async function withPooledPlaywrightPage<T>(
   clearIdleTimer();
 
   let context: PlaywrightContext | null = null;
-  let page: PlaywrightPage | null = null;
   let relay: PageRelay | undefined;
 
   try {
@@ -826,7 +825,7 @@ export async function withPooledPlaywrightPage<T>(
         () => wait(1000, undefined, { ref: false }).then(() => socket.close()),
       ),
     );
-    page = await context.newPage();
+    const page = await context.newPage();
 
     let ssrfNavigationError: UnsafeUrlError | null = null;
     let pendingRedirectUrl: string | null = null;
@@ -834,10 +833,20 @@ export async function withPooledPlaywrightPage<T>(
     const changes: SentRequest[] = [];
     let hasActed = false;
     let hasSent = false;
+    let endedAt = 0;
     let openedWindow = false;
     const mainFrame = page.mainFrame();
+    const isMain = (request: PlaywrightRequest) =>
+      request.isNavigationRequest() && frameOf(request) === mainFrame;
+    const end = (request: PlaywrightRequest) => {
+      for (const sent of [navigation, ...changes]) {
+        if (sent?.request !== request) continue;
+        sent.isDone = true;
+        endedAt = Date.now();
+      }
+    };
     const endNavigation = (request: PlaywrightRequest) => {
-      if (navigation?.request === request) navigation.isDone = true;
+      if (isMain(request)) end(request);
     };
     page.on('requestfinished', endNavigation);
     page.on('requestfailed', endNavigation);
@@ -866,9 +875,8 @@ export async function withPooledPlaywrightPage<T>(
     await context.route('**/*', async (route) => {
       const req = route.request();
       const reqUrl = req.url();
-      const frame = frameOf(req);
-      const isMainNavigation = req.isNavigationRequest() && frame === mainFrame;
-      const isTopLevel = req.isNavigationRequest() && !frame?.parentFrame();
+      const isMainNavigation = isMain(req);
+      const isTopLevel = req.isNavigationRequest() && !frameOf(req)?.parentFrame();
       if (isSafeInlineUrl(reqUrl)) {
         await route.continue();
         return;
@@ -880,7 +888,8 @@ export async function withPooledPlaywrightPage<T>(
         navigation = current;
         pendingRedirectUrl = null;
         hasSent = true;
-      } else if (hasActed && !isTopLevel && opts.isChange?.(req)) {
+      }
+      if (hasActed && (isMainNavigation || !isTopLevel) && opts.isChange?.(req)) {
         changes.push(current);
         hasSent = true;
       }
@@ -896,7 +905,7 @@ export async function withPooledPlaywrightPage<T>(
         } catch {
           void 0;
         }
-        current.isDone = true;
+        end(req);
         return;
       }
 
@@ -936,6 +945,7 @@ export async function withPooledPlaywrightPage<T>(
             await assertAllowed(nextUrl, isTopLevel);
             if (isMainNavigation) {
               if (hopMethod === 'GET' || (status !== 307 && status !== 308)) {
+                current.status = status;
                 if (navigation === current) pendingRedirectUrl = nextUrl;
                 await route.abort('aborted');
                 return;
@@ -977,7 +987,7 @@ export async function withPooledPlaywrightPage<T>(
           void 0;
         }
       } finally {
-        if (!isMainNavigation) current.isDone = true;
+        if (!isMainNavigation) end(req);
       }
     });
 
@@ -1119,8 +1129,6 @@ export async function withPooledPlaywrightPage<T>(
       captureTasks.push(inspectTask);
     });
 
-    const activePage = page;
-
     const navigate = async (
       targetUrl: string,
       navTimeoutMs: number,
@@ -1132,8 +1140,8 @@ export async function withPooledPlaywrightPage<T>(
       while (true) {
         pendingRedirectUrl = null;
         try {
-          if (currentNavUrl.includes('#')) await activePage.goto('about:blank');
-          navResponse = await activePage.goto(currentNavUrl, {
+          if (currentNavUrl.includes('#')) await page.goto('about:blank');
+          navResponse = await page.goto(currentNavUrl, {
             waitUntil: 'domcontentloaded',
             timeout: navTimeoutMs,
           });
@@ -1180,13 +1188,16 @@ export async function withPooledPlaywrightPage<T>(
     const isChanging = () => changes.some(({ isDone }) => !isDone);
 
     const followAnswer = async (timeoutMs: number, mustSend: boolean): Promise<number | undefined> => {
-      const deadline = Date.now() + timeoutMs;
+      const startedAt = Date.now();
+      const deadline = startedAt + timeoutMs;
       const quietMs = Math.min(mustSend ? SEND_QUIET_MS : NAV_START_MS, timeoutMs / 2);
-      const startMs = mustSend && !hasSent ? Math.min(SEND_START_MS, timeoutMs / 2) : quietMs;
-      let quietUntil = Date.now() + startMs;
-      while (Date.now() < Math.min(quietUntil, deadline) && !pendingRedirectUrl && !ssrfNavigationError) {
+      const isWaiting = () => {
+        if ((navigation && !navigation.isDone) || isChanging()) return true;
+        if (mustSend && !hasSent) return Date.now() < startedAt + Math.min(SEND_START_MS, timeoutMs / 2);
+        return Date.now() < Math.max(startedAt, endedAt) + quietMs;
+      };
+      while (isWaiting() && Date.now() < deadline && !pendingRedirectUrl && !ssrfNavigationError) {
         await wait(20);
-        if ((navigation && !navigation.isDone) || isChanging()) quietUntil = Date.now() + quietMs;
       }
       if (ssrfNavigationError) throw ssrfNavigationError;
       if (mustSend && !hasSent) {
@@ -1205,7 +1216,7 @@ export async function withPooledPlaywrightPage<T>(
       while (isChanging() && Date.now() < deadline) await wait(20);
       const statuses = [...changes, ...(last ? [last] : [])].map(({ status }) => status);
       if (statuses.includes(undefined)) throw new Error('The site did not answer');
-      if (last) await activePage.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
+      if (last) await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
       return statuses.find((status) => status! >= 400) ?? statuses.at(-1);
     };
 
@@ -1218,7 +1229,7 @@ export async function withPooledPlaywrightPage<T>(
       ]);
 
     const session: PooledPageSession = {
-      page: activePage,
+      page,
       navigate,
       startAct,
       settle,

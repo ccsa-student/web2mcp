@@ -421,7 +421,7 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
-      it.each(['500', 'fetch 500', 'frame 500'])('reports an error answer (%s)', async (answer) => {
+      it.each(['500', 'fetch 500', 'frame 500', 'moving 500'])('reports an error answer (%s)', async (answer) => {
         const { result } = await run({ answer });
         expect(result).toMatchObject({ ok: false, error: expect.stringContaining('HTTP 500') });
         expect(shop.orders).toEqual(once);
@@ -433,7 +433,7 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
-      it.each(['late', 'token'])('waits for an order the page sends late (%s)', async (answer) => {
+      it.each(['late', 'token', 'quick'])('waits for an order the page sends late (%s)', async (answer) => {
         const { result } = await run({ answer });
         expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
         expect(shop.orders).toEqual(once);
@@ -457,6 +457,18 @@ describe('tools that change a site', () => {
         });
         expect(result).toMatchObject({ ok: false, error: expect.stringContaining('The site did not answer') });
         expect(shop.orders).toEqual(once);
+      });
+
+      it.each([
+        { answer: 'list cut', error: 'The site did not answer' },
+        { answer: 'list 404', error: 'The site answered with HTTP 404' },
+      ])('reports a failed choice from a list before the next step ($answer)', async ({ answer, error }) => {
+        const [fill, send] = shop.tool.actionSteps!;
+        const { result } = await run({
+          answer,
+          actionSteps: [fill, { type: 'select', selector: 'select', value: '2' }, send],
+        });
+        expect(result).toMatchObject({ ok: false, error });
       });
 
       it('does not take a login page for an answer', async () => {
@@ -633,6 +645,11 @@ describe('tools that change a site', () => {
         expect((await run({ ...reading, answer: 'confirm' })).result.ok).toBe(true);
         expect((await run({ ...reading, answer: 'blank' })).result.ok).toBe(true);
         expect(shop.orders).toEqual(once);
+      });
+
+      it('keeps the status of the page when an action that only reads gets no answer', async () => {
+        const { result } = await run({ effect: 'reads', approved: false, answer: 'drop' });
+        expect(result).toMatchObject({ ok: false, statusCode: 200 });
       });
     });
 

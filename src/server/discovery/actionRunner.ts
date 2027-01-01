@@ -40,7 +40,6 @@ export interface RunActionToolResult {
   text: string;
   statusCode: number;
   capturedApis: CapturedApiEndpoint[];
-  healedSteps: HealedActionStep[];
   updatedSteps: ActionStep[];
   error?: string;
 }
@@ -375,7 +374,7 @@ export async function runActionTool(
       };
       const settle = async (mustSend = false) => {
         const status = await session.settle(remainingMs(), mustSend).catch((err) => {
-          statusCode = 0;
+          if (opts.approval) statusCode = 0;
           throw err;
         });
         statusCode = status ?? statusCode;
@@ -491,6 +490,7 @@ export async function runActionTool(
             } else {
               throw new Error('Playwright page.selectOption is unavailable');
             }
+            if (opts.approval) await settle();
             continue;
           }
 
@@ -549,7 +549,6 @@ export async function runActionTool(
           ...answer,
           statusCode,
           capturedApis: session.getCapturedApis(),
-          healedSteps,
           updatedSteps,
         };
       } catch (err) {
@@ -566,7 +565,6 @@ export async function runActionTool(
           text: '',
           statusCode,
           capturedApis: session.getCapturedApis(),
-          healedSteps,
           updatedSteps,
           error: err instanceof Error ? err.message : String(err),
         };

@@ -262,20 +262,20 @@ async function runAction(
   }
 
   if (
-    actionRes.healedSteps.length > 0 &&
+    healedSteps.length > 0 &&
     args.healPolicy !== 'off' &&
     (!persistStore || (await toolExists(persistStore, blueprint.id, tool)))
   ) {
     const proposedStepTool = deepClone(activeTool);
     proposedStepTool.actionSteps = actionRes.updatedSteps;
-    const stepDiffs: SelectorDiff[] = actionRes.healedSteps.map((hs) => ({
+    const stepDiffs: SelectorDiff[] = healedSteps.map((hs) => ({
       toolName: tool.name,
       fieldName: `step[${hs.stepIndex}]`,
       target: 'field',
       before: hs.beforeSelector,
       after: hs.afterSelector,
     }));
-    const allFallback = actionRes.healedSteps.every((s) => s.strategy === 'fallback_selector');
+    const allFallback = healedSteps.every((s) => s.strategy === 'fallback_selector');
     const winningTier: HealTier = allFallback ? 1 : 2;
     const revisionSource: RevisionSource = winningTier === 1 ? 'heal_tier1' : 'heal_tier2';
     const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
@@ -292,7 +292,7 @@ async function runAction(
         winningTier,
         confidence: allFallback ? 0.92 : 0.85,
         fromVersion: blueprint.version,
-        triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
+        triggerReason: `Action step selector drift (${healedSteps.length} step(s) repaired)`,
         diffs: stepDiffs,
         attempts: [
           {
@@ -301,13 +301,13 @@ async function runAction(
             succeeded: true,
             confidence: allFallback ? 0.92 : 0.85,
             durationMs: Date.now() - startedAt,
-            reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
+            reason: `Repaired ${healedSteps.length} action step selector(s)`,
             diffs: stepDiffs,
           },
         ],
         canaryPassed: true,
         canaryNotes: [
-          `Action workflow completed and proposed repair for ${actionRes.healedSteps.length} step(s)`,
+          `Action workflow completed and proposed repair for ${healedSteps.length} step(s)`,
         ],
         beforeSamples: [],
         afterSamples,
@@ -357,7 +357,7 @@ async function runAction(
           capturedApis: actionRes.capturedApis,
           ...(args.approval ? {} : { status: 'healed', lastCheckedAt: now, clearLastError: true }),
           lastHealedAt: now,
-          reason: `Auto-healed ${actionRes.healedSteps.length} action step selector(s) for "${tool.name}"`,
+          reason: `Auto-healed ${healedSteps.length} action step selector(s) for "${tool.name}"`,
           source: revisionSource,
           healEventId: eventId,
         }));
@@ -381,7 +381,7 @@ async function runAction(
         confidence: allFallback ? 0.92 : 0.85,
         fromVersion,
         toVersion,
-        triggerReason: `Action step selector drift (${actionRes.healedSteps.length} step(s) repaired)`,
+        triggerReason: `Action step selector drift (${healedSteps.length} step(s) repaired)`,
         diffs: stepDiffs,
         attempts: [
           {
@@ -390,12 +390,12 @@ async function runAction(
             succeeded: true,
             confidence: allFallback ? 0.92 : 0.85,
             durationMs: Date.now() - startedAt,
-            reason: `Repaired ${actionRes.healedSteps.length} action step selector(s)`,
+            reason: `Repaired ${healedSteps.length} action step selector(s)`,
             diffs: stepDiffs,
           },
         ],
         canaryPassed: true,
-        canaryNotes: [`Action workflow completed and repaired ${actionRes.healedSteps.length} step(s)`],
+        canaryNotes: [`Action workflow completed and repaired ${healedSteps.length} step(s)`],
         beforeSamples: [],
         afterSamples,
         durationMs: Date.now() - startedAt,

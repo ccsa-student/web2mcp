@@ -8,6 +8,12 @@ const frameOrder = orderPage('target="answer"', '<iframe name="answer"></iframe>
 const sendOrder = `fetch(location.href, { method: 'POST', body: new URLSearchParams(new FormData(this)) })`;
 const fetchOrder = orderPage(`onsubmit="event.preventDefault(); ${sendOrder}"`);
 
+const listPage = (action: string) =>
+  orderPage(
+    '',
+    `<form method="post" action="${action}"><select onchange="this.form.submit()"><option>1<option>2</select></form>`,
+  );
+
 const PAGES: Record<string, string> = {
   fetch: fetchOrder,
   'fetch 500': fetchOrder,
@@ -23,6 +29,19 @@ const PAGES: Record<string, string> = {
   ),
   nothing: orderPage('onsubmit="event.preventDefault()"'),
   'list never': orderPage('', '<select onchange="document.forms[0].submit()"><option>1<option>2</select>'),
+  'list cut': listPage('/cut'),
+  'list 404': listPage('/gone'),
+  quick: orderPage(
+    '',
+    `<script>document.forms[0].onsubmit = async (event) => {
+      event.preventDefault();
+      for (let sent = 0; sent < 6; sent++) {
+        await fetch('/token', { method: 'POST' });
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      event.target.submit();
+    }</script>`,
+  ),
   aside: orderPage(
     `onsubmit="event.preventDefault(); ${sendOrder}; navigator.sendBeacon('/gone'); fetch('//localhost:' + location.port, { method: 'POST', mode: 'no-cors' })"`,
   ),
@@ -70,6 +89,8 @@ export async function startOrderSite(): Promise<OrderSite> {
       show('<p>Please log in</p>');
     } else if (pathname === '/token') {
       res.end();
+    } else if (pathname === '/gone') {
+      redirect(303, '/nowhere').end();
     } else if (pathname === '/cut') {
       req.socket.destroy();
     } else if (pathname === '/moved') {
@@ -83,7 +104,7 @@ export async function startOrderSite(): Promise<OrderSite> {
     } else {
       orders.push({ note: note ?? '' });
       if (answer.endsWith('500')) {
-        show('<p>Broken</p>', 500);
+        show(answer === 'moving 500' ? `<script>location.href = '/thanks'</script>` : '<p>Broken</p>', 500);
       } else if (answer === 'drop') {
         req.socket.destroy();
       } else if (answer === 'hash') {
