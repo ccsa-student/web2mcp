@@ -108,7 +108,7 @@ export async function startOrderSite(): Promise<OrderSite> {
     } else if (pathname !== '/order') {
       show('Not found', 404);
     } else if (req.method === 'GET') {
-      show(`${PAGES[answer] ?? orderPage()}<p>Orders: ${orders.length}</p>`);
+      show(`${PAGES[answer] ?? orderPage()}<p>Orders: ${orders.length}</p>`, answer === 'page 404' ? 404 : 200);
     } else if (answer === '307') {
       redirect(307, '/order').end();
     } else {

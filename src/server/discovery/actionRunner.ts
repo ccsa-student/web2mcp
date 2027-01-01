@@ -368,9 +368,12 @@ export async function runActionTool(
 
       let statusCode = 200;
       let hasActed = false;
-      const act = () => {
+      const reportAct = () => {
         if (!hasActed) opts.approval?.onAct();
         hasActed = true;
+      };
+      const act = () => {
+        reportAct();
         session.startAct();
       };
       const settle = async (mustSend = false) => {
@@ -403,7 +406,11 @@ export async function runActionTool(
       };
 
       try {
-        if (opts.approval && opts.actsByOpening) act();
+        if (opts.approval && opts.actsByOpening) {
+          const onlyOpens = updatedSteps.every(({ type }) => type === 'wait' || type === 'scroll');
+          if (onlyOpens) act();
+          else reportAct();
+        }
         const navResponse = await session.navigate(parsedInitial.toString(), remainingMs());
         statusCode = navResponse?.status() ?? 200;
 

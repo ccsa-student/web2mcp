@@ -638,13 +638,26 @@ describe('tools that change a site', () => {
       });
 
       it.each([
-        { page: '/cut', values: { in: 'query' }, acts: 1, error: expect.any(String) },
-        { page: '/broken', values: { in: 'query' }, acts: 1, error: 'The site answered with HTTP 500' },
-        { page: '/cut', values: {}, acts: 0, error: expect.any(String) },
-      ] as const)('acts by opening an address with a value ($page, $values)', async ({ page, values, acts, error }) => {
+        { page: '/cut', values: { in: 'query' }, step: 'wait', acts: 1, error: expect.any(String) },
+        { page: '/broken', values: { in: 'query' }, step: 'wait', acts: 1, error: 'The site answered with HTTP 500' },
+        { page: '/thanks', values: { in: 'query' }, step: 'click', acts: 1, error: expect.stringContaining('#gone') },
+        { page: '/cut', values: {}, step: 'wait', acts: 0, error: expect.any(String) },
+      ] as const)('acts by opening an address with a value ($page, $values)', async ({ page, values, step, acts, error }) => {
         const [note] = shop.tool.params;
-        const opened = await run({ urlTemplate: shop.url + page, params: [{ ...note, ...values }], actionSteps: [{ type: 'wait' }] });
+        const opened = await run({
+          urlTemplate: shop.url + page,
+          params: [{ ...note, ...values }],
+          actionSteps: [{ type: step, selector: step === 'click' ? '#gone' : undefined, timeoutMs: 500 }],
+        });
         expect(opened).toMatchObject({ acts, result: { ok: false, error } });
+      });
+
+      it('accepts an order with a value in its address when its page opens with an error code', async () => {
+        const [note] = shop.tool.params;
+        const { result, acts } = await run({ answer: 'page 404', params: [{ ...note, in: 'query' }] });
+        expect(result).toMatchObject({ ok: true, url: `${shop.url}/thanks` });
+        expect(acts).toBe(1);
+        expect(shop.orders).toEqual(once);
       });
 
       it('proposes the repair after sending', async () => {

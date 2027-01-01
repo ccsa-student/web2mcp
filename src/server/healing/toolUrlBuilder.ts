@@ -179,7 +179,7 @@ export function buildToolRequestUrl(
 }
 
 export function hasFilledAddress({ urlTemplate }: ToolSpec, targetUrl: string): boolean {
-  const addressOf = (template: string) => buildToolRequestUrl({ urlTemplate: template, params: [] });
+  const addressOf = (address: string) => (URL.canParse(address) ? new URL(address).href : address);
   return addressOf(targetUrl) !== addressOf(urlTemplate);
 }
 
