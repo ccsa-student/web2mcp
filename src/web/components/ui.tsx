@@ -446,6 +446,7 @@ export interface ToastMessage {
   title: string;
   description?: string;
   action?: { label: string; onClick: () => void };
+  requestId?: string;
 }
 
 export const ToastContainer: React.FC<{

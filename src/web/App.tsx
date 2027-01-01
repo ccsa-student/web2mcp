@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { KeyRound, Loader2, Lock } from 'lucide-react';
 import { suggestedApis } from '../shared/capturedApis';
 import { branchName, findBranch } from '../shared/siteTree';
@@ -81,9 +81,10 @@ export function App() {
       title: string,
       description?: string,
       action?: ToastMessage['action'],
+      requestId?: string,
     ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, tone, title, description, action }]);
+      setToasts((prev) => [...prev.slice(-3), { id, tone, title, description, action, requestId }]);
       const expire = () => {
         if (document.querySelector('#notices:hover')) window.setTimeout(expire, 1000);
         else dismissToast(id);
@@ -135,15 +136,32 @@ export function App() {
     return list;
   }, []);
 
+  const showAsked = useCallback(
+    (asked: ActionRequest) => {
+      setRequests((prev) => [asked, ...prev.filter(({ id }) => id !== asked.id)]);
+      void loadRequests().catch(() => undefined);
+    },
+    [loadRequests],
+  );
+
+  useLayoutEffect(() => {
+    const isDone = (requestId: string) =>
+      activeTab === 'requests' || requests.some(({ id, state }) => id === requestId && state !== 'waiting');
+    for (const { id, requestId } of toasts) if (requestId && isDone(requestId)) dismissToast(id);
+  }, [toasts, activeTab, requests, dismissToast]);
+
   const announceRequest = useCallback(
     async ({ type, data }: StudioEvent) => {
       const list = await loadRequests().catch(() => undefined);
       const request = list?.find(({ id }) => id === data?.requestId);
       if (type !== 'request_waiting' || request?.state !== 'waiting' || request.origin === 'Studio') return;
-      pushToast('warning', `${request.siteName} is waiting for your answer`, request.toolName, {
-        label: 'Open',
-        onClick: () => setActiveTab('requests'),
-      });
+      pushToast(
+        'warning',
+        `${request.siteName} is waiting for your answer`,
+        request.toolName,
+        { label: 'Open', onClick: () => setActiveTab('requests') },
+        request.id,
+      );
     },
     [loadRequests, pushToast],
   );
@@ -495,6 +513,7 @@ export function App() {
               contentChangeSignal={contentChangeSignal}
               requests={requests}
               onRequestsChanged={loadRequests}
+              onAsked={showAsked}
               onSiteUpdated={upsertSite}
               onOpenDiscover={() => setDiscoverOpen(true)}
               onJumpToHealLog={() => setActiveTab('heal-log')}
@@ -664,10 +683,7 @@ export function App() {
         </div>
       )}
 
-      <ToastContainer
-        toasts={activeTab === 'requests' ? toasts.filter(({ action }) => action?.label !== 'Open') : toasts}
-        onDismiss={dismissToast}
-      />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { isFinished } from '../../shared/requests';
+import { isFinished, requestMessage } from '../../shared/requests';
 import type { ActionRequest, RequestState } from '../../shared/types';
 import { api, ApiError, type RequestAnswer } from '../api/client';
 import { ActionButton } from './BranchDetails';
@@ -22,16 +22,16 @@ export function timeOf(iso: string): string {
   return date.toLocaleString([], { dateStyle: isToday ? undefined : 'short', timeStyle: 'short', hourCycle: 'h23' });
 }
 
-function explain({ state, expiresAt }: ActionRequest): string {
-  return {
+function explain(request: ActionRequest): string {
+  const { state, expiresAt } = request;
+  const ownWords: Partial<Record<RequestState, string>> = {
     waiting: `Nothing has been sent yet. You can answer until ${timeOf(expiresAt)}.`,
     sending: 'The answer was yes. It is being sent, which can take up to two minutes.',
-    accepted: 'Sent. All steps ran. Check below what the site said.',
     unclear: 'It may or may not have worked. Check the site before you send it again.',
     not_sent: 'Nothing was sent.',
     declined: 'The answer was no. Nothing was sent.',
-    expired: 'Nobody answered within 15 minutes. Nothing was sent.',
-  }[state];
+  };
+  return ownWords[state] ?? requestMessage(request);
 }
 
 const Fact: React.FC<{ name: string; value: string }> = ({ name, value }) => (
@@ -119,6 +119,7 @@ export const RequestCard: React.FC<{
         className={cn('focus:outline-none', state === 'unclear' && 'text-[#92400E]')}
       >
         <strong className="font-medium text-[#1C1D1F]">{STATE_LABELS[state]}.</strong> {explain(request)}
+        {reason && <span className="sr-only"> {reason}</span>}
       </p>
       {state === 'waiting' && problem && <ErrorBanner message={problem} />}
       <div className="min-h-8">
@@ -131,7 +132,7 @@ export const RequestCard: React.FC<{
         {isFinished(state) && (reason || data != null) && (
           <details open={!keepsHeight} className="group">
             <summary className="cursor-pointer truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#386BE5]/60 group-open:whitespace-normal">
-              {reason || 'What the site said'}
+              {[data != null && 'What the site said', reason].filter(Boolean).join(' · ')}
             </summary>
             {data != null && (
               <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded border border-[#E4E7EC] bg-[#FAFAFB] p-3 font-mono text-[11px] text-[#1C1D1F]">

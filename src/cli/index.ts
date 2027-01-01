@@ -728,6 +728,7 @@ async function main(): Promise<void> {
         const asked = await desk.propose(site, toolName, params, { origin: 'Command line' });
         console.error(requestMessage(asked));
         const request = await desk.waitFor(asked.id, REQUEST_LIMITS.callMs);
+        console.error(requestMessage(request));
         console.log(JSON.stringify(request, null, 2));
         if (request.state !== 'accepted') process.exitCode = 2;
         return;

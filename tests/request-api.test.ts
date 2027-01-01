@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { effectOf } from '../src/shared/requests.js';
+import { effectOf, requestMessage } from '../src/shared/requests.js';
 import type { ActionRequest, ExecutionResult, StudioEvent } from '../src/shared/types.js';
 import { createApp, createDefaultToolExecutor, type CreateAppOptions, type Web2McpApp } from '../src/server/app.js';
 import { getHeadlessEnvironmentStatus } from '../src/server/discovery/fetcher.js';
@@ -265,7 +265,9 @@ describe('requests over HTTP and on the command line', () => {
         await desk.answer(waiting.id, answer, 'studio');
         const { code, out, err } = await run;
         expect(err).toContain(`answer request ${waiting.id}`);
-        return { code, request: JSON.parse(out) };
+        const request = JSON.parse(out);
+        expect(err).toContain(requestMessage(request));
+        return { code, request };
       };
 
       expect(await answered('decline')).toMatchObject({

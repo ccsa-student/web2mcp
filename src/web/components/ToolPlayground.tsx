@@ -59,6 +59,7 @@ interface ToolPlaygroundProps {
   contentChangeSignal?: { siteSlug: string; toolName?: string; nonce: number } | null;
   requests: ActionRequest[];
   onRequestsChanged: () => Promise<unknown>;
+  onAsked: (request: ActionRequest) => void;
   onSiteUpdated: (site: SiteBlueprint) => void;
   onOpenDiscover: () => void;
   onJumpToHealLog?: () => void;
@@ -319,6 +320,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
   contentChangeSignal,
   requests,
   onRequestsChanged,
+  onAsked,
   onSiteUpdated,
   onOpenDiscover,
   onJumpToHealLog,
@@ -480,7 +482,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
       });
       if (seq !== runSeqRef.current) return;
       if ('request' in res) {
-        await onRequestsChanged();
+        onAsked(res.request);
         setAskedId(res.request.id);
         return;
       }

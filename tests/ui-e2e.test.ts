@@ -13,6 +13,7 @@ import {
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { openVisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
+import { requestMessage } from '../src/shared/requests.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
 import type { ActionRequest, ExecutionResult, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { redesignedList, startCyclicSite, type CyclicSite } from './helpers/cyclicSite.js';
@@ -2338,7 +2339,7 @@ describe('Requests in Studio', () => {
     const sendY = (await middle(send)).y;
     await tab(/Settings/);
     await ask('Bob');
-    const openToast = button('Open').nth(1);
+    const openToast = button('Open');
     await visible(openToast);
     await page.setViewportSize({ width: 1600, height: Math.round(725 + sendY - (await middle(openToast)).y) });
     const { x, y } = await middle(openToast);
@@ -2426,6 +2427,51 @@ describe('Requests in Studio', () => {
     await page.mouse.move(0, 0);
     await page.clock.runFor(20000);
     await hidden(close);
+  }, 60000);
+
+  it('drops the notice once the request is seen or answered', async () => {
+    await vi.waitFor(() => expect(studio.eventBus.getClientCount()).toBe(1), 15000);
+    const notice = button('Open');
+    const { id } = await ask('Ada');
+    await visible(notice);
+    const { x, y } = await middle(notice);
+    await page.mouse.move(x, y);
+    await studio.requests.answer(id, 'decline', 'ai_app');
+    await hidden(notice);
+
+    await ask('Bob');
+    await visible(notice);
+    await tab(/Requests/);
+    const seen = card((await ask('Cid')).id);
+    await visible(seen);
+    await tab(/Settings/);
+    await hidden(seen);
+    expect(await notice.count()).toBe(0);
+  }, 60000);
+
+  it('says that an answer is folded, and announces the note', async () => {
+    const [fill, click] = shop.tool.actionSteps!;
+    await saveTools([{ ...shop.tool, actionSteps: [fill, { ...click, selector: '#send' }] }]);
+    await tab(/Requests/);
+    const request = await ask('Ada');
+    const asked = card(request.id);
+    await button('Send', asked).click();
+    const folded = asked.locator('summary');
+    await visible(folded);
+    expect(await folded.textContent()).toBe(
+      'What the site said · Used "#place-order" because "#send" was gone.',
+    );
+    const status = (await asked.getByRole('status').textContent())!;
+    expect(status).toContain(requestMessage({ ...request, state: 'accepted' }));
+    expect(status).toContain('Used "#place-order" because "#send" was gone.');
+  }, 60000);
+
+  it('asks even if the list of requests cannot be loaded', async () => {
+    await visible(page.locator('#param-note'));
+    await page.route('**/api/requests', (route) => route.abort());
+    await page.locator('#param-note').fill('Ada');
+    await button('Refresh').click();
+    await visible(page.getByRole('dialog', { name: 'Send this?' }).getByText('Fill note with "Ada"'));
   }, 60000);
 
   it('tells an answer that came too late from one that got lost', async () => {
