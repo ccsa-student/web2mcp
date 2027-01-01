@@ -4,9 +4,10 @@ import {
   ACTION_KEY,
   ACTION_ON_ITEM,
   ACTIONS,
-  BARE_ACTION,
   CHANGES,
   ENDS_LOGIN,
+  hasWriteWord,
+  NOUN_PHRASE,
   PAGE_TITLE,
   SEARCH_KEY,
   VERBS_ON_THINGS,
@@ -237,12 +238,16 @@ function changesCartOrAccount(url: string): boolean {
   );
 }
 
-function namesAction(url: string, { whole, phrase, start, opening }: ActionMatcher): boolean {
+function isPhrase(name: string, phrase: RegExp): boolean {
+  return phrase.test(name) && !NOUN_PHRASE.test(name);
+}
+
+function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
   const { pathname, hash, searchParams } = new URL(url);
   const segments = (pathname + hash).split('/').map(plainName);
   const hasItem = [...searchParams].some(([key, value]) => ITEM_KEY.test(plainName(key)) && ID.test(value));
   const isAction = (name: string, beforeId = false) =>
-    phrase.test(name) ||
+    isPhrase(name, phrase) ||
     ((beforeId || !PAGE_TITLE.test(name)) &&
       (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name))));
   return (
@@ -251,10 +256,9 @@ function namesAction(url: string, { whole, phrase, start, opening }: ActionMatch
       const parts = partsOf(value);
       if (SEARCH_KEY.test(key)) return parts.some((part) => ENDS_LOGIN.test(part));
       const name = plainName(key);
-      if (phrase.test(name) || start.test(name)) return true;
+      if (isPhrase(name, phrase) || start.test(name)) return true;
       if (ADDRESS.test(value)) return false;
-      const words = ACTION_KEY.test(key) ? parts.flatMap((part) => part.split(/[-_ ]/)) : [];
-      return parts.some((part) => isAction(part)) || words.some((word) => whole.test(word));
+      return parts.some((part) => isAction(part)) || (ACTION_KEY.test(key) && hasWriteWord(value));
     })
   );
 }
@@ -265,10 +269,6 @@ export function isActionLink(url: string): boolean {
 
 export function isChangingLink(url: string): boolean {
   return namesAction(url, CHANGES) || changesCartOrAccount(url);
-}
-
-export function isBareAction(word: string): boolean {
-  return BARE_ACTION.test(word);
 }
 
 export function isPagerLink({ text }: PageLink): boolean {

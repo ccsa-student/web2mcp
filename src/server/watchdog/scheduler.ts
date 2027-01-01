@@ -9,6 +9,7 @@ import type {
   ToolHealthSummary,
   ToolSpec,
 } from '../../shared/types.js';
+import { UnsafeUrlError } from '../discovery/fetcher.js';
 import { isActionLink, isChangingLink, paramsForSample } from '../growth/linkPatterns.js';
 import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
@@ -138,6 +139,10 @@ function opensAction(tool: ToolSpec): boolean {
   }
 }
 
+function refusesActions(url: string): void {
+  if (isChangingLink(url)) throw new UnsafeUrlError('This address performs an action, so it was not opened');
+}
+
 function checkableTools(site: SiteBlueprint): ToolSpec[] {
   return liveTools(site).filter((tool) => effectOf(tool) === 'reads' && defaultParamsOf(tool) && !opensAction(tool));
 }
@@ -244,6 +249,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         dryRun: true,
         skipCache: true,
         allowLocalhost: options.allowLocalhost ?? site.allowLocalhost,
+        checkUrl: refusesActions,
       });
       if (result.ok) {
         await saveDefaults(site, tool, example);
@@ -293,6 +299,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           autoHeal: true,
           skipCache: true,
           allowLocalhost: options.allowLocalhost ?? currentSite.allowLocalhost,
+          checkUrl: refusesActions,
         });
         const toolKey = `${currentSite.id}::${tool.name}`;
         if (!result.ok && (result.statusCode === 404 || result.statusCode === 410)) {

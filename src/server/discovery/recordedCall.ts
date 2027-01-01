@@ -1,9 +1,9 @@
 import type { CapturedApiEndpoint, ToolParam } from '../../shared/types.js';
+import { hasWriteWord } from '../growth/actionWords.js';
 import { decodeSegment } from '../growth/linkPatterns.js';
 import {
   describePattern,
   graphqlBodiesOf,
-  hasWriteWord,
   hasWrittenValue,
   isActionKey,
   isActionWord,

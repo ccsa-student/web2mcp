@@ -123,7 +123,10 @@ describe('link patterns', () => {
       '/carrinho/esvaziar /winkelwagen/legen /account/close /my-account/close /account?close=1 /close-account /konto/schliessen ' +
       '/konto/schlie%C3%9Fen /konto-schliessen /compte/fermer /compte/cl%C3%B4turer /fermer-mon-compte /cuenta/cerrar /conta/encerrar ' +
       '/cart/remove-line/2 /cart-remove/2 /delete_confirm.php?id=3 /delete-playlist /user/3/delete-avatar /?q=user/logout ' +
-      '/?page=logout /?route=account/logout /?task=user.logout /?action=wp_delete_item /?remove_item=ab /?addToCart=5'
+      '/?page=logout /?route=account/logout /?task=user.logout /?action=wp_delete_item /?remove_item=ab /?addToCart=5 ' +
+      '/ticket?id=1&action=close /ticket?id=1&action=publish /ticket?id=1&action=archive /ticket?id=1&action=update ' +
+      '/ticket?id=1&action=save /ticket?id=1&action=send /ticket?id=1&action=reopen /ticket?id=1&action=restore ' +
+      '/ticket?id=1&do=clear /ticket?id=1&op=trash /kostenpflichtig-bestellen /me-deconnecter /purchase/3 /follow/3 /purchase-orders/5/cancel'
     ).split(' '),
   )('recognises the action in %s', (path) => {
     expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
@@ -138,7 +141,9 @@ describe('link patterns', () => {
       '/flag-of-france /hide-and-seek /blog/cancel-culture /help/how-to-log-out /orders /order/3 /checkout-info ' +
       '/close /clear /empty /update/3 /change /account /account/3 /accounting/close /cartridge/change /golf-cart/change-tires ' +
       '/prices?account=3&series=close /account?next=/account/close ' +
-      '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free'
+      '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free ' +
+      '/ticket?id=1&action=view /ticket?id=1&action=list /ticket?id=1&action=show /ticket?id=1&action=history /ticket?id=1&action=comments ' +
+      '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3'
     ).split(' '),
   )('finds no action in %s', (path) => {
     expect(isActionLink(B + path)).toBe(false);

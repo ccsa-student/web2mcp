@@ -802,6 +802,12 @@ describe('Discovery & Fetcher', () => {
       expect(seen.has('https://shop.example/item/2/delete')).toBe(false);
     });
 
+    it('opens no ticket action as the linked item', async () => {
+      const { seen, detail } = await discoverItems(['/ticket?id=1&action=close', '/item/2']);
+      expect([...seen.keys()].filter((url) => /action=close/.test(url))).toEqual([]);
+      expect(detail?.urlTemplate).toBe('https://shop.example/item/2');
+    });
+
     it('opens no action when it comes first or behind a redirect', async () => {
       const { seen, detail } = await discoverItems(['/buy/1', '/item/2/cancel', '/item/3'], '', { '/item/3': '/abmelden' });
       expect([...seen.keys()].filter((url) => /buy|cancel|abmelden/.test(url))).toEqual([]);

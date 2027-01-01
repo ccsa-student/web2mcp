@@ -1,3 +1,4 @@
+import { wordsOf } from '../growth/actionWords.js';
 import { isIdSegment } from '../growth/linkPatterns.js';
 import { CURSOR_PARAM_NAMES, toSnakeCaseIdentifier } from './apiPromoter.js';
 
@@ -36,14 +37,6 @@ const CHOICE_NAMES = setOf(
 const LONGEST_NAME = 100;
 const DATE = /\d{4}[-_./]\d{1,2}[-_./]\d{1,2}|\d{1,2}[-_./]\d{1,2}[-_./]\d{4}/;
 const ONLY_NUMBERS = /^(?=.*\d)[\d_().:/-]+$/;
-
-export function wordsOf(text: string): string[] {
-  const words = text
-    .replace(/auto[-_ ]?complete/gi, 'autocomplete')
-    .split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)
-    .join(' ');
-  return words.toLowerCase().match(/[a-z]+/g) ?? [];
-}
 
 function isToken(text: string): boolean {
   return /^[\da-f]{16,}$/i.test(text) || (/^[\w.~=-]{16,}$/.test(text) && /[a-z]/i.test(text) && /\d\D+\d\D+\d/.test(text));

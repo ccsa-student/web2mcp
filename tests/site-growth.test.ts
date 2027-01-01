@@ -1617,6 +1617,13 @@ describe('site growth', () => {
         expect(web.requests.has('/cat/d')).toBe(false);
       });
 
+      it('never requests an action that a redirect leads to', async () => {
+        await growCategories();
+        web.overrides.set('/cat/a', { status: 302, location: '/logoff' });
+        await round(live());
+        expect(web.requests.has('/logoff')).toBe(false);
+      });
+
       it('records the original failure when no example works', async () => {
         await growCategories();
         for (const letter of ['a', 'b', 'c', 'd']) web.overrides.set(`/cat/${letter}`, gone);

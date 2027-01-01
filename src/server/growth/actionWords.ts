@@ -60,7 +60,7 @@ const THINGS = [
 ].join(' ');
 const SMALL_WORDS =
   'do confirm perform wp sso up down now again all my your this it a free to from the jetzt erneut hier alle ' +
-  'zahlungspflichtig mein meine zum zur vom mon ma mes le la les l au du de maintenant mi el al del ahora il dal ' +
+  'zahlungspflichtig kostenpflichtig mein meine me zum zur vom mon ma mes le la les l au du de maintenant mi el al del ahora il dal ' +
   'ora ao meu minha agora nu aan mijn';
 
 const SPELLINGS: Record<string, string> = {
@@ -118,6 +118,7 @@ export const ACTIONS = matcherOf(
 );
 export const BARE_ACTION = ACTIONS.whole;
 export const ENDS_LOGIN = new RegExp(`^(?:${spell(LOGIN_ENDS)})$`, 'i');
+export const NOUN_PHRASE = /^(purchase[-_]?orders?|follow[-_]?ups?)$/i;
 export const ACTION_ON_ITEM = new RegExp(
   `^(?:${spell(`${SITE_ACTIONS} cancel destroy erase supprimer effacer annuler eliminar borrar cancelar`)})[-_.]`,
   'i',
@@ -132,3 +133,48 @@ function pairOf(things: string, verbs: string) {
 }
 
 export const VERBS_ON_THINGS = [pairOf(CART, CART_VERBS), pairOf(ACCOUNT, ACCOUNT_VERBS)];
+
+export const PLAIN_PARAM_WORDS = 'set start stop run like mark'.split(' ');
+export const NOUNS = [
+  ...PLAIN_PARAM_WORDS,
+  ...(
+    'import archive transfer upload purchase refund trigger invite block lock release charge patch merge deposit ' +
+    'reserve close move claim complete trash'
+  ).split(' '),
+];
+export const READ_WORDS = 'get list find search read fetch show count view describe'.split(' ');
+export const WRITE_WORDS = new Set([
+  ...NOUNS,
+  ...CHANGING_VERBS,
+  ...(
+    'create update edit save insert modify replace rename clear drop empty truncate flush restore undo rollback send ' +
+    'publish execute toggle increment assign unassign unlock kill shut rotate generate regenerate ' +
+    'deploy uninstall pause resume reopen install grant deny migrate expire invalidate void write overwrite apply put'
+  ).split(' '),
+]);
+export const JOINED_VERB = /^(delete|remove|reset|create|update|clear|empty|send)(.+)$|(delete|remove|reset|create|update|clear|empty|send)$/;
+export const WORD_ENDING =
+  /^(s|rs?|ers?|ed|ing|ly|ances?|d(at|by|on|after|before|since)?|(date|time|timestamp)s?)$/;
+export const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
+
+export function wordsOf(text: string): string[] {
+  const words = text
+    .replace(/auto[-_ ]?complete/gi, 'autocomplete')
+    .split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)
+    .join(' ');
+  return words.toLowerCase().match(/[a-z]+/g) ?? [];
+}
+
+export function isWriteWord(word: string): boolean {
+  if (WRITE_WORDS.has(word)) return true;
+  const joined = JOINED_VERB.exec(word);
+  return joined !== null && !NOT_JOINED.test(word) && !WORD_ENDING.test(joined[2] ?? '');
+}
+
+export function hasWriteWord(text: string): boolean {
+  const words = wordsOf(text);
+  const readAt = words.includes('and') ? -1 : words.findIndex((word) => READ_WORDS.includes(word));
+  const isNoun = (word: string, at: number) => NOUNS.includes(word) && readAt >= 0 && readAt < at;
+  return words.some((word, at) => isWriteWord(word) && !isNoun(word, at));
+}
+

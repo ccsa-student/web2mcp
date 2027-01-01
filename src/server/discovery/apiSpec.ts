@@ -1,8 +1,9 @@
 import { unescape } from 'node:querystring';
 import { APIS_PER_SOURCE } from '../../shared/capturedApis.js';
 import type { CapturedApiEndpoint, ToolParam } from '../../shared/types.js';
+import { hasWriteWord } from '../growth/actionWords.js';
 import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
-import { hasWriteWord, isActionKey, isPlainRead, isWriteLike, isWriteParam, startsWithWriteVerb } from './apiPatterns.js';
+import { isActionKey, isPlainRead, isWriteLike, isWriteParam, startsWithWriteVerb } from './apiPatterns.js';
 import { PREFERRED_COLLECTION_KEYS, toSnakeCaseIdentifier } from './apiPromoter.js';
 import { assertSafeUrl } from './fetcher.js';
 
