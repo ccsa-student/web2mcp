@@ -236,6 +236,7 @@ describe('tools that change a site', () => {
       ).toMatchObject({ ok: true });
     }
     expect(log).toEqual(['act', '/order', 'act', '/order']);
+    expect(responseCache.size()).toBe(0);
   });
 
   describe('with saved sites', () => {
@@ -327,6 +328,18 @@ describe('tools that change a site', () => {
       });
       const { site: repaired } = await store.approvePendingHeal('shop', 'heal_1');
       expect(repaired.tools).toMatchObject([{ containerSelector: 'article', effect: 'changes' }]);
+    });
+
+    it.each([
+      ['its id', { slug: 'other' }, {}],
+      ['its name', { id: 'site_2' }, {}],
+      ['the command line', { id: 'site_2', slug: 'other' }, { replaces: 'site_shop' }],
+    ])('keeps the label when a site found again replaces the one with %s', async (_, found, options) => {
+      const labelled = [listTool('order', { effect: 'changes' }), listTool('list'), listTool('send', { kind: 'action' })];
+      await store.saveSite(site(...labelled));
+      const again = ['order', 'list', 'send'].map((name) => listTool(name, { id: `new_${name}` }));
+      const { tools } = await store.saveSite({ ...site(...again), ...found }, options);
+      expect(tools.map(effectOf)).toEqual(['changes', 'reads', 'changes']);
     });
 
     it.each<{ restored: Partial<ToolSpec>; current?: Partial<ToolSpec>; effect: string }>([
@@ -607,6 +620,33 @@ describe('tools that change a site', () => {
         expect(shop.orders).toEqual(once);
       });
 
+      const thanks = { containerSelector: 'body', fields: [field('title', { selector: 'p' })] };
+      const gone = field('more', { selector: '#gone' });
+      it.each<{ saving: string } & Run>([
+        { saving: 'a button', answer: 'fetch json' },
+        { saving: 'a button and its answer', ...thanks },
+        { saving: 'a proposed button and its answer', ...thanks, healPolicy: 'propose' },
+        { saving: 'a field that is gone', ...thanks, fields: [...thanks.fields, gone] },
+      ])('saves nothing that was typed with the repair of $saving', async ({ saving, ...order }) => {
+        const { result, events } = await run({ ...order, note: 'SECRET-42', actionSteps: withClick({ selector: '#send' }) });
+        expect(JSON.stringify(result)).toContain('SECRET-42');
+        expect(events).not.toEqual([]);
+        const files = await fsp.readdir(dataDir, { recursive: true, withFileTypes: true });
+        for (const file of files.filter((entry) => entry.isFile())) {
+          expect(await fsp.readFile(path.join(file.parentPath, file.name), 'utf8')).not.toContain('SECRET-42');
+        }
+      });
+
+      it.each([
+        { page: '/cut', values: { in: 'query' }, acts: 1, error: expect.any(String) },
+        { page: '/broken', values: { in: 'query' }, acts: 1, error: 'The site answered with HTTP 500' },
+        { page: '/cut', values: {}, acts: 0, error: expect.any(String) },
+      ] as const)('acts by opening an address with a value ($page, $values)', async ({ page, values, acts, error }) => {
+        const [note] = shop.tool.params;
+        const opened = await run({ urlTemplate: shop.url + page, params: [{ ...note, ...values }], actionSteps: [{ type: 'wait' }] });
+        expect(opened).toMatchObject({ acts, result: { ok: false, error } });
+      });
+
       it('proposes the repair after sending', async () => {
         const { result, text, clicks, events } = await run({
           actionSteps: withClick({ selector: '#send' }),
@@ -797,6 +837,7 @@ describe('tools that change a site', () => {
         });
         for (const createExecutor of [createDefaultToolExecutor, createStdioToolExecutor]) {
           received.length = 0;
+          await store.deleteSite('shop');
           const local = await store.saveSite(
             localSite(listTool('list'), listTool('order'), detail, apiTool('api', { fallbackToolName: 'list' })),
           );

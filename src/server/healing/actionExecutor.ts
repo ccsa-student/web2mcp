@@ -35,7 +35,7 @@ import {
 import { compactHealSamples, describeProposal, toolExists } from './healOrchestrator.js';
 import { deepClone } from './jsonPathMapper.js';
 import type { ToolResponseCache } from './responseCache.js';
-import { hasActiveSearchFilter } from './toolUrlBuilder.js';
+import { hasActiveSearchFilter, hasFilledAddress } from './toolUrlBuilder.js';
 
 export interface ExecuteActionToolArgs {
   blueprint: SiteBlueprint;
@@ -129,6 +129,7 @@ async function runAction(
       lookupImpl: args.fetchOptions?.lookupImpl,
       checkUrl: args.fetchOptions?.checkUrl,
       approval: args.approval,
+      actsByOpening: hasFilledAddress(tool, targetUrl),
       healedSteps,
     });
   } catch (err) {
@@ -279,7 +280,7 @@ async function runAction(
     const winningTier: HealTier = allFallback ? 1 : 2;
     const revisionSource: RevisionSource = winningTier === 1 ? 'heal_tier1' : 'heal_tier2';
     const eventId = `heal_${crypto.randomUUID().slice(0, 12)}`;
-    const afterSamples = compactHealSamples(initialExtraction?.data);
+    const afterSamples = args.approval ? [] : compactHealSamples(initialExtraction?.data);
 
     activeTool = proposedStepTool;
     if (args.healPolicy === 'propose') {
@@ -354,8 +355,9 @@ async function runAction(
       if (persistStore) {
         const atomicRes = await persistStore.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
           tool: activeTool,
-          capturedApis: actionRes.capturedApis,
-          ...(args.approval ? {} : { status: 'healed', lastCheckedAt: now, clearLastError: true }),
+          ...(args.approval
+            ? {}
+            : { capturedApis: actionRes.capturedApis, status: 'healed', lastCheckedAt: now, clearLastError: true }),
           lastHealedAt: now,
           reason: `Auto-healed ${healedSteps.length} action step selector(s) for "${tool.name}"`,
           source: revisionSource,

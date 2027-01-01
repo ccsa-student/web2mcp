@@ -395,23 +395,18 @@ async function executeToolInternal(
   const isAuthProtected = isAuthProtectedSite(blueprint, sessionCtx);
 
   const cacheTtlSeconds = tool.cacheTtlSeconds ?? 0;
-  const canReadCache =
-    cacheTtlSeconds > 0 &&
-    !options.skipCache &&
-    !options.dryRun &&
-    !options.approval &&
-    tool.kind !== 'action';
-  const canWriteCache = cacheTtlSeconds > 0 && !options.dryRun && tool.kind !== 'action';
-  const cacheKey =
-    canReadCache || canWriteCache
-      ? buildResponseCacheKey({
-          siteId: blueprint.id,
-          siteVersion: blueprint.version,
-          toolName: tool.name,
-          params,
-          hasSession: sessionCtx.hasSession,
-        })
-      : '';
+  const canWriteCache =
+    cacheTtlSeconds > 0 && !options.dryRun && !options.approval && tool.kind !== 'action';
+  const canReadCache = canWriteCache && !options.skipCache;
+  const cacheKey = canWriteCache
+    ? buildResponseCacheKey({
+        siteId: blueprint.id,
+        siteVersion: blueprint.version,
+        toolName: tool.name,
+        params,
+        hasSession: sessionCtx.hasSession,
+      })
+    : '';
 
   if (canReadCache) {
     const cached = activeCache.get(cacheKey);

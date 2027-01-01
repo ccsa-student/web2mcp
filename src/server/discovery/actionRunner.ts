@@ -23,6 +23,7 @@ export interface RunActionToolOptions {
   lookupImpl?: DnsLookupFn;
   checkUrl?: UrlCheck;
   approval?: Approval;
+  actsByOpening?: boolean;
   healedSteps?: HealedActionStep[];
 }
 
@@ -402,6 +403,7 @@ export async function runActionTool(
       };
 
       try {
+        if (opts.approval && opts.actsByOpening) act();
         const navResponse = await session.navigate(parsedInitial.toString(), remainingMs());
         statusCode = navResponse?.status() ?? 200;
 

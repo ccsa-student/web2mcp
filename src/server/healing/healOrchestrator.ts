@@ -303,12 +303,13 @@ export async function healToolOnHtml(
     options.beforeData !== undefined
       ? options.beforeData
       : extractToolData(html, tool, url, {}, $).data;
-  const beforeSamples = compactHealSamples(rawBeforeData);
+  const samplesOf = (data: unknown) => (effectOf(tool) === 'changes' ? [] : compactHealSamples(data));
+  const beforeSamples = samplesOf(rawBeforeData);
 
   if (repairedTool && winningTier && winningCanary) {
     preserveOrHealPagination($, tool, repairedTool, url);
     const afterExtraction = winningExtraction ?? extractToolData(html, repairedTool, url, {}, $);
-    const afterSamples = compactHealSamples(afterExtraction.data);
+    const afterSamples = samplesOf(afterExtraction.data);
 
     if (effectivePolicy === 'propose') {
       const pendingEvent: HealEvent = {

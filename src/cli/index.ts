@@ -373,6 +373,7 @@ async function main(): Promise<void> {
         blueprint = await store.saveSite(discovered, {
           reason: `Instant MCP CLI discovery from ${normalizedUrl}`,
           source: 'discovery',
+          replaces: blueprint?.id,
         });
         console.error(`[web2mcp] saved blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
       } else {

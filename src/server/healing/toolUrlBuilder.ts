@@ -178,6 +178,11 @@ export function buildToolRequestUrl(
   return parsed.toString();
 }
 
+export function hasFilledAddress({ urlTemplate }: ToolSpec, targetUrl: string): boolean {
+  const addressOf = (template: string) => buildToolRequestUrl({ urlTemplate: template, params: [] });
+  return addressOf(targetUrl) !== addressOf(urlTemplate);
+}
+
 type BodyTool = Pick<ToolSpec, 'method' | 'isGraphql' | 'requestBodyTemplate' | 'params' | 'jsonPagination'>;
 
 export function isPostOrGraphqlTool(tool: Pick<ToolSpec, 'method' | 'isGraphql'>): boolean {

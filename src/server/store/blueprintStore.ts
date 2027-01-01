@@ -60,6 +60,7 @@ export interface SaveSiteOptions {
   source?: RevisionSource;
   healEventId?: string;
   createRevision?: boolean;
+  replaces?: string;
 }
 
 export interface ListHealEventsFilter {
@@ -160,8 +161,12 @@ function deepClone<T>(value: T): T {
 }
 
 function keepChanges(restoredTools: ToolSpec[], currentTools: ToolSpec[]): ToolSpec[] {
-  const changing = currentTools.filter((tool) => effectOf(tool) === 'changes').map(({ id }) => id);
-  return restoredTools.map((tool) => (changing.includes(tool.id) ? { ...tool, effect: 'changes' } : tool));
+  const changing = currentTools
+    .filter((tool) => effectOf(tool) === 'changes')
+    .flatMap(({ id, name }) => [id, name]);
+  return restoredTools.map((tool) =>
+    changing.includes(tool.id) || changing.includes(tool.name) ? { ...tool, effect: 'changes' } : tool,
+  );
 }
 
 export function maskApiKey(apiKey?: string): string | undefined {
@@ -527,8 +532,12 @@ export function createBlueprintStore(
       return withLock('sites', async () => {
         const sites = await readSitesRaw();
         const now = new Date().toISOString();
+        const replaced = sites.filter(
+          ({ id, slug }) => id === blueprint.id || slug === blueprint.slug || id === options.replaces,
+        );
         const saved: SiteBlueprint = {
           ...deepClone(blueprint),
+          tools: keepChanges(deepClone(blueprint.tools), replaced.flatMap(({ tools }) => tools)),
           createdAt: blueprint.createdAt || now,
           updatedAt: now,
         };

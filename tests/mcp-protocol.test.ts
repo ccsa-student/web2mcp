@@ -1109,6 +1109,22 @@ describe('Agent growth over MCP', () => {
     });
   });
 
+  it('the command line keeps the label Changes when it refreshes a site', async () => {
+    const cli = path.resolve('dist', 'cli', 'index.js');
+    const flags = ['--refresh', '--print-config', '--allow-localhost', '--data-dir', dataDir];
+    await edit(({ tools }) => ({ tools: tools.map((tool) => ({ ...tool, effect: 'changes' })) }));
+    const old = (await load()).tools;
+
+    for (const [slug, ...args] of [[SLUG], [SLUG, '--slug', SLUG], ['renamed', '--slug', 'renamed']]) {
+      await promisify(execFile)(process.execPath, [cli, 'mcp', SLUG, ...args, ...flags]);
+      const [found] = await store.listSites();
+      expect(found.slug).toBe(slug);
+      expect(found.tools.map(({ name }) => name)).toEqual(old.map(({ name }) => name));
+      expect(found.tools.map(({ id }) => id)).not.toEqual(old.map(({ id }) => id));
+      expect(found.tools.map(({ effect }) => effect)).toEqual(old.map(() => 'changes'));
+    }
+  }, 45000);
+
   it('syncSiteTools follows approvals and switches', async () => {
     const { client, listChanged, sync } = await connect();
     const { branch } = await grower.grow(SLUG, '/cat/{slug}', 'user');

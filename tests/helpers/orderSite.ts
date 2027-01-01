@@ -20,6 +20,7 @@ const PAGES: Record<string, string> = {
   fetch: fetchOrder,
   'fetch 500': fetchOrder,
   'fetch never': fetchOrder,
+  'fetch json': fetchOrder,
   'thanks never': orderPage(
     `onsubmit="event.preventDefault(); setTimeout(() => ${sendOrder}.then(() => (location.href = '/thanks')), 1500)"`,
   ),
@@ -114,6 +115,8 @@ export async function startOrderSite(): Promise<OrderSite> {
       orders.push({ note: note ?? '' });
       if (answer.endsWith('500')) {
         show(answer === 'moving 500' ? `<script>location.href = '/thanks'</script>` : '<p>Broken</p>', 500);
+      } else if (answer === 'fetch json') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify([{ note }]));
       } else if (answer === 'drop') {
         req.socket.destroy();
       } else if (answer === 'hash') {
