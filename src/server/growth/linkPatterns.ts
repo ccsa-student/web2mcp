@@ -14,7 +14,7 @@ const ACTION_WORD =
   '(add[-_]?to[-_]?cart|upvote|downvote|vote|log[-_]?out|log[-_]?in|sign[-_]?out|sign[-_]?in|sign[-_]?up|register|delete|remove|unsubscribe|cart|basket|check[-_]?out|flag|hide|fave|submit|reply)';
 const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_.].*)?$`, 'i');
 const ACTION_QUERY = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
-const BARE_ACTION = new RegExp(`^${ACTION_WORD}$`, 'i');
+export const BARE_ACTION = new RegExp(`^${ACTION_WORD}$`, 'i');
 const SIBLINGS_TO_COLLAPSE = 5;
 const MAX_SEGMENTS = 30;
 

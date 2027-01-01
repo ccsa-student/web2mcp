@@ -1,3 +1,4 @@
+import querystring from 'node:querystring';
 import * as cheerio from 'cheerio';
 import { describe, expect, it, vi } from 'vitest';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
@@ -32,10 +33,11 @@ function loadExport(site = siteWith([]), safeFetch?: () => Promise<unknown>) {
   const functions = code.slice(code.indexOf('function resolveJsonPath('), code.indexOf('function buildZodInputShape('));
   return new Function(
     'cheerio',
+    'querystring',
     'blueprint',
     'safeFetch',
     `${rules}${functions} return { blueprint, executeTool, extractHtmlToolData, extractJsonToolData };`,
-  )(cheerio, JSON.parse(contentOf('blueprint.json')), safeFetch);
+  )(cheerio, querystring, JSON.parse(contentOf('blueprint.json')), safeFetch);
 }
 
 const server = loadExport();
@@ -402,5 +404,85 @@ describe('An exported server cannot ask the user', () => {
     await expect(run(0, { query: 'Lamp' })).rejects.toThrow('Pass its address as "url"');
     expect(safeFetch).not.toHaveBeenCalled();
     expect(await run(0, { query: 'Lamp', url: `${PAGE}/2` })).toMatchObject({ ok: true, data: { h1: 'Lamp' } });
+  });
+});
+
+describe('An exported server refuses inputs as the app does', () => {
+  const OPENS_ACTION = 'This address performs an action, so it was not opened';
+  const CHANGES_DATA = 'This value looks like it changes data, so nothing was called';
+  const param = (name: string, place: 'path' | 'query' | 'url', defaultValue?: string) =>
+    ({ name, type: 'string', description: '', required: false, in: place, defaultValue }) as const;
+  const page = (slug = 'a', address = '/account/{slug}') =>
+    tool([field('h1', {})], {
+      urlTemplate: `https://shop.example${address}`,
+      params: [param('slug', 'path', slug), param('q', 'query'), param('action', 'query')],
+    });
+  const byAddress = tool([field('h1', {})], { params: [param('url', 'url')] });
+  const api = (slug = 'a', action?: string) =>
+    tool([field('h1', {})], {
+      urlTemplate: 'https://shop.example/api/{slug}.json',
+      sourceMode: 'json_api',
+      params: [param('slug', 'path', slug), param('q', 'query'), param('action', 'query', action)],
+    });
+
+  async function answers(recipe: ToolSpec, params: Record<string, unknown>) {
+    const site = siteWith([recipe], { useHeadless: false });
+    const isJson = recipe.sourceMode === 'json_api';
+    const body = isJson ? '{"h1":"Lamp"}' : '<h1>Lamp</h1>';
+    const fetchImpl = vi.fn(
+      async () => new Response(body, { headers: { 'content-type': isJson ? 'application/json' : 'text/html' } }),
+    );
+    const safeFetch = vi.fn(async () => ({ ok: true, statusCode: 200, url: PAGE, body }));
+    const inApp = executeTool({
+      blueprint: site,
+      toolName: recipe.name,
+      params,
+      fetchOptions: { maxRetries: 0, lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }], fetchImpl },
+    });
+    const inExport = loadExport(site, safeFetch).executeTool(0, params);
+    const [app, exported] = await Promise.all(
+      [inApp, inExport].map((run) => run.then(({ ok }: { ok: boolean }) => ok, ({ message }: Error) => message)),
+    );
+    return { app, exported, opened: [fetchImpl.mock.calls.length, safeFetch.mock.calls.length] };
+  }
+
+  it.each<[string, ToolSpec, Record<string, unknown>, string]>([
+    ...['logout', 'Delete', 'logout.php', 'delete/5', 'sign-out', 'log%6Fut'].map(
+      (slug): [string, ToolSpec, Record<string, unknown>, string] => [`a page /account/${slug}`, page(), { slug }, OPENS_ACTION],
+    ),
+    ...['delete', 'logout', 'clear_cart', 'resetall'].map(
+      (action): [string, ToolSpec, Record<string, unknown>, string] => [`a page with ?action=${action}`, page(), { action }, OPENS_ACTION],
+    ),
+    ...['/logout', '/item/%64elete', '/x/logout.php?a=1', '/#/logout', '/item?action=delete&id=5'].map(
+      (address): [string, ToolSpec, Record<string, unknown>, string] => [
+        `the address ${address}`,
+        byAddress,
+        { url: `https://shop.example${address}` },
+        OPENS_ACTION,
+      ],
+    ),
+    ['a JSON API /delete', api(), { slug: 'delete' }, CHANGES_DATA],
+    ['a JSON API /delete/5', api(), { slug: 'delete/5' }, CHANGES_DATA],
+    ['a JSON API with ?action=delete', api(), { action: 'delete' }, CHANGES_DATA],
+    ['another number for an action', api('a', '1'), { action: '2' }, CHANGES_DATA],
+    ['a GraphQL mutation', api(), { q: 'mutation { a }' }, CHANGES_DATA],
+  ])('%s', async (_, recipe, params, message) => {
+    expect(await answers(recipe, params)).toEqual({ app: message, exported: message, opened: [0, 0] });
+  });
+
+  it.each<[string, ToolSpec, Record<string, unknown>]>([
+    ['a word inside a longer name', page(), { slug: 'vote-2026-results' }],
+    ['a word the tree does not skip', page(), { slug: 'archive' }],
+    ['a search for such a word', page(), { q: 'delete' }],
+    ['a reading action', page(), { action: 'get_import' }],
+    ['a word that only looks joined', page(), { action: 'preset' }],
+    ['a past form', page(), { action: 'created' }],
+    ['a tool whose address has the word', page('a', '/register/{slug}'), { slug: 'b' }],
+    ['a tool whose default is the word', page('logout'), {}],
+    ['an address with the word in a search', byAddress, { url: 'https://shop.example/item/5?q=delete' }],
+    ['a JSON API whose default is such a word', api('delete'), { slug: 'remove' }],
+    ['a search of a JSON API', api(), { q: 'mutation' }],
+  ])('but not %s', async (_, recipe, params) => {
+    expect(await answers(recipe, params)).toEqual({ app: true, exported: true, opened: [1, 1] });
   });
 });

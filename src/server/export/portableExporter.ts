@@ -5,6 +5,17 @@ import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
 import { PREFERRED_COLLECTION_KEYS } from '../discovery/apiPromoter.js';
+import {
+  ACTION_KEY,
+  JOINED_VERB,
+  NOT_JOINED,
+  NOUNS,
+  READ_WORDS,
+  SEARCH_KEY,
+  WORD_ENDING,
+  WRITE_WORDS,
+} from '../discovery/apiPatterns.js';
+import { BARE_ACTION } from '../growth/linkPatterns.js';
 import { AUTH_PATH_RE } from '../healing/authGuard.js';
 import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
 import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
@@ -296,6 +307,7 @@ import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import querystring from 'node:querystring';
 import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
 import express from 'express';
@@ -352,6 +364,15 @@ const HASHED_SUFFIX_RE = ${HASHED_SUFFIX_RE};
 const STRICT_PRICE_SYMBOL_RE = ${STRICT_PRICE_SYMBOL_RE};
 const STRICT_CURRENCY_SYMBOL_RE = ${STRICT_CURRENCY_SYMBOL_RE};
 const AUTH_PATH_RE = ${AUTH_PATH_RE};
+const BARE_ACTION = ${BARE_ACTION};
+const ACTION_KEY = ${ACTION_KEY};
+const SEARCH_KEY = ${SEARCH_KEY};
+const JOINED_VERB = ${JOINED_VERB};
+const NOT_JOINED = ${NOT_JOINED};
+const WORD_ENDING = ${WORD_ENDING};
+const NOUNS = ${JSON.stringify(NOUNS)};
+const READ_WORDS = ${JSON.stringify(READ_WORDS)};
+const WRITE_WORDS = new Set(${JSON.stringify([...WRITE_WORDS])});
 const SKIP_LANDMARKS = new Set(${JSON.stringify([...SKIP_LANDMARKS])});
 const GENERIC_TAG_TOKENS = new Set(${JSON.stringify([...GENERIC_STRUCTURAL_TAG_TOKENS])});
 const PREFERRED_COLLECTION_KEYS = new Set(${JSON.stringify([...PREFERRED_COLLECTION_KEYS])});
@@ -2131,6 +2152,70 @@ function isLoginPage($, requestedUrl, finalUrl) {
   return isRedirected || $('input[type="password"]').length > 0;
 }
 
+function wordsOf(text) {
+  const words = text
+    .replace(/auto[-_ ]?complete/gi, 'autocomplete')
+    .split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)
+    .join(' ');
+  return words.toLowerCase().match(/[a-z]+/g) ?? [];
+}
+
+function isWriteWord(word) {
+  if (WRITE_WORDS.has(word)) return true;
+  const joined = JOINED_VERB.exec(word);
+  return joined !== null && !NOT_JOINED.test(word) && !WORD_ENDING.test(joined[2] ?? '');
+}
+
+function hasWriteWord(text) {
+  const words = wordsOf(text);
+  const readAt = words.includes('and') ? -1 : words.findIndex((word) => READ_WORDS.includes(word));
+  const isNoun = (word, at) => NOUNS.includes(word) && readAt >= 0 && readAt < at;
+  return words.some((word, at) => isWriteWord(word) && !isNoun(word, at));
+}
+
+function onlyWord(value) {
+  return /^\\W*([a-z_]+)(?:\\W*$|[./;?#&=:])/i.exec(querystring.unescape(value))?.[1] ?? '';
+}
+
+function isWriteCall({ sourceMode, urlTemplate, params = [] }, values) {
+  if (sourceMode !== 'json_api') return false;
+  const segments = urlTemplate.split(/[/?#]/).map((segment) => segment.replace(/\\.json$/i, ''));
+  return params.some(({ name, in: place, queryParamName: key = name, defaultValue = '' }) => {
+    const value = String(values[name] ?? '');
+    if (value === '' || value === String(defaultValue)) return false;
+    if (place === 'path') {
+      return segments.includes(\`{\${name}}\`) && hasWriteWord(onlyWord(value)) && !hasWriteWord(String(defaultValue));
+    }
+    if (place !== 'query') return false;
+    if (SEARCH_KEY.test(key)) return /\\bmutation\\b/i.test(value) && value.includes('{');
+    return ACTION_KEY.test(key) && (hasWriteWord(value) || /^\\d+$/.test(String(defaultValue)));
+  });
+}
+
+function decodeTwice(text) {
+  return querystring.unescape(querystring.unescape(text));
+}
+
+function wordsInAddress(text) {
+  const parts = decodeTwice(text).toLowerCase().split(/[/\\\\?&=;#]/);
+  return parts.map((part) => part.trim().replace(/\\.\\w*$/, ''));
+}
+
+function isActionCall({ sourceMode, kind, urlTemplate, params = [] }, url) {
+  if (sourceMode === 'json_api' || kind === 'action' || !URL.canParse(url)) return false;
+  const defaults = params.map(({ defaultValue = '' }) => defaultValue);
+  const known = wordsInAddress([urlTemplate.replace(/^\\w+:\\/\\/[^/?#]*/, ''), ...defaults].join('/'));
+  const { pathname, hash, searchParams } = new URL(url);
+  const segments = decodeTwice(pathname + hash).split(/[/\\\\]/).map((part) => wordsInAddress(part)[0]);
+  return (
+    segments.some((word) => BARE_ACTION.test(word) && !known.includes(word)) ||
+    [...searchParams].some(([key, value]) => {
+      const [word] = wordsInAddress(value);
+      return ACTION_KEY.test(key) && (BARE_ACTION.test(word) || hasWriteWord(value)) && !known.includes(word);
+    })
+  );
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
@@ -2143,7 +2228,13 @@ async function executeTool(toolIndex, params = {}) {
     throw new Error('An exported server cannot look an item up by "query". Pass its address as "url".');
   }
   const isJson = tool.sourceMode === 'json_api';
+  if (isWriteCall(tool, params)) {
+    throw new Error('This value looks like it changes data, so nothing was called');
+  }
   const targetUrl = buildToolRequestUrl(tool, params);
+  if (isActionCall(tool, targetUrl)) {
+    throw new Error('This address performs an action, so it was not opened');
+  }
   const method = isJson && (tool.method === 'POST' || tool.isGraphql) ? 'POST' : 'GET';
   const built = method === 'POST' ? buildToolRequestBody(tool, params) : {};
   const fetched = await safeFetch(
