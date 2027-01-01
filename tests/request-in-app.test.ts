@@ -271,7 +271,7 @@ describe('The question in the AI app', () => {
     const [question] = await asked();
     const [{ id }] = await desk.list();
     if (state === 'sending') await desk.answer(id, 'send', 'studio');
-    if (state === 'expired') clock += REQUEST_LIMITS.expiresMs;
+    if (state === 'expired') clock += REQUEST_LIMITS.expiresMs + 2000;
     await vi.waitFor(() => {
       expect(question.signal.aborted).toBe(true);
       expect(execute).toHaveBeenCalledTimes(runs);

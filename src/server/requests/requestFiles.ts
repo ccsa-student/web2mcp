@@ -53,6 +53,7 @@ interface Claim {
   at: string;
 }
 
+const LATE_ANSWER_MS = 2000;
 const REQUEST_ID = /^\d{6}$/;
 const REMOVAL = { recursive: true, force: true, maxRetries: 3, retryDelay: 50 };
 
@@ -95,7 +96,7 @@ export function createRequestFiles(dataDir: string, now: () => number = Date.now
 
   function stateOf(expiresAt: string, claim?: Claim, result?: SavedResult): RequestState {
     if (result) return result.state;
-    if (!claim) return now() < Date.parse(expiresAt) ? 'waiting' : 'expired';
+    if (!claim) return now() < Date.parse(expiresAt) + LATE_ANSWER_MS ? 'waiting' : 'expired';
     if (claim.answer === 'decline') return 'declined';
     return now() < Date.parse(claim.at) + REQUEST_LIMITS.sendingMs ? 'sending' : 'unclear';
   }
@@ -183,7 +184,7 @@ export function createRequestFiles(dataDir: string, now: () => number = Date.now
 
     async claim(id, answer, where) {
       const request = await get(id);
-      if (request?.state !== 'waiting') return false;
+      if (request?.state !== 'waiting' || now() >= Date.parse(request.expiresAt)) return false;
       const claim: Claim = { answer, where, at: isoTime(now()) };
       try {
         await fsp.writeFile(fileOf(id, 'claim.json'), JSON.stringify(claim), { flag: 'wx', flush: true });

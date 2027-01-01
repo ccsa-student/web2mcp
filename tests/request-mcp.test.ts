@@ -215,7 +215,7 @@ describe('AI apps', () => {
     });
     const client = await connect();
     const { request } = (await order(client)).answer;
-    if (state === 'expired') clock += REQUEST_LIMITS.expiresMs;
+    if (state === 'expired') clock += REQUEST_LIMITS.expiresMs + 2000;
     else await send(request);
 
     const { isError, answer } = await check(client, request);

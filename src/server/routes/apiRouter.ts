@@ -649,12 +649,13 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       site.id,
       (latest) => {
         const tools = [...latest.tools];
-        const index = tools.findIndex((t) => t.name === tool.name || t.id === tool.id);
+        const isReplaced = (t: ToolSpec) => t.name === tool.name || t.id === tool.id;
+        const index = tools.findIndex(isReplaced);
         existed = index >= 0;
         if (tool.branchId && tools[index]?.branchId !== tool.branchId) return null;
-        const { id, effect } = tools[index] ?? {};
-        const isKept = id === tool.id || effect === 'changes';
-        tool = { ...tool, effect: tool.effect ?? (isKept ? effect : undefined) };
+        const isChanging = tools.some((t) => isReplaced(t) && effectOf(t) === 'changes');
+        const label = isChanging ? 'changes' : tools.find(({ id }) => id === tool.id)?.effect;
+        tool = { ...tool, effect: tool.effect ?? label };
         tools[existed ? index : tools.length] = tool;
         options.reason =
           reason ?? (existed ? `Updated tool "${tool.name}"` : `Added custom tool "${tool.name}"`);

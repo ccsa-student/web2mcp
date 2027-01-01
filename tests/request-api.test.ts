@@ -128,6 +128,21 @@ describe('requests over HTTP and on the command line', () => {
     }
   });
 
+  it('never loses "Changes" when a tool is replaced without a label', async () => {
+    await start({ executeToolFn: execute });
+    const list = { ...shop.tool, kind: 'collection' as const, actionSteps: undefined };
+    const replace = async (tool: unknown) =>
+      effectOf((await call('POST', '/api/sites/shop/tools', { tool })).body.tool);
+    expect(await replace(list)).toBe('changes');
+
+    const reads = { ...list, id: 'tool_list', name: 'list' };
+    await store.mutateSite('shop', (site) => ({ ...site, tools: [reads, shop.tool] }), {});
+    expect(await replace({ ...list, name: 'list' })).toBe('changes');
+
+    await store.mutateSite('shop', (site) => ({ ...site, tools: [reads] }), {});
+    expect(await replace({ ...shop.tool, id: reads.id })).toBe('changes');
+  });
+
   it('lets only the user answer', async () => {
     const { id } = await propose('Ada');
     await start({ executeToolFn: execute, apiToken: 'secret' });

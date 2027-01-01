@@ -128,6 +128,14 @@ describe('request desk', () => {
     expect(execute.mock.calls.map(([, , params]) => params)).toEqual([{ note: 'Ada', amount: 2 }]);
   });
 
+  it.each([
+    [{ description: '', paramName: 'note' }, 'Click #place-order'],
+    [{ description: 'Place order', paramName: 'note' }, 'Click Place order'],
+  ])('names the button of %j', async (click, expected) => {
+    site = siteWith({ ...order, actionSteps: [{ type: 'click', selector: '#place-order', ...click }] });
+    expect((await propose()).steps).toEqual([expected]);
+  });
+
   it('shows characters nobody can see, and sends them unchanged', async () => {
     const text = 'Ada\nBob\u200b\u202e ❤️';
     const { id, values, steps } = await propose({ note: text });
@@ -215,6 +223,16 @@ describe('request desk', () => {
     expect((await propose()).id).not.toBe(id);
   });
 
+  it('asks for each of two tools with the same values', async () => {
+    site = siteWith(order, { tools: [order, { ...order, id: 'tool_book', name: 'book' }] });
+    const { id } = await propose();
+    const other = await desk.propose(site, 'book', { note: 'Ada' }, from);
+    expect(other).toMatchObject({ toolName: 'book', state: 'waiting' });
+    expect(other.id).not.toBe(id);
+    await send(id);
+    expect((await desk.get(other.id))!.state).toBe('waiting');
+  });
+
   it('asks anew when the tool changed', async () => {
     const { id } = await propose();
     site = siteWith(otherAddress);
@@ -289,7 +307,7 @@ describe('request desk', () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  const changed = 'The tool changed after you were asked';
+  const changed = 'The tool or its site changed after you were asked';
   const gone = 'The tool no longer exists';
   const branch = {
     id: 'branch',
@@ -308,6 +326,7 @@ describe('request desk', () => {
     ['its steps change', changed, siteWith(fewerSteps)],
     ['its address changes', changed, siteWith(otherAddress)],
     ['its inputs change', changed, siteWith({ ...order, params: [note] })],
+    ['its body changes', changed, siteWith({ ...order, requestBodyTemplate: { shop: 'Main' } })],
     ['its kind of call changes', changed, siteWith({ ...order, isGraphql: true })],
     ['the tool is removed', gone, siteWith(order, { tools: [] })],
     [
@@ -411,6 +430,28 @@ describe('request desk', () => {
     await makeDesk().answer(id, 'send', 'ai_app');
     expect(await waiting).toMatchObject({ state: 'accepted', answeredIn: 'ai_app' });
     await expect(desk.waitFor('999999', 1)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('waits no longer when the clock is set back', async () => {
+    const { id } = await propose();
+    const waiting = desk.waitFor(id, 300);
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+    expect(await waiting).toMatchObject({ state: 'waiting' });
+  }, 3000);
+
+  it('goes on watching after a listener failed', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const seen: string[] = [];
+    const stop = desk.watch(({ id }) => {
+      seen.push(id);
+      if (seen.length === 1) throw new Error('No');
+    }, 10);
+    const first = await propose({ note: '1' });
+    await vi.waitFor(() => expect(seen).toEqual([first.id]));
+    const second = await propose({ note: '2' });
+    await vi.waitFor(() => expect(seen).toEqual([first.id, second.id]));
+    expect(log).toHaveBeenCalledOnce();
+    stop();
   });
 
   it('reports changes to other processes', async () => {

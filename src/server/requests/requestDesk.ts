@@ -94,11 +94,12 @@ function addressOf(tool: ToolSpec, params: Record<string, unknown>): string {
 }
 
 function describeStep(step: ActionStep, params: Record<string, unknown>): string[] {
-  const target = step.paramName ?? step.description ?? step.selector;
+  const element = step.description || step.selector;
+  const target = step.paramName ?? element;
   const value = `"${resolveStepInputValue(step, params)}"`;
   if (step.type === 'fill') return [`Fill ${target} with ${value}`];
   if (step.type === 'select') return [`Choose ${value} for ${target}`];
-  return step.type === 'click' ? [`Click ${target}`] : [];
+  return step.type === 'click' ? [`Click ${element}`] : [];
 }
 
 function stepsOf(tool: ToolSpec, params: Record<string, unknown>): string[] {
@@ -202,7 +203,7 @@ export function createRequestDesk({
       const site = await store.getSite(siteId);
       const tool = site && liveTool(site, toolName);
       if (!tool) throw new Error('The tool no longer exists');
-      if (recipeOf(tool, site, url) !== recipe) throw new Error('The tool changed after you were asked');
+      if (recipeOf(tool, site, url) !== recipe) throw new Error('The tool or its site changed after you were asked');
       const result = await execute(site, toolName, params, { approval: { onAct } });
       const { ok, url: answerUrl, data, error, note } = result;
       return { state: ok ? 'accepted' : failed(), answerUrl, data, error, note };
@@ -238,9 +239,9 @@ export function createRequestDesk({
     },
 
     async waitFor(id, ms) {
-      const deadline = Date.now() + ms;
+      const deadline = performance.now() + ms;
       let request = await load(id);
-      while (!isFinished(request.state) && Date.now() < deadline) {
+      while (!isFinished(request.state) && performance.now() < deadline) {
         await wait(POLL_MS);
         request = await load(id);
       }
@@ -268,7 +269,12 @@ export function createRequestDesk({
         known = new Map(requests.map(({ id, state, finishedAt }) => [id, `${state} ${finishedAt}`]));
         for (const request of requests) {
           const isNews = before ? before.get(request.id) !== known.get(request.id) : request.state === 'waiting';
-          if (isNews) onChange(shown(request));
+          if (!isNews) continue;
+          try {
+            onChange(shown(request));
+          } catch (err) {
+            console.error(`[web2mcp] could not announce request ${request.id}:`, err);
+          }
         }
       };
       void look();

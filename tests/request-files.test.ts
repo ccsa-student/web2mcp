@@ -62,13 +62,17 @@ describe('request files', () => {
     );
   });
 
-  it('shows a request as waiting until it expires after 15 minutes', async () => {
-    const { id } = await a.create(request);
+  it('takes an answer for 15 minutes, and says 2 seconds later that none came', async () => {
+    const inTime = await a.create(request);
+    const late = await a.create(request);
     clock += 15 * MINUTE - 1;
-    expect(await b.get(id)).toMatchObject({ ...request, id, state: 'waiting' });
+    expect(await b.claim(inTime.id, 'send', 'studio')).toBe(true);
     clock += 1;
-    expect(await stateOf(id)).toBe('expired');
-    expect(await b.claim(id, 'send', 'studio')).toBe(false);
+    expect(await b.claim(late.id, 'send', 'studio')).toBe(false);
+    clock += 1999;
+    expect(await b.get(late.id)).toMatchObject({ ...request, id: late.id, state: 'waiting' });
+    clock += 1;
+    expect(await stateOf(late.id)).toBe('expired');
   });
 
   it('shows a no as declined', async () => {
