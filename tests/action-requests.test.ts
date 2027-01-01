@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectOf } from '../src/shared/requests.js';
 import type { ActionStep, FieldRecipe, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
@@ -504,6 +505,38 @@ describe('tools that change a site', () => {
         expect(notes.length).toBeGreaterThan(30);
         expect(notes).toEqual([...new Set(notes)]);
       }, 120_000);
+
+      it('closes the page of an open order before the browser', async () => {
+        await closeHeadlessBrowser();
+        const launch = chromium.launch.bind(chromium);
+        let pagesAtClose: number | undefined;
+        const launching = vi.spyOn(chromium, 'launch').mockImplementationOnce(async (options) => {
+          const browser = await launch(options);
+          const close = browser.close.bind(browser);
+          browser.close = () => {
+            pagesAtClose = browser.contexts().flatMap((context) => context.pages()).length;
+            return close();
+          };
+          return browser;
+        });
+        const running = run({ answer: 'fetch never' });
+        await vi.waitFor(() => expect(shop.orders).toEqual(once), 15_000);
+        await closeHeadlessBrowser();
+        launching.mockRestore();
+        expect(pagesAtClose).toBe(0);
+        expect((await running).result.ok).toBe(false);
+        expect(shop.orders).toEqual(once);
+      });
+
+      it('does not let a hang-up signal close the browser', async () => {
+        const running = run({ answer: 'fetch never' });
+        await vi.waitFor(() => expect(shop.orders).toEqual(once), 15_000);
+        process.emit('SIGHUP');
+        await wait(1000);
+        shop.release();
+        expect((await running).result.ok).toBe(true);
+        expect(shop.orders).toEqual(once);
+      });
 
       it('follows the click, not a redirect from before it', async () => {
         const { result } = await run({ answer: 'moved' });

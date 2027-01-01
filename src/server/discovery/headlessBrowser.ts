@@ -28,6 +28,7 @@ const DEFAULT_MAX_CAPTURE = 15;
 const MAX_NAV_REDIRECT_HOPS = 5;
 const NAV_START_MS = 300;
 const SEND_START_MS = 3000;
+const CONTEXTS_CLOSE_MS = 3000;
 const SEND_QUIET_MS = 1000;
 const NAV_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -215,6 +216,7 @@ export interface PlaywrightBrowser {
     storageState?: PlaywrightStorageState;
     proxy?: PlaywrightProxy;
   }): Promise<PlaywrightContext>;
+  contexts(): PlaywrightContext[];
   close(): Promise<void>;
 }
 
@@ -431,6 +433,7 @@ async function getOrLaunchBrowser(): Promise<PlaywrightBrowser> {
       args,
       handleSIGINT: false,
       handleSIGTERM: false,
+      handleSIGHUP: false,
     };
     if (env.browserPath) {
       launchOptions.executablePath = env.browserPath;
@@ -466,6 +469,11 @@ export async function closeHeadlessBrowser(): Promise<void> {
   const browser = pooledBrowser;
   pooledBrowser = null;
   if (browser) {
+    const deadline = Date.now() + CONTEXTS_CLOSE_MS;
+    while (browser.contexts().length > 0 && Date.now() < deadline) {
+      for (const context of browser.contexts()) void context.close().catch(() => undefined);
+      await wait(20);
+    }
     try {
       await browser.close();
     } catch {
