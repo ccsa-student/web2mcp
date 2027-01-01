@@ -2,6 +2,8 @@
   "name": "web2mcp",
   "version": "0.1.0",
   "description": "Turn any website into a self-healing MCP server and REST API",
+  "license": "Apache-2.0",
+  "author": "Constantin Ahrens",
   "type": "module",
   "bin": {
     "web2mcp": "./dist/cli/index.js"
@@ -12,7 +14,8 @@
     "dist/shared",
     "dist/web",
     "README.md",
-    "AGENTS.md"
+    "AGENTS.md",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20.18.1"

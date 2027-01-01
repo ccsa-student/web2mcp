@@ -236,3 +236,7 @@ You can also run the backend (`npm run dev`) and Vite frontend (`npm run dev:web
 - **Dependency audit note:** After upgrading `zod` to `4.6.7`, `npm audit --omit=dev` reports 9 remaining transitive advisories under `cheerio@1.2.0` (`css-what`, `domutils`, `parse5`) whose suggested fix downgrades to `cheerio@0.22.0` (`--force`), which is intentionally avoided.
 
 For architecture, full endpoint lists, test suite details, and contributor conventions, see [AGENTS.md](AGENTS.md), [map/AGENTS.md](map/AGENTS.md), and [map/effects/CONTEXT.md](map/effects/CONTEXT.md).
+
+## License
+
+[Apache License 2.0](LICENSE). If you pass web2mcp on, changed or not, keep the credits in [NOTICE](NOTICE).
