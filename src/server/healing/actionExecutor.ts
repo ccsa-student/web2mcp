@@ -35,6 +35,7 @@ import {
 import { compactHealSamples, describeProposal, toolExists } from './healOrchestrator.js';
 import { deepClone } from './jsonPathMapper.js';
 import type { ToolResponseCache } from './responseCache.js';
+import { saveRepair } from './saveRepair.js';
 import { hasActiveSearchFilter, hasFilledAddress } from './toolUrlBuilder.js';
 
 export interface ExecuteActionToolArgs {
@@ -316,7 +317,7 @@ async function runAction(
         durationMs: Date.now() - startedAt,
       };
       if (persistStore) {
-        await persistStore.appendHealEvent(pendingStepEvent);
+        await persistStore.appendHealEvent({ ...pendingStepEvent, baseTool: tool });
       }
       if (!args.approval) {
         return {
@@ -350,24 +351,24 @@ async function runAction(
       activeTool.lastVerifiedAt = now;
       let fromVersion = blueprint.version;
       let toVersion = blueprint.version + 1;
+      let savedDiffs = stepDiffs;
+      let notes: string[] = [];
       healed = true;
 
       if (persistStore) {
-        const atomicRes = await persistStore.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
-          tool: activeTool,
+        const repair = { base: tool, repaired: activeTool, diffs: stepDiffs };
+        const saved = await saveRepair(persistStore, blueprint.id, repair, (diffs) => ({
           ...(args.approval
             ? {}
             : { capturedApis: actionRes.capturedApis, status: 'healed', lastCheckedAt: now, clearLastError: true }),
           lastHealedAt: now,
-          reason: `Auto-healed ${healedSteps.length} action step selector(s) for "${tool.name}"`,
+          reason: `Auto-healed ${diffs.length} action step selector(s) for "${tool.name}"`,
           source: revisionSource,
           healEventId: eventId,
         }));
-        healed = atomicRes !== undefined;
-        if (atomicRes) {
-          activeBlueprint = atomicRes.blueprint;
-          fromVersion = atomicRes.fromVersion;
-          toVersion = atomicRes.toVersion;
+        healed = typeof saved !== 'string';
+        if (typeof saved !== 'string') {
+          ({ blueprint: activeBlueprint, fromVersion, toVersion, diffs: savedDiffs, notes } = saved);
         }
       }
 
@@ -384,7 +385,7 @@ async function runAction(
         fromVersion,
         toVersion,
         triggerReason: `Action step selector drift (${healedSteps.length} step(s) repaired)`,
-        diffs: stepDiffs,
+        diffs: savedDiffs,
         attempts: [
           {
             tier: winningTier,
@@ -397,7 +398,7 @@ async function runAction(
           },
         ],
         canaryPassed: true,
-        canaryNotes: [`Action workflow completed and repaired ${healedSteps.length} step(s)`],
+        canaryNotes: [`Action workflow completed and repaired ${healedSteps.length} step(s)`, ...notes],
         beforeSamples: [],
         afterSamples,
         durationMs: Date.now() - startedAt,

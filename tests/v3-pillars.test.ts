@@ -544,6 +544,33 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
       }
     }, 60000);
 
+    it('keeps what was edited while an action tool is repaired', async () => {
+      const { store } = webApp;
+      for (const healPolicy of ['auto', 'propose'] as const) {
+        const blueprint = {
+          ...buildSpaActionBlueprint(baseUrl, 'button[data-action="stale-nonexistent-btn"]', ['button.spa-action-btn']),
+          healPolicy,
+        };
+        await store.saveSite(blueprint);
+        await store.mutateSite(
+          blueprint.id,
+          (site) => ({ ...site, tools: site.tools.map((tool) => ({ ...tool, description: 'Mine' })) }),
+          {},
+        );
+        const { pendingHealEvent } = await executeTool({
+          blueprint,
+          toolName: 'load_featured_gadgets',
+          store,
+          allowLocalhost: true,
+        });
+        if (healPolicy === 'propose') await store.approvePendingHeal(blueprint.id, pendingHealEvent!.id);
+        const { version, tools } = (await store.getSite(blueprint.id))!;
+        expect(version).toBe(3);
+        expect(tools[0].description).toBe('Mine');
+        expect(tools[0].actionSteps![1].selector).toBe('button.spa-action-btn');
+      }
+    }, 60000);
+
     it('says when an action repair was not queued', async () => {
       const blueprint = {
         ...buildSpaActionBlueprint(baseUrl, 'button[data-action="stale-nonexistent-btn"]', ['button.spa-action-btn']),

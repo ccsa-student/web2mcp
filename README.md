@@ -157,6 +157,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 ### Self-Healing You Can Trust
 - Every repair candidate passes Canary verification to catch collapsed item counts, repeated constant values, or broken field coverage before anything is saved.
 - Choose a per-site heal policy: **Auto-Heal**, **Propose Only** (review Before/After sample diffs and approve or reject in the UI), or **Off** (fail cleanly without mutating blueprints).
+- A repair changes only what it repaired. What you edit while it runs, or while a proposal waits for your answer, stays. If you changed the same part, yours wins, and a proposal that no longer fits is refused with the reason.
 - Keeps immutable version history (`v1`, `v2`, ...) with one-click rollback whenever you want to revert a change.
 
 ### Connect Anywhere
