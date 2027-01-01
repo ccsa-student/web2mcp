@@ -28,6 +28,7 @@ const ITEM_KEY = /^(?!(page|variant|utm|campaign|session)[-_]id$)(.*[-_])?id$/i;
 const ADDRESS = /^\/|:\/\//;
 const DATE = /^(19|20)\d\d([-_]\d\d?){0,2}$/;
 const DATE_PART = /^\d\d?$/;
+const DATE_PAGE_NAME = /^archive$/i;
 const MAX_NAME_LENGTH = 200;
 const SIBLINGS_TO_COLLAPSE = 5;
 const MAX_SEGMENTS = 30;
@@ -247,11 +248,16 @@ function isPhrase(name: string, phrase: RegExp): boolean {
   return phrase.test(name) && !NOUN_PHRASE.test(name);
 }
 
-function isRecordId(segments: string[], at: number): boolean {
-  if (!ID.test(segments[at] ?? '')) return false;
+function endsDate(segments: string[], at: number): boolean {
   let start = at;
   while (at - start < 2 && DATE_PART.test(segments[start])) start -= 1;
-  return !DATE.test(segments[start]);
+  return DATE.test(segments[start]);
+}
+
+function actsOnRecord(segments: string[], at: number): boolean {
+  const name = segments[at];
+  if (!VERB_AFTER_ID.test(name) || !ID.test(segments[at - 1] ?? '')) return false;
+  return !DATE_PAGE_NAME.test(name) || !endsDate(segments, at - 1);
 }
 
 function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
@@ -264,8 +270,7 @@ function namesAction(url: string, { phrase, start, opening }: ActionMatcher): bo
       (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name))));
   return (
     segments.some(
-      (name, at) =>
-        isAction(name, ID.test(segments[at + 1] ?? '')) || (VERB_AFTER_ID.test(name) && isRecordId(segments, at - 1)),
+      (name, at) => isAction(name, ID.test(segments[at + 1] ?? '')) || actsOnRecord(segments, at),
     ) ||
     [...searchParams].some(([key, value]) => {
       const parts = partsOf(value);
