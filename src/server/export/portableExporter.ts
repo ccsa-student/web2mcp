@@ -106,7 +106,18 @@ function buildExportPackageJson(blueprint: SiteBlueprint): string {
 }
 
 function buildEnvExample(envVars: string[]): string {
-  const lines = ['PORT=4321', 'WEB2MCP_API_TOKEN=', 'WEB2MCP_ALLOW_LOCALHOST='];
+  const lines = [
+    'PORT=4321',
+    '# Clients of the HTTP server send this token as "Authorization: Bearer <token>".',
+    '# Needed with Docker, and whenever other computers can connect. See README.md.',
+    'WEB2MCP_API_TOKEN=',
+    '# true lets other computers connect without a token. Anyone who can reach the server can then use it.',
+    'WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=',
+    '# More host names and web origins to accept, separated by commas.',
+    'WEB2MCP_ALLOWED_HOSTS=',
+    'WEB2MCP_ALLOWED_ORIGINS=',
+    'WEB2MCP_ALLOW_LOCALHOST=',
+  ];
   for (const envVar of envVars) {
     lines.push(`${envVar}=`);
   }
@@ -133,6 +144,8 @@ function buildDockerfile(): string {
     'COPY package.json ./',
     'RUN npm install --omit=dev',
     'COPY blueprint.json server.mjs NOTICE ./',
+    '# Other computers can reach the server in this image, so it needs WEB2MCP_API_TOKEN to start.',
+    '# Pass the token when you run the image (docker run --env-file .env). Do not write it into this file.',
     'ENV HOST=0.0.0.0',
     'ENV PORT=4321',
     'USER node',
@@ -211,10 +224,14 @@ function buildExportReadme(
     ? [
         '## Docker',
         '',
+        'In the container the server needs a token. Copy `.env.example` to `.env`, set `WEB2MCP_API_TOKEN` in it, then run:',
+        '',
         '```bash',
         `docker build -t web2mcp-${safeSlug} .`,
         `docker run --rm -p 4321:4321 --env-file .env web2mcp-${safeSlug}`,
         '```',
+        '',
+        'To let only this computer reach the container, use `-p 127.0.0.1:4321:4321`.',
         '',
       ].join('\n')
     : '';
@@ -287,10 +304,28 @@ function buildExportReadme(
     '',
     'HTTP mode exposes:',
     '- `GET http://127.0.0.1:4321/health`',
-    '- `POST/GET http://127.0.0.1:4321/mcp` (Streamable HTTP MCP transport; optionally guarded by `WEB2MCP_API_TOKEN`)',
+    '- `POST/GET http://127.0.0.1:4321/mcp` (Streamable HTTP MCP transport)',
+    '',
+    '## Token and Access',
+    '',
+    'These rules are for HTTP mode. `--stdio` needs no token.',
+    '',
+    '- By default only this computer can connect. Requests under another host name (`Host`) or from another website (`Origin`) are refused.',
+    '- To let other computers connect (`HOST=0.0.0.0`, `--host` or Docker), set `WEB2MCP_API_TOKEN`. Without it the server does not start.',
+    '- With a token set, every request to `/mcp` must send `Authorization: Bearer <token>` or `X-API-Key: <token>`. `/health` stays open.',
+    '- `WEB2MCP_ALLOWED_HOSTS` and `WEB2MCP_ALLOWED_ORIGINS` add host names and origins, separated by commas. Host names are checked only while the server listens for this computer alone.',
+    '- `WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true` lets other computers connect without a token. Anyone who can reach the server can then use it, with your saved headers.',
+    '',
+    'To make a token:',
+    '',
+    '```bash',
+    `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`,
+    '```',
     '',
     dockerSection,
     '## Client Configuration',
+    '',
+    'If you set a token, add `"headers": { "Authorization": "Bearer YOUR_TOKEN" }` beside the address in the HTTP examples.',
     '',
     '### Claude Desktop (stdio)',
     '',
@@ -2481,6 +2516,100 @@ function extractBearerToken(req) {
   return null;
 }
 
+function assertSafeBind(host) {
+  if (LOOPBACK_HOSTS.has(host.trim().toLowerCase())) return;
+  if ((process.env.WEB2MCP_API_TOKEN || '').trim()) return;
+  if (process.env.WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE === 'true') return;
+  throw new Error(
+    \`Refusing to listen on "\${host}" without a token, because other computers could use this server. \` +
+      'Set WEB2MCP_API_TOKEN in .env or in the environment (with Docker: --env-file .env), ' +
+      'or set WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true to run it open to everyone who can reach it.',
+  );
+}
+
+function splitList(value) {
+  return (value || '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function bareHostname(value) {
+  return value.replace(/^\\[|\\]$/g, '');
+}
+
+function requestHostname(header) {
+  const trimmed = (header || '').trim();
+  if (!trimmed || /\\s/.test(trimmed)) return null;
+  try {
+    return bareHostname(new URL(\`http://\${trimmed}\`).hostname);
+  } catch {
+    return null;
+  }
+}
+
+function isOriginAllowed(origin, allowed) {
+  if (allowed.has('*') || allowed.has(origin.toLowerCase())) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function createGuard(bindHost) {
+  const token = (process.env.WEB2MCP_API_TOKEN || '').trim();
+  const checkHost = LOOPBACK_HOSTS.has(bindHost.trim().toLowerCase());
+  const hosts = new Set([
+    'localhost',
+    '127.0.0.1',
+    '::1',
+    ...splitList(process.env.WEB2MCP_ALLOWED_HOSTS).map(bareHostname),
+  ]);
+  const origins = new Set(splitList(process.env.WEB2MCP_ALLOWED_ORIGINS));
+
+  return (req, res, next) => {
+    if (checkHost && !hosts.has(requestHostname(req.headers.host))) {
+      res.status(403).json({ error: 'Forbidden Host header' });
+      return;
+    }
+    const pathname = req.path.toLowerCase();
+    const isMcp = pathname === '/mcp' || pathname.startsWith('/mcp/');
+    const origin = (req.headers.origin || '').trim();
+    if (origin) {
+      if (isOriginAllowed(origin, origins)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization, X-API-Key, Mcp-Session-Id, Last-Event-ID, Accept',
+        );
+        res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+        if (req.method === 'OPTIONS') {
+          res.status(204).end();
+          return;
+        }
+      } else if (req.method === 'OPTIONS' || isMcp) {
+        res.status(403).json({ error: 'Forbidden Origin header' });
+        return;
+      }
+    } else if (req.method === 'OPTIONS' && isMcp) {
+      res.status(204).end();
+      return;
+    }
+    if (token && isMcp) {
+      const candidate = extractBearerToken(req);
+      if (!candidate || !timingSafeTokenMatch(candidate, token)) {
+        res.status(401).json({ error: 'Unauthorized', authRequired: true });
+        return;
+      }
+    }
+    next();
+  };
+}
+
 function parseCliArgs(argv) {
   const useHttp = argv.includes('--http');
   let port = Number.parseInt(process.env.PORT || '4321', 10);
@@ -2515,9 +2644,10 @@ async function main() {
     return;
   }
 
+  assertSafeBind(host);
   const app = express();
+  app.use(createGuard(host));
   app.use(express.json({ limit: '2mb' }));
-  const expectedToken = (process.env.WEB2MCP_API_TOKEN || '').trim();
 
   app.get('/health', (_req, res) => {
     res.json({
@@ -2531,13 +2661,6 @@ async function main() {
   });
 
   app.all('/mcp', async (req, res) => {
-    if (expectedToken) {
-      const candidate = extractBearerToken(req);
-      if (!candidate || !timingSafeTokenMatch(candidate, expectedToken)) {
-        res.status(401).json({ error: 'Unauthorized', authRequired: true });
-        return;
-      }
-    }
     if (req.method === 'DELETE') {
       res.status(200).json({ ok: true, message: 'Stateless MCP endpoint; no session to close.' });
       return;
