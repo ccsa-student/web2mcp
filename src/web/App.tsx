@@ -65,6 +65,10 @@ export function App() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
 
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const pushToast = useCallback(
     (
       tone: ToastMessage['tone'],
@@ -74,16 +78,14 @@ export function App() {
     ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setToasts((prev) => [...prev.slice(-3), { id, tone, title, description, action }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, action ? 12000 : 4500);
+      const expire = () => {
+        if (document.querySelector('#notices:hover')) window.setTimeout(expire, 1000);
+        else dismissToast(id);
+      };
+      window.setTimeout(expire, action ? 12000 : 4500);
     },
-    [],
+    [dismissToast],
   );
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
 
   const loadSites = useCallback(async (options?: { silent?: boolean }) => {
     const silent = Boolean(options?.silent);

@@ -32,14 +32,10 @@ const LogEntry: React.FC<{ request: ActionRequest; onChanged: () => Promise<unkn
 };
 
 export const RequestsPanel: React.FC<RequestsPanelProps> = ({ requests, onChanged, onToast }) => {
-  const [openedAt] = useState(() => new Date().toISOString());
+  const [shownIds] = useState(() => new Set<string>());
   const finished = requests.filter(({ state }) => isFinished(state));
-  const current = requests
-    .filter(
-      ({ state, finishedAt, answeredAt, expiresAt }) =>
-        !isFinished(state) || (finishedAt ?? answeredAt ?? expiresAt) > openedAt,
-    )
-    .reverse();
+  for (const { id, state } of requests) if (!isFinished(state)) shownIds.add(id);
+  const current = requests.filter(({ id }) => shownIds.has(id)).reverse();
 
   const clearLog = async () => {
     try {

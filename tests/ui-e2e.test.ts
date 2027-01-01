@@ -83,7 +83,12 @@ interface PlaywrightPage {
   keyboard: {
     press(key: string): Promise<void>;
   };
+  clock: {
+    install(): Promise<void>;
+    runFor(ms: number): Promise<void>;
+  };
   mouse: {
+    move(x: number, y: number): Promise<void>;
     click(x: number, y: number): Promise<void>;
     down(options: { clickCount: number }): Promise<void>;
     up(options: { clickCount: number }): Promise<void>;
@@ -2199,6 +2204,10 @@ describe('Requests in Studio', () => {
     on.getByRole('button', { name, exact: true });
   const tab = (name: RegExp) => page.locator('header nav').getByRole('button', { name }).click();
   const card = (id: string) => page.getByRole('article', { name: `Request ${id}` });
+  const middle = async (locator: PlaywrightLocator) => {
+    const { x, y, width, height } = (await locator.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
 
   async function open(width: number, height: number): Promise<PlaywrightPage> {
     const context = await browser.newContext({ viewport: { width, height } });
@@ -2309,10 +2318,6 @@ describe('Requests in Studio', () => {
   }, 60000);
 
   it('sends nothing when Open is double clicked', async () => {
-    const middle = async (locator: PlaywrightLocator) => {
-      const { x, y, width, height } = (await locator.boundingBox())!;
-      return { x: x + width / 2, y: y + height / 2 };
-    };
     await page.setViewportSize({ width: 1600, height: 725 });
     await tab(/Requests/);
     const send = button('Send', card((await ask('Ada')).id));
@@ -2374,6 +2379,41 @@ describe('Requests in Studio', () => {
     await first.getByText('What the site said', { exact: true }).click();
     await visible(first.getByText(/Thank you, AAA/));
   }, 90000);
+
+  it('keeps every Send in place when an earlier request was interrupted', async () => {
+    await tab(/Requests/);
+    const { id } = await ask('Ada');
+    const send = button('Send', card((await ask('Bob')).id));
+    await visible(send);
+    const before = await middle(send);
+    const claim = { answer: 'send', at: '2026-12-31T00:00:00.000Z' };
+    await fsp.writeFile(path.join(dir, 'requests', id, 'claim.json'), JSON.stringify(claim));
+    await visible(page.getByRole('region', { name: 'Log' }).getByText('Unclear'));
+    expect(await middle(send)).toEqual(before);
+    await visible(card(id).getByText('Unclear.', { exact: true }));
+    await button('Clear log').click();
+    await hidden(card(id));
+  }, 60000);
+
+  it('keeps the notices while the mouse is on one', async () => {
+    await vi.waitFor(() => expect(studio.eventBus.getClientCount()).toBe(1), 15000);
+    await page.clock.install();
+    await ask('Ada');
+    await ask('Bob');
+    const close = button('Dismiss notification');
+    await visible(close.nth(1));
+    const { x, y } = await middle(close.nth(1));
+    await page.mouse.move(x, y);
+    await page.clock.runFor(20000);
+    expect(await close.count()).toBe(2);
+    await page.mouse.click(x, y);
+    await hidden(close.nth(1));
+    await page.clock.runFor(20000);
+    expect(await close.count()).toBe(1);
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(20000);
+    await hidden(close);
+  }, 60000);
 
   it('tells an answer that came too late from one that got lost', async () => {
     await tab(/Requests/);
