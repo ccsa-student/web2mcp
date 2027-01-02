@@ -1545,16 +1545,18 @@ function extractFieldFromScope($scope, field, structured, baseUrl, readNearby) {
 function dedupeItems(items, params, fields) {
   if (params.dedupe === false) return items;
   const pictures = fields.filter((field) => field.valueType === 'image').map((field) => field.name);
-  const places = fields
-    .filter((field) => field.valueType === 'text' && field.transform !== 'date')
-    .filter((field) => field.strategy === 'nearby' || field.selector?.startsWith('^ '))
-    .map((field) => field.name);
-  const ignored = new Set([...pictures, ...places, 'rank']);
+  const places = new Set(
+    fields
+      .filter((field) => field.valueType === 'text' && field.transform !== 'date')
+      .filter((field) => field.strategy === 'nearby' || field.selector?.startsWith('^ '))
+      .map((field) => field.name),
+  );
+  const ignored = new Set([...pictures, 'rank']);
   const rows = items.map(
     (item) =>
       new Map(
         Object.entries(item)
-          .filter(([name]) => !ignored.has(name))
+          .filter(([name, value]) => !ignored.has(name) && (!places.has(name) || DATE_WITHIN_RE.test(String(value))))
           .map(([name, value]) => {
             const text = typeof value === 'string' ? value : JSON.stringify(value);
             return [name, text.replace(/\\s+/g, ' ').trim().toLowerCase()];
