@@ -30,7 +30,7 @@ import {
   extractStructuredData,
   type ExtractedStructuredData,
 } from './structuredExtractor.js';
-import { hasNonLatinLetter, readingLength } from './textScripts.js';
+import { hasNonLatinLetter, isNameHeading, readingLength } from './textScripts.js';
 
 export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const columns = extractColumnFields($, rows);
@@ -206,15 +206,17 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   );
 
   const titleTokenCols = nonRankTextCols.filter((c) => c.hasTitleToken);
-  const candidates = titleTokenCols.length > 0 ? titleTokenCols : nonRankTextCols;
+  const namedCols = nonRankTextCols.filter((c) => isNameHeading(c.headerText ?? '') && new Set(c.values).size > 1);
+  const candidates = [titleTokenCols, namedCols, nonRankTextCols].find((pool) => pool.length > 0) ?? [];
   const hasDescriptiveLink = (c: TableColumnCandidate) =>
     c.primaryLinkVals.length / rows.length >= 0.6 && c.avgLinkTextLen >= 6;
   const isFigures = (c: TableColumnCandidate) => c.values.filter(isFigure).length * 2 > c.values.length;
   const words = candidates.filter((c) => !isFigures(c));
   const distinctShare = (c: TableColumnCandidate) => new Set(c.values).size / c.values.length;
-  const figuresGiveWay = words.some((c) => distinctShare(c) >= 0.8);
+  const hasOtherScript = candidates.some((c) => c.values.some(hasNonLatinLetter));
+  const figuresGiveWay = hasOtherScript && words.some((c) => distinctShare(c) >= 0.8);
   const repeatsGiveWay =
-    candidates.some((c) => c.values.some(hasNonLatinLetter)) &&
+    hasOtherScript &&
     words.some((c) => !c.isSentences && distinctShare(c) >= 0.8);
   const varied = candidates.filter(
     (c) =>

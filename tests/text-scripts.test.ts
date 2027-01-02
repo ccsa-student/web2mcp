@@ -138,6 +138,27 @@ describe('names in any script', () => {
     expect(items.map((item) => item.title)).toEqual(NAMES.japanese);
   });
 
+  it.each([
+    ['Boeing models beside cities', ['Boeing 737-800', 'Boeing 787-900', 'Boeing 777-300', 'Boeing 767-400', 'Boeing 757-200'], ['Boston', 'Denver', 'Austin', 'Dallas', 'Seattle']],
+    ['ids beside companies', [1, 2, 3, 4, 5].map((i) => `INV-2024-00${i}`), ['Acme', 'Globex', 'Initech', 'Umbrella', 'Hooli']],
+  ])('keep the title of a Latin table: %s', (_, names, beside) => {
+    const rows = names.map((name, i) => `<tr><td>${name}</td><td>${beside[i]}</td></tr>`);
+    const items = itemsOf(`<table><tbody>${rows.join('')}</tbody></table>`, 'tr', extractTableFields);
+    expect(items.map((item) => item.title)).toEqual(names);
+  });
+
+  it.each([
+    ['a Japanese shop beside its address', ['店名', '住所', '電話番号'], ['新宿店', '渋谷店', '池袋店', '上野店', '品川店'], (i: number) => `東京都新宿区西新宿${i + 1}-1-1`],
+    ['a Russian name beside its address', ['Название', 'Адрес', 'Телефон'], ['Ромашка', 'Заря', 'Весна', 'Маяк', 'Берёзка'], (i: number) => `г. Москва, улица Тверская, дом ${i + 1}`],
+    ['a Russian book beside its author', ['Книга', 'Автор', 'Год'], ['Идиот', 'Обломов', 'Нос', 'Отцы', 'Анна'], (i: number) => `Фёдор Михайлович Достоевский ${'АБВГД'[i]}`],
+    ['a Chinese book beside its author', ['书名', '作者', '价格'], ['三体', '活着', '围城', '边城', '家'], (i: number) => `刘慈欣和他的朋友们${i + 1}`],
+    ['a Korean product beside its description', ['상품명', '설명', '가격'], ['의자', '책상', '냄비', '접시', '상자'], (i: number) => `튼튼하고 오래 쓰는 물건 ${i + 1}`],
+    ['an Arabic person beside a job', ['الاسم', 'الوظيفة', 'الهاتف'], ['علي', 'منى', 'سعيد', 'هدى', 'رامي'], (i: number) => `مدير قسم خدمة العملاء ${i + 1}`],
+  ])('title a table by the column headed as the name: %s', (_, heads, names, beside) => {
+    const rows = names.map((name, i) => [name, beside(i), `03-1234-000${i}`]);
+    expect(itemsOf(table(heads, rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(names);
+  });
+
   it('title a table that has no headings', () => {
     const rows = NAMES.japanese.map((name, i) => `<tr><td><a href="/p/${i}">${name}</a></td><td>これは${name}の説明です。丈夫で長持ちします。</td></tr>`);
     const items = itemsOf(`<table><tbody>${rows.join('')}</tbody></table>`, 'tr', extractTableFields);
