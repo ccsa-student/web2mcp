@@ -252,6 +252,14 @@ async function refuseWithoutYes(
   };
 }
 
+export function usesBrowser(blueprint: SiteBlueprint, tool: ToolSpec, isSameOriginTarget: boolean): boolean {
+  const isHydrationOnlyTool =
+    tool.fields.length > 0 &&
+    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
+  if (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)) return false;
+  return Boolean(tool.useHeadless ?? blueprint.useHeadless);
+}
+
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   return executeToolInternal(options, true);
 }
@@ -491,14 +499,7 @@ async function executeToolInternal(
   } catch {
     isSameOriginTarget = false;
   }
-  const isHydrationOnlyTool =
-    tool.fields.length > 0 &&
-    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
-  const useHeadless =
-    fetchOptions?.useHeadless ??
-    (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)
-      ? false
-      : (tool.useHeadless ?? blueprint.useHeadless));
+  const useHeadless = fetchOptions?.useHeadless ?? usesBrowser(blueprint, tool, isSameOriginTarget);
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
   const sessionCookie = await buildSameOriginSessionCookie(
     options.sessionVault,

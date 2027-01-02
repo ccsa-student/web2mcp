@@ -1,4 +1,5 @@
 import fsp from 'node:fs/promises';
+import { archivedPairs } from './benchmark-repair-archive.js';
 import { describeTotals, type PagePair, type RepairGrade } from './benchmark-repair-grade.js';
 import { madePairs } from './benchmark-repair-pages.js';
 import { runPair } from './benchmark-repair-run.js';
@@ -13,8 +14,15 @@ async function main(): Promise<void> {
   const only = args.includes('--only') ? args[args.indexOf('--only') + 1]?.toLowerCase() : undefined;
   const record = args.includes('--record');
   if (record && only) throw new Error('--record needs every page pair, so leave out --only');
+  const withArchive = args.includes('--archive');
+  const file = withArchive ? args[args.indexOf('--archive') + 1] : undefined;
+  if (withArchive && !file) throw new Error('--archive needs a file');
+  if (record && file) throw new Error('--record keeps only the made pairs, so leave out --archive');
+  const archived = file
+    ? await archivedPairs(file, { baseUrl: process.env.WEB2MCP_ARCHIVE_URL?.trim() || undefined })
+    : [];
 
-  const pairs = madePairs().filter(({ page, change }) => !only || `${page} ${change}`.toLowerCase().includes(only));
+  const pairs = [...madePairs(), ...archived].filter(({ page, change }) => !only || `${page} ${change}`.toLowerCase().includes(only));
   const grades: RepairGrade[] = [];
   for (const pair of pairs) grades.push(await runPair(pair));
 

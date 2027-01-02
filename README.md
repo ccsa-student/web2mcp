@@ -212,9 +212,15 @@ All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_
 | `status` | `web2mcp status books --json` | Inspect health, versions, tools, and session info for a saved site (or omit slug for summary). |
 | `login` | `web2mcp login my-site` | Open a browser session and store encrypted cookies/storage locally. |
 | `export` | `web2mcp export books --out ./books-mcp` | Generate a standalone portable MCP server folder with redacted header placeholders. |
-| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). A tool that changes the site waits up to 45 seconds for your answer in Studio. |
+| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). A tool that changes the site waits up to 45 seconds for your answer in Studio. With `--at 2025-03-01` it reads an [archived copy](#run-a-tool-on-an-old-copy-of-a-page) instead. |
 | `check` | `web2mcp check books` | Run a health check against a saved site. |
 | `doctor` | `web2mcp doctor --json` | Check Node, browser/Playwright readiness, data store, and config health. |
+
+### Run a tool on an old copy of a page
+
+`web2mcp invoke books list_items --at 2025-03-01` runs the tool on the Internet Archive's copy of the page nearest to that date, which may be long before or after it. The answer names the date of the copy and its address under `archived`, and links in the items point to the original site. Nothing is saved, repaired or cached, and only the first page is read.
+
+This works for tools that read a page as plain HTML. Tools that change the site, read a JSON API, need a login or need a browser are refused. The archive is sent the page's address, including anything after the `?` and the values you pass, but never the site's saved headers, login or cookies.
 
 ## Configuration & Security Defaults
 

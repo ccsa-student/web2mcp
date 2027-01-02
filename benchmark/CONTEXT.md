@@ -53,4 +53,6 @@ For each pair, the app makes a tool from the old version of a page and runs it o
 
 `../scripts/benchmark-repair-pages.ts` makes the pairs: a shop, a jobs table, a news list, an events list and a product page, each with ordinary updates, new layouts and quiet changes. Another source of pairs only has to return `PagePair` objects, described in `../scripts/benchmark-repair-grade.ts`, and be added to the list in `../scripts/benchmark-repair.ts`.
 
+Pairs can also come from the Internet Archive: `npm run benchmark:repair -- --archive pairs.json`. The file holds a list of `{ "page", "url", "before", "after", "truthBefore", "truthAfter" }`, where `before` and `after` are dates like `2025-03-01` and each truth lists every item that copy shows, written by hand, with full links to the original site. This needs the network, so these pairs are never recorded in `repair-results.txt`. The live archive has not been tried: it was tested only against a local stand-in (`WEB2MCP_ARCHIVE_URL` points the app at one).
+
 `repair-results.txt` is a record, not a target: it holds the numbers as they are. Never improve them by changing a pair, its truth or the grading. Those change only with the owner's OK, and with a test in `../tests/benchmark-repair.test.ts`.
