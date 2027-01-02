@@ -240,7 +240,7 @@ export const GENERIC_FIELD_STOPWORDS = new Set([
     'wide narrow basis gap ring outline static fixed absolute relative sticky nowrap ellipsis clamp mono sans serif font util utility utils testid cid',
     'red green blue yellow orange purple pink indigo teal cyan sky amber lime emerald fuchsia violet grey',
     'whitespace justify between underline break foreground pretty decoration backdrop blur inset divide hyphens colors aspect rose txt ltr rtl',
-    'svelte vue react angular astro css jsx styled emotion chakra mui antd tailwind bootstrap vuetify webflow framer elementor',
+    'svelte vue react angular astro css jsx style styles styled emotion chakra mui antd tailwind bootstrap vuetify webflow framer elementor',
   ].flatMap((line) => line.split(' ')),
 ]);
 
@@ -621,6 +621,8 @@ export function freeName(name: string, taken: Set<string>): string {
   return free;
 }
 
+const OLD_PRICE_TOKENS = new Set(['before', 'crossed', 'old', 'original', 'previous', 'strike', 'strikethrough', 'was']);
+
 export function chooseFieldName(
   tokens: string[],
   valueType: ValueType,
@@ -629,8 +631,10 @@ export function chooseFieldName(
   explicitHint?: string,
   lastHint?: string,
 ): string {
+  const isOld = tokens.some((token) => OLD_PRICE_TOKENS.has(token));
+  const notOld = (name: string) => (isOld && name === 'price' ? 'old_price' : name);
   const tryName = (candidate: string): string | undefined => {
-    const clean = toSnakeCase(candidate);
+    const clean = notOld(toSnakeCase(candidate));
     if (!clean || clean.length < 2) return undefined;
     if (!usedNames.has(clean)) {
       usedNames.add(clean);
@@ -688,7 +692,7 @@ export function chooseFieldName(
     }
   }
 
-  const known = toSnakeCase(explicitHint ?? '') || lastHint || (valueType === 'date' || valueType === 'price' ? valueType : '');
+  const known = notOld(toSnakeCase(explicitHint ?? '') || lastHint || (valueType === 'date' || valueType === 'price' ? valueType : ''));
   let idx = 1;
   while (usedNames.has(`field_${idx}`)) idx++;
   const fallback = known ? freeName(known, usedNames) : `field_${idx}`;

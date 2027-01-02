@@ -9,6 +9,13 @@ const LONG_TEXT = 35;
 const FIGURE_RE = /^[#~+]?\d[\d\s.,]*(?:k|m|b|bn)?\+?$/i;
 const YEAR_OR_VERSION_RE = /^(?:(?:19|20)\d{2}|\d+(?:\.\d+){2,})$/;
 const MADE_BY_TOOLS_RE = /^(?:data-)?(?:svelte|astro|css|jsx|sc|emotion|tss|jss|ng|v)-/i;
+const LIBRARY_CLASS_RE = /^(?:ant|chakra|elementor|mantine)-|^Mui[A-Z]/;
+const UNDERSCORE_HASH_RE = /^_(?=[A-Za-z\d]*\d)[A-Za-z\d]{4,}$/;
+const LAYOUT_CLASS_RE = /^(?:items|object|order|place|self|space)-(?:[xy]-)?(?:auto|baseline|center|contain|cover|end|first|last|none|start|stretch|\d+)$/;
+const STYLED_MARK_RE = /^sc-|-sc-[a-z\d]{4,}-\d+$/i;
+const STYLED_HASH_RE = /^(?=.*[a-z])(?=.*[A-Z])[A-Za-z]{5,7}$/;
+const MODULE_HASH_RE = /__(?=[\w-]*(?:\d|[a-z][A-Z]))([\w-]{5})$/;
+const BEHAVIOUR_RE = /\b(?:new (?:tab|window)|(?:direct|external|permanent) link|opens (?:a|in))\b/i;
 const LABEL_CLASS_RE = /(?:^|[\s_-])label(?:$|[\s_-])/i;
 const BADGE_LABEL_RE = /(?:^|\s)Label--|^(?=.*(?:^|\s)label(?:\s|$)).*(?:^|\s)label-/i;
 const UNIT_RE = /^(?:\p{L}{1,6}|\p{Sc})$/u;
@@ -16,7 +23,8 @@ const CURRENCY_RE = /^(?:\p{Sc}|usd|eur|gbp|jpy|chf|cad|aud|nzd|sek|nok|dkk|pln|
 const SCORE_RE = /\b(?:out of|of)\s+\d|\d\s*stars?\b|\brated\b/i;
 const MADE_BY_RE = /^(?:.*\b(?:asked|created|opened|posted|published|started|submitted|written) )?by$/i;
 const AMOUNT_WORDS = new Set(['amount', 'count', 'figure', 'has', 'num', 'number']);
-const LINKING_WORDS = new Set('a an and as at for from in is of on since the to was with'.split(' '));
+const LINKING_WORDS = new Set('a an and as at for from in is of on our since the to was with your'.split(' '));
+const EMPTY_WORDS = new Set('here just now only pay this today you'.split(' '));
 const DEED_WORDS = new Set('add click close copied copy download edit expand go hide learn more open permalink read search see select share show toggle view visit'.split(' '));
 const THING_WORDS = new Set('badge box button card cell content field icon image img info item label link list row text tooltip value'.split(' '));
 
@@ -39,19 +47,39 @@ function isMadeUp(name: string): boolean {
   return /^[a-z]+$/i.test(name) && parts.length >= 3 && name.length / parts.length < 3;
 }
 
+function madeUpPart(name: string, isStyled: boolean): string {
+  const isWhole =
+    isMadeUp(name) ||
+    LIBRARY_CLASS_RE.test(name) ||
+    UNDERSCORE_HASH_RE.test(name) ||
+    LAYOUT_CLASS_RE.test(name) ||
+    (isStyled && STYLED_HASH_RE.test(name));
+  return isWhole ? name : (MODULE_HASH_RE.exec(name)?.[1] ?? '');
+}
+
 export function withoutMadeUpWords(el: Element, tokens: string[]): string[] {
   const near = [el, ...(el.parent?.type === 'tag' ? [el.parent as Element] : [])];
-  const names = near.flatMap((each) => [...getElementClasses(each), ...Object.keys(each.attribs)]);
   const isFieldWord = (token: string) => KNOWN_FIELD_PATTERNS.some((pattern) => pattern.tokens.includes(token));
-  const madeUp = new Set(
-    names.filter(isMadeUp).flatMap((name) => splitIdentifierTokens(name).filter((token) => !MADE_BY_TOOLS_RE.test(name) || !isFieldWord(token))),
-  );
-  return tokens.filter((token) => !madeUp.has(token));
+  const own = new Set<string>();
+  const madeUp = new Set<string>();
+  for (const each of near) {
+    const classes = getElementClasses(each);
+    const isStyled = classes.some((name) => STYLED_MARK_RE.test(name));
+    for (const name of [...classes, ...Object.keys(each.attribs)]) {
+      const part = madeUpPart(name, isStyled);
+      const isFromTool = MADE_BY_TOOLS_RE.test(part);
+      for (const token of splitIdentifierTokens(part)) if (!isFromTool || !isFieldWord(token)) madeUp.add(token);
+      if (each === el && part !== name && classes.includes(name)) {
+        for (const token of splitIdentifierTokens(name.replace(part, ''))) own.add(token);
+      }
+    }
+  }
+  return tokens.filter((token) => own.has(token) || !madeUp.has(token));
 }
 
 function asName(raw: string): string | undefined {
   const text = raw.replace(/\s+/g, ' ').trim().replace(/\s*[:：]$/, '');
-  if (!text || text.length > LONGEST_LABEL) return undefined;
+  if (!text || text.length > LONGEST_LABEL || BEHAVIOUR_RE.test(text)) return undefined;
   if (MADE_BY_RE.test(text)) return 'author';
   const words = toSnakeCase(text).split('_');
   while (LINKING_WORDS.has(words.at(-1) ?? '')) words.pop();
@@ -59,6 +87,7 @@ function asName(raw: string): string | undefined {
   const name = words.join('_');
   if (words.length > 4 || !/^[a-z][a-z\d_]+$/.test(name)) return undefined;
   if (DEED_WORDS.has(words[0]) || words.every((word) => THING_WORDS.has(word))) return undefined;
+  if (name !== 'pay' && words.every((word) => EMPTY_WORDS.has(word))) return undefined;
   return name === 'name' || name === 'headline' ? 'title' : name;
 }
 

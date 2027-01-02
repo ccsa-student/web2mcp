@@ -64,6 +64,8 @@ describe('the name of a field', () => {
     ['a class that ends in capitals', (n) => `<span class="productSKU">AB-${n}2</span>`, { sku: 'AB-22' }],
     ['a short class that ends in capitals', (n) => `<span class="bidUSD">${n}2 left</span>`, { price: '22 left' }],
     ['the field word in a framework class', (n) => `<span class="css-k3x9ab-Price">${n}2 left</span>`, { price: '22 left' }],
+    ['its class when the label only says it is the one to pay', (n) => `<div class="price"><span>You pay:</span> $${n}.50</div>`, { price: '$2.50' }],
+    ['a label that is the pay of a job', (n) => `<p><span>Pay:</span> <span>${n}0 an hour</span></p>`, { pay: '20 an hour' }],
     ['"by" in its class', (_, word) => `<span class="created-by">${word} jones</span>`, { author: 'tokio jones' }],
     ['a score read aloud', (n) => `<span class="rating" aria-label="${n}.5 out of 5 stars">${n}.5</span>`, { rating: '2.5' }],
     ['a score in its title', (n) => `<span class="rating" title="${n}.5 out of 5 stars">${n}.5</span>`, { rating: '2.5' }],
@@ -109,6 +111,19 @@ describe('the name of a field', () => {
     ['a badge beside it', (n) => `<b>New</b> <span>beta ${n}${n}</span>`],
     ['a styling word', (n) => `<span class="text-muted-foreground inline-flex items-center gap-1 whitespace-nowrap">beta ${n}${n}</span>`],
     ['a button after a number', (n) => `<span>${n}49</span> <button><b>Reply</b></button>`],
+    ...[
+      'ant-typography',
+      'MuiTypography-root',
+      'elementor-heading-title',
+      'Box-sc-g0xbh4-0 kvkLyn',
+      'Box-sc-g0xbh4-0 bqsWwz',
+      'sc-bdnxRM kvkLyn',
+      '_3xYz9',
+      'styles_meta__aB3dE',
+      'order-last hidden md:block',
+    ].map((name): [string, Row] => [`a word of the class "${name}"`, (n) => `<span class="${name}">beta ${n}${n}</span>`]),
+    ['a tooltip that says a link opens a new tab', (n) => `<span title="Opens in new tab">beta ${n}${n}</span>`],
+    ['a tooltip that says it is a permanent link', (n) => `<span title="Permanent link">beta ${n}${n}</span>`],
   ])('is never %s', (_, part) => {
     expect(Object.keys(withPart(part))).toEqual(['field_1']);
   });
@@ -118,6 +133,27 @@ describe('the name of a field', () => {
       `<p class="description"><b>Summary:</b> ${word} is a lamp that has been made by hand in ${n} small workshops since the old days.</p>`;
 
     expect(Object.keys(withPart(notes))).toEqual(['description']);
+  });
+
+  it.each([
+    ['Only:', 'Was:'],
+    ['You pay:', 'Was:'],
+    ['Now:', 'Was:'],
+    ['Today only:', 'Was:'],
+    ['Our price:', 'Was:'],
+    ['Sale price:', 'List price:'],
+  ])('never gives price to the old one beside "%s" and "%s"', (now, was) => {
+    const prices: Row = (n) =>
+      `<div class="price"><span>${now}</span> $${n}.50</div><div class="price-old"><span>${was}</span> $3${n}.00</div>`;
+    const rest = withPart(prices);
+
+    expect(Object.values(rest)).toEqual(expect.arrayContaining(['$2.50', '$32.00']));
+    expect(rest.price).not.toBe('$32.00');
+    expect(Object.keys(rest).filter((name) => /^(?:only|now|today|you_pay)/.test(name))).toEqual([]);
+  });
+
+  it('does not call a price price when its class says it is the old one', () => {
+    expect(withPart((n) => `<span class="price-was">$3${n}.00</span>`)).toEqual({ old_price: '$32.00' });
   });
 
   it('tells two dates of an item apart by the words before them', () => {
