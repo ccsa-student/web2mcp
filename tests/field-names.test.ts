@@ -66,6 +66,8 @@ describe('the name of a field', () => {
     ['the field word in a framework class', (n) => `<span class="css-k3x9ab-Price">${n}2 left</span>`, { price: '22 left' }],
     ['its class when the label only says it is the one to pay', (n) => `<div class="price"><span>You pay:</span> $${n}.50</div>`, { price: '$2.50' }],
     ['a label that is the pay of a job', (n) => `<p><span>Pay:</span> <span>${n}0 an hour</span></p>`, { pay: '20 an hour' }],
+    ['the field word in an Elementor class', (_, word) => `<span class="elementor-post-author">${word} jones</span>`, { author: 'tokio jones' }],
+    ['the field word in a Material UI class', (n) => `<span class="MuiRating-root">${n}.5</span>`, { rating: '2.5' }],
     ['"by" in its class', (_, word) => `<span class="created-by">${word} jones</span>`, { author: 'tokio jones' }],
     ['a score read aloud', (n) => `<span class="rating" aria-label="${n}.5 out of 5 stars">${n}.5</span>`, { rating: '2.5' }],
     ['a score in its title', (n) => `<span class="rating" title="${n}.5 out of 5 stars">${n}.5</span>`, { rating: '2.5' }],
@@ -154,6 +156,14 @@ describe('the name of a field', () => {
 
   it('does not call a price price when its class says it is the old one', () => {
     expect(withPart((n) => `<span class="price-was">$3${n}.00</span>`)).toEqual({ old_price: '$32.00' });
+  });
+
+  it('is never the name of the shop system', () => {
+    const amount = (value: string) => `<span class="woocommerce-Price-amount amount">${value}</span>`;
+    const rest = withPart((n) => `<span class="price"><del>${amount(`$3${n}.00`)}</del> <ins>${amount(`$${n}.50`)}</ins></span>`);
+
+    expect(Object.values(rest)).toEqual(['$32.00', '$2.50']);
+    expect(Object.keys(rest).filter((name) => /woocommerce/.test(name))).toEqual([]);
   });
 
   it('tells two dates of an item apart by the words before them', () => {

@@ -155,6 +155,7 @@ export const GENERIC_FIELD_STOPWORDS = new Set([
   'focus',
   'octicons',
   'octicon',
+  'woocommerce',
   'f1',
   'f2',
   'f3',

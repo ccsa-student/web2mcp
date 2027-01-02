@@ -10,6 +10,7 @@ const FIGURE_RE = /^[#~+]?\d[\d\s.,]*(?:k|m|b|bn)?\+?$/i;
 const YEAR_OR_VERSION_RE = /^(?:(?:19|20)\d{2}|\d+(?:\.\d+){2,})$/;
 const MADE_BY_TOOLS_RE = /^(?:data-)?(?:svelte|astro|css|jsx|sc|emotion|tss|jss|ng|v)-/i;
 const LIBRARY_CLASS_RE = /^(?:ant|chakra|elementor|mantine)-|^Mui[A-Z]/;
+const LIBRARY_PART_WORDS = new Set(['headline', 'heading', 'item', 'name', 'product', 'title']);
 const UNDERSCORE_HASH_RE = /^_(?=[A-Za-z\d]*\d)[A-Za-z\d]{4,}$/;
 const LAYOUT_CLASS_RE = /^(?:items|object|order|place|self|space)-(?:[xy]-)?(?:auto|baseline|center|contain|cover|end|first|last|none|start|stretch|\d+)$/;
 const STYLED_MARK_RE = /^sc-|-sc-[a-z\d]{4,}-\d+$/i;
@@ -67,8 +68,11 @@ export function withoutMadeUpWords(el: Element, tokens: string[]): string[] {
     const isStyled = classes.some((name) => STYLED_MARK_RE.test(name));
     for (const name of [...classes, ...Object.keys(each.attribs)]) {
       const part = madeUpPart(name, isStyled);
-      const isFromTool = MADE_BY_TOOLS_RE.test(part);
-      for (const token of splitIdentifierTokens(part)) if (!isFromTool || !isFieldWord(token)) madeUp.add(token);
+      const isLibrary = LIBRARY_CLASS_RE.test(part);
+      const isFromTool = isLibrary || MADE_BY_TOOLS_RE.test(part);
+      for (const token of splitIdentifierTokens(part)) {
+        if (!isFromTool || !isFieldWord(token) || (isLibrary && LIBRARY_PART_WORDS.has(token))) madeUp.add(token);
+      }
       if (each === el && part !== name && classes.includes(name)) {
         for (const token of splitIdentifierTokens(name.replace(part, ''))) own.add(token);
       }
