@@ -17,7 +17,11 @@ const isComplete = (entry: Partial<ArchivedPair>): boolean =>
   [entry.before, entry.after].every((date) => typeof date === 'string' && isCalendarDate(date)) &&
   [entry.truthBefore, entry.truthAfter].every((rows) => Array.isArray(rows) && rows.length > 0);
 
-export async function archivedPairs(file: string, options: ArchiveOptions = {}): Promise<PagePair[]> {
+export async function archivedPairs(
+  file: string,
+  options: ArchiveOptions = {},
+  wanted: (label: string) => boolean = () => true,
+): Promise<PagePair[]> {
   const entries = JSON.parse(await fsp.readFile(file, 'utf8')) as ArchivedPair[];
   if (!Array.isArray(entries)) throw new Error(`${file} must hold a list of page pairs`);
   const pairs: PagePair[] = [];
@@ -25,6 +29,7 @@ export async function archivedPairs(file: string, options: ArchiveOptions = {}):
     if (!isComplete(entry)) {
       throw new Error(`${file}: entry ${at + 1} needs page, url, before and after (dates like 2025-03-01), truthBefore and truthAfter`);
     }
+    if (!wanted(`${entry.page} archived copy of ${entry.before} to ${entry.after}`)) continue;
     const url = new URL(entry.url).href;
     const before = await readArchivedCopy(url, entry.before, options);
     const after = await readArchivedCopy(url, entry.after, options);

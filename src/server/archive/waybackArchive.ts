@@ -35,7 +35,7 @@ async function askArchive(address: string, hosts: string[], isCustom: boolean): 
     if (err instanceof UnsafeUrlError) throw err;
     throw unreachable(err instanceof Error ? err.message : String(err));
   }
-  if (answer.statusCode === 0) throw unreachable(answer.error ?? 'no answer');
+  if (!answer.ok && answer.statusCode < 400) throw unreachable(answer.error ?? 'no answer');
   if (answer.statusCode === 429) {
     throw new Error('The archive says there were too many requests. Wait a few minutes and try again.');
   }
@@ -54,7 +54,11 @@ export async function readArchivedCopy(
   target.username = '';
   target.password = '';
   target.hash = '';
-  assertSafeUrl(target.href);
+  try {
+    assertSafeUrl(target.href);
+  } catch {
+    throw new UnsafeUrlError(`The archive holds only public web pages, so it cannot have a copy of ${target.href}.`);
+  }
   const base = baseUrl?.replace(/\/+$/, '');
   const lookup = base ?? 'https://archive.org';
   const copies = base ?? 'https://web.archive.org';

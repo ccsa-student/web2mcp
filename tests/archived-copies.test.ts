@@ -41,6 +41,9 @@ beforeAll(async () => {
       res.end(JSON.stringify({ archived_snapshots: asked.includes('missing') ? {} : { closest } }));
     } else if (address.startsWith('/web/') && address.includes('moved')) {
       res.writeHead(302, { location: '/web/20240101000000id_/https://shop.example/products' }).end();
+    } else if (address.startsWith('/web/') && address.includes('cut')) {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-length': '1000' });
+      res.write('<html>', () => res.socket?.destroy());
     } else if (address.startsWith('/web/') && address.includes('away')) {
       res.writeHead(302, { location: `http://localhost:${(server.address() as AddressInfo).port}/live` }).end();
     } else {
@@ -163,7 +166,7 @@ describe('running a tool on an archived copy', () => {
     ['a site that needs a login', {}, { requiresAuth: true }, {}, /needs a login/],
     ['a site that needs a browser', {}, { useHeadless: true }, {}, /needs a browser/],
     ['a detail lookup by query', { kind: 'detail' }, {}, { query: 'x' }, /give "url"/],
-    ['a local address', { urlTemplate: 'http://127.0.0.1:9/x' }, {}, {}, /Localhost access is blocked/],
+    ['a local address', { urlTemplate: 'http://127.0.0.1:9/x' }, {}, {}, /holds only public web pages/],
   ])('refuses %s without asking the archive', async (_what, tool, rest, params, message) => {
     const asked = requests.length;
     await expect(run(site(tool, rest), '2025-03-01', params)).rejects.toThrow(message);
@@ -177,6 +180,10 @@ describe('running a tool on an archived copy', () => {
     await expect(runArchived(site(), 'list', {}, '2025-03-01', { baseUrl: goneUrl })).rejects.toThrow(
       /could not be reached/,
     );
+  });
+
+  it('says the archive cannot be reached when its answer breaks off', async () => {
+    await expect(run(site({ urlTemplate: 'https://shop.example/cut' }))).rejects.toThrow(/could not be reached/);
   });
 
   it('runs from the command line and changes nothing saved', async () => {
@@ -217,6 +224,10 @@ describe('running a tool on an archived copy', () => {
     expect(pairs).toHaveLength(1);
     expect(pairs[0].change).toBe('archived copy of 2023-01-01 to 2025-01-01');
     expect(await runPair(pairs[0])).toMatchObject({ outcome: 'fine' });
+
+    const asked = requests.length;
+    expect(await archivedPairs(file, { baseUrl }, (label) => label.startsWith('other shop'))).toEqual([]);
+    expect(requests.length).toBe(asked);
 
     await fs.writeFile(file, JSON.stringify([{ ...entry, truthAfter: undefined }]));
     await expect(archivedPairs(file, { baseUrl })).rejects.toThrow(/entry 1 needs/);

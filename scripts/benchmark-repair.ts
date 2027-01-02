@@ -18,11 +18,12 @@ async function main(): Promise<void> {
   const file = withArchive ? args[args.indexOf('--archive') + 1] : undefined;
   if (withArchive && !file) throw new Error('--archive needs a file');
   if (record && file) throw new Error('--record keeps only the made pairs, so leave out --archive');
+  const wanted = (label: string): boolean => !only || label.toLowerCase().includes(only);
   const archived = file
-    ? await archivedPairs(file, { baseUrl: process.env.WEB2MCP_ARCHIVE_URL?.trim() || undefined })
+    ? await archivedPairs(file, { baseUrl: process.env.WEB2MCP_ARCHIVE_URL?.trim() || undefined }, wanted)
     : [];
 
-  const pairs = [...madePairs(), ...archived].filter(({ page, change }) => !only || `${page} ${change}`.toLowerCase().includes(only));
+  const pairs = [...madePairs().filter(({ page, change }) => wanted(`${page} ${change}`)), ...archived];
   const grades: RepairGrade[] = [];
   for (const pair of pairs) grades.push(await runPair(pair));
 
