@@ -1,0 +1,186 @@
+import * as cheerio from 'cheerio';
+import type { Element } from 'domhandler';
+import { describe, expect, it } from 'vitest';
+import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { analyzeDomForTools } from '../src/server/discovery/domAnalyzer.js';
+import { extractListFields, extractTableFields } from '../src/server/discovery/domFieldExtractor.js';
+import { promoteCapturedApiToTool } from '../src/server/discovery/apiPromoter.js';
+import { extractStructuredData } from '../src/server/discovery/structuredExtractor.js';
+import { toSnakeCase } from '../src/server/discovery/domTextUtils.js';
+import { extractToolData, isLikelyEmptyOrMaintenancePage } from '../src/server/healing/contractValidator.js';
+import { splitIdentifierTokens } from '../src/server/healing/selectorUtils.js';
+import type { CapturedApiEndpoint, FieldRecipe, ToolSpec } from '../src/shared/types.js';
+
+const PAGE = 'https://shop.example/';
+const page = (body: string, title = 'Shop') => `<!doctype html><html><head><title>${title}</title></head><body><main>${body}</main></body></html>`;
+const CITIES = ['東京', '大阪', '京都'];
+
+const NAMES = {
+  japanese: ['青い椅子', '木の机', '鉄の鍋', '白い皿', '赤い布', '黒い箱'],
+  chinese: ['椅', '桌', '锅', '盘', '布', '箱'],
+  russian: ['Синий стул', 'Дубовый стол', 'Медный таз', 'Белая чаша', 'Красный шарф', 'Чёрный ящик'],
+  arabic: ['كرسي أزرق', 'مكتب خشبي', 'قدر حديدي', 'طبق أبيض', 'قماش أحمر', 'صندوق أسود'],
+  hindi: ['नीली कुर्सी', 'लकड़ी की मेज़', 'लोहे का बर्तन', 'सफ़ेद थाली', 'लाल कपड़ा', 'काला बक्सा'],
+};
+
+function itemsOf(body: string, selector: string, extract: typeof extractListFields = extractListFields) {
+  const html = page(body);
+  const $ = cheerio.load(html);
+  const fields: FieldRecipe[] = extract($, $(selector).toArray() as Element[]);
+  const tool: ToolSpec = { id: 't', name: 'list_items', description: 'items', kind: 'collection', method: 'GET', urlTemplate: PAGE, containerSelector: selector, minItems: 1, params: [], fields };
+  return extractToolData(html, tool, PAGE, {}).items;
+}
+
+const table = (heads: string[], rows: string[][]) =>
+  `<table><thead><tr>${heads.map((head) => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+describe('names in any script', () => {
+  it.each(Object.entries(NAMES))('are the titles of a list (%s)', (_, names) => {
+    const cards = names.map((name, i) => `<div class="card"><h3 class="name"><a href="/p/${i}">${name}</a></h3><span class="price">¥${i + 10}</span></div>`);
+    const items = itemsOf(cards.join(''), 'div.card');
+    expect(items.map((item) => item.title)).toEqual(names);
+    expect(items.map((item) => item.price)).toEqual(names.map((_, i) => `¥${i + 10}`));
+  });
+
+  it('are kept without class names to go by, and marks are still dropped', () => {
+    const rows = NAMES.japanese.map((name, i) => `<li><a href="/p/${i}"><b>${name}</b></a> <span>${CITIES[i % 3]}</span> <i>•</i> <u>→</u> <s>|</s> <em>★★★</em></li>`);
+    const items = itemsOf(`<ul>${rows.join('')}</ul>`, 'li');
+    expect(items.map((item) => item.title)).toEqual(NAMES.japanese);
+    expect(items[1]).toEqual({ title: '木の机', url: 'https://shop.example/p/1', field_1: '大阪' });
+  });
+
+  it.each([
+    ['linked names beside descriptions', ['品名', '説明'], true],
+    ['unlinked names beside descriptions', ['Название', 'Описание'], false],
+  ])('title a table: %s', (_, heads, linked) => {
+    const rows = NAMES.japanese.map((name, i) => [linked ? `<a href="/p/${i}">${name}</a>` : name, `これは${name}の説明です。丈夫で長持ちします。`]);
+    const items = itemsOf(table(heads, rows), 'tbody tr', extractTableFields);
+    expect(items.map((item) => item.title)).toEqual(NAMES.japanese);
+  });
+
+  it.each([
+    ['a date', ['日付', '見出し'], (i: number) => `令和6年${i + 1}月`, (name: string) => `春の新作${name}`],
+    ['a code', ['型番', '品名'], (i: number) => `AB-00${i}`, (name: string) => name],
+    ['a short job title, before names with initials', ['Должность', 'ФИО'], () => 'Главный врач', (_: string, i: number) => `Константинопольский ${'АБВГДЕ'[i]}. И.`],
+  ])('title a table by the name, not by %s', (_, heads, first, second) => {
+    const names = NAMES.japanese.map(second);
+    const rows = names.map((name, i) => [first(i), name]);
+    expect(itemsOf(table(heads, rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(names);
+  });
+
+  it.each([
+    ['詳細', false],
+    ['詳細', true],
+    ['詳細を見る', false],
+    ['詳細を見る', true],
+  ])('title a table by the name, not by a link that says %s in every row (names linked: %s)', (label, linked) => {
+    const rows = NAMES.japanese.map((name, i) => [linked ? `<a href="/p/${i}">${name}</a>` : name, `¥${i + 1}00`, `<a href="/d/${i}">${label}</a>`]);
+    const items = itemsOf(table(['品名', '価格', '操作'], rows), 'tbody tr', extractTableFields);
+    expect(items.map((item) => item.title)).toEqual(NAMES.japanese);
+  });
+
+  it('title a table that has no headings', () => {
+    const rows = NAMES.japanese.map((name, i) => `<tr><td><a href="/p/${i}">${name}</a></td><td>これは${name}の説明です。丈夫で長持ちします。</td></tr>`);
+    const items = itemsOf(`<table><tbody>${rows.join('')}</tbody></table>`, 'tr', extractTableFields);
+    expect(items.map((item) => item.title)).toEqual(NAMES.japanese);
+  });
+
+  it('give a short detail page its title and its paragraph', () => {
+    const html = page('<h1>椅子</h1><p>丈夫な木の椅子で、長く使えます。</p><div>価格は千二百円です。</div>');
+    const $ = cheerio.load(html);
+    const detail = analyzeDomForTools($, PAGE, extractStructuredData($, PAGE)).find((tool) => tool.kind === 'detail')!;
+    expect(extractToolData(html, detail, PAGE, {}).items).toEqual([{ title: '椅子', description: '丈夫な木の椅子で、長く使えます。' }]);
+  });
+
+  it('are not taken for a page that has yet to be drawn', async () => {
+    const names = ['青い木の椅子', '丸い木の机だ', '黒い鉄の鍋だ', '白い深い丸皿', '赤い麻の布地', '黒い漆の箱物'];
+    const rows = names.map((name, i) => `<li class="goods"><a href="/p/${i}">${name}</a> <span>¥${i}00</span></li>`);
+    let opened = 0;
+    await discoverSite({
+      url: 'http://127.0.0.1:1/',
+      allowLocalhost: true,
+      readPublished: false,
+      fetchImpl: async () => new Response(page(`<div id="root"><ul>${rows.join('')}</ul></div><script></script>`), { headers: { 'content-type': 'text/html' } }),
+      headlessAdapter: {
+        fetchHtml: async (url) => {
+          opened += 1;
+          return { html: '<main></main>', finalUrl: url, statusCode: 200 };
+        },
+      },
+    });
+    expect(opened).toBe(0);
+  });
+
+  it('give every parameter of a captured request a name', async () => {
+    const api: CapturedApiEndpoint = {
+      url: 'https://shop.example/api/items',
+      method: 'POST',
+      statusCode: 200,
+      contentType: 'application/json',
+      requestBody: JSON.stringify({ キーワード: '椅子', ページ: 1, año: '2024' }),
+      itemsJsonPath: '$.items',
+      queryParams: [],
+    };
+    const { tool } = await promoteCapturedApiToTool(api, {
+      fetchImpl: async () => Response.json({ items: [{ name: '椅子' }, { name: '机' }] }),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    expect(tool.params.filter((param) => param.in === 'body').map((param) => [param.name, param.queryParamName])).toEqual([
+      ['field', 'キーワード'],
+      ['field_2', 'ページ'],
+      ['ano', 'año'],
+    ]);
+  });
+
+  it('make a list though each item is a few characters long', () => {
+    const rows = NAMES.chinese.map((name, i) => `<li class="goods"><a href="/p/${i}">${name}</a> <span>¥${i}00</span></li>`);
+    const $ = cheerio.load(page(`<ul>${rows.join('')}</ul>`));
+    const list = analyzeDomForTools($, PAGE, extractStructuredData($, PAGE)).find((tool) => tool.kind === 'collection');
+    expect(list && extractToolData($.html(), list, PAGE, {}).items.map((item) => item.title)).toEqual(NAMES.chinese);
+  });
+
+  it('make a list of custom elements that each stand in wrappers of their own', () => {
+    const names = ['青い木の椅子', '丸い木の机だ', '黒い鉄の鍋だ', '白い深い丸皿', '赤い麻の布地', '黒い漆の箱物'];
+    const tiles = names.map((name, i) => `<div class="w${i}"><div class="v${i}"><product-tile><a href="/p/${i}">${name}</a></product-tile></div></div>`);
+    const $ = cheerio.load(page(tiles.join('')));
+    const list = analyzeDomForTools($, PAGE, extractStructuredData($, PAGE)).find((tool) => tool.kind === 'collection');
+    expect(list?.containerSelector).toBe('product-tile');
+    expect(extractToolData($.html(), list!, PAGE, {}).items.map((item) => item.title)).toEqual(names);
+  });
+
+  it('keep every short line of a text read as one', () => {
+    const lines = ['青い木の椅子です', '丸い木の机ですよ', '黒い鉄の鍋ですよ', '白い深い丸皿です', '赤い麻の布地です', '黒い漆の箱物です'];
+    const html = page(`<ul>${lines.map((line, i) => `<li><a href="/p/${i}">${line}</a></li>`).join('')}</ul>`, '店');
+    const $ = cheerio.load(html);
+    const detail = analyzeDomForTools($, PAGE, extractStructuredData($, PAGE)).find((tool) => tool.kind === 'detail')!;
+    expect(extractToolData(html, detail, PAGE, {}).items).toEqual([{ description: lines.join('\n\n') }]);
+  });
+
+  it('are on a page worth reading though it is short', () => {
+    expect(isLikelyEmptyOrMaintenancePage(page('<h1>青い椅子</h1><p>丈夫な木の椅子です。千二百円。</p>'))).toBe(false);
+    expect(isLikelyEmptyOrMaintenancePage(page('<p>読み込み中</p>'))).toBe(true);
+    expect(isLikelyEmptyOrMaintenancePage(page('<p>Loading, please wait</p>'))).toBe(true);
+  });
+
+  it('are compared word by word when a tool is repaired', () => {
+    expect(splitIdentifierTokens('Дубовый стол')).toEqual(['дубовый', 'стол']);
+    expect(splitIdentifierTokens('लकड़ी की मेज़')).toEqual(['लकड़ी', 'की', 'मेज़']);
+    expect(splitIdentifierTokens('crèmeBrûlée')).toEqual(['crème', 'brûlée']);
+  });
+
+  it('give field names in plain letters or none', () => {
+    expect(toSnakeCase('Año de edición')).toBe('ano_de_edicion');
+    expect(toSnakeCase('价格 (2024)')).toBe('');
+    expect(toSnakeCase('Цена USD')).toBe('usd');
+    expect(toSnakeCase('2024')).toBe('2024');
+  });
+
+  it.each([
+    ['東京 2024', /^127-0-0-1-[0-9a-f]{4}$/],
+    ['Café Zürich', /^cafe-zurich-[0-9a-f]{4}$/],
+    ['Магазин IKEA', /^ikea-[0-9a-f]{4}$/],
+  ])('give a site named %s a usable slug', async (name, slug) => {
+    const site = await discoverSite({ url: 'http://127.0.0.1:1/', name, allowLocalhost: true, useHeadless: false, readPublished: false, fetchImpl: async () => new Response(page('<h1>x</h1><p>some words to read here</p>'), { headers: { 'content-type': 'text/html' } }) });
+    expect(site.slug).toMatch(slug);
+  });
+});

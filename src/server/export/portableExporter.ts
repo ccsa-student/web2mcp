@@ -989,7 +989,7 @@ function readableText($el) {
 function joinTextParts(parts) {
   const useful = parts.filter((text) => !JOIN_TEXT_NOISE_RE.test(text));
   const [kept = []] = [25, 15]
-    .map((minLength) => useful.filter((text) => text.length >= minLength))
+    .map((minLength) => useful.filter((text) => readingLength(text) >= minLength))
     .filter((texts) => texts.length > 0);
   const joined = kept
     .filter((text, at) => text.toLowerCase() !== kept[at - 1]?.toLowerCase())
@@ -1271,12 +1271,16 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
   return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 
+function readingLength(text) {
+  return text.length + 2 * (text.match(/[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]/gu)?.length ?? 0);
+}
+
 function isLikelyMaintenanceHtml(html, $) {
   if (!html || html.trim().length < 60) return true;
   const clone = $('body').clone();
   clone.find('script, style, noscript').remove();
   const visible = clone.text().replace(/\\s+/g, ' ').trim();
-  if (visible.length < 25) return true;
+  if (readingLength(visible) < 25) return true;
   if (visible.length < 600 && MAINTENANCE_PATTERNS.some((re) => re.test(visible))) return true;
   return false;
 }
@@ -1357,8 +1361,8 @@ function isUtilityClass(cls) {
 function splitTokens(raw) {
   if (!raw) return [];
   return String(raw)
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .replace(/(\\p{Ll})(\\p{Lu})/gu, '$1 $2')
+    .replace(/[^\\p{L}\\p{M}\\p{N}]+/gu, ' ')
     .toLowerCase()
     .trim()
     .split(/\\s+/)
@@ -1788,10 +1792,10 @@ function collectContainerGroups($) {
     const children = $(parent)
       .children('article, li, div, section')
       .toArray()
-      .filter((child) => $(child).text().replace(/\\s+/g, ' ').trim().length >= 8);
+      .filter((child) => readingLength($(child).text().replace(/\\s+/g, ' ').trim()) >= 8);
     for (const elements of bucketsOf(children, getElTag)) {
       const isThinLink = (el) =>
-        $(el).children().length === 1 && $(el).children('a').length === 1 && $(el).text().trim().length < 35;
+        $(el).children().length === 1 && $(el).children('a').length === 1 && readingLength($(el).text().trim()) < 35;
       if (elements.every(isThinLink)) continue;
       register(elements);
       let inner = elements;

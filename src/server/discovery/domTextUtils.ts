@@ -6,6 +6,7 @@ import {
   getElementTag,
   stripHashedSuffix,
 } from '../healing/selectorUtils.js';
+import { asciiName } from './textScripts.js';
 
 export const SKIP_ANCESTOR_TAGS = new Set([
   'nav',
@@ -241,11 +242,7 @@ export function isRankValueSeries(values: string[]): boolean {
 }
 
 export function toSnakeCase(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .replace(/_+/g, '_');
+  return asciiName(raw, '_');
 }
 
 export function toSingularEntity(entity: string): string {

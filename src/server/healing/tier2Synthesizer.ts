@@ -36,6 +36,7 @@ import {
   expandTokensWithSynonyms,
   hasFieldCorroboration,
 } from './sharedScoring.js';
+import { readingLength } from '../discovery/textScripts.js';
 
 export interface Tier2Result {
   succeeded: boolean;
@@ -297,7 +298,7 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
     const buckets = new Map<string, Element[]>();
     for (const child of children) {
       const text = $(child).text().replace(/\s+/g, ' ').trim();
-      if (text.length < 8) continue;
+      if (readingLength(text) < 8) continue;
       const tag = getElementTag(child);
       const sigClasses = getElementClasses(child)
         .filter((c) => !isUtilityClass(c))
@@ -318,7 +319,7 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
         (el) =>
           $(el).children().length === 1 &&
           $(el).children('a').length === 1 &&
-          $(el).text().trim().length < 35,
+          readingLength($(el).text().trim()) < 35,
       );
       if (allThinLinks) continue;
 

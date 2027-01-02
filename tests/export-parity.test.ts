@@ -135,6 +135,12 @@ describe('An exported server reads pages as the app does', () => {
       'Lamp',
     ],
     ['the first match with text', '<b></b><b>Lamp</b>', field('b', {}), 'Lamp'],
+    [
+      'short blocks of a text written without spaces',
+      '<p>青い木の椅子です</p><p>丸い木の机ですよ</p>',
+      field('p', { multiple: true, transform: 'join_text' }),
+      '青い木の椅子です\n\n丸い木の机ですよ',
+    ],
   ])('%s', (_, html, recipe, expected) => {
     const read = tool([recipe]);
     expect(extractToolData(html, read, PAGE).data).toEqual({ [recipe.name]: expected });
@@ -282,6 +288,17 @@ describe('An exported server repairs tools as the app does', () => {
       saved: copy.blueprint.tools[0] as ToolSpec,
     };
   }
+
+  it('repairs a short list in a script written without spaces', async () => {
+    const short = ['椅子', '木机', '鉄鍋', '白皿'].map((name, index) => ({ title: name, price: `$${index + 1}.00` }));
+    const recipe = products();
+    recipe.fields = [lost('title', 'text', ['椅子', '木机']), lost('price', 'price', ['$1.00', '$2.00'])];
+    const body = cards(short);
+    const { app, exported } = await runBoth(recipe, body);
+
+    expect(app).toMatchObject({ ok: true, data: short });
+    expect(exported).toEqual(app);
+  });
 
   const [boots] = LAB_PRODUCTS;
   const shopFields = [

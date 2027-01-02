@@ -7,6 +7,7 @@ import { cssEscapeIdent, extractElementTokens, getElementClasses, getElementTag,
 import { chooseFieldName, isLeafOrTextElement } from './domTextUtils.js';
 import { buildSemanticFingerprint, dateWithin, inferValueType } from './fingerprint.js';
 import { extractStructuredData } from './structuredExtractor.js';
+import { readingLength } from './textScripts.js';
 
 interface Sign {
   kind: 'date' | 'section' | 'note';
@@ -122,7 +123,7 @@ function signsAround($: CheerioAPI, item: Element, itemHolders: Set<AnyNode>): S
     const isLone = !$(at).siblings().toArray().some((sibling) => itemHolders.has(sibling));
     for (const el of isLone ? $(at).nextAll().toArray().flatMap(partsOf) : []) {
       if (isFull('note')) break;
-      if (isLeafOrTextElement($, el) && $(el).closest('a, button').length === 0 && textOf(el).length > 2) signs.push({ kind: 'note', el });
+      if (isLeafOrTextElement($, el) && $(el).closest('a, button').length === 0 && readingLength(textOf(el)) > 2) signs.push({ kind: 'note', el });
     }
   }
   return signs;

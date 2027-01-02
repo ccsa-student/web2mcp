@@ -30,6 +30,7 @@ import {
   extractStructuredData,
   type ExtractedStructuredData,
 } from './structuredExtractor.js';
+import { hasNonLatinLetter, readingLength } from './textScripts.js';
 
 export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const columns = extractColumnFields($, rows);
@@ -62,6 +63,8 @@ export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[
     }),
   ];
 }
+
+const SENTENCE_RE = /[。！？؟।]|[\p{L}\p{M}]{3}[.!?]$/u;
 
 function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const firstRow =
@@ -152,7 +155,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
         if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
           primaryLinkEls.push($rowLink[0]);
           primaryLinkVals.push(href);
-          primaryLinkTextLens.push($rowLink.text().replace(/\s+/g, ' ').trim().length);
+          primaryLinkTextLens.push(readingLength($rowLink.text().replace(/\s+/g, ' ').trim()));
         }
       }
     }
@@ -161,7 +164,8 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       primaryLinkTextLens.length > 0
         ? primaryLinkTextLens.reduce((s, n) => s + n, 0) / primaryLinkTextLens.length
         : 0;
-    const avgTextLen = values.reduce((s, v) => s + v.length, 0) / values.length;
+    const sentences = values.filter((v) => hasNonLatinLetter(v) && SENTENCE_RE.test(v)).length;
+    const avgTextLen = sentences * 2 > values.length ? 0 : values.reduce((s, v) => s + readingLength(v), 0) / values.length;
 
     columns.push({
       colIdx,
@@ -194,7 +198,9 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   );
 
   const titleTokenCols = nonRankTextCols.filter((c) => c.hasTitleToken);
-  const titlePool = titleTokenCols.length > 0 ? titleTokenCols : nonRankTextCols;
+  const candidates = titleTokenCols.length > 0 ? titleTokenCols : nonRankTextCols;
+  const varied = candidates.filter((c) => new Set(c.values).size > 1);
+  const titlePool = varied.length > 0 ? varied : candidates;
   let bestTitleScore = -1;
   for (const col of titlePool) {
     const cleanHeader = col.headerText ? toSnakeCase(col.headerText) : '';
@@ -588,7 +594,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
             const isTinyNoise =
               !attr &&
               valueType === 'text' &&
-              ((avgValLen <= 3 && !values.some((v) => /\d/.test(v))) || values.every((v) => /^[^a-zA-Z0-9]+$/.test(v)));
+              ((avgValLen <= 3 && !values.some((v) => /\p{N}/u.test(v) || hasNonLatinLetter(v))) ||
+                values.every((v) => !/[\p{L}\p{N}]/u.test(v)));
             const isDuplicateOfExisting =
               !attr &&
               valueType === 'text' &&
@@ -650,7 +657,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                 values.length >= 3 &&
                 avgLenForHint >= 3 &&
                 avgLenForHint <= 28 &&
-                values.every((v) => v.split(/\s+/).length <= 4 && !/[.!?]/.test(v)) &&
+                values.every((v) => v.split(/\s+/).length <= 4 && !/[.!?。！？؟।]/.test(v)) &&
                 (uniqueLowerCount / values.length <= 0.75 ||
                   /eyebrow|kicker|subject|pill|badge|topic|cat|tag/i.test(el.attribs?.class ?? '') ||
                   (tag === 'a' && /\/(?:tag|tags|category|categories|topic|topics)\//i.test(el.attribs?.href ?? '')));
@@ -664,7 +671,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                         (tag === 'p' || tag === 'div' || tag === 'span') &&
                         valueType === 'text' &&
                         !usedNames.has('description') &&
-                        values.some((v) => v.length >= 35)
+                        values.some((v) => readingLength(v) >= 35)
                       ? 'description'
                       : undefined);
               const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
@@ -778,7 +785,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
       const link = $(el).closest('a[href]')[0] as Element | undefined;
       const isLinked = $(el).find('a[href]').length > 0 || (link !== undefined && !isContainer.has(link) && !holdsContainer(link));
       const isNamed = !tokens.includes('author') && TITLE_CLASS_RE.test(`${el.attribs?.class ?? ''} ${el.attribs?.itemprop ?? ''} ${el.attribs?.['data-qa'] ?? ''}`);
-      return (isLinked ? 2 : 0) + (isNamed ? 2 : 0) + (length >= 3 && length <= 150 ? 1 : 0);
+      return (isLinked ? 2 : 0) + (isNamed ? 2 : 0) + ((length >= 3 || values.some(hasNonLatinLetter)) && length <= 150 ? 1 : 0);
     };
     const best = fields
       .filter((f) => f !== named && made.has(f) && f.valueType === 'text' && spread(f).held >= 0.85 && spread(f).distinct >= 0.8)
@@ -795,12 +802,15 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     }
   }
 
+  const isLongEnough = ({ fingerprint }: FieldRecipe) =>
+    fingerprint.lengthAvg >= 3 || fingerprint.sampleValues.some(hasNonLatinLetter);
+
   if (!usedNames.has('title') && !usedNames.has('name')) {
     const unnamed = fields.filter(
       (f) =>
         f.valueType === 'text' &&
         /^(?:field_\d+|description)$/.test(f.name) &&
-        f.fingerprint.lengthAvg >= 3 &&
+        isLongEnough(f) &&
         f.fingerprint.lengthAvg <= 160,
     );
     const tellsApart = (f: FieldRecipe) => made.has(f) && spread(f).held >= 0.85 && spread(f).distinct >= 0.8;
@@ -817,7 +827,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         (f) =>
           f.valueType === 'text' &&
           !['description', 'category', 'author', 'location', 'stock', 'sku', 'company'].includes(f.name) &&
-          f.fingerprint.lengthAvg >= 3 &&
+          isLongEnough(f) &&
           f.fingerprint.lengthAvg <= 160,
       );
       if (altTextIdx >= 0) {
@@ -833,7 +843,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
           const ariaSel = buildCleanSelector($, $ariaLink[0], firstContainer);
           const ariaVals = containers
             .map((c) => $(c).find(ariaSel).first().attr('aria-label')?.trim() ?? '')
-            .filter((v) => v.length >= 4);
+            .filter((v) => readingLength(v) >= 4);
           if (ariaVals.length / containers.length >= 0.6) {
             usedNames.add('title');
             fields.unshift({
@@ -868,7 +878,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     const values: string[] = [];
     for (const container of containers) {
       const text = extractReadableText($, $(container));
-      if (text.length >= 2) {
+      if (readingLength(text) >= 2) {
         matchedEls.push(container);
         values.push(text);
       }
@@ -898,7 +908,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
       const samples = f.fingerprint.sampleValues;
       if (samples.length < 3) return false;
       if (f.fingerprint.lengthAvg < 3 || f.fingerprint.lengthAvg > 28) return false;
-      if (samples.some((v) => v.split(/\s+/).length > 4 || /[.!?]/.test(v))) return false;
+      if (samples.some((v) => v.split(/\s+/).length > 4 || /[.!?。！？؟।]/.test(v))) return false;
       if (samples.some((v) => DOMAIN_STATUS_TOKENS.has(v.toLowerCase()))) return false;
       const uniqueRatio = new Set(samples.map((v) => v.toLowerCase())).size / samples.length;
       return uniqueRatio <= 0.75;
@@ -1553,7 +1563,7 @@ export function buildDetailTool(
       .find((el) => {
         if (isInsideSkippedLandmark($, el)) return false;
         const t = extractReadableText($, $(el));
-        return t.length >= 2 && !isBoilerplateHeadingText(t);
+        return readingLength(t) >= 2 && !isBoilerplateHeadingText(t);
       });
     const fallbackH1 =
       h1El ??
@@ -1562,7 +1572,7 @@ export function buildDetailTool(
         .find((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 2 && !isBoilerplateHeadingText(t);
+          return readingLength(t) >= 2 && !isBoilerplateHeadingText(t);
         });
     if (fallbackH1) {
       const text = extractReadableText($, $(fallbackH1));
@@ -1591,7 +1601,7 @@ export function buildDetailTool(
         .find((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 2 && !isBoilerplateHeadingText(t);
+          return readingLength(t) >= 2 && !isBoilerplateHeadingText(t);
         });
       if (h2El) {
         const text = extractReadableText($, $(h2El));
@@ -1661,7 +1671,7 @@ export function buildDetailTool(
         }
       } else {
         const $timeEl = ($root.find('time').length > 0 ? $root.find('time') : $('article time, main time'))
-          .filter((_, el) => !isInsideSkippedLandmark($, el) && extractReadableText($, $(el)).length >= 4)
+          .filter((_, el) => !isInsideSkippedLandmark($, el) && readingLength(extractReadableText($, $(el))) >= 4)
           .first();
         if ($timeEl.length > 0) {
           const txt = extractReadableText($, $timeEl);
@@ -1796,18 +1806,18 @@ export function buildDetailTool(
           return false;
         }
         const t = extractReadableText($, $(el));
-        return t.length >= 30;
+        return readingLength(t) >= 30;
       });
     const joinedPreviewRaw = proseParagraphs
       .map((el) => extractReadableText($, $(el)))
       .join('\n\n')
       .slice(0, 5000);
-    if (proseParagraphs.length > 0 && joinedPreviewRaw.length >= 40) {
+    if (proseParagraphs.length > 0 && readingLength(joinedPreviewRaw) >= 40) {
       const rootTag = getElementTag(rootEl);
       const bodySel =
         rootTag === 'article' ? 'article p' : rootTag === 'main' ? 'main p' : 'p';
       const joinedPreview = joinedPreviewRaw;
-      if (joinedPreview.length >= 40) {
+      if (readingLength(joinedPreview) >= 40) {
         const existingIdx = fields.findIndex((f) => f.name === 'description');
         if (existingIdx >= 0) fields.splice(existingIdx, 1);
         usedNames.add('description');
@@ -1842,13 +1852,13 @@ export function buildDetailTool(
           if (isInsideSkippedLandmark($, el)) return false;
           if ($(el).children('div, p, ul, ol').length > 2) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 15 && t.length <= 1200;
+          return readingLength(t) >= 15 && t.length <= 1200;
         });
       const shortJoined = shortBlocks
         .map((el) => extractReadableText($, $(el)))
         .join('\n\n')
         .slice(0, 5000);
-      if (shortBlocks.length >= 1 && shortJoined.length >= 40) {
+      if (shortBlocks.length >= 1 && readingLength(shortJoined) >= 40) {
         const rootTag = getElementTag(rootEl);
         const sel =
           rootTag === 'main' || rootTag === 'article'
@@ -1884,7 +1894,7 @@ export function buildDetailTool(
         .find((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 40 && t.length <= 3500;
+          return readingLength(t) >= 40 && t.length <= 3500;
         });
       if (proseDiv) {
         const txt = extractReadableText($, $(proseDiv));
@@ -1905,7 +1915,7 @@ export function buildDetailTool(
         });
       } else {
         const ogDesc = structured.openGraph['og:description'] ?? structured.metaTags['description'];
-        if (ogDesc && ogDesc.length >= 20) {
+        if (ogDesc && readingLength(ogDesc) >= 20) {
           const key = structured.openGraph['og:description'] ? 'og:description' : 'description';
           usedNames.add('description');
           fields.push(makeMetaDetailField('description', key, ogDesc, 'text', false));
@@ -1913,7 +1923,7 @@ export function buildDetailTool(
           const $rootClone = $root.clone();
           $rootClone.find('style, script, noscript, nav, header, footer, h1').remove();
           const rootText = extractReadableText($, $rootClone);
-          if (rootText.length >= 20 && rootText.length <= 1200) {
+          if (readingLength(rootText) >= 20 && rootText.length <= 1200) {
             const rootTag = getElementTag(rootEl);
             usedNames.add('description');
             fields.push({
@@ -1958,7 +1968,7 @@ export function buildDetailTool(
         if (isInsideSkippedLandmark($, el)) return false;
         if ($(el).find('h1').length > 0) return false;
         const txt = extractReadableText($, $(el));
-        return txt.length >= 3 && txt.length <= 100 && txt.toLowerCase() !== titleVal;
+        return readingLength(txt) >= 3 && txt.length <= 100 && txt.toLowerCase() !== titleVal;
       });
     if (roleEl) {
       const txt = extractReadableText($, $(roleEl));

@@ -15,6 +15,7 @@ import {
   type ExtractedStructuredData,
 } from '../discovery/structuredExtractor.js';
 import { nearbyReader, type NearbyReader } from './nearby.js';
+import { readingLength } from '../discovery/textScripts.js';
 
 export interface ExtractionOutput {
   data: unknown;
@@ -476,7 +477,7 @@ function joinExtractedTextParts(parts: string[], maxChars = 5000): string | unde
     let prevLower = '';
     for (const raw of parts) {
       const text = raw.replace(/\s+/g, ' ').trim();
-      if (text.length < minLen) continue;
+      if (readingLength(text) < minLen) continue;
       if (JOIN_TEXT_NOISE_RE.test(text)) continue;
       const lower = text.toLowerCase();
       if (lower === prevLower) continue;
@@ -815,7 +816,7 @@ export function isLikelyEmptyOrMaintenancePage(html: string, $?: CheerioAPI): bo
   const bodyClone = doc('body').clone();
   bodyClone.find('script, style, noscript').remove();
   const visibleText = bodyClone.text().replace(/\s+/g, ' ').trim();
-  if (visibleText.length < 25) {
+  if (readingLength(visibleText) < 25) {
     return true;
   }
   if (visibleText.length < 600 && MAINTENANCE_PATTERNS.some((re) => re.test(visibleText))) {

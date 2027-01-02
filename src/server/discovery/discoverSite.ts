@@ -36,6 +36,7 @@ import {
 } from './llmDiscovery.js';
 import { addPublished, readPublished, type PublishedFindings } from './publishedSources.js';
 import { extractStructuredData } from './structuredExtractor.js';
+import { asciiName, readingLength } from './textScripts.js';
 
 export interface DiscoverSiteOptions extends FetchOptions {
   url: string;
@@ -54,16 +55,8 @@ export interface DiscoverSiteOptions extends FetchOptions {
 }
 
 function slugifySiteName(name: string, parsedUrl: URL): string {
-  const base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-  if (base.length >= 2) return base;
-  return parsedUrl.hostname
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  const base = asciiName(name, '-').slice(0, 48).replace(/-+$/, '');
+  return base.length >= 2 ? base : asciiName(parsedUrl.hostname, '-');
 }
 
 function inferSiteName($: cheerio.CheerioAPI, parsedUrl: URL, override?: string): string {
@@ -104,7 +97,7 @@ function isLikelySpaShell($: cheerio.CheerioAPI, tools: ToolSpec[]): boolean {
       $clone.find('script, style, noscript').remove();
       const mountText = $clone.text().replace(/\s+/g, ' ').trim();
       if (
-        mountText.length < 40 ||
+        readingLength(mountText) < 40 ||
         /^(?:loading\.{0,3}|please\s+enable\s+javascript)$/i.test(mountText)
       ) {
         return true;
@@ -115,7 +108,7 @@ function isLikelySpaShell($: cheerio.CheerioAPI, tools: ToolSpec[]): boolean {
   const $bodyClone = $('body').clone();
   $bodyClone.find('script, style, noscript').remove();
   const visibleText = $bodyClone.text().replace(/\s+/g, ' ').trim();
-  if (visibleText.length < 120) {
+  if (readingLength(visibleText) < 120) {
     return true;
   }
 

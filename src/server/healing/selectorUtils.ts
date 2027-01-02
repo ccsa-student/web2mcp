@@ -127,8 +127,8 @@ export function cssEscapeIdent(value: string): string {
 export function splitIdentifierTokens(raw: string): string[] {
   if (!raw) return [];
   const cleaned = raw
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .toLowerCase()
     .trim();
   if (!cleaned) return [];

@@ -163,6 +163,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 - Handles static HTML (cards, lists, academic `<dl>` lists, and tables), search forms, and client-side JS SPAs via optional Playwright with Microsoft Edge or Chromium.
 - Captures GET, POST, and GraphQL XHR endpoints during discovery and promotes verified JSON APIs into fast direct tools with automatic DOM fallback if an API later breaks or gates access.
 - Supports HTML next-page links, JSON cursor/page/offset/`Link` header pagination, and bounded scroll pagination.
+- Reads names and texts in any alphabet, such as Japanese, Chinese, Russian, Arabic and Hindi. Tool and field names stay in plain letters (a-z). A site named only in another alphabet gets its short name from its web address.
 
 ### Self-Healing You Can Trust
 - Every repair candidate passes Canary verification to catch collapsed item counts, repeated constant values, or broken field coverage before anything is saved.
