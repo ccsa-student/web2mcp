@@ -43,9 +43,15 @@ export function judgePage(asked: string, page: { url: string; html: string }, $:
   return hasItems || (keepsLinks && !isLikelyEmptyOrMaintenancePage(page.html, $)) ? undefined : 'failed';
 }
 
+function namesError(payload: unknown): boolean {
+  const { error, errors } = (payload ?? {}) as { error?: unknown; errors?: unknown };
+  return (Array.isArray(errors) && errors.length > 0) || (Array.isArray(error) ? error.length > 0 : Boolean(error));
+}
+
 export function judgeEmptyAnswer(payload: unknown, { itemsJsonPath = '$' }: ToolSpec): PageStop | undefined {
-  const rows = resolvePathAllowingRoot(payload, itemsJsonPath);
-  if (rows === null) return undefined;
+  if (payload === null) return undefined;
   if (isExplicitMaintenanceJson(payload)) return 'maintenance';
-  return Array.isArray(rows) && rows.length === 0 ? undefined : 'failed';
+  const rows = resolvePathAllowingRoot(payload, itemsJsonPath);
+  const isEmpty = rows === null || (Array.isArray(rows) && rows.length === 0);
+  return isEmpty && !namesError(payload) ? undefined : 'failed';
 }

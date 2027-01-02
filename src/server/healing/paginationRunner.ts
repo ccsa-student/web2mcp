@@ -457,7 +457,8 @@ export async function runJsonPagination(
 
   const requestWith = (value: string | number, isNamed: boolean): NextRequest => {
     if (isPost) {
-      const { body, contentType } = buildToolRequestBody(tool, { ...params, [cfg.paramName]: value });
+      const declared = tool.params.find((param) => param.queryParamName === cfg.paramName)?.name ?? cfg.paramName;
+      const { body, contentType } = buildToolRequestBody(tool, { ...params, [cfg.paramName]: value, [declared]: value });
       return { url: opts.targetUrl, body, contentType, isNamed };
     }
     const url = new URL(currentUrl);

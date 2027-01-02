@@ -297,6 +297,24 @@ describe('A list read over several answers of a data address', () => {
     expectSure(result);
   });
 
+  it('asks for the next page when the body field has a name of its own', async () => {
+    const tool = apiTool({
+      method: 'POST',
+      urlTemplate: `${ORIGIN}/api`,
+      requestBodyTemplate: { pageNumber: 1 },
+      params: [
+        { name: 'page_number', queryParamName: 'pageNumber', type: 'number', description: '', required: false, defaultValue: 1, in: 'body' },
+      ],
+      jsonPagination: { mode: 'page', paramName: 'pageNumber', pageSize: 2 },
+    });
+    const { result, asked } = await read(tool, { maxPages: 3 }, (_url, body) =>
+      json({ items: rows(pairs[(JSON.parse(body!) as { pageNumber: number }).pageNumber - 1] ?? []) }),
+    );
+    expect(asked).toEqual(['/api {"pageNumber":1}', '/api {"pageNumber":2}', '/api {"pageNumber":3}']);
+    expect(titles(result)).toEqual(lamps(range(1, 6)));
+    expectSure(result);
+  });
+
   const unnumbered = apiTool({ urlTemplate: `${ORIGIN}/api` });
 
   it.each([0, 1])('finds the next page when the site counts from %i and the address names none', async (first) => {
@@ -416,6 +434,11 @@ describe('A list read over several answers of a data address', () => {
     ['not found', undefined, () => json({}, 404)],
     ['a server error', 'failed', () => json({}, 500)],
     ['an error message', 'failed', () => json({ error: 'Too many requests' })],
+    ['an error beside a null list', 'failed', () => json({ errors: [{ message: 'Rate limit exceeded' }], items: null })],
+    ['an error beside an empty list', 'failed', () => json({ success: false, error: 'Too many requests', items: [] })],
+    ['a maintenance flag beside a null list', 'maintenance', () => json({ maintenance: true, items: null })],
+    ['an empty list that names no error', undefined, () => json({ errors: [], error: null, items: [] })],
+    ['a null list that names no error', undefined, () => json({ errors: [], error: '', items: null })],
     ['a maintenance status', 'maintenance', () => json({ status: 'maintenance' })],
     ['a maintenance notice', 'maintenance', () => page('<h1>We are under maintenance</h1>')],
     ['a login page', 'login', () => page('<form><input type="password"></form>')],
