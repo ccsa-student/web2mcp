@@ -40,6 +40,7 @@ import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './
 import { executeJsonApiTool } from './jsonApiExecutor.js';
 import { checkSearch, judgeEmpty, settleEmptySearch, type RunTool, type SearchRun } from './emptySearch.js';
 import { pageText, type KnownItem } from './knownItem.js';
+import { judgeItemPage } from './removedItem.js';
 import { htmlReader, isUsualCall } from './quietChange.js';
 import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import {
@@ -667,7 +668,7 @@ async function executeToolInternal(
       healed: false,
       validation,
       error: fetched.error ?? `Upstream returned HTTP ${fetched.statusCode}`,
-      errorKind: 'transient_http',
+      errorKind: tool.kind === 'detail' && [404, 410].includes(fetched.statusCode) ? 'not_found' : 'transient_http',
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
@@ -728,9 +729,15 @@ async function executeToolInternal(
     }
   }
 
+  const judged =
+    tool.kind === 'detail' && !options.approval
+      ? judgeItemPage($, tool, extraction.items[0], { askedUrl: targetUrl, finalUrl: fetched.url, html: fetched.html, tools: blueprint.tools })
+      : undefined;
+  const isGone = judged?.verdict === 'gone';
   if (
-    extraction.rawItemCount === 0 &&
-    (isRedirectedToAuthUrl(targetUrl, fetched.url) || hasPasswordLoginWall(fetched.html, $))
+    isRedirectedToAuthUrl(targetUrl, fetched.url)
+      ? isGone || extraction.rawItemCount === 0
+      : !isGone && extraction.rawItemCount === 0 && hasPasswordLoginWall(fetched.html, $)
   ) {
     return buildAuthExpiredResult({
       blueprint,
@@ -752,6 +759,28 @@ async function executeToolInternal(
     httpStatus: fetched.statusCode,
     allowEmptySearch: empty?.isAllowed,
   });
+
+  if (judged && (isGone || (!validation.valid && validation.failureKind !== 'empty_page'))) {
+    const error = `Not found: ${judged.reason}`;
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'html',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: null,
+      itemCount: 0,
+      healed: false,
+      validation: { ...validation, valid: false, failureKind: 'empty_page', itemCount: 0, issues: [error] },
+      error,
+      errorKind: 'not_found',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+  const warning = judged && !options.acceptChange ? `This may not be the item you asked for: ${judged.reason}` : undefined;
 
   const hasQueryParamSearch =
     !options.approval &&
@@ -816,6 +845,7 @@ async function executeToolInternal(
       persistStore &&
       !options.approval &&
       !empty?.isAllowed &&
+      !warning &&
       blueprint.status !== 'healthy' &&
       blueprint.status !== 'healed' &&
       !blueprint.tools.some(({ needsLook }) => needsLook)
@@ -826,7 +856,7 @@ async function executeToolInternal(
         lastError: undefined,
       });
     }
-    const watched = await watchQuietChanges({
+    const watched = warning ? { tool, blueprint, validation, healed: false, warning } : await watchQuietChanges({
       blueprint,
       tool,
       params: effectiveParams,

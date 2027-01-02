@@ -85,6 +85,7 @@ function isTransientFailure(result: {
 }): boolean {
   if (
     result.errorKind === 'transient_http' ||
+    result.errorKind === 'not_found' ||
     result.validation?.failureKind === 'transient_http'
   ) {
     return true;
@@ -92,8 +93,7 @@ function isTransientFailure(result: {
   if (
     result.errorKind === 'dom_drift' ||
     result.errorKind === 'validation_failed' ||
-    result.errorKind === 'invalid_input' ||
-    result.errorKind === 'not_found'
+    result.errorKind === 'invalid_input'
   ) {
     return false;
   }
@@ -142,7 +142,18 @@ function checkableTools(site: SiteBlueprint): ToolSpec[] {
   );
 }
 
+function otherLinks(site: SiteBlueprint, tool: ToolSpec): Record<string, string>[] {
+  const list = site.tools.find(({ name }) => name === tool.sourceCollectionTool);
+  const links = list?.fields.find(({ valueType }) => valueType === 'url')?.fingerprint.sampleValues ?? [];
+  return links
+    .filter((link) => !link.endsWith('...') && URL.canParse(link, list!.urlTemplate))
+    .map((link) => new URL(link, list!.urlTemplate).href)
+    .filter((url) => url !== tool.urlTemplate && !isActionLink(url))
+    .map((url) => ({ url }));
+}
+
 function otherExamples(site: SiteBlueprint, tool: ToolSpec): Record<string, string>[] {
+  if (tool.sourceCollectionTool) return otherLinks(site, tool);
   const branch = site.tree?.find(({ id }) => id === tool.branchId);
   if (!branch || tool.kind === 'search') return [];
   const examples = branch.samples
@@ -213,8 +224,9 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
                 isSame(other)
                   ? {
                       ...other,
+                      ...(tool.sourceCollectionTool ? { urlTemplate: example.url } : {}),
                       params: other.params.map((param) =>
-                        Object.hasOwn(example, param.name)
+                        Object.hasOwn(example, param.name) && param.in !== 'url'
                           ? { ...param, defaultValue: example[param.name] }
                           : param,
                       ),
@@ -246,7 +258,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
         allowLocalhost: options.allowLocalhost ?? site.allowLocalhost,
         checkUrl: refusesActions,
       });
-      if (result.ok) {
+      if (result.ok && !result.warning) {
         await saveDefaults(site, tool, example);
         return { tries, result };
       }
@@ -320,7 +332,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           if (test && (result.ok ? test.healed || !isFine : isFine && test.itemCount > 0)) result = test;
         }
         const toolKey = `${currentSite.id}::${tool.name}`;
-        if (result !== test && !result.ok && (result.statusCode === 404 || result.statusCode === 410)) {
+        if (result !== test && !result.ok && (result.errorKind === 'not_found' || result.statusCode === 404 || result.statusCode === 410)) {
           const search = await findWorkingExample(
             currentSite,
             tool,

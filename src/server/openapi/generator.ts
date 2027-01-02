@@ -346,7 +346,7 @@ export function generateOpenApiSpec(
     const responses = {
       ...outcomes,
       '404': {
-        description: 'Site or tool not found',
+        description: 'Site, tool or item not found',
       },
       '405': {
         description: 'Method not allowed; use POST with application/json',

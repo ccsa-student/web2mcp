@@ -1,0 +1,152 @@
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createDefaultToolExecutor } from '../src/server/app.js';
+import { executeTool } from '../src/server/healing/healingEngine.js';
+import { saysMissing } from '../src/server/healing/removedItem.js';
+import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { createWatchdogScheduler } from '../src/server/watchdog/scheduler.js';
+import type { FieldRecipe, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
+import { startCyclicSite } from './helpers/cyclicSite.js';
+import { loadExport } from './helpers/exportedServer.js';
+
+const [SHOP, NOW] = ['https://shop.example', '2026-12-31T12:00:00.000Z'];
+const field = (name: string, selector: string, valueType: FieldRecipe['valueType'] = 'text', sampleValues: string[] = []): FieldRecipe => ({
+  name, description: '', strategy: 'css', selector, fallbackSelectors: [], valueType, required: name === 'title',
+  fingerprint: { valueType, lengthMin: 0, lengthMax: 0, lengthAvg: 0, semanticTokens: [], preferredTags: [], attributeHints: [], structuralDepth: 1, sampleValues },
+});
+const item = (fields: FieldRecipe[], urlTemplate = `${SHOP}/p/first`): ToolSpec => ({
+  id: 'tool_item', name: 'get_item', description: '', kind: 'detail', method: 'GET', urlTemplate, sourceCollectionTool: 'list_lamps',
+  params: [{ name: 'url', type: 'string', description: '', required: false, in: 'url' }], fields,
+});
+const siteWith = (tool: ToolSpec, origin = SHOP, links: string[] = []): SiteBlueprint => {
+  const listFields = [field('title', 'h2'), { ...field('url', 'h2 a', 'url', links), attribute: 'href' }];
+  const list: ToolSpec = { ...item(listFields, `${origin}/lamps`), id: 'tool_list', name: 'list_lamps', kind: 'collection', containerSelector: '.card', sourceCollectionTool: undefined, params: [] };
+  return { id: 'site_1', slug: 'shop', name: 'Shop', url: origin, origin, description: '', status: 'healthy', version: 1, tools: [tool, list], createdAt: NOW, updatedAt: NOW };
+};
+const TITLE = [field('title', 'h1')];
+const DOUBT = 'This may not be the item you asked for: the page says "Product not found"';
+const FULL = [...TITLE, field('price', '.price', 'price')];
+const page = (title: string, heading: string, rest = '') =>
+  `<title>${title}</title><main><h1>${heading}</h1>${rest}<p>${'Every lamp is made by hand from old wood. '.repeat(6)}</p></main>`;
+const at = (address: string) => (address.startsWith('http') ? address : `${SHOP}${address}`);
+async function ask(asked: string, landed: string, html: string, fields = TITLE, status = 200) {
+  const site = siteWith(item(fields));
+  const params = { url: at(asked) };
+  const fetchImpl = async (address: unknown) =>
+    String(address) === at(landed)
+      ? new Response(html, { status, headers: { 'content-type': 'text/html' } })
+      : new Response('', { status: 302, headers: { location: at(landed) } });
+  const fetchOptions = { maxRetries: 0, lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }], fetchImpl };
+  const app = await executeTool({ blueprint: site, toolName: 'get_item', params, fetchOptions });
+  const copy = loadExport(site, async () => ({ ok: status === 200, statusCode: status, url: at(landed), body: html }));
+  const seen = ({ ok, healed, data, error, errorKind, warning }: typeof app) => ({ ok, healed, data: data ?? null, error, errorKind, warning });
+  return { app: seen(app), exported: seen(await copy.executeTool(0, params)) };
+}
+const gone = (reason: string) => {
+  const answer = { ok: false, healed: false, data: null, error: `Not found: ${reason}`, errorKind: 'not_found', warning: undefined };
+  return { app: answer, exported: answer };
+};
+
+describe('A page that says the item is missing', () => {
+  it.each([
+    '404', 'Product not found', 'Oops! That page can’t be found.', "Sorry, we couldn't find the page you're looking for",
+    'The page you are looking for does not exist', 'This job is no longer available', 'Die gewünschte Seite konnte nicht gefunden werden', 'Page introuvable',
+    'Página no encontrada', 'No se encontró la página', 'Esta página não existe mais', 'Deze pagina bestaat niet meer', 'Страница не найдена', 'お探しのページは見つかりませんでした', '找不到页面', '您访问的页面不存在', '该商品已下架', '페이지를 찾을 수 없습니다',
+  ])('%s', (text) => expect(saysMissing(text)).toBe(true));
+  it.each([
+    'Peugeot 404', '404 Error Mug', 'How to fix "page not found" errors', 'Not Found: a novel', '找不到工作的年轻人怎么办', 'The job that no longer exists', '完美的人不存在',
+  ])('but not %s', (text) => expect(saysMissing(text)).toBe(false));
+  it.each([
+    ['in its heading', '/p/oak-lamp', page('Shop', 'Product not found'), TITLE, 'Product not found'],
+    ['in its title only', '/p/oak-lamp', page('Page not found | Shop', 'Oops!'), TITLE, 'Page not found'],
+    ['beside the price of another item', '/p/12', page('Product not found | Shop', 'Product not found', '<b class="price">$5</b>'), FULL, 'Product not found'],
+  ])('%s', async (_, asked, html, fields, said) => {
+    expect(await ask(asked, asked, html, fields)).toEqual(gone(`the page says "${said}"`));
+  });
+  it.each([
+    ['in its text', '/p/oak-lamp', page('Oak Lamp', 'Oak Lamp', '<p>Product not found</p><div hidden><h1>Page not found</h1></div>'), TITLE, undefined],
+    ['as the name of the item', '/books/not-found', page('Not Found | Books', 'Not Found'), TITLE, undefined],
+    ['as the subject of an article', '/docs/status/404', page('404 Not Found - HTTP | Docs', '404 Not Found'), TITLE, undefined],
+    ['as the tool has always read it', '/p/12', page('Not Found', 'Not Found'), [field('title', 'h1', 'text', ['Not Found'])], undefined],
+    ['when the title names the item', '/p/oak-lamp', page('Oak Lamp | Shop', 'Product not found'), TITLE, DOUBT],
+    ['when all its figures are there', '/p/12', page('Shop', 'Product not found', '<b class="price">$5</b>'), FULL, DOUBT],
+  ])('but not %s', async (_, asked, html, fields, warning) => {
+    const { app, exported } = await ask(asked, asked, html, fields);
+    expect([app.ok, app.healed, app.warning, exported]).toEqual([true, false, warning, app]);
+  });
+});
+
+describe('An address that leads to another page', () => {
+  it.each([
+    ['/p/oak-lamp', '/'], ['/p/oak-lamp', '/de/'], ['/p/oak-lamp', '/index.php?from=oak-lamp'], ['/product.php?id=123', '/'], ['/product/12', '/products'], ['/12-lamps/345-oak-lamp', '/12-lamps'],
+    ['/p/oak-lamp', '/search?q=oak-lamp'], ['/products/oak-lamp', '/collections/lamps'], ['/p/77', '/lamps'], ['/p/oak-lamp', '/404'],
+    ['/2015/03/oak-lamp', '/2015/03'], ['/shop/123/456-oak-lamp', '/shop'],
+  ])('%s to %s is not found', async (asked, landed) => {
+    expect(await ask(asked, landed, page('Shop', 'Products'))).toEqual(gone(`the site sent this address on to ${SHOP}${landed}`));
+  });
+  it.each([
+    ['/p/oak-lamp', '/p/oak-lamp/'], ['http://shop.example/p/oak-lamp', '/p/oak-lamp'], ['/p/oak-lamp', 'https://www.shop.example/p/oak-lamp'], ['/p/oak-lamp', '/en/p/oak-lamp'], ['/p/oak-lamp?utm_source=x', '/p/oak-lamp'],
+    ['/p/123-oak-lamp', '/p/123-wood-light'], ['/questions/123/old-title', '/questions/123'], ['/p/123', '/products/oak-lamp'], ['/p/oak-lamp', '/p/oak-lamp-led'], ['/docs', '/docs/intro'], ['/', '/de'],
+    ['/p/oak-lamp/index.html', '/p/oak-lamp/'], ['/catalogue/oak-lamp_1000/index.html', '/catalogue/oak-lamp_1000/'], ['/t/my-topic/4512/1', '/t/my-topic/4512'], ['/view.php?id=12', '/p/12/oak-lamp'],
+  ])('%s to %s is read as before', async (asked, landed) => {
+    const { app, exported } = await ask(asked, landed, page('Oak Lamp', 'Oak Lamp'));
+    expect(app).toMatchObject({ ok: true, healed: false, data: { title: 'Oak Lamp' }, warning: undefined });
+    expect(exported).toEqual(app);
+  });
+  it.each([
+    ['/q/12/old-title', '/q/12'], ['/item/2015/old-title', '/item/2015'], ['/t/my-topic/45/1', '/t/my-topic/45'], ['/q/123/top-500-tips', '/q/123'],
+    ['/p/oak-lamp', '/p/pine-desk'], ['/catalogue/oak-lamp', '/catalogue/pine-desk'],
+  ])('%s to %s is read with a warning, and no repair is made from it', async (asked, landed) => {
+    const reason = `the site sent this address on to ${SHOP}${landed}`;
+    const { app, exported } = await ask(asked, landed, page('Pine Desk', 'Pine Desk'));
+    expect(app).toMatchObject({ ok: true, healed: false, data: { title: 'Pine Desk' }, warning: `This may not be the item you asked for: ${reason}` });
+    expect(exported).toEqual(app);
+    expect(await ask(asked, landed, page('Pine Desk', '', '<h2>Pine Desk</h2>'))).toEqual(gone(reason));
+  });
+  it('is fine when the tool has read this item there before', async () => {
+    const { app, exported } = await ask('/r/summer', '/p/pine-desk', page('Pine Desk', 'Pine Desk'), [field('title', 'h1', 'text', ['Pine Desk'])]);
+    expect([app.ok, app.warning, exported.ok, exported.warning]).toEqual([true, undefined, true, undefined]);
+  });
+  it('asks for a login when it leads to one', async () => {
+    const seen = await ask('/p/oak-lamp', '/login', page('Log in', 'Log in'));
+    expect(seen).toMatchObject({ app: { errorKind: 'auth_expired' }, exported: { error: 'The site asked for a login, so nothing was read' } });
+  });
+});
+
+it('An item page with status 404 is not found', async () => {
+  const seen = await ask('/p/oak-lamp', '/p/oak-lamp', 'Gone', TITLE, 404);
+  expect(seen).toMatchObject({ app: { errorKind: 'not_found' }, exported: { errorKind: 'not_found' } });
+});
+
+describe('A health check whose example item was removed', () => {
+  async function check(reply: { status?: number; location?: string; html?: string }, isLeft: boolean) {
+    const web = await startCyclicSite();
+    const folder = await fsp.mkdtemp(path.join(os.tmpdir(), 'removed-'));
+    const store = createBlueprintStore(folder);
+    try {
+      const links = ['/p/first', '/p/second', '/p/third'];
+      web.overrides.set('/lamps', { html: page('Lamps', 'Lamps', links.map((link) => `<div class="card"><h2><a href="${link}">${link}</a></h2></div>`).join('')) });
+      for (const link of links) web.overrides.set(link, isLeft && link === '/p/third' ? { html: page('Third', 'Third') } : reply);
+      await store.saveSite({ ...siteWith(item(TITLE, `${web.baseUrl}/p/first`), web.baseUrl, links), allowLocalhost: true });
+      const watchdog = createWatchdogScheduler({ store, executeToolFn: createDefaultToolExecutor(store), allowLocalhost: true, pauseMs: 0 });
+      const [{ status }] = await watchdog.runCheckNow('shop');
+      const { tools, lastError } = (await store.getSite('shop'))!;
+      return { status, example: new URL(tools[0].urlTemplate).pathname, heals: await store.listHealEvents(), lastError };
+    } finally {
+      await web.close();
+      await fsp.rm(folder, { recursive: true, force: true });
+    }
+  }
+  it.each([
+    ['sends it home', { status: 302, location: '/' }],
+    ['says so', { html: page('Shop', 'Product not found') }],
+    ['answers 404', { status: 404, html: 'Not found' }],
+  ])('moves to another item of the list when the site %s', async (_, reply) => {
+    expect(await check(reply, true)).toEqual({ status: 'healthy', example: '/p/third', heals: [], lastError: undefined });
+  });
+  it('keeps the example and says why when no item is left', async () => {
+    expect(await check({ status: 302, location: '/' }, false)).toMatchObject({ example: '/p/first', heals: [], lastError: expect.stringContaining('Not found: the site sent') });
+  });
+});

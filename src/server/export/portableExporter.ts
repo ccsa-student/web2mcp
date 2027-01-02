@@ -37,6 +37,7 @@ import {
   STRICT_CURRENCY_SYMBOL_RE,
   STRICT_PRICE_SYMBOL_RE,
 } from '../healing/sharedScoring.js';
+import { DATE_FOLDERS, GROUP_PAGE, HOME_PAGE, ITEM_KEY, LANGUAGE, MISSING_PAGE_RES, SEARCH_PAGE } from '../healing/removedItem.js';
 import { JSONLD_FIELD_PATHS, OG_FIELD_KEYS } from '../healing/tier1Fallback.js';
 import { GENERIC_STRUCTURAL_TAG_TOKENS, SKIP_LANDMARKS } from '../healing/tier2Synthesizer.js';
 import { PAGINATION_AND_SORT_PARAMS } from '../healing/toolUrlBuilder.js';
@@ -418,6 +419,13 @@ const NOTHING_FOUND_RE = ${NOTHING_FOUND_RE};
 const NOT_RESULTS = ${JSON.stringify(NOT_RESULTS)};
 const STOP_WORDS = new Set(${JSON.stringify(STOP_WORDS)});
 const BROKEN_SEARCH = ${JSON.stringify(BROKEN_SEARCH)};
+const MISSING_PAGE_RES = [${MISSING_PAGE_RES.join(', ')}];
+const SEARCH_PAGE = ${SEARCH_PAGE};
+const GROUP_PAGE = ${GROUP_PAGE};
+const HOME_PAGE = ${HOME_PAGE};
+const LANGUAGE = ${LANGUAGE};
+const DATE_FOLDERS = ${DATE_FOLDERS};
+const ITEM_KEY = ${ITEM_KEY};
 const TESTED_FOR_MS = 10 * 60 * 1000;
 const UTILITY_CLASS_PATTERNS = [${UTILITY_CLASS_PATTERNS.join(', ')}];
 const HASHED_CLASS_PATTERNS = [${HASHED_CLASS_PATTERNS.join(', ')}];
@@ -2626,10 +2634,9 @@ function hasActiveSearch(tool, params) {
   );
 }
 
-function isLoginPage($, requestedUrl, finalUrl) {
+function isRedirectedToLogin(requestedUrl, finalUrl) {
   const { pathname } = new URL(finalUrl);
-  const isRedirected = pathname !== new URL(requestedUrl).pathname && AUTH_PATH_RE.test(pathname);
-  return isRedirected || $('input[type="password"]').length > 0;
+  return pathname !== new URL(requestedUrl).pathname && AUTH_PATH_RE.test(pathname);
 }
 
 function wordsOf(text) {
@@ -2814,6 +2821,81 @@ function isAnswerOf(askedUrl, finalUrl, params) {
   return pathOf(askedUrl) === pathOf(finalUrl) || parts.some((part) => sent.includes(squash(part)));
 }
 
+const plain = (text) =>
+  text.normalize('NFKC').toLowerCase().replace(/['’]/g, '').replace(/[^\\p{L}\\p{M}\\p{N}]+/gu, ' ').trim();
+const addressWords = (text) => plain(text).split(' ').filter((word) => /\\p{L}/u.test(word));
+const codesIn = (text) =>
+  plain(text).split(' ').filter((word) => /\\d/.test(word) && word.length > 2 && !/^(?:19|20)\\d\\d$/.test(word));
+
+function saysMissing(text) {
+  const said = plain(text);
+  return said.length <= 120 && MISSING_PAGE_RES.some((pattern) => pattern.test(said));
+}
+
+function partsOf(address) {
+  const parts = new URL(address).pathname.toLowerCase().split('/').filter(Boolean);
+  const named = parts.map((part) => querystring.unescape(part).replace(/\\.(?:html?|php|aspx?|jsp)$/, ''));
+  return named.slice(LANGUAGE.test(named[0] ?? '') ? 1 : 0, HOME_PAGE.test(named.at(-1) ?? '') ? -1 : undefined);
+}
+
+function sharesMost(wanted, found) {
+  const distinct = [...new Set(wanted)];
+  return distinct.filter((word) => found.includes(word)).length * 2 > distinct.length;
+}
+
+function judgeAddress(askedUrl, finalUrl, lists) {
+  const [asked, final] = [askedUrl, finalUrl].map(partsOf);
+  if (asked.length === 0 || asked.join('/') === final.join('/')) return undefined;
+  const isSearch = (parts) => parts.some((part) => SEARCH_PAGE.test(part));
+  if (isSearch(final) && !isSearch(asked)) return 'gone';
+
+  const idsIn = (url) => [...new URL(url).searchParams].filter(([key]) => ITEM_KEY.test(key)).map(([, value]) => value);
+  const last = asked.at(-1);
+  const folders = asked.slice(0, -1).join('/').replace(DATE_FOLDERS, '').split('/').filter((part) => /^(?:\\d+|(?=.*\\d)[a-z\\d]{6,})$/.test(part));
+  const outside = [...folders.flatMap(codesIn), ...idsIn(askedUrl).flatMap((id) => (/^\\d+$/.test(id) ? [id] : codesIn(id)))];
+  const own = codesIn(last);
+  const ids = own.length > 0 ? own : outside;
+  const found = [...final, ...idsIn(finalUrl)];
+  const tokens = found.flatMap((part) => plain(part).split(' '));
+  if (found.includes(last) || ids.some((id) => tokens.includes(id)) || sharesMost(addressWords(last), tokens)) return undefined;
+  if (folders.some((folder) => tokens.includes(folder))) return 'doubt';
+
+  const pathOf = (parts) => parts.map((part) => part.replace(/s$/, '')).join('/');
+  const isAbove = \`\${pathOf(asked)}/\`.startsWith(final.length > 0 ? \`\${pathOf(final)}/\` : '');
+  const isList = lists.some((list) => pathOf(partsOf(list)) === pathOf(final));
+  const isGroup = final.slice(-2).some((part) => GROUP_PAGE.test(part) && !asked.includes(part));
+  if (isAbove || isList || isGroup || AUTH_PATH_RE.test(new URL(finalUrl).pathname)) return 'gone';
+  return addressWords(last).length > 0 && outside.length === 0 ? 'doubt' : undefined;
+}
+
+function judgeItemPage($, tool, item, { askedUrl, finalUrl, html, tools }) {
+  const textOf = (selector) =>
+    $(selector).toArray().filter((el) => $(el).closest(NOT_RESULTS).length === 0).map((el) => readableText($(el))).filter(Boolean);
+  const title = $('title').first().text().replace(/\\s+/g, ' ').trim();
+  const headings = textOf('h1').length > 0 ? textOf('h1') : textOf('h2').slice(0, 1);
+  const saved = savedTitles(tool);
+  const last = partsOf(askedUrl).at(-1) ?? '';
+  const isOwnName = (text) =>
+    plain(last).includes(plain(text)) || (/\\b404\\b/.test(last) && /\\b404\\b/.test(text)) || headings.some((heading) => !saysMissing(heading) && plain(heading).includes(plain(text)));
+
+  const inTitle = title.split(/\\s+[|\\-–—·•»:]+\\s+|\\|/).find(saysMissing);
+  const inHeading = headings.find(saysMissing);
+  const said = inHeading ?? inTitle;
+  if (said && !isOwnName(said) && !saved.some(saysMissing)) {
+    const isNamed = [title, ...headings].some((text) => !saysMissing(text) && sharesMost(addressWords(last), plain(text).split(' ')));
+    const measured = tool.fields.filter(({ valueType }) => !['text', 'url', 'image'].includes(valueType));
+    const isFilled = measured.length > 0 && measured.every(({ name }) => String(item?.[name] ?? '').trim() !== '');
+    const isSure = (inTitle && inHeading) || !(isNamed || isFilled);
+    return { verdict: isSure ? 'gone' : 'doubt', reason: \`the page says "\${said}"\` };
+  }
+
+  const lists = tools.filter(({ kind, urlTemplate }) => (kind === 'collection' || kind === 'search') && !urlTemplate.includes('{'));
+  const verdict = judgeAddress(askedUrl, finalUrl, lists.map(({ urlTemplate }) => urlTemplate));
+  const isKnown = headings.some((heading) => saved.some((each) => plain(each) === plain(heading)));
+  if (!verdict || (verdict === 'doubt' && isKnown) || isLikelyMaintenanceHtml(html, $)) return undefined;
+  return { verdict, reason: \`the site sent this address on to \${finalUrl}\` };
+}
+
 function listFor(search) {
   const lists = blueprint.tools.filter((tool) => tool.kind === 'collection' && tool.branchId === search.branchId && defaultParamsOf(tool));
   const saved = savedTitles(search);
@@ -2935,7 +3017,8 @@ async function executeTool(toolIndex, params = {}, { isTest = false, known, repa
     };
     return { ...answer, trust: trustOf({ ...answer, firstPageOnly, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
   };
-  if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
+  const isMissing = tool.kind === 'detail' && [404, 410].includes(fetched.statusCode);
+  if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\`, ...(isMissing ? { errorKind: 'not_found' } : {}) });
 
   const payload = isJson ? parseJsonBody(fetched.body) : undefined;
   const $ = isJson ? undefined : cheerio.load(fetched.body);
@@ -2944,8 +3027,16 @@ async function executeTool(toolIndex, params = {}, { isTest = false, known, repa
       ? extractJsonToolData(payload, current, fetched.url, values)
       : extractHtmlToolData($, current, fetched.url, values);
   let extraction = read(tool);
-  if (!isJson && extraction.items.length === 0 && isLoginPage($, targetUrl, fetched.url)) {
-    return finish({ error: 'The site asked for a login, so nothing was read' });
+  const judged =
+    !isJson && tool.kind === 'detail'
+      ? judgeItemPage($, tool, extraction.items[0], { askedUrl: targetUrl, finalUrl: fetched.url, html: fetched.body, tools: blueprint.tools })
+      : undefined;
+  const isGone = judged?.verdict === 'gone';
+  const isUnread = extraction.items.length === 0;
+  const needsLogin = isRedirectedToLogin(targetUrl, fetched.url) ? isGone || isUnread : !isGone && isUnread && !isJson && $('input[type="password"]').length > 0;
+  if (!isJson && needsLogin) return finish({ error: 'The site asked for a login, so nothing was read' });
+  if (isGone || (judged && !validateItems(tool, extraction.items).valid && !isLikelyMaintenanceHtml(fetched.body, $))) {
+    return finish({ error: \`Not found: \${judged.reason}\`, errorKind: 'not_found', itemCount: 0, data: null });
   }
 
   const isFiltered = hasActiveSearch(tool, params);
@@ -2988,8 +3079,9 @@ async function executeTool(toolIndex, params = {}, { isTest = false, known, repa
     ok = true;
   }
   const current = repair?.tool ?? tool;
-  const warning =
-    ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
+  const quietChange =
+    ok && !judged && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
+  const warning = ok && judged ? \`This may not be the item you asked for: \${judged.reason}\` : quietChange;
   if (ok) check = validateItems(current, extraction.items);
   return finish({
     ok,
