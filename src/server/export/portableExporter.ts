@@ -4,7 +4,7 @@ import { findApiTool } from '../../shared/capturedApis.js';
 import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
-import { DATE_WITHIN_RE } from '../discovery/fingerprint.js';
+import { DATE_RE, DATE_WITHIN_RE } from '../discovery/fingerprint.js';
 import { PREFERRED_COLLECTION_KEYS } from '../discovery/apiPromoter.js';
 import {
   ACTION_KEY,
@@ -17,6 +17,7 @@ import {
   WORD_ENDING,
   WRITE_WORDS,
 } from '../growth/actionWords.js';
+import { MONTHS, NAMED_DATE_RE, NUMERIC_DATE_RE } from '../discovery/writtenDates.js';
 import { AUTH_PATH_RE } from '../healing/authGuard.js';
 import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
 import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
@@ -399,8 +400,10 @@ const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const URL_RE = /^(?:https?:\\/\\/|\\/[^\\s]*|\\.{1,2}\\/[^\\s]*)/i;
 const IMAGE_URL_RE = /\\.(?:png|jpe?g|gif|webp|avif|svg)(?:\\?.*)?$/i;
 const DATE_WITHIN_RE = ${DATE_WITHIN_RE};
-const DATE_RE =
-  /^(?:\\d{4}-\\d{2}-\\d{2}(?:[T\\s]\\d{2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)?|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{2,4}|\\d{1,2}\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+\\d{2,4})$/i;
+const DATE_RE = ${DATE_RE};
+const NAMED_DATE_RE = ${NAMED_DATE_RE};
+const NUMERIC_DATE_RE = ${NUMERIC_DATE_RE};
+const MONTHS = ${JSON.stringify(MONTHS)};
 const NUMBER_RE = /^[+-]?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s*\\/\\s*\\d+(?:\\.\\d+)?)?%?$/;
 const BOOLEAN_RE = /^(?:true|false|yes|no)$/i;
 const PLAIN_NUMBER_RE = /^[+-]?\\d+(?:\\.\\d+)?$/;
@@ -626,6 +629,51 @@ function stripCrossOriginHeaders(headers, customKeys) {
   return cleaned;
 }
 
+const PRESCAN_BYTES = 8192;
+const CHARSET_RE = /charset\\s*=\\s*["']?([^"';,\\s]+)/i;
+
+function knownEncoding(label) {
+  if (!label) return undefined;
+  try {
+    return new TextDecoder(label).encoding;
+  } catch {
+    return undefined;
+  }
+}
+
+function statedInPage(head, isHtml) {
+  const markup = isHtml ? head.replace(/<!--[^]*?(?:-->|$)/g, '').replace(/<script\\b[^>]*>[^]*?(?:<\\/script\\s*>|$)/gi, '') : '';
+  const labels = [];
+  for (const [tag] of markup.matchAll(/<meta[\\s/](?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
+    const attributes = new Map(
+      [...tag.matchAll(/([^\\s"'<>/=]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)].map(
+        ([, name, double, single, bare]) => [name.toLowerCase(), double ?? single ?? bare],
+      ),
+    );
+    const pragma = attributes.get('http-equiv')?.toLowerCase() === 'content-type';
+    labels.push(attributes.get('charset') ?? (pragma ? CHARSET_RE.exec(attributes.get('content') ?? '')?.[1] : undefined));
+  }
+  labels.push(/^<\\?xml\\s[^>]*?\\bencoding\\s*=\\s*["']([^"']+)["']/.exec(head)?.[1]);
+  const found = labels.map(knownEncoding).find(Boolean);
+  return found?.startsWith('utf-16') ? 'utf-8' : found;
+}
+
+function encodingOf(head, contentType) {
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return 'utf-8';
+  if (head[0] === 0xfe && head[1] === 0xff) return 'utf-16be';
+  if (head[0] === 0xff && head[1] === 0xfe) return 'utf-16le';
+  const stated = knownEncoding(CHARSET_RE.exec(contentType)?.[1]);
+  if (stated) return stated;
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  const isHtml = type === '' || type === 'text/html';
+  if (!isHtml && !type.includes('xml')) return 'utf-8';
+  return statedInPage(Buffer.from(head.subarray(0, PRESCAN_BYTES)).toString('latin1'), isHtml) ?? 'utf-8';
+}
+
+function decodeBody(bytes, contentType) {
+  return new TextDecoder(encodingOf(bytes, contentType)).decode(bytes);
+}
+
 async function safeFetch(rawUrl, options = {}) {
   const allowLocalhost = isLocalhostAllowed();
   const initialParsed = await assertSafeResolvedUrl(rawUrl, allowLocalhost);
@@ -688,7 +736,7 @@ async function safeFetch(rawUrl, options = {}) {
       }
       const finalUrl = response.url || currentUrl;
       await assertSafeResolvedUrl(finalUrl, allowLocalhost);
-      const body = await response.text();
+      const body = decodeBody(new Uint8Array(await response.arrayBuffer()), response.headers.get('content-type') || '');
       return {
         ok: response.ok,
         statusCode: response.status,
@@ -760,12 +808,61 @@ function resolveUrlMaybe(val, baseUrl) {
   }
 }
 
+function isoDate(year, month, day) {
+  const date = new Date(Date.UTC(Number(year), month - 1, day));
+  const isReal = date.getUTCMonth() === month - 1 && Number(year) >= 1990 && Number(year) <= 2100;
+  return isReal ? date.toISOString().slice(0, 10) : undefined;
+}
+
+function readNamedDate(text) {
+  const [, day = '1', name, year] = NAMED_DATE_RE.exec(text);
+  return isoDate(year, MONTHS.findIndex((names) => names.includes(name.toLowerCase())) + 1, Number(day));
+}
+
+function isDayFirstIn(language = '') {
+  try {
+    const tag = language.trim().replace(/_/g, '-');
+    const format = new Intl.DateTimeFormat(tag);
+    if (Intl.DateTimeFormat.supportedLocalesOf(tag).length === 0 || format.resolvedOptions().locale === 'en') return undefined;
+    const first = format.formatToParts(0).find(({ type }) => type !== 'literal')?.type;
+    return first === 'day' || (first === 'month' ? false : undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+function isDayFirst(texts, language) {
+  const parts = texts.map((text) => NUMERIC_DATE_RE.exec(text).slice(1).map(Number));
+  const hasLateDay = (day, month) => parts.some((part) => part[day] > 12 && part[month] <= 12);
+  const [dayFirst, monthFirst] = [hasLateDay(0, 1), hasLateDay(1, 0)];
+  if (dayFirst || monthFirst) return dayFirst && monthFirst ? undefined : dayFirst;
+  return texts.some((text) => text.includes('.')) || isDayFirstIn(language);
+}
+
+function settleDates(records, fields, language) {
+  const isNumeric = (text) => typeof text === 'string' && NUMERIC_DATE_RE.test(text);
+  for (const { name } of fields.filter(({ transform }) => transform === 'date')) {
+    const dayFirst = isDayFirst(records.flatMap((record) => record[name]).filter(isNumeric), language);
+    const settle = (text) => {
+      if (dayFirst === undefined || !isNumeric(text)) return text;
+      const [, first, second, year] = NUMERIC_DATE_RE.exec(text);
+      const [day, month] = dayFirst ? [first, second] : [second, first];
+      return isoDate(year, Number(month), Number(day)) ?? text;
+    };
+    for (const record of records) {
+      if (name in record) record[name] = Array.isArray(record[name]) ? record[name].map(settle) : settle(record[name]);
+    }
+  }
+}
+
 function normalizeDate(raw) {
   const within = DATE_WITHIN_RE.exec(raw)?.[0];
   if (/^\\d{4}$/.test(within)) return within;
   const text = within ?? raw;
   const iso = /^\\d{4}-\\d{2}-\\d{2}/.exec(text);
   if (iso) return iso[0];
+  if (NUMERIC_DATE_RE.test(text)) return text;
+  if (NAMED_DATE_RE.test(text)) return readNamedDate(text) ?? text;
   const candidate = text.split(/\\s*[·|•—–]\\s*/)[0].replace(/(\\b[A-Za-z]{3})\\./g, '$1').trim();
   const date = new Date(candidate);
   const year = date.getFullYear();
@@ -1223,12 +1320,14 @@ function dedupeItems(items, params) {
 
 function extractHtmlToolData($, tool, baseUrl, params = {}) {
   const structured = extractStructured($, baseUrl);
+  const language = $('html').attr('lang');
   if (tool.kind === 'structured') {
     const record = {};
     for (const field of tool.fields || []) {
       const val = extractFieldFromScope($.root(), field, structured, baseUrl);
       if (val !== undefined) record[field.name] = val;
     }
+    settleDates([record], tool.fields || [], language);
     const payload = {
       ...record,
       openGraph: structured.openGraph,
@@ -1262,6 +1361,7 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
         count++;
       }
     }
+    settleDates([record], tool.fields || [], language);
     return { data: count > 0 ? record : null, items: count > 0 ? [record] : [], rawItemCount: count > 0 ? 1 : 0 };
   }
 
@@ -1302,6 +1402,7 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
     }
     if (hasAny) rawItems.push(record);
   }
+  settleDates(rawItems, tool.fields || [], language);
   const items = dedupeItems(rawItems, params);
   return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
@@ -2016,6 +2117,7 @@ function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
     }
     if (hasAny) rawItems.push(record);
   }
+  settleDates(rawItems, tool.fields || []);
   if (tool.kind === 'detail') {
     return { data: rawItems[0] ?? null, items: rawItems.slice(0, 1), rawItemCount: rawItems.length > 0 ? 1 : 0 };
   }

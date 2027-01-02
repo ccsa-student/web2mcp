@@ -244,6 +244,8 @@ You can also run the backend (`npm run dev`) and Vite frontend (`npm run dev:web
 
 ### Good to Know
 - **Optional headless browser:** `playwright-core` is an optional dependency. When installed alongside Microsoft Edge or Chromium, web2mcp enables SPA rendering, Tier 2.5 rediscovery, and action macros automatically; otherwise it falls back gracefully to static HTTP.
+- **Page encodings:** Pages, feeds and scripts are read in the encoding they state (byte order mark, `Content-Type` header, then the page's own meta tag, then its XML declaration), and as UTF-8 if they state none. Exported servers do the same.
+- **Dates:** When web2mcp turns a date into the form `2025-04-08`, it works out whether the day or the month comes first from all dates of the column, across all pages read: a number above 12 decides, then the language the page states. If neither tells, you get the date as the page writes it, not a guess. Dates with dots are read day first, and month names are read in English, German, French, Spanish, Italian, Portuguese and Dutch. Exported servers do the same.
 - **Dependency audit note:** After upgrading `zod` to `4.6.7`, `npm audit --omit=dev` reports 9 remaining transitive advisories under `cheerio@1.2.0` (`css-what`, `domutils`, `parse5`) whose suggested fix downgrades to `cheerio@0.22.0` (`--force`), which is intentionally avoided.
 
 For architecture, full endpoint lists, test suite details, and contributor conventions, see [AGENTS.md](AGENTS.md), [map/AGENTS.md](map/AGENTS.md), and [map/effects/CONTEXT.md](map/effects/CONTEXT.md).

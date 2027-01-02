@@ -5,6 +5,7 @@ import type { CapturedApiEndpoint, HeadlessEnvironmentStatus } from '../../share
 import { inRun, NoProxyError, proxyFetch, throughPool } from '../proxy/proxyPool.js';
 import { isSensitiveHeaderName } from '../../shared/headerNames.js';
 import type { PlaywrightStorageState } from '../store/sessionVault.js';
+import { bodyDecoder } from './decodeBody.js';
 import {
   closeHeadlessBrowser,
   DEFAULT_EDGE_EXECUTABLE_PATH,
@@ -451,7 +452,7 @@ async function readResponseBodyWithLimit(
 
   if (response.body && typeof response.body.getReader === 'function') {
     const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8');
+    const decoder = bodyDecoder(response.headers.get('content-type') ?? '');
     let totalBytes = 0;
     let result = '';
     try {
@@ -466,10 +467,10 @@ async function readResponseBodyWithLimit(
               `Response body exceeded maximum allowed size of ${maxBytes} bytes`,
             );
           }
-          result += decoder.decode(value, { stream: true });
+          result += decoder.write(value);
         }
       }
-      result += decoder.decode();
+      result += decoder.end();
       return result;
     } finally {
       try {

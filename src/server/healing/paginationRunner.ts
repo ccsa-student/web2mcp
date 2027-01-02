@@ -13,6 +13,7 @@ import {
   getSameOriginHeaders,
   type FetchOptions,
 } from '../discovery/fetcher.js';
+import { settleDates } from '../discovery/writtenDates.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import {
   attachCookieHeader,
@@ -224,6 +225,7 @@ export async function runHtmlPagination(
 
   const visitedUrls = new Set<string>([initialUrl]);
   const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
+  const writtenDates = [...(initialExtraction.writtenDates ?? [])];
   let pagesFetched = 1;
   let current$ = initialCheerio;
   let currentUrl = initialUrl;
@@ -283,12 +285,14 @@ export async function runHtmlPagination(
     );
     if (nextExtraction.items.length > 0) {
       combinedRawItems.push(...nextExtraction.items);
+      writtenDates.push(...(nextExtraction.writtenDates ?? []));
     }
     pagesFetched++;
     current$ = next$;
     currentUrl = nextFetched.url;
   }
 
+  settleDates(writtenDates);
   const filtered = applyClientFilters(combinedRawItems, tool, params);
   return {
     data: filtered,
@@ -406,6 +410,7 @@ export async function runJsonPagination(
   const isPost = isPostOrGraphqlTool(tool);
   const method: 'GET' | 'POST' = isPost ? 'POST' : 'GET';
   const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
+  const writtenDates = [...(initialExtraction.writtenDates ?? [])];
   let pagesFetched = 1;
   let currentPayload = opts.initialPayload;
   let currentHeaders = opts.initialHeaders;
@@ -599,6 +604,7 @@ export async function runJsonPagination(
     }
 
     combinedRawItems.push(...nextExtraction.items);
+    writtenDates.push(...(nextExtraction.writtenDates ?? []));
     lastPageCount = nextExtraction.items.length;
     pagesFetched++;
     currentPayload = nextPayload;
@@ -610,6 +616,7 @@ export async function runJsonPagination(
     }
   }
 
+  settleDates(writtenDates);
   const filterParams =
     cfg.mode === 'offset' ? { ...params, offset: undefined } : params;
   const filtered = applyClientFilters(combinedRawItems, tool, filterParams);
