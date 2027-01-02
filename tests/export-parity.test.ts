@@ -600,6 +600,34 @@ describe('An exported server doubts an empty filtered search as the app does', (
     expect(exported).toMatchObject({ ok: true, data: [] });
     expect({ ...exported.trust, readAt: app.trust!.readAt }).toEqual(app.trust);
   });
+
+  it('items moved in the answer of a data address', async () => {
+    const site = siteWith([
+      tool([field('h3', { required: true })], {
+        kind: 'collection',
+        sourceMode: 'json_api',
+        itemsJsonPath: '$.items',
+        params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+      }),
+    ]);
+    const body = '{"records":[{"h3":"Oak Lamp"}]}';
+    const app = await executeTool({
+      blueprint: site,
+      toolName: 'read',
+      params: { query: 'lamp' },
+      fetchOptions: {
+        maxRetries: 0,
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => new Response(body, { headers: { 'content-type': 'application/json' } }),
+      },
+    });
+    const exported = await loadExport(site, async () => ({ ok: true, statusCode: 200, url: PAGE, body })).executeTool(0, {
+      query: 'lamp',
+    });
+    expect(app).toMatchObject({ ok: true, data: [], trust: { certainty: 'medium' } });
+    expect(exported).toMatchObject({ ok: true, data: [] });
+    expect({ ...exported.trust, readAt: app.trust!.readAt }).toEqual(app.trust);
+  });
 });
 
 describe('An exported server says that it read only the first page', () => {

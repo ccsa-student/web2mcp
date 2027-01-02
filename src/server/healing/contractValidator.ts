@@ -144,7 +144,7 @@ export function isExplicitMaintenanceJson(payloadOrText: unknown): boolean {
   return false;
 }
 
-function hasEmptyArrayAtItemsPath(
+export function hasEmptyArrayAtItemsPath(
   payloadOrText: unknown,
   itemsJsonPath: string | undefined,
 ): boolean {

@@ -28,6 +28,7 @@ import {
   type SessionContext,
 } from './authGuard.js';
 import {
+  hasEmptyArrayAtItemsPath,
   extractJsonToolData,
   isExplicitMaintenanceJson,
   validateExtraction,
@@ -43,7 +44,6 @@ import {
   hasActiveSearchFilter,
   isPostOrGraphqlTool,
 } from './toolUrlBuilder.js';
-import { filtersQueryHere } from './answerTrust.js';
 
 const NON_JSON_MAINTENANCE_RE =
   /\b(?:under\s+maintenance|scheduled\s+maintenance|temporarily\s+unavailable|service\s+unavailable|we(?:'ll|\s+will)\s+be\s+right\s+back|site\s+is\s+down|503\s+service)\b/i;
@@ -561,7 +561,7 @@ export async function executeJsonApiTool(
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
       ...(paginated.missedPage ? { missedPage: true as const } : {}),
-      ...(extraction.rawItemCount === 0 && paginated.itemCount === 0 && filtersQueryHere(tool, params)
+      ...(extraction.rawItemCount === 0 && paginated.itemCount === 0 && !hasEmptyArrayAtItemsPath(jsonPayload, tool.itemsJsonPath)
         ? { unreadPage: true as const }
         : {}),
       ...describeWatch(watched),

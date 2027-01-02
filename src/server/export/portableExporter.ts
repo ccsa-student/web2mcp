@@ -2340,7 +2340,7 @@ function trustOf(answer, check) {
     [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
     [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
     [answer.ok && answer.uncheckedEmpty, 'medium', 'The search found nothing, and an exported server does not check this against the full list.'],
-    [answer.ok && answer.unreadPage, 'medium', 'No item could be read from the page, so this may not mean that nothing matches.'],
+    [answer.ok && answer.unreadPage, 'medium', 'No item could be read from the answer, so this may not mean that nothing matches.'],
     [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
   ].filter(([applies]) => applies);
   return {
@@ -2451,11 +2451,14 @@ async function executeTool(toolIndex, params = {}) {
     tool.params.some((param) => (param.name === 'query' || param.name === 'q') && param.in === 'query') &&
     String(params.query ?? params.q ?? '').trim() !== '';
   unreadPage =
-    tool.kind === 'search' &&
     extraction.items.length === 0 &&
-    tool.params.some(
-      (param) => (param.name === 'query' || param.name === 'q') && param.in === 'filter' && String(params[param.name] ?? '').trim() !== '',
-    );
+    (isJson
+      ? JSON.stringify(resolveJsonPath(payload, current.itemsJsonPath)) !== '[]'
+      : tool.kind === 'search' &&
+        tool.params.some(
+          (param) =>
+            param.in === 'filter' && !['limit', 'offset', 'maxPages'].includes(param.name) && String(params[param.name] ?? '').trim() !== '',
+        ));
   return finish({
     ok,
     ...(warning ? { warning } : {}),

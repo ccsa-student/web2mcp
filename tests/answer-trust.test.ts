@@ -201,7 +201,7 @@ describe('Every answer says how fresh and how certain it is', () => {
     kind: 'search',
     params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
   });
-  const unread = 'No item could be read from the page, so this may not mean that nothing matches.';
+  const unread = 'No item could be read from the answer, so this may not mean that nothing matches.';
 
   it('doubts an empty filtered search when no item could be read from the page', async () => {
     const result = await run(filterSearch, () => page(`${filler}<div class="g-tile"><h3>Oak Lamp</h3></div>`), { query: 'lamp' });
@@ -215,14 +215,34 @@ describe('Every answer says how fresh and how certain it is', () => {
     expect(result.trust).toMatchObject({ certainty: 'high', reasons: ['The checks passed.'] });
   });
 
-  it('doubts an empty filtered search of a JSON answer whose items could not be read', async () => {
+  it('doubts an empty search by a filter that is not called query', async () => {
     const result = await run(
-      { ...filterSearch, sourceMode: 'json_api', itemsJsonPath: '$.items' },
-      () => new Response('{"items":[{"label":"Oak Lamp"}]}', { headers: { 'content-type': 'application/json' } }),
-      { query: 'lamp' },
+      { ...filterSearch, params: [{ name: 'category', type: 'string', description: '', required: false, in: 'filter' }] },
+      () => page(`${filler}<div class="g-tile"><h3>Oak Lamp</h3></div>`),
+      { category: 'lamp' },
     );
     expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
     expect(result.trust).toMatchObject({ certainty: 'medium', reasons: [unread] });
+  });
+
+  it.each<[string, 'filter' | 'query', string, string]>([
+    ['moved items, query filtered here', 'filter', '{"records":[{"h3":"Oak Lamp"}]}', 'medium'],
+    ['renamed fields, query filtered here', 'filter', '{"items":[{"label":"Oak Lamp"}]}', 'medium'],
+    ['moved items, query sent to the site', 'query', '{"records":[{"h3":"Oak Lamp"}]}', 'medium'],
+    ['an empty list', 'query', '{"items":[]}', 'high'],
+    ['items read but none match', 'filter', '{"items":[{"h3":"Red Chair"}]}', 'high'],
+  ])('judges an empty filtered JSON answer: %s', async (_, where, body, certainty) => {
+    const result = await run(
+      list({
+        sourceMode: 'json_api',
+        itemsJsonPath: '$.items',
+        params: [{ name: 'query', type: 'string', description: '', required: false, in: where }],
+      }),
+      () => new Response(body, { headers: { 'content-type': 'application/json' } }),
+      { query: 'lamp' },
+    );
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({ certainty, reasons: [certainty === 'high' ? 'The checks passed.' : unread] });
   });
 
   it('doubts an empty search when the full list cannot be fetched', async () => {
