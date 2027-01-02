@@ -3,6 +3,7 @@ import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 import type { FieldRecipe, HealAttempt, SelectorDiff, ToolReference, ToolSpec, ValidationResult } from '../../shared/types.js';
 import { CROSSED_OUT, extractReadableText, unitOf } from '../discovery/domTextUtils.js';
+import { matchesValueType } from '../discovery/fingerprint.js';
 import { extractStructuredData } from '../discovery/structuredExtractor.js';
 import { verifyHealCanary } from './canaryVerifier.js';
 import {
@@ -431,7 +432,8 @@ export function findQuietChanges(tool: ToolSpec, view: PageView, reference: Tool
     const values = rows.map((row) => row.values[field.name]).filter(Boolean);
     const earlier = reference.rows.map((row) => row[field.name]).filter(Boolean);
     const differed = earlier.length >= 5 && distinct(earlier) >= earlier.length * PROVEN_SHARE;
-    if (isList(tool) && ['text', 'url'].includes(field.valueType) && differed && values.length >= 5 && distinct(values) === 1) {
+    const isNote = field.valueType === 'price' && /\d/.test(values[0]) && !matchesValueType(values[0], 'price') && Number.isNaN(Number(values[0]));
+    if (isList(tool) && (isNote || ['text', 'url'].includes(field.valueType)) && differed && values.length >= 5 && distinct(values) === 1) {
       findings.push({ text: `"${field.name}" is "${values[0]}" for every item, but used to differ`, field });
     }
   }

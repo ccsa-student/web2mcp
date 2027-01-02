@@ -22,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { commandLine, npxCommand } from '../../shared/commands';
+import { PRICE_TEXT_RE } from '../../shared/prices';
 import { effectOf } from '../../shared/requests';
 import { branchName, branchTools } from '../../shared/siteTree';
 import type {
@@ -276,7 +277,7 @@ function renderCellValue(
     );
   }
   const str = String(val);
-  if (/^[$€£¥]\s?\d/.test(str)) {
+  if (/^[$€£¥]\s?\d/.test(str) || PRICE_TEXT_RE.test(str)) {
     return <span className="whitespace-nowrap font-mono text-[12.5px] font-medium text-[#1C1D1F]">{str}</span>;
   }
   if (str.length <= 28) {

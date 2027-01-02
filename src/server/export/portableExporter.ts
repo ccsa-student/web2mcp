@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { findApiTool } from '../../shared/capturedApis.js';
+import { CURRENCIES, HOME_CURRENCIES, PRICE_START_RE, PRICE_TEXT_RE, MULTIPLE_RE, OTHER_CODE_RE, DECIMALS_RE } from '../../shared/prices.js';
 import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
@@ -398,6 +399,13 @@ const SENSITIVE_HEADER_NAMES = new Set([
 const PRICE_RE =
   /^(?:[£$€¥₹]\\s*\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?\\s*(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|£|\\$|€))$/i;
 const CURRENCY_RE = /^(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|\\$|€|£|¥)$/i;
+const CURRENCIES = ${JSON.stringify(CURRENCIES)};
+const HOME_CURRENCIES = ${JSON.stringify(HOME_CURRENCIES)};
+const PRICE_START_RE = ${PRICE_START_RE};
+const PRICE_TEXT_RE = ${PRICE_TEXT_RE};
+const MULTIPLE_RE = ${MULTIPLE_RE};
+const OTHER_CODE_RE = ${OTHER_CODE_RE};
+const DECIMALS_RE = ${DECIMALS_RE};
 const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 const URL_RE = /^(?:https?:\\/\\/|\\/[^\\s]*|\\.{1,2}\\/[^\\s]*)/i;
 const IMAGE_URL_RE = /\\.(?:png|jpe?g|gif|webp|avif|svg)(?:\\?.*)?$/i;
@@ -778,7 +786,7 @@ function matchesValueType(rawValue, valueType) {
   if (!value) return false;
   switch (valueType) {
     case 'price':
-      return PRICE_RE.test(value) || /[£$€¥₹]\\s*\\d+(?:[.,]\\d+)?/.test(value);
+      return PRICE_RE.test(value) || /[£$€¥₹]\\s*\\d+(?:[.,]\\d+)?/.test(value) || PRICE_TEXT_RE.test(value);
     case 'currency':
       return CURRENCY_RE.test(value);
     case 'email':
@@ -1597,6 +1605,144 @@ function extractFieldFromScope($scope, field, structured, baseUrl, readNearby) {
   return applyTransform(rawValues[0], field, baseUrl);
 }
 
+function holdsPrices({ valueType, fingerprint: { sampleValues } }) {
+  if (valueType !== 'text') return valueType === 'price';
+  return sampleValues.length > 0 && sampleValues.filter((text) => PRICE_TEXT_RE.test(text)).length >= sampleValues.length * 0.7;
+}
+
+function addedPrices(fields) {
+  const free = (name) => (fields.some((field) => field.name === name) ? undefined : name);
+  return fields
+    .filter((field) => !field.multiple && field.transform !== 'number' && holdsPrices(field))
+    .map((field) => ({ field, amount: free(\`\${field.name}_amount\`), currency: free(\`\${field.name}_currency\`) }));
+}
+
+function codesOf(mark) {
+  return Object.keys(CURRENCIES).filter((code) => code === mark || CURRENCIES[code].signs.includes(mark));
+}
+
+function readPrice(text) {
+  const found = PRICE_START_RE.exec(text);
+  if (!found) return undefined;
+  const { before, behind, also, ahead, after } = found.groups;
+  const number = behind ?? ahead;
+  const rest = text.slice(found[0].length);
+  const mayBeTwo = before && !also && /\\s/.test(number) && rest !== '';
+  if (mayBeTwo || /\\p{N}/u.test(rest) || MULTIPLE_RE.test(rest)) return undefined;
+  const codes = [before, also, after].filter(Boolean).map(codesOf).reduce((all, some) => all.filter((code) => some.includes(code)));
+  return { number, codes: codes.length > 1 && OTHER_CODE_RE.test(rest) ? [] : codes };
+}
+
+function thousandsIn(numbers) {
+  return new Set(
+    numbers.flatMap((number) => {
+      const decimal = DECIMALS_RE.exec(number)?.[1];
+      if (decimal) return decimal === ',' ? '.' : ',';
+      return /[.,](?=\\d{3}[.,])/.exec(number)?.[0] ?? [];
+    }),
+  );
+}
+
+function amountOf(number, known, codes) {
+  const [, decimal, cents = ''] = DECIMALS_RE.exec(number) ?? [];
+  const whole = number.replace(DECIMALS_RE, '');
+  const sign = /[.,]/.exec(whole)?.[0];
+  if (sign && (sign === decimal || whole.startsWith('0'))) return undefined;
+  if (sign && !decimal && whole.split(sign).length === 2) {
+    const signs = known.size > 0 ? known : new Set(codes.map((code) => CURRENCIES[code].thousands));
+    if (signs.size !== 1 || !signs.has(sign)) return undefined;
+  }
+  return Number.parseFloat(\`\${whole.replace(/\\D/g, '')}.\${cents}\`);
+}
+
+function homeCurrency(language = '') {
+  const [spoken, ...rest] = language.trim().split(/[-_]/);
+  const country = rest.find((part) => part.length === 2) ?? '';
+  return HOME_CURRENCIES[country.toUpperCase()] ?? HOME_CURRENCIES[spoken.toLowerCase()];
+}
+
+const notes = new WeakMap();
+
+function noteRow(page, row, scope) {
+  page.rows.push(row);
+  notes.set(row, { page, scope });
+}
+
+function piecesOf(node) {
+  if (node.type === 'text') return \`\${node.data.replace(/\\s+/g, '')}\\t\`;
+  if (node.type !== 'tag' && node.type !== 'root') return '';
+  const inside = node.children.map(piecesOf).join('');
+  return node.type === 'tag' && /^(?:td|th|tr|li|p|dt|dd|h[1-6])$/.test(node.name) ? \`\\n\${inside}\\n\` : inside;
+}
+
+function isWhole(scope, written, isShown) {
+  const number = written.replace(/\\s|[.,][^\\d.,]+$/g, '');
+  const pieces = piecesOf(scope);
+  if (!pieces.includes(number)) return !isShown && !pieces.replaceAll('\\t', '').includes(number);
+  if (DECIMALS_RE.test(written)) return true;
+  const exact = number.replaceAll('.', '\\\\.');
+  const centsAfter = new RegExp(\`\${exact}[^\\\\p{L}\\\\d\\\\n]{1,9}\\\\d\\\\d(?![^\\\\t\\\\n])\`, 'u');
+  const wholeBefore = new RegExp(\`(?<![^\\\\t\\\\n])\\\\d{1,7}[.,]?\\\\t[^\\\\p{L}\\\\d\\\\n]{0,9}\${exact}\`, 'u');
+  return !centsAfter.test(pieces) && !(number.length === 2 && wholeBefore.test(pieces));
+}
+
+function currencyOfPage({ $ }) {
+  if (!$) return {};
+  const linked = $('script[type="application/ld+json"]').text().matchAll(/"priceCurrency"\\s*:\\s*"([A-Z]{3})"/g);
+  const tagged = $('meta[property$="price:currency"], [itemprop="priceCurrency"]').toArray();
+  const codes = new Set([...linked].map(([, code]) => code).concat(tagged.flatMap((el) => $(el).attr('content') ?? [])));
+  const stated = codes.size === 1 ? [...codes][0] : undefined;
+  return { stated, likely: codes.size > 0 ? stated : homeCurrency($('html').attr('lang')) };
+}
+
+function ownCodes(row, fields) {
+  const named = fields.filter(({ name, valueType }) => valueType === 'currency' || /currency/i.test(name));
+  const text = named.length === 1 ? String(row[named[0].name] ?? '').trim() : '';
+  const codes = codesOf(text);
+  if (codes.length > 0) return codes;
+  return /^[A-Z]{3}$/.test(text) ? [text] : undefined;
+}
+
+function withPrices(data) {
+  const rows = (Array.isArray(data) ? data : [data]);
+  const pages = [...new Set(rows.flatMap((row) => notes.get(row)?.page ?? []))];
+  const currencies = new Map(pages.map((page) => [page, currencyOfPage(page)]));
+  const columns = new Map();
+  const readColumn = (name) => {
+    const texts = pages.flatMap((page) => page.rows.map((row) => String(row[name] ?? '')));
+    const numbers = texts.flatMap((text) => readPrice(text)?.number ?? []);
+    return { thousands: thousandsIn(numbers), hasCents: texts.some((text) => /^\\d+\\.\\d+$/.test(text)) };
+  };
+  const read = (row, { name, attribute, strategy }) => {
+    const { page, scope } = notes.get(row);
+    const { stated, likely } = currencies.get(page);
+    if (!columns.has(name)) columns.set(name, readColumn(name));
+    const { thousands, hasCents } = columns.get(name);
+    const own = ownCodes(row, page.fields);
+    const value = row[name];
+    const price = typeof value === 'string' ? readPrice(value) : undefined;
+    if (!price) {
+      const isPlain = typeof value === 'number' ? value >= 0 : /^\\d+(?:\\.\\d{1,2})?$/.test(String(value));
+      return isPlain && (hasCents || strategy === 'jsonld') ? { value: Number(value), code: own?.length === 1 ? own[0] : own ? undefined : stated } : {};
+    }
+    const isShown = !attribute && !['jsonld', 'opengraph', 'hydration'].includes(strategy);
+    if (scope && !isWhole(scope, price.number, isShown)) return {};
+    const codes = own ? price.codes.filter((code) => own.includes(code)) : price.codes;
+    const code = codes.length === 1 ? codes[0] : codes.find((each) => each === likely);
+    return { value: amountOf(price.number, thousands, code ? [code] : codes), code };
+  };
+  const filled = rows.map((row) => {
+    const note = notes.get(row);
+    if (!note) return row;
+    const added = addedPrices(note.page.fields).flatMap(({ field, amount, currency }) => {
+      const { value, code } = read(row, field);
+      return [[amount, value], [currency, code]];
+    });
+    return { ...row, ...Object.fromEntries(added.filter(([name, value]) => name !== undefined && value !== undefined)) };
+  });
+  return Array.isArray(data) ? filled : filled[0];
+}
+
 function dedupeItems(items, params) {
   if (params.dedupe === false) return items;
   const clean = (text) => text.replace(/\\s+/g, ' ').trim().toLowerCase();
@@ -1616,6 +1762,7 @@ function dedupeItems(items, params) {
 function extractHtmlToolData($, tool, baseUrl, params = {}) {
   const structured = extractStructured($, baseUrl);
   const language = $('html').attr('lang');
+  const pricePage = { fields: tool.fields || [], rows: [], $ };
   if (tool.kind === 'structured') {
     const record = {};
     for (const field of tool.fields || []) {
@@ -1630,6 +1777,7 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
       jsonLd: structured.jsonLdBlocks,
       feeds: structured.feeds,
     };
+    noteRow(pricePage, payload, $.root()[0]);
     const hasContent =
       Object.keys(record).length > 0 ||
       Object.keys(structured.openGraph).length > 0 ||
@@ -1657,6 +1805,7 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
       }
     }
     settleDates([record], tool.fields || [], language);
+    noteRow(pricePage, record, $scope[0]);
     return { data: count > 0 ? record : null, items: count > 0 ? [record] : [], rawItemCount: count > 0 ? 1 : 0 };
   }
 
@@ -1683,7 +1832,10 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
           hasAny ||= hasOnlyAbove || !(isAbove(field) || field.strategy === 'nearby');
         }
       }
-      if (hasAny) rawItems.push(record);
+      if (hasAny) {
+        rawItems.push(record);
+        noteRow(pricePage, record, el);
+      }
     });
   } else {
     const record = {};
@@ -1695,7 +1847,10 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
         hasAny = true;
       }
     }
-    if (hasAny) rawItems.push(record);
+    if (hasAny) {
+      rawItems.push(record);
+      noteRow(pricePage, record, $.root()[0]);
+    }
   }
   settleDates(rawItems, tool.fields || [], language);
   const items = dedupeItems(rawItems, params);
@@ -1857,8 +2012,8 @@ function hasEvidence({ valueType, fingerprint }, tokens, known, values) {
   const synonyms = new Set(expandSynonyms(known));
   if (tokens.some((token) => token.length >= 2 && synonyms.has(token.toLowerCase()))) return true;
   if (sampleOverlap(values, fingerprint.sampleValues) >= 0.3) return true;
-  const symbol = { price: STRICT_PRICE_SYMBOL_RE, currency: STRICT_CURRENCY_SYMBOL_RE }[valueType];
-  return Boolean(symbol) && values.filter((value) => symbol.test(value.trim())).length / values.length >= 0.6;
+  const symbols = { price: [STRICT_PRICE_SYMBOL_RE, PRICE_TEXT_RE], currency: [STRICT_CURRENCY_SYMBOL_RE] }[valueType] ?? [];
+  return values.filter((value) => symbols.some((symbol) => symbol.test(value.trim()))).length / values.length >= 0.6;
 }
 
 function inferValueType(values, attribute, tag) {
@@ -2320,7 +2475,7 @@ function scoreElement($, field, { el, attribute, values, coverage }, rootEl) {
 
   const tag = getElTag(el);
   const typeScore = isText
-    ? scoreAsText(inferValueType(values, attribute, tag), known, ['price', 'url', 'image', 'email'], 0.15, 0.35)
+    ? scoreAsText(inferValueType(values, attribute, tag), known, holdsPrices(field) ? ['url', 'image', 'email'] : ['price', 'url', 'image', 'email'], 0.15, 0.35)
     : typeRatio;
   let tagScore = scoreTag(tag, fingerprint.preferredTags);
   if (field.attribute) tagScore = attribute === field.attribute ? Math.min(1, tagScore + 0.2) : tagScore * 0.4;
@@ -2423,6 +2578,8 @@ function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
     if (hasAny) rawItems.push(record);
   }
   settleDates(rawItems, tool.fields || []);
+  const pricePage = { fields: tool.fields || [], rows: [] };
+  for (const item of rawItems) noteRow(pricePage, item);
   if (tool.kind === 'detail') {
     return { data: rawItems[0] ?? null, items: rawItems.slice(0, 1), rawItemCount: rawItems.length > 0 ? 1 : 0 };
   }
@@ -2564,7 +2721,7 @@ function scoreLeaf(field, { raw, values, tokens, coverage }) {
   if (!hasEvidence(field, tokens, known, values)) return 0;
 
   const inferred = ['boolean', 'number'].find((type) => raw.every((value) => typeof value === type));
-  const misfits = ['price', 'url', 'image', 'email', 'boolean'];
+  const misfits = [...(holdsPrices(field) ? [] : ['price']), 'url', 'image', 'email', 'boolean'];
   const typeScore = isText
     ? scoreAsText(inferred ?? inferValueType(values), known, misfits, 0.12, 0.3)
     : typeRatio;
@@ -2761,10 +2918,11 @@ function describeQuietChange(tool, items) {
   const issues = [];
   for (const { name, valueType, required, multiple, transform, fingerprint } of tool.fields) {
     const samples = fingerprint.sampleValues;
-    const isCompared = required && !multiple && transform !== 'join_text' && ['text', 'url'].includes(valueType);
+    const isCompared = required && !multiple && transform !== 'join_text' && ['text', 'url', 'price'].includes(valueType);
     if (!isCompared || samples.length < 5 || new Set(samples).size < 5) continue;
     const values = items.map((item) => String(item[name] ?? '').trim()).filter(Boolean);
-    if (values.length >= 5 && new Set(values).size === 1) {
+    const isNote = /\\d/.test(values[0]) && !matchesValueType(values[0], 'price') && Number.isNaN(Number(values[0]));
+    if (values.length >= 5 && new Set(values).size === 1 && (valueType !== 'price' || isNote)) {
       issues.push(\`"\${name}" is "\${values[0]}" for every item, but used to differ\`);
     }
   }
@@ -2905,7 +3063,7 @@ async function executeTool(toolIndex, params = {}) {
     sourceMode: isJson ? 'json_api' : 'html',
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     ...(repair ? { healed: true, healTier: repair.tier, diffs: computeDiffs(tool, repair.tool) } : {}),
-    data: extraction.data,
+    data: withPrices(extraction.data),
   });
 }
 

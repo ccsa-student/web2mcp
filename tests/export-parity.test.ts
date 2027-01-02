@@ -419,7 +419,7 @@ describe('An exported server repairs tools as the app does', () => {
     );
     const { app, exported } = await runBoth(products(), page(`<table><tbody>${head}${body.join('')}</tbody></table>`));
 
-    expect(app).toMatchObject({ ok: true, tier: 2, data: expect.arrayContaining(rows) });
+    expect(app).toMatchObject({ ok: true, tier: 2, data: expect.arrayContaining(rows.map((row) => expect.objectContaining(row))) });
     expect(exported).toEqual(app);
   });
 

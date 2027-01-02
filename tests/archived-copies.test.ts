@@ -127,6 +127,14 @@ describe('running a tool on an archived copy', () => {
     expect((result.data as unknown[])[0]).toEqual({ title: 'Title 1', url: 'https://shop.example/p/1' });
   });
 
+  it('gives the amount and currency of a price in the copy', async () => {
+    archivedHtml = '<html><body><article class="story"><h2><a href="/p/1">Lamp</a></h2><b>12,99 €</b></article></body></html>';
+    const price: FieldRecipe = { ...title, name: 'price', selector: 'b', valueType: 'price' };
+    const result = await run(site({ fields: [title, price] }));
+    archivedHtml = undefined;
+    expect(result.data).toEqual([{ title: 'Lamp', price: '12,99 €', price_amount: 12.99, price_currency: 'EUR' }]);
+  });
+
   it('says that only the first page was read when more were asked for', async () => {
     const paged = site({ paginationSelector: 'a.next' });
     const reason = 'Only the first page was read, because further pages are not read from an archived copy.';

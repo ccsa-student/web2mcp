@@ -11,6 +11,7 @@ import {
   type FetchOptions,
 } from './fetcher.js';
 import { findPart } from '../healing/tableGrid.js';
+import { PRICE_TEXT_RE } from '../../shared/prices.js';
 import { inferValueType } from './fingerprint.js';
 
 export interface CapturePickerSnapshotOptions {
@@ -359,7 +360,7 @@ function buildOverlayScriptTag(): string {
     var cleaned = (text || '').trim();
     if (!cleaned && href) return 'url';
     if (EMAIL_RE.test(cleaned)) return 'email';
-    if (PRICE_RE.test(cleaned)) return 'price';
+    if (PRICE_RE.test(cleaned) || ${PRICE_TEXT_RE}.test(cleaned)) return 'price';
     if (DATE_RE.test(cleaned)) return 'date';
     if (BOOLEAN_RE.test(cleaned)) return 'boolean';
     if (NUMBER_RE.test(cleaned)) return 'number';

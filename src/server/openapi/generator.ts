@@ -1,4 +1,5 @@
 import { effectOf } from '../../shared/requests.js';
+import { addedPrices } from '../../shared/prices.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { FieldRecipe, SiteBlueprint, ToolParam, ToolSpec, ValueType } from '../../shared/types.js';
 
@@ -86,6 +87,11 @@ function buildToolItemSchema(tool: ToolSpec): Record<string, unknown> {
     if (field.required) {
       required.push(field.name);
     }
+  }
+
+  for (const { field, amount, currency } of addedPrices(tool.fields)) {
+    if (amount) properties[amount] = { type: 'number', description: `The amount in "${field.name}". Left out when it is not certain.` };
+    if (currency) properties[currency] = { type: 'string', description: `The currency code of "${field.name}", such as EUR. Left out when it is not certain.` };
   }
 
   const schema: Record<string, unknown> = {

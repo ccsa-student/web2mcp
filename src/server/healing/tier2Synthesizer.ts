@@ -1,5 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
+import { holdsPrices } from '../../shared/prices.js';
 import type {
   FieldRecipe,
   HealAttempt,
@@ -390,7 +391,7 @@ function scoreFieldCandidate(
   let typeScore = typeMatchRatio;
   if (field.valueType === 'text') {
     const inferred = inferValueType(values, { attribute, tagName: getElementTag(el) });
-    if (['price', 'url', 'image', 'email'].includes(inferred)) {
+    if (['price', 'url', 'image', 'email'].includes(inferred) && !(inferred === 'price' && holdsPrices(field))) {
       typeScore = 0.15;
     } else if (inferred === 'date' || inferred === 'number') {
       const fpTokens = new Set([...fp.semanticTokens, ...splitIdentifierTokens(field.name)]);

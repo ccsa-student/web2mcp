@@ -30,7 +30,7 @@ import {
   toSnakeCase,
 } from './domTextUtils.js';
 import { areCounts, namesFromPage, type PageNames, withoutMadeUpWords } from './fieldNames.js';
-import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
+import { buildSemanticFingerprint, inferValueType, matchesValueType, nameTypeOf } from './fingerprint.js';
 import { findPriceToPay, PAYABLE_ONLY, readSalePrices, SHOP_AMOUNT, shopSelectorOf } from './salePrices.js';
 import {
   extractStructuredData,
@@ -283,7 +283,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[], hasShifts: boolean)
     if (sharesHeading(col.colIdx)) {
       for (let n = 2; usedNames.has(toSnakeCase(implicitHint ?? '')); n++) implicitHint = `${col.headerText} ${n}`;
     }
-    const name = chooseFieldName(withoutMadeUpWords(col.firstCell, effectiveTokens), col.valueType, 'td', usedNames, implicitHint);
+    const name = chooseFieldName(withoutMadeUpWords(col.firstCell, effectiveTokens), nameTypeOf(col.valueType, col.values), 'td', usedNames, implicitHint);
     let primarySel = hasShifts ? col.colSelector : buildCleanSelector($, col.firstCell, firstRow);
     try {
       if (!hasShifts && $(firstRow).find(primarySel).first()[0] !== col.firstCell) {
@@ -737,7 +737,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                         values.some((v) => readingLength(v) >= 35)
                       ? 'description'
                       : undefined);
-              const name = isOld ? freeName('old_price', usedNames) : chooseFieldName(tokens, valueType, tag, usedNames, explicitHint, names.beside);
+              const name = isOld ? freeName('old_price', usedNames) : chooseFieldName(tokens, nameTypeOf(valueType, values), tag, usedNames, explicitHint, names.beside);
               usedNames.add(name);
               const fallbacks = fallbacksOf();
 
@@ -836,7 +836,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   };
   for (const field of fields) {
     const asked = made.get(field)?.asked;
-    const isStandIn = field.name.replace(/_\d+$/, '') === asked || (field.name === 'amount' && asked === 'price');
+    const isStandIn = field.name.replace(/_\d+$/, '') === asked || (/^(?:amount|field_\d+)$/.test(field.name) && asked === 'price');
     if (!asked || usedNames.has(asked) || !isStandIn) continue;
     usedNames.delete(field.name);
     usedNames.add(asked);
