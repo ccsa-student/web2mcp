@@ -769,7 +769,7 @@ describe('Discovery & Fetcher', () => {
   });
 
   describe('trying several linked items', () => {
-    const discoverItems = async (links: string[], robots = '') => {
+    const discoverItems = async (links: string[], robots = '', redirects: Record<string, string> = {}) => {
       const seen = new Map<string, Headers>();
       const items = links.map(
         (link, at) =>
@@ -786,6 +786,8 @@ describe('Discovery & Fetcher', () => {
           const url = String(input);
           seen.set(url, new Headers(init?.headers));
           if (url.endsWith('/robots.txt')) return new Response(robots, { headers: { 'content-type': 'text/plain' } });
+          const location = redirects[new URL(url).pathname];
+          if (location) return new Response(null, { status: 302, headers: { location } });
           const main = url === 'https://shop.example/' ? `<h1>Shop</h1><ul>${items.join('')}</ul>` : '<h1>Lamp</h1>';
           return new Response(`<main>${main}</main>`, { headers: { 'content-type': 'text/html' } });
         },
@@ -798,6 +800,20 @@ describe('Discovery & Fetcher', () => {
       expect(seen.get('https://shop.example/item/1')?.get('x-key')).toBe('mine');
       expect(seen.get('https://other.example/item/3')?.has('x-key')).toBe(false);
       expect(seen.has('https://shop.example/item/2/delete')).toBe(false);
+    });
+
+    it('opens no ticket action as the linked item', async () => {
+      const { seen, detail } = await discoverItems(['/tickets/1/close', '/ticket?id=1&action=close', '/item/2']);
+      expect([...seen.keys()].filter((url) => /close/.test(url))).toEqual([]);
+      expect(detail?.urlTemplate).toBe('https://shop.example/item/2');
+    });
+
+    it('opens no action when it comes first or behind a redirect', async () => {
+      const { seen, detail } = await discoverItems(['/buy/1', '/item/2/cancel', '/item/3'], '', { '/item/3': '/abmelden' });
+      expect([...seen.keys()].filter((url) => /buy|cancel|abmelden/.test(url))).toEqual([]);
+      expect(seen.has('https://shop.example/item/3')).toBe(true);
+      expect(detail?.urlTemplate).toBe('https://shop.example/item/3');
+      expect((await discoverItems(['/buy/1', '/cart/clear', '/account/close'])).detail).toBeUndefined();
     });
 
     it('goes on when robots.txt closes the first', async () => {

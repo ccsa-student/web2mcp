@@ -1,7 +1,18 @@
 import { unescape } from 'node:querystring';
 import { APIS_PER_SOURCE, findApiTool } from '../../shared/capturedApis.js';
 import type { CapturedApiEndpoint, SiteBlueprint, ToolParam, ToolSpec } from '../../shared/types.js';
-import { isActionLink, isBareAction } from '../growth/linkPatterns.js';
+import {
+  ACTION_KEY,
+  ACTIONS,
+  BARE_ACTION,
+  hasWriteWord,
+  isWriteWord,
+  NOUNS,
+  PLAIN_PARAM_WORDS,
+  READ_WORDS,
+  SEARCH_KEY,
+  wordsOf,
+} from '../growth/actionWords.js';
 import { toSnakeCaseIdentifier } from './apiPromoter.js';
 import {
   isHarmless,
@@ -11,7 +22,6 @@ import {
   isPlainName,
   isSecretName,
   isValueSegment,
-  wordsOf,
 } from './privateNames.js';
 
 export interface ApiCall {
@@ -32,33 +42,6 @@ export interface ApiPattern<T extends ApiCall = ApiCall> {
 export const PATTERN_LIMITS = { names: 100, params: 20, leftOut: 10 };
 const ALIKE_TO_MERGE = 3;
 
-const PLAIN_PARAM_WORDS = 'set start stop run like mark'.split(' ');
-export const NOUNS = [
-  ...PLAIN_PARAM_WORDS,
-  ...(
-    'import archive transfer upload purchase refund trigger invite block lock release charge patch merge deposit ' +
-    'reserve close move claim complete trash'
-  ).split(' '),
-];
-export const READ_WORDS = 'get list find search read fetch show count view describe'.split(' ');
-export const WRITE_WORDS = new Set([
-  ...NOUNS,
-  ...(
-    'add create update edit save insert modify replace rename delete remove cancel clear destroy wipe purge erase drop ' +
-    'empty truncate terminate flush restore undo rollback send submit publish unpublish buy pay redeem ' +
-    'withdraw subscribe unsubscribe follow unfollow unlike enable disable activate deactivate reset revoke ' +
-    'approve reject accept decline confirm restart execute toggle increment assign ' +
-    'unassign ban unban unblock unlock suspend disconnect kill shut shutdown reboot rotate generate regenerate deploy ' +
-    'uninstall logout pause resume reopen install grant deny migrate expire invalidate dismiss void write overwrite ' +
-    'apply put'
-  ).split(' '),
-]);
-export const JOINED_VERB = /^(delete|remove|reset|create|update|clear|empty|send)(.+)$|(delete|remove|reset|create|update|clear|empty|send)$/;
-export const WORD_ENDING =
-  /^(s|rs?|ers?|ed|ing|ly|ances?|d(at|by|on|after|before|since)?|(date|time|timestamp)s?)$/;
-export const NOT_JOINED = /^((thermo)?nuclear|unclear|preset)$/;
-export const ACTION_KEY = /^_*(action|act|do|op|operation|cmd|command|method|task|func|function)s?_*$/i;
-export const SEARCH_KEY = /^(q|query|search)$/i;
 const READING_VERBS = 'search find query filter browse lookup suggest autocomplete'.split(' ');
 const KEPT_WORDS = new Set(
   ('saved stored recent last my personal shared custom named default favorite favourite new history alert alerts preset ' +
@@ -68,19 +51,6 @@ const KIND_KEY = /^(event|type|kind)([-_]?(type|name))?$/i;
 const GRAPHQL_SEGMENT = /^(graphql|gql)$/i;
 const GRAPHQL_KEY = /^(operationName|extensions|variables|persistedQuery)$/i;
 const STORED_QUERY_KEY = /^(doc|document|query)_?id$/i;
-
-function isWriteWord(word: string): boolean {
-  if (WRITE_WORDS.has(word)) return true;
-  const joined = JOINED_VERB.exec(word);
-  return joined !== null && !NOT_JOINED.test(word) && !WORD_ENDING.test(joined[2] ?? '');
-}
-
-export function hasWriteWord(text: string): boolean {
-  const words = wordsOf(text);
-  const readAt = words.includes('and') ? -1 : words.findIndex((word) => READ_WORDS.includes(word));
-  const isNoun = (word: string, at: number) => NOUNS.includes(word) && readAt >= 0 && readAt < at;
-  return words.some((word, at) => isWriteWord(word) && !isNoun(word, at));
-}
 
 export function isPlainRead(name: string): boolean {
   return wordsOf(name).some((word) => READ_WORDS.includes(word)) && !hasWriteWord(name);
@@ -134,24 +104,24 @@ export function isActionCall({ sourceMode, kind, urlTemplate, params }: ToolSpec
   const { pathname, hash, searchParams } = new URL(url);
   const segments = unescape(unescape(pathname + hash)).split(/[/\\]/).map((part) => wordsInAddress(part)[0]);
   return (
-    segments.some((word) => isBareAction(word) && !known.includes(word)) ||
+    segments.some((word) => BARE_ACTION.test(word) && !known.includes(word)) ||
     [...searchParams].some(([key, value]) => {
       const [word] = wordsInAddress(value);
-      return isActionKey(key) && (isBareAction(word) || hasWriteWord(value)) && !known.includes(word);
+      return isActionKey(key) && (BARE_ACTION.test(word) || hasWriteWord(value)) && !known.includes(word);
     })
   );
 }
 
 export function isWriteLike(url: string, readTemplate?: string): boolean {
-  const { origin, pathname, searchParams } = new URL(url);
+  const { pathname, searchParams } = new URL(url);
   const query = [...searchParams];
   const segments = pathname.split('/').filter(Boolean).map((part) => unescape(part).replace(/\{[^{}]*\}/g, ' '));
   const last = wordsOf(segments.at(-1) ?? '').filter(isWriteWord);
   const lastPart = readTemplate?.split(/[?#]/)[0].split('/').filter(Boolean).at(-1);
   if (lastPart && !lastPart.includes('{') && last.every((word) => NOUNS.includes(word))) segments.pop();
-  const checked = new URLSearchParams(query.filter(([key]) => !SEARCH_KEY.test(key)));
+  const named = [...pathname.split('/'), ...query.filter(([key]) => !SEARCH_KEY.test(key)).flat()];
   return (
-    isActionLink(`${origin}${pathname}?${checked}`) ||
+    named.some((part) => ACTIONS.opening.test(part)) ||
     segments.some(hasWriteWord) ||
     query.some(([key, value]) => isWriteParam(key, value))
   );

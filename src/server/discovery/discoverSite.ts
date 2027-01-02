@@ -6,7 +6,7 @@ import type {
   SiteBlueprint,
   ToolSpec,
 } from '../../shared/types.js';
-import { collectPageLinks, type PageLink } from '../growth/linkPatterns.js';
+import { collectPageLinks, isChangingLink, type PageLink } from '../growth/linkPatterns.js';
 import { enforcedRules, robotsCheck } from '../growth/robotsPolicy.js';
 import { createTree } from '../growth/treeBuilder.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
@@ -26,6 +26,7 @@ import {
   getHeadlessEnvironmentStatus,
   getSameOriginHeaders,
   headersForSameHost,
+  UnsafeUrlError,
   type FetchOptions,
 } from './fetcher.js';
 import {
@@ -344,7 +345,11 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
 
   const findings = await reading;
   if (findings) options.onPublished?.(findings);
-  const checkUrl = robotsCheck(parsedUrl.origin, options.respectRobots ? enforcedRules(findings ?? {}) : undefined);
+  const checkRobots = robotsCheck(parsedUrl.origin, options.respectRobots ? enforcedRules(findings ?? {}) : undefined);
+  const checkUrl = (address: string) => {
+    checkRobots(address);
+    if (isChangingLink(address)) throw new UnsafeUrlError('This address performs an action, so it was not opened');
+  };
   const isOwn = (address: string) => URL.canParse(address) && new URL(address).origin === parsedUrl.origin;
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i];
@@ -362,7 +367,8 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
           for (const raw of urlField?.fingerprint.sampleValues ?? []) {
             try {
               const abs = new URL(raw, fetched.url).toString();
-              if (!candidateUrls.includes(abs) && candidateUrls.length < 5 && !isActionCall(tool, abs)) {
+              const isSafe = !isChangingLink(abs) && !isActionCall(tool, abs);
+              if (!candidateUrls.includes(abs) && candidateUrls.length < 5 && isSafe) {
                 candidateUrls.push(abs);
               }
             } catch {

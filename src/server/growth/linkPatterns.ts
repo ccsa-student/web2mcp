@@ -1,5 +1,21 @@
 import type { CheerioAPI } from 'cheerio';
 import type { ToolParam } from '../../shared/types.js';
+import {
+  ACTION_KEY,
+  ACTION_NOUN,
+  ACTION_ON_ITEM,
+  ACTIONS,
+  CHANGES,
+  ENDS_LOGIN,
+  hasWriteWord,
+  NOUN_PHRASE,
+  PAGE_TITLE,
+  SEARCH_KEY,
+  VERB_AFTER_ID,
+  VERB_BY_ID,
+  VERBS_ON_THINGS,
+  type ActionMatcher,
+} from './actionWords.js';
 
 export interface PageLink {
   url: string;
@@ -10,11 +26,16 @@ const TRACKING_KEY = /^(utm_.*|fbclid|gclid|ref)$/i;
 const ASSET = /\.(png|jpe?g|gif|webp|svg|ico|css|m?js|json|xml|rss|atom|txt|csv|pdf|zip|gz|tar|exe|dmg|mp3|mp4|webm|woff2?|ttf|eot)$/i;
 const EXTENSION = /\.(html?|xhtml|php|aspx?|jspx?|cfm|cgi)$/i;
 const ID = /^(\d+|.*[-_]\d+|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12})$/i;
-const ACTION_WORD =
-  '(add[-_]?to[-_]?cart|upvote|downvote|vote|log[-_]?out|log[-_]?in|sign[-_]?out|sign[-_]?in|sign[-_]?up|register|delete|remove|unsubscribe|cart|basket|check[-_]?out|flag|hide|fave|submit|reply)';
-const ACTION_SEGMENT = new RegExp(`^${ACTION_WORD}([-_.].*)?$`, 'i');
-const ACTION_QUERY = new RegExp(`^${ACTION_WORD}([-_].*)?$`, 'i');
-export const BARE_ACTION = new RegExp(`^${ACTION_WORD}$`, 'i');
+const LONG_HEX = /^(?=.*\d)[\da-f]{12,}$/i;
+const SHORT_CODE = /^(?!v\d+$|[a-z]\d+[a-z]$)(?=.*[a-z])(?=(?:[a-z]*\d){2})[a-z\d]{4,12}$/i;
+const ITEM_KEY = /^(?!(page|variant|utm|campaign|session)[-_]id$)(.*[-_])?id$/i;
+const ADDRESS = /^\/|:\/\//;
+const CAPITAL_CODE = /^(?=.*\d)(?=.*[A-Z])[A-Z\d]{5,12}$/;
+const PAGE_NAME = /^page-\d+$/i;
+const DATE = /^(19|20)\d\d([-_]\d\d?){0,2}$/;
+const DATE_PART = /^\d\d?$/;
+const DATE_PAGE_NAME = /^archive$/i;
+const MAX_NAME_LENGTH = 200;
 const SIBLINGS_TO_COLLAPSE = 5;
 const MAX_SEGMENTS = 30;
 
@@ -45,7 +66,7 @@ function addressOf(raw: string): Address {
   const segments = url.pathname.split('/').filter(Boolean);
   const last = segments.at(-1) ?? '';
   const depth = segments.length;
-  if (/^page-\d+(\.html)?$/i.test(last)) segments.pop();
+  if (PAGE_NAME.test(last.replace(/\.html$/i, ''))) segments.pop();
   else if (/^\d+$/.test(last) && segments.at(-2) === 'page') segments.splice(-2);
   const allKeys = [...new Set(url.searchParams.keys())];
   const keys = allKeys.filter(
@@ -200,16 +221,109 @@ export function collectPageLinks($: CheerioAPI, pageUrl: string): PageLink[] {
   return [...links.values()];
 }
 
-export function isActionLink(url: string): boolean {
-  const { pathname, searchParams } = new URL(url);
-  return (
-    pathname.split('/').some((segment) => ACTION_SEGMENT.test(segment)) ||
-    [...searchParams].flat().some((part) => ACTION_QUERY.test(part))
+function bareName(text: string): string {
+  return decodeSegment(text)
+    .slice(0, MAX_NAME_LENGTH)
+    .replace(/[;?#].*$/, '')
+    .replace(/\.\w+$/, '');
+}
+
+function plainName(text: string): string {
+  return bareName(text).replace(/([a-z\d])([A-Z])/g, '$1-$2');
+}
+
+function isRecordId(text: string): boolean {
+  if (PAGE_NAME.test(text)) return false;
+  return [ID, LONG_HEX, SHORT_CODE, CAPITAL_CODE].some((form) => form.test(text));
+}
+
+function partsOf(value: string): string[] {
+  return value.split(/[/.:]/).map(plainName);
+}
+
+function changesCartOrAccount(url: string): boolean {
+  const { pathname, hash, searchParams } = new URL(url);
+  const names = (pathname + hash).split('/').map(plainName);
+  const verbs = [...names];
+  for (const [key, value] of searchParams) {
+    if (SEARCH_KEY.test(key)) continue;
+    const parts = ADDRESS.test(value) ? [] : partsOf(value);
+    names.push(plainName(key), ...parts);
+    verbs.push(plainName(key), ...(ACTION_KEY.test(key) || value.includes('/') ? parts : []));
+  }
+  return VERBS_ON_THINGS.some(
+    ({ thing, verb, both }) =>
+      names.some((name) => both.test(name)) ||
+      (names.some((name) => thing.test(name)) && verbs.some((name) => verb.test(name))),
   );
 }
 
-export function isBareAction(word: string): boolean {
-  return BARE_ACTION.test(word);
+function isPhrase(name: string, phrase: RegExp): boolean {
+  return phrase.test(name) && !NOUN_PHRASE.test(name);
+}
+
+function endsDate(segments: string[], at: number): boolean {
+  let start = at;
+  while (at - start < 2 && DATE_PART.test(segments[start])) start -= 1;
+  return DATE.test(segments[start]);
+}
+
+function actsOnRecord(segments: string[], ids: boolean[], at: number, hasItem: boolean): boolean {
+  const name = segments[at];
+  if ((hasItem || ids[at + 1]) && VERB_BY_ID.test(name)) return true;
+  if (!VERB_AFTER_ID.test(name) || !ids[at - 1]) return false;
+  return !DATE_PAGE_NAME.test(name) || !endsDate(segments, at - 1);
+}
+
+function cancelsRecord(segments: string[], ids: boolean[], at: number, hasItem: boolean): boolean {
+  const besideId = hasItem || ids[at - 1] || ids[at + 1];
+  return besideId && ACTION_NOUN.test(segments[at]);
+}
+
+function isShortName(name: string): boolean {
+  return name.split(/[-_.]/).filter(Boolean).length === 2;
+}
+
+function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
+  const { pathname, hash, searchParams } = new URL(url);
+  const parts = (pathname + hash).split('/');
+  const segments = parts.map(plainName);
+  const ids = parts.map((part) => isRecordId(bareName(part)));
+  const hasItem = [...searchParams].some(([key, value]) => ITEM_KEY.test(plainName(key)) && isRecordId(value));
+  const isAction = (name: string, beforeId = false, afterId = false) =>
+    isPhrase(name, phrase) ||
+    ((beforeId || !PAGE_TITLE.test(name)) &&
+      (opening.test(name) ||
+        ((beforeId || hasItem || (afterId && isShortName(name))) &&
+          ACTION_ON_ITEM.test(name) &&
+          !NOUN_PHRASE.test(name))));
+  return (
+    segments.some(
+      (name, at) =>
+        isAction(name, ids[at + 1], ids[at - 1] && !endsDate(segments, at - 1)) ||
+        actsOnRecord(segments, ids, at, hasItem) ||
+        cancelsRecord(segments, ids, at, hasItem),
+    ) ||
+    [...searchParams].some(([key, value]) => {
+      const parts = partsOf(value);
+      if (SEARCH_KEY.test(key)) return parts.some((part) => ENDS_LOGIN.test(part));
+      const name = plainName(key);
+      if (isPhrase(name, phrase) || start.test(name)) return true;
+      if (ADDRESS.test(value)) return false;
+      return (
+        parts.some((part) => isAction(part)) ||
+        (ACTION_KEY.test(key) && (hasWriteWord(value) || parts.some((part) => ACTION_NOUN.test(part))))
+      );
+    })
+  );
+}
+
+export function isActionLink(url: string): boolean {
+  return namesAction(url, ACTIONS) || changesCartOrAccount(url);
+}
+
+export function isChangingLink(url: string): boolean {
+  return namesAction(url, CHANGES) || changesCartOrAccount(url);
 }
 
 export function isPagerLink({ text }: PageLink): boolean {

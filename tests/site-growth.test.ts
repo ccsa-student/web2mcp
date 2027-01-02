@@ -572,6 +572,24 @@ describe('site growth', () => {
     expect(web.total()).toBe(0);
   });
 
+  it('opens the safe examples of a branch that was stored with others', async () => {
+    const samples = ['abmelden', 'a', 'b', 'logoff'].map((name) => `${web.baseUrl}/cat/${name}`);
+    await edit(({ tree }) => ({
+      tree: tree!.map((branch) => (branch.pattern === '/cat/{slug}' ? { ...branch, samples } : branch)),
+    }));
+    expect((await createGrower().grow(SLUG, '/cat/{slug}', 'user')).branch).toMatchObject({ state: 'pending' });
+    expect([...web.requests.keys()].filter((path) => path.startsWith('/cat/')).sort()).toEqual(['/cat/a', '/cat/b']);
+  });
+
+  it('follows no redirect to an action', async () => {
+    web.overrides.set('/gone', { status: 302, location: '/logoff' });
+    expect((await createGrower().grow(SLUG, '/gone', 'user')).branch).toMatchObject({
+      state: 'failed',
+      error: 'The page leads to an address that performs an action, so it was not opened',
+    });
+    expect(web.requests.has('/logoff')).toBe(false);
+  });
+
   it('lets a user retry a failed branch but not an agent within the hour', async () => {
     const grower = createGrower();
     const failed = await grower.grow(SLUG, '/gone', 'agent');
@@ -1427,6 +1445,12 @@ describe('site growth', () => {
       expect(calls.sort()).toEqual(['home', ...grownNames(1, 12)].sort());
     });
 
+    it('leaves out tools whose address performs an action', async () => {
+      const at = (name: string, address: string) => ({ ...home.tools[0], id: name, name, urlTemplate: web.baseUrl + address });
+      await edit(() => ({ tools: [at('buy', '/buy/3'), at('clear', '/cart/clear'), at('cart', '/cart'), at('home', '/')] }));
+      expect(await round(createWatchdog(), { full: true })).toEqual({ status: 'healthy', calls: ['cart', 'home'] });
+    });
+
     it('keeps its place when tools come and go', async () => {
       await useGrownTools(12);
       const watchdog = createWatchdog();
@@ -1591,6 +1615,28 @@ describe('site growth', () => {
           containerSelector: before.tools.find((tool) => tool.branchId === branch.id)!.containerSelector,
         });
         expect(web.requests.has('/cat/d')).toBe(false);
+      });
+
+      it('never requests an action that a redirect leads to', async () => {
+        await growCategories();
+        web.overrides.set('/cat/a', { status: 302, location: '/logoff' });
+        await round(live());
+        expect(web.requests.has('/logoff')).toBe(false);
+      });
+
+      it('still sees an expired login behind a long sign-in address', async () => {
+        await growCategories();
+        web.overrides.set('/cat/a', { status: 302, location: `/login?SAMLRequest=${'a'.repeat(2_500)}` });
+        const run = createDefaultToolExecutor(store);
+        const kinds: unknown[] = [];
+        await round(
+          createWatchdog(async (...args) => {
+            const result = await run(...args);
+            if (!result.ok) kinds.push(result.errorKind);
+            return result;
+          }),
+        );
+        expect(kinds).toEqual(['auth_expired']);
       });
 
       it('records the original failure when no example works', async () => {

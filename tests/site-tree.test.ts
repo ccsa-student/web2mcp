@@ -12,6 +12,7 @@ import {
   collectPageLinks,
   groupLinks,
   isActionLink,
+  isChangingLink,
   isPagerLink,
   matchesPattern,
   paramsForSample,
@@ -103,6 +104,118 @@ describe('link patterns', () => {
       expect(isActionLink(B + p)).toBe(true);
     }
     expect(isActionLink(`${B}/search?q=voter+turnout`)).toBe(false);
+  });
+
+  it.each(
+    (
+      '/buy/3 /buynow/3 /buynow?id=3 /order/3/cancel /logoff /LogOff.aspx /cancelOrder.do /cancel-order-123 /deleteaccount /%64elete /app#/logout ' +
+      '/logout;jsessionid=1 /abmelden /konto/k%C3%BCndigen /konto/kuendigen /konto-loeschen /in-den-warenkorb/5 /d%C3%A9connexion ' +
+      '/deconnexion /compte/supprimer-mon-compte /acheter/3 /cerrar-sesi%C3%B3n /comprar/3 /cancelar-pedido /esci /sair /uitloggen ' +
+      '/logout-confirm /logout-redirect /logout_everywhere /sign-out-of-all-devices /do_logout /doLogout /my-account/customer-logout ' +
+      '/unsubscribe-newsletter-weekly /vote-up/3 /UpVote/3 /delete-photo/5 /delete_file/5 /delete-address/2 /delete-thread/9 ' +
+      '/remove-card/1 /remove-friend/3 /remove-before/3 /hide-story/3 /hide-recipe/3 /cancel-trip/5 ' +
+      '/cancel-trip?id=5 /cancel-trip?tripId=5 /cancel-plan /cancel-trial /cancel-my-plan /reorder/3 /reserve/3 /renew/3 /withdraw ' +
+      '/buy-it-again/3 /clear-cart /add-to-bag /in-den-einkaufswagen /vertrag-kuendigen /zahlungspflichtig-bestellen /ajouter-au-panier /anadir-a-la-cesta ' +
+      '/adicionar-ao-carrinho /cancelar-plano /annulla-abbonamento /toevoegen-aan-winkelwagen /in-winkelmand ' +
+      '/cart/clear /cart/empty /cart/update.js /cart?clear=1 /cart/change?line=1&quantity=0 /cart/3/update /cart/update_qty /update-cart ' +
+      '/shopping_cart.php?action=update_product /?route=checkout/cart/clear /clear-shopping-cart ' +
+      '/warenkorb/leeren /warenkorb-leeren /warenkorb/%C3%A4ndern /panier/vider /vider-mon-panier /carrito/vaciar /carrello/svuota ' +
+      '/carrinho/esvaziar /winkelwagen/legen /account/close /my-account/close /account?close=1 /close-account /konto/schliessen ' +
+      '/konto/schlie%C3%9Fen /konto-schliessen /compte/fermer /compte/cl%C3%B4turer /fermer-mon-compte /cuenta/cerrar /conta/encerrar ' +
+      '/cart/remove-line/2 /cart-remove/2 /delete_confirm.php?id=3 /delete-playlist /user/3/delete-avatar /?q=user/logout ' +
+      '/?page=logout /?route=account/logout /?task=user.logout /?action=wp_delete_item /?remove_item=ab /?addToCart=5 ' +
+      '/ticket?id=1&action=close /ticket?id=1&action=publish /ticket?id=1&action=archive /ticket?id=1&action=update ' +
+      '/ticket?id=1&action=save /ticket?id=1&action=send /ticket?id=1&action=reopen /ticket?id=1&action=restore ' +
+      '/ticket?id=1&do=clear /ticket?id=1&op=trash /kostenpflichtig-bestellen /me-deconnecter /purchase/3 /follow/3 /purchase-orders/5/cancel ' +
+      '/tickets/1/close /order/1/refund /posts/1/publish /issues/3/reopen /orders/3/complete /friends/3/block /message/3/archive ' +
+      '/reports/5/restore /tickets/1/schlie%C3%9Fen /tickets/1/fermer /tickets/1/cl%C3%B4turer /tickets/1/cerrar ' +
+      '/fermer-session /fermer-la-session /sitzung-beenden /reservieren/1 /abo-beenden /vertrag-beenden /se-desinscrire ' +
+      '/desabonnement /finalizar-sesion /orders/2024/refund /tickets/2024/5/close /invoices/2024-12/refund ' +
+      '/sofort-kaufen /sofortkaufen /jetztkaufen /in-den-warenkorb-legen /in-den-einkaufswagen-legen /bestellung-aufgeben ' +
+      '/passer-commande /passer-la-commande /mettre-au-panier /mettre-dans-le-panier /finalizar-pedido /realizar-pedido /fazer-pedido ' +
+      '/bestelling-plaatsen /darme-de-baja /cerrar-mi-sesion /storno/3 /bestellung/3/storno /commande/annulation/3 ' +
+      '/order/3/cancellation /storno.php?id=3 /bestellung?action=storno ' +
+      '/tickets/close/5 /posts/publish/3 /tickets/reopen/5 /orders/refund?id=5 /tickets/close?id=5 /tickets/close.php?id=5 ' +
+      '/items/5/trash /requests/5/deny /orders/5/void /groups/5/leave /servers/5/stop'
+    ).split(' '),
+  )('recognises the action in %s', (path) => {
+    expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
+  });
+
+  it.each(
+    (
+      '/buying-guide /cancellation-policy /products/remove-before-flight /products/buy-me-a-coffee-mug /vote-2026-results ' +
+      '/products/remove-before-flight?variant=12345 /products/flag-of-france?variant=40123 /vote-2026-results?page=2 ' +
+      '/hide-and-seek?id=4 /blog/cancel-culture?page=2 /blog/cancel-culture?page_id=2 /checkout-info?store=3 ' +
+      '/plans/3 /free-trial /reserve-a-table /products/reserve-cabernet /reorder-point-formula ' +
+      '/flag-of-france /hide-and-seek /blog/cancel-culture /help/how-to-log-out /orders /order/3 /checkout-info ' +
+      '/close /clear /empty /update/3 /change /account /account/3 /accounting/close /cartridge/change /golf-cart/change-tires ' +
+      '/prices?account=3&series=close /account?next=/account/close ' +
+      '/kaufberatung /kuendigungsfristen /annulation /archive /docs/install /item/5#reply /search?q=delete /a?next=/logout /100%-free ' +
+      '/ticket?id=1&action=view /ticket?id=1&action=list /ticket?id=1&action=show /ticket?id=1&action=history /ticket?id=1&action=comments ' +
+      '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3 ' +
+      '/2024/archive /2024/05/archive /2024/05/12/archive /blog/2024-05/archive /publish /refund /docs/complete ' +
+      '/storno /stornobedingungen /help/cancellation /sofort-lieferbar /bestellung-verfolgen /passer-au-numerique /mettre-en-valeur ' +
+      '/finalizar /aufgeben /in-den-warenkorb-gelegt-was-nun ' +
+      '/archive/5 /block/5 /complete/5 /restore/5 /leave /stop'
+    ).split(' '),
+  )('finds no action in %s', (path) => {
+    expect(isActionLink(B + path)).toBe(false);
+  });
+
+  it.each(
+    (
+      '/reise-stornieren/5 /reise-stornieren?id=5 /reise_stornieren/5.html /foto-loeschen/5 /foto-l%C3%B6schen/5 /bild-entfernen/5 ' +
+      '/nachricht-loeschen/5 /anzeige-loeschen/5 /adresse-loeschen/3 /auftrag-stornieren/5 /zimmer-buchen/5 /rechnung-bezahlen/5 ' +
+      '/ware-bestellen/5 /lampe-kaufen/5 /zimmer-kuendigen/5 /reis-annuleren/5 /bericht-verwijderen/5 /contract-opzeggen/5 ' +
+      '/kamer-boeken/5 /rekening-betalen/5 /lamp-kopen/5 /buy-ticket/3 /buy-lamp/3 /pay-invoice/3 /purchase-ticket/3 ' +
+      '/withdraw-application/3 /confirm-payment/3 /approve-request/3 /reject-request/3 /terminate-contract/3 /revoke-key/3 ' +
+      '/disable-key/3 /deactivate-key/3 /acheter-billet/3 /payer-facture/3 /retirer-photo/3 /comprar-boleto/3 /pagar-factura/3 ' +
+      '/quitar-foto/3 /rimuovi-foto/3 /annulla-viaggio/3 /buy-ticket?id=3 /desconexion /desconexi%C3%B3n /profil-loeschen ' +
+      '/supprimer-profil /supprimer-mon-profil /eliminar-perfil /eliminar-mi-perfil /supprimer-adresse /eliminar-direcci%C3%B3n ' +
+      '/nachricht-loeschen /foto-loeschen /bild-entfernen /anzeige-loeschen /orders/507f1f77bcf86cd799439011/close ' +
+      '/orders/507f1f77bcf86cd799439011/refund /orders/507F1F77BCF86CD799439011/refund /cancel-trip/507f1f77bcf86cd799439011 ' +
+      '/cancel-trip?id=507f1f77bcf86cd799439011 /order/AB12CD/close /orders/AB12CD/refund /orders/ab12cd/refund /storno/AB12 ' +
+      '/bookings/5/cancel-trip /bookings/5/cancelTrip /invoices/5/pay-invoice /buchung/5/reise-stornieren /appointments/5/cancel-appointment ' +
+      '/orders/5/cancel-shipment /friends/5/cancel-request /invoices/5/confirm-payment /orders/X7KQPA/cancel-trip /cancel-trip/X7KQPA'
+    ).split(' '),
+  )('recognises the verb, thing or code in %s', (path) => {
+    expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
+  });
+
+  it.each(
+    (
+      '/hilfe/wie-konto-loeschen /reise-stornieren /zimmer-buchen /hilfe/wie-konto-loeschen?page=2 /products/buy-me-a-coffee-mug ' +
+      '/pay-monthly /approve-request /purchase-orders/507f1f77bcf86cd799439011 /docs/v2/publish /api/v10/archive /api/v100/refund ' +
+      '/guides/i18n/publish /cancel-culture/mp3 /orders/pending/refund /storno/web2 /profil /perfil /adresse /foto /desconexion-digital ' +
+      '/questions/123/disable-button-on-click /blog/12345/buy-nothing-day-tips /blog/2024/cancel-culture /blog/2024/05/cancel-culture ' +
+      '/blog/2024/05/12/cancel-culture /items/5/purchase-orders /items/5/hide-and-seek /orders/ABCDEF/cancel-culture ' +
+      '/products/remove-before-flight/page-2 /blog/cancel-culture/page-2 /blog/cancel-culture/page-2.html /blog/page-2/cancel-culture'
+    ).split(' '),
+  )('finds no action in the longer name or word of %s', (path) => {
+    expect(isActionLink(B + path)).toBe(false);
+  });
+
+  it('keeps codes and hex ids out of stored patterns', () => {
+    expect(patternOf(`${B}/orders/507f1f77bcf86cd799439011`)).toBe('/orders/507f1f77bcf86cd799439011');
+    expect(patternOf(`${B}/orders/AB12CD`)).toBe('/orders/AB12CD');
+  });
+
+  it('tells pages that are harmless to open from actions', () => {
+    for (const path of ['/login', '/cart', '/cart?page=2', '/cart?status=empty', '/shopping-cart', '/checkout', '/register/5', '/anmelden', '/panier', '/iniciar-sesion', '/finalizar-compra']) {
+      expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, false]);
+    }
+  });
+
+  it('reads very long addresses quickly and still tells sign-in from logout', () => {
+    const long = `${B}/${'cart'.repeat(25_000)}`;
+    const value = 'a'.repeat(2_500);
+    const started = performance.now();
+    isActionLink(long);
+    isChangingLink(long);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(isChangingLink(`${B}/login?SAMLRequest=${value}`)).toBe(false);
+    expect(isChangingLink(`${B}/logout?x=${value}`)).toBe(true);
   });
 
   it('reads only page extensions as file types', () => {
@@ -337,6 +450,16 @@ describe('site tree', () => {
     ]);
     expect(patterns(tree)).toEqual(['/', '/login']);
     expect(tree[1].state).toBe('skipped');
+  });
+
+  it('splits action pages off as skipped', () => {
+    const [root] = createTree(HOME, []);
+    const samples = ['https://shop.test/x/a', 'https://shop.test/x/abmelden'];
+    const branch = { ...root, id: 'mixed', parentId: root.id, pattern: '/x/{slug}', samples };
+    expect(splitBranch([root, branch], branch).map(({ pattern, state }) => [pattern, state])).toEqual([
+      ['/x/a', 'unexplored'],
+      ['/x/abmelden', 'skipped'],
+    ]);
   });
 
   it('keeps action links out of the samples of an explorable branch', () => {

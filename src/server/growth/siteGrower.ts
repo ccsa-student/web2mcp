@@ -30,6 +30,7 @@ import {
   canonicalUrl,
   decodeSegment,
   isActionLink,
+  isChangingLink,
   isPaged,
   matchesPattern,
   paramsForSample,
@@ -124,10 +125,13 @@ interface ChangeOptions {
   createRevision?: boolean;
 }
 
-function stayOn(site: SiteBlueprint): UrlCheck {
+function stayOn(site: SiteBlueprint, requested: string): UrlCheck {
   return (url) => {
     const { origin } = new URL(url);
     if (origin !== site.origin) throw new UnsafeUrlError(`The page leads to another site: ${origin}`);
+    if (isChangingLink(url) && !isChangingLink(requested)) {
+      throw new UnsafeUrlError('The page leads to an address that performs an action, so it was not opened');
+    }
   };
 }
 
@@ -169,7 +173,8 @@ function prefer(urls: string[], isPreferred: (url: string) => boolean): string[]
 }
 
 function examplesOf({ samples }: SiteBranch, rules?: RobotsRule[]): Set<string> {
-  const allowed = prefer(samples, (url) => !isDisallowed(rules, url));
+  const safe = prefer(samples, (url) => !isActionLink(url));
+  const allowed = prefer(safe, (url) => !isDisallowed(rules, url));
   const usable = prefer(allowed, (url) => !isPaged(url));
   return new Set([usable[0], usable.at(-1)!]);
 }
@@ -395,7 +400,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
     checkUrl?: UrlCheck,
   ): Promise<Omit<Page, 'sample'>> {
     const settings = await store.getSettings();
-    const checkPage = stayOn(site);
+    const checkPage = stayOn(site, url);
     let links: PageLink[] = [];
     const found = await options.discoverSiteFn({
       url,
@@ -481,7 +486,7 @@ export function createSiteGrower(options: SiteGrowerOptions): SiteGrower {
         allowLocalhost,
         timeoutMs,
         maxRetries: 0,
-        checkUrl: stayOn(site),
+        checkUrl: stayOn(site, url),
       }).catch(() => undefined);
       if (page?.ok && new URL(page.url).origin === site.origin) pages.push(page);
       else if (pages.length === 0) {
