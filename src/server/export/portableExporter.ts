@@ -22,7 +22,7 @@ import { AUTH_PATH_RE } from '../healing/authGuard.js';
 import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
 import { BROKEN_SEARCH } from '../healing/emptySearch.js';
 import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
-import { NOT_RESULTS, NOTHING_FOUND_RE, WORD_INPUT } from '../healing/knownItem.js';
+import { NOT_RESULTS, NOTHING_FOUND_RE, STOP_WORDS, WORD_INPUT } from '../healing/knownItem.js';
 import {
   CSS_MODULE_INFIX_HASH_RE,
   DOUBLE_UNDERSCORE_HASH_RE,
@@ -416,6 +416,7 @@ const MAINTENANCE_PATTERNS = [${MAINTENANCE_PATTERNS.join(', ')}];
 const WORD_INPUT = ${WORD_INPUT};
 const NOTHING_FOUND_RE = ${NOTHING_FOUND_RE};
 const NOT_RESULTS = ${JSON.stringify(NOT_RESULTS)};
+const STOP_WORDS = new Set(${JSON.stringify(STOP_WORDS)});
 const BROKEN_SEARCH = ${JSON.stringify(BROKEN_SEARCH)};
 const TESTED_FOR_MS = 10 * 60 * 1000;
 const UTILITY_CLASS_PATTERNS = [${UTILITY_CLASS_PATTERNS.join(', ')}];
@@ -2752,9 +2753,13 @@ function savedTitles(tool) {
   return (titleFieldOf(tool)?.fingerprint.sampleValues ?? []).filter((text) => text.length < 117);
 }
 
+function isTellingWord(word) {
+  return !STOP_WORDS.has(word.toLowerCase()) && ([...word].length > 2 || !/\\p{Script=Latin}/u.test(word));
+}
+
 function titleWords(title) {
   const parts = [...new Intl.Segmenter('en', { granularity: 'word' }).segment(title)];
-  return parts.filter(({ isWordLike, segment }) => isWordLike && /\\p{L}/u.test(segment)).map(({ segment }) => segment);
+  return parts.filter(({ isWordLike, segment }) => isWordLike && /\\p{L}/u.test(segment) && isTellingWord(segment)).map(({ segment }) => segment);
 }
 
 function pickKnown(found) {
@@ -2831,9 +2836,14 @@ async function testSearch(toolIndex) {
   const tool = blueprint.tools[toolIndex];
   const earlier = searchTests.get(toolIndex);
   if (earlier?.tool === tool && Date.now() - earlier.at < TESTED_FOR_MS) return earlier.test;
-  const test = await runSearchTest(toolIndex).catch(() => undefined);
-  if (test?.ok || test?.isBroken) searchTests.set(toolIndex, { tool: blueprint.tools[toolIndex], at: Date.now(), test });
-  return test;
+  const entry = { tool, at: Date.now() };
+  searchTests.set(toolIndex, entry);
+  entry.test = runSearchTest(toolIndex).catch(() => undefined).then((test) => {
+    if (test?.ok || test?.isBroken) entry.tool = blueprint.tools[toolIndex];
+    else searchTests.delete(toolIndex);
+    return test;
+  });
+  return entry.test;
 }
 
 function trustOf(answer, check) {

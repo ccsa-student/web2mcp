@@ -18,6 +18,7 @@ import { loadExport } from './helpers/exportedServer.js';
 const ORIGIN = 'https://shop.example';
 const NOW = '2026-12-31T12:00:00.000Z';
 const ITEMS = ['Oak Lamp', 'Pine Desk', 'Marble Chair', 'Glass Vase', 'Wool Rug', 'Marble Bowl', 'Clay Pot', 'Iron Hook'];
+const POSTS = ['Working with large files', 'Our partnership with Acme', 'Getting started with hooks', 'Teams', 'Release notes', 'Open roles'];
 const LOGOUT_ITEMS = ['Logout Lamp', 'Logout Desk', 'Oak Chair', 'Glass Vase', 'Wool Rug'];
 const NEW_ITEMS = ['Cedar Shelf', 'Copper Kettle', 'Copper Pan', 'Linen Towel', 'Cork Mat'];
 const LOOKS = { old: ['card', 'title', 'price'], new: ['tile', 'heading', 'cost'], half: ['card', 'heading', 'cost'] };
@@ -232,6 +233,20 @@ describe('the item that a test search asks for', () => {
     expect(pickKnown(['12', '$40'])).toBeUndefined();
   });
 
+  it.each<[string, string[], string]>([
+    ['a blog', POSTS, 'partnership'],
+    ['recipes', ['Pasta with Lemon', 'Soup with Ginger', 'Green Curry', 'Plum Jam'], 'Ginger'],
+    ['German news', ['Tipps für Eltern', 'Neues für Kinder', 'Am Meer', 'Im Wald'], 'Eltern'],
+    ['titles in capitals', ['The Art Of Go', 'The End Of An Era'], 'Art'],
+    ['Japanese', ['秋の庭', '冬の空'], '秋'],
+  ])('is not a filler word in the titles of %s', (_, titles, expected) => {
+    expect(pickKnown(titles)?.word).toBe(expected);
+  });
+
+  it('is not looked for in titles of fillers only', () => {
+    expect(pickKnown(['How to do it', 'What is this', 'Für die da'])).toBeUndefined();
+  });
+
   it.each(['0 results', 'No products were found', 'Keine Treffer'])('knows that "%s" says nothing was found', (text) => {
     expect(NOTHING_FOUND_RE.test(text)).toBe(true);
   });
@@ -334,6 +349,25 @@ describe.each([
     const { run, log } = await start(siteWith([posts, ...both()]), shop());
     expect(await run('search', { keyword: 'sofa' })).toMatchObject(REAL);
     expect(log).toEqual(['/find?q=sofa', ...TEST]);
+  });
+
+  const blog = () => siteWith([listProducts({}, POSTS), search({}, POSTS)]);
+  const ignoringWith = (look: Look) =>
+    shop({ items: POSTS, look, find: (asked, found) => (asked?.toLowerCase() === 'with' ? '' : found) });
+
+  it('tests a search that ignores filler words with a word that it does not ignore', async () => {
+    const well = await start(blog(), ignoringWith('old'));
+    expect(await well.run('search', { keyword: 'sofa' })).toMatchObject(REAL);
+    const redesigned = await start(blog(), ignoringWith('new'));
+    expect(await redesigned.run('search', { keyword: 'teams' })).toMatchObject({ ok: true, healed: true });
+    expect(titlesOf(await redesigned.run('search', { keyword: 'teams' }))).toEqual(['Teams']);
+  });
+
+  it('runs one test for empty searches that come at the same time', async () => {
+    const { run, log } = await start(siteWith(both()), shop());
+    const results = await Promise.all(['sofa', 'bed', 'door', 'sink', 'tile'].map((keyword) => run('search', { keyword })));
+    for (const result of results) expect(result).toMatchObject(REAL);
+    expect(log).toHaveLength(7);
   });
 
   it('is not certain without an input for a word', async () => {
@@ -456,6 +490,12 @@ describe('a health check of a search', () => {
     const { check, log } = await inApp(siteWith([...both(), find()]), shop());
     expect(await check()).toMatchObject({ status: 'healthy' });
     expect(log).toEqual(['/', '/find', ...TEST, ...TEST]);
+  });
+
+  it('is healthy for a search that ignores filler words', async () => {
+    const pages = shop({ items: POSTS, find: (asked, found) => (asked?.toLowerCase() === 'with' ? '' : found) });
+    const { check } = await inApp(siteWith([listProducts({}, POSTS), search({}, POSTS)]), pages);
+    expect(await check()).toMatchObject({ status: 'healthy' });
   });
 
   it('never asks for a word that would do something', async () => {

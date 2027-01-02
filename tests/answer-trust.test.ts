@@ -250,6 +250,7 @@ describe('Every answer says how fresh and how certain it is', () => {
     expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
     expect(result.trust).toMatchObject({ certainty, reasons: [certainty === 'high' ? 'The checks passed.' : unread] });
   });
+
   it('doubts an empty search when the full list cannot be fetched', async () => {
     const result = await run(
       list({

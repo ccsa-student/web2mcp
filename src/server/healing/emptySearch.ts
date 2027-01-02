@@ -20,6 +20,7 @@ export const BROKEN_SEARCH = 'The search gave no results because the tool can no
 const TESTED_FOR_SECONDS = 10 * 60;
 
 const tests = new ToolResponseCache();
+const running = new Map<string, Promise<SearchRun | undefined>>();
 
 export interface SearchRun extends ExecutionResult {
   emptySearch?: true;
@@ -81,9 +82,14 @@ async function testSearch(options: ExecuteToolOptions, tool: ToolSpec, runTool: 
   const key = JSON.stringify([blueprint.id, blueprint.version, blueprint.healPolicy, tool.id, recipeOf(tool), Boolean(store), autoHeal, skipHealing, dryRun]);
   const earlier = skipCache && !options.testSearch ? undefined : tests.get(key);
   if (earlier) return earlier.result;
-  const test = await runTest(options, tool, runTool);
-  if (test && (test.ok || isBroken(test))) tests.set(key, test, TESTED_FOR_SECONDS);
-  return test;
+  const pending = running.get(key) ?? runTest(options, tool, runTool)
+    .then((test) => {
+      if (test && (test.ok || isBroken(test))) tests.set(key, test, TESTED_FOR_SECONDS);
+      return test;
+    })
+    .finally(() => running.delete(key));
+  running.set(key, pending);
+  return pending;
 }
 
 function unmarked({ emptySearch: _e, repaired: _r, ...result }: SearchRun): ExecutionResult { return result; }
