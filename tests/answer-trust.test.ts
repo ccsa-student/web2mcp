@@ -153,6 +153,34 @@ describe('Every answer says how fresh and how certain it is', () => {
     expect(await run(tool, pages, { query: 'willow', maxPages: 2 })).toMatchObject({ itemCount: 1, trust: { certainty: 'high' } });
   });
 
+  it('doubts that nothing matches while a data address may have more pages', async () => {
+    const query = { name: 'query', type: 'string', description: '', required: false, in: 'filter' } as const;
+    const tool = (rest: Partial<ToolSpec>) =>
+      list({ kind: 'search', sourceMode: 'json_api', itemsJsonPath: 'rows', params: [query], fields: [field('h3', { required: true, jsonPath: 'h3' })], ...rest });
+    const answer = () => new Response('{"rows":[{"h3":"Lamp"},{"h3":"Desk"}]}', { headers: { 'content-type': 'application/json' } });
+    const paged = tool({ jsonPagination: { mode: 'page', paramName: 'page' } });
+    expect(await run(paged, answer, { query: 'willow' })).toMatchObject({
+      ok: true,
+      itemCount: 0,
+      trust: { certainty: 'medium', reasons: ['Nothing matched on the pages read, but the site may have more pages. Ask for more with maxPages.'] },
+    });
+    expect(await run(tool({}), answer, { query: 'willow' })).toMatchObject({ ok: true, itemCount: 0, trust: { certainty: 'high' } });
+  });
+
+  it('does not send anyone for more pages than one run reads', async () => {
+    const tool = list({
+      kind: 'search',
+      paginationSelector: 'a.next',
+      params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+    });
+    const pages = (url: string) => {
+      const at = Number(/page=(\d+)/.exec(url)?.[1] ?? 1);
+      return page(`<div class="item"><h3>Lamp ${at}</h3></div><a class="next" href="/lamps?page=${at + 1}">Next</a>`);
+    };
+    const { trust } = await run(tool, pages, { query: 'willow', maxPages: 5 });
+    expect(trust!.reasons).toEqual(['Nothing matched on the pages read, but the site has more pages.']);
+  });
+
   it('does not count a bot check served for a later page', async () => {
     const challenge = '<title>Just a moment...</title><div id="cf-challenge-running"></div><script src="/cdn-cgi/challenge-platform/x.js"></script>';
     const result = await run(

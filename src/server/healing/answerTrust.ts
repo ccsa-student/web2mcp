@@ -18,11 +18,14 @@ export function describeTrust(
     marked = false,
     archivedOn,
     firstPageOnly = false,
+    hasPages = false,
     list,
-  }: { marked?: boolean; archivedOn?: string; firstPageOnly?: boolean; list?: { result: ExecutionResult; marked?: boolean } } = {},
+  }: { marked?: boolean; archivedOn?: string; firstPageOnly?: boolean; hasPages?: boolean; list?: { result: ExecutionResult; marked?: boolean } } = {},
 ): AnswerTrust {
   const { ok, warning, validation, itemCount } = result;
   const hasRows = ok && itemCount > 0;
+  const mayHaveMore = result.hasMorePages ?? (hasPages && validation.itemCount > 0);
+  const askForMore = (result.pagesFetched ?? 1) < MOST_PAGES ? ' Ask for more with maxPages.' : '';
   const own = (
     [
       [!ok, 'low', 'The run did not succeed, so the data may be missing or incomplete.'],
@@ -38,9 +41,9 @@ export function describeTrust(
       [result.unreadPage, 'medium', 'No item could be read from the answer, so this may not mean that nothing matches.'],
       [result.stoppedEarly, 'medium', result.stoppedEarly && STOP_REASONS[result.stoppedEarly]],
       [
-        ok && itemCount === 0 && result.hasMorePages && !result.stoppedEarly,
+        ok && itemCount === 0 && mayHaveMore && !result.stoppedEarly,
         'medium',
-        'Nothing matched on the pages read, but the site has more pages. Ask for more with maxPages.',
+        `Nothing matched on the pages read, but the site ${result.hasMorePages ? 'has' : 'may have'} more pages.${askForMore}`,
       ],
       [ok && firstPageOnly, 'medium', 'Only the first page was read, because further pages are not read from an archived copy.'],
       [hasRows && validation.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],

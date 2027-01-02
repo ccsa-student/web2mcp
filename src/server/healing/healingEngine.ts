@@ -290,7 +290,8 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
     return Boolean(saved?.find((t) => t.id === id)?.needsLook);
   };
   const list = listRun && { result: listRun, marked: isMarked(listRun.toolName) };
-  return { ...result, trust: describeTrust(result, { marked: isMarked(tool.name), list }) };
+  const hasPages = Boolean(tool.paginationSelector || tool.jsonPagination);
+  return { ...result, trust: describeTrust(result, { marked: isMarked(tool.name), hasPages, list }) };
 }
 
 async function executeToolInternal(
