@@ -138,6 +138,19 @@ describe('An exported server reads pages as the app does', () => {
     ['a figure read aloud after its label', '<p>Rating <span class="sr-only">4.5 of 5</span></p>', field('p', {}), 'Rating 4.5 of 5'],
     ['a figure read aloud without the button beside it', '<p>Lamp <span class="sr-only">4.5 of 5</span><button>Copy</button><i role="tooltip">A lamp</i></p>', field('p', {}), 'Lamp 4.5 of 5'],
     ['what is read aloud beside what is drawn', '<b><i class="sr-only">5 dollars</i> <i aria-hidden="true">5 usd</i></b>', field('b', {}), '5 dollars 5 usd'],
+    ['the price to pay beside a crossed-out one', '<p><del>$20</del> <i class="sr-only">was $20</i> <ins>$15</ins></p>', field('p', {}), '$15'],
+    ['the price to pay without the label of the crossed-out one', '<p>RRP: <s>$20</s> $15</p>', field('p', {}), '$15'],
+    ['the price to pay beside a label of its own', '<p><span>Price:</span> <s>20</s> 15</p>', field('p', {}), '15'],
+    ['the price to pay beside a longer label of its own', '<p><b>Price per person:</b> <s>20</s> 15</p>', field('p', {}), '15'],
+    ['the price to pay without a wrapper that names the old one', '<p><span>Was <s>$20</s></span> $15</p>', field('p', {}), '$15'],
+    ['a wrapper that names the old price, read alone', '<p><span>Was <s>$20</s></span> $15</p>', field('span', {}), 'Was $20'],
+    ['a crossed-out price in a wrapper without another price', '<p><span>Was <s>$20</s></span> Free</p>', field('p', {}), 'Was $20 Free'],
+    ['words beside the price to pay', '<p><s>$20</s> From $15 <small>incl. VAT</small></p>', field('p', {}), 'From $15 incl. VAT'],
+    ['a currency in letters beside the price to pay', '<p><s>29 kr</s> 25 kr inkl. moms</p>', field('p', {}), '25 kr inkl. moms'],
+    ['a currency in letters on the price to pay and on the crossed-out one after it', '<p>15 USD <s>20 USD</s></p>', field('p', {}), '15 USD'],
+    ['a crossed-out price within a sentence', '<p>Now $15 (was <s>$20</s>)</p>', field('p', {}), 'Now $15 (was $20)'],
+    ['a crossed-out version in a title', '<p>Thing 7 <s>v1</s> v2</p>', field('p', {}), 'Thing 7 v1 v2'],
+    ['a crossed-out price beside another text', '<p><s>$20</s> Sold out until 2027</p>', field('p', {}), '$20 Sold out until 2027'],
     ['text that is no date', '<time>Soon</time>', field('time', { valueType: 'date', transform: 'date' }), 'Soon'],
     ['an email link', '<a href="mailto:a@b.co?subject=x">Mail</a>', field('a', { attribute: 'href', valueType: 'email' }), 'a@b.co'],
     ['a link in a drawing', '<svg><a xlink:href="/x">X</a></svg>', field('a', { attribute: 'href', valueType: 'url' }), 'https://shop.example/x'],
@@ -406,7 +419,7 @@ describe('An exported server repairs tools as the app does', () => {
     );
     const { app, exported } = await runBoth(products(), page(`<table><tbody>${head}${body.join('')}</tbody></table>`));
 
-    expect(app).toMatchObject({ ok: true, tier: 2, data: expect.arrayContaining(rows) });
+    expect(app).toMatchObject({ ok: true, tier: 2, data: expect.arrayContaining(rows.map((row) => expect.objectContaining(row))) });
     expect(exported).toEqual(app);
   });
 

@@ -20,10 +20,11 @@ import {
   isBrittleSelector,
   isInsideSkippedLandmark,
   isSkippedChromeElement,
-  PRICE_TEXT_RE,
+  PRICE_SIGN_RE,
   RICH_CARD_TOKEN_RE,
   STRUCTURAL_CONTAINER_TAGS,
 } from './domTextUtils.js';
+import { PRICE_TEXT_RE } from '../../shared/prices.js';
 import { readingLength } from './textScripts.js';
 
 export interface CandidateGroup {
@@ -930,7 +931,11 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
 
       const firstCls = first.attribs?.class ?? '';
       const hasRichClass = RICH_CARD_TOKEN_RE.test(firstCls);
-      const hasPrice = elems.some((el) => PRICE_TEXT_RE.test($(el).text()));
+      const hasPrice =
+        elems.some((el) => PRICE_SIGN_RE.test($(el).text())) ||
+        elems.some((el) =>
+          $(el).find('*').addBack().contents().toArray().some((part) => PRICE_TEXT_RE.test($(part).text().replace(/\s+/g, ' ').trim())),
+        );
       const hasImage = elems.some((el) => $(el).find('img[src]').length > 0);
       const hasDescription = elems.some((el) => $(el).find('p').length > 0);
 

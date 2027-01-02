@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { findApiTool } from '../../shared/capturedApis';
+import { addedPrices } from '../../shared/prices';
 import { effectOf } from '../../shared/requests';
 import type {
   CapturedApiEndpoint,
@@ -1245,6 +1246,13 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                                 fallbacks: {field.fallbackSelectors.join(' | ')}
                               </div>
                             )}
+                            {addedPrices(tool.fields)
+                              .filter((added) => added.field === field && (added.amount || added.currency))
+                              .map(({ amount, currency }) => (
+                                <div key="price" className="break-all text-[10px] text-[#707781]">
+                                  also gives: {[amount, currency].filter(Boolean).join(', ')}
+                                </div>
+                              ))}
                           </div>
 
                           <div className="mt-2.5 border-t border-[#E4E7EC] pt-2">

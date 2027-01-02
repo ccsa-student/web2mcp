@@ -60,7 +60,7 @@ describe('the name of a field', () => {
     ['its test id as a whole', (n) => `<span data-testid="team-size">${n} people here</span>`, { team_size: '2 people here' }],
     ['"by" in the text before it', (n, word) => `<p>opened by <a href="/u/${n}">${word}</a></p>`, { author: 'tokio' }],
     ['"Sold by" in the text before it', (n, word) => `<p>Sold by <a href="/s/${n}">${word}</a></p>`, { sold_by: 'tokio' }],
-    ['its class when the first label names only a piece of it', (n) => `<p class="price"><del><span class="sr-only">Original price was:</span> $${n}5</del> <ins>$${n}2</ins></p>`, { price: 'Original price was: $25 $22' }],
+    ['its class when the first label names only a piece of it', (n) => `<p class="price"><del><span class="sr-only">Original price was:</span> $${n}5</del> <ins>$${n}2</ins></p>`, { price: '$22' }],
     ['a class that ends in capitals', (n) => `<span class="productSKU">AB-${n}2</span>`, { sku: 'AB-22' }],
     ['a short class that ends in capitals', (n) => `<span class="bidUSD">${n}2 left</span>`, { price: '22 left' }],
     ['the field word in a framework class', (n) => `<span class="css-k3x9ab-Price">${n}2 left</span>`, { price: '22 left' }],
@@ -162,8 +162,7 @@ describe('the name of a field', () => {
     const amount = (value: string) => `<span class="woocommerce-Price-amount amount">${value}</span>`;
     const rest = withPart((n) => `<span class="price"><del>${amount(`$3${n}.00`)}</del> <ins>${amount(`$${n}.50`)}</ins></span>`);
 
-    expect(Object.values(rest)).toEqual(['$32.00', '$2.50']);
-    expect(Object.keys(rest).filter((name) => /woocommerce/.test(name))).toEqual([]);
+    expect(rest).toEqual({ price: '$2.50', old_price: '$32.00' });
   });
 
   it('tells two dates of an item apart by the words before them', () => {

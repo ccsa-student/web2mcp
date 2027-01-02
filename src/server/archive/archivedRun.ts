@@ -5,6 +5,7 @@ import { describeTrust } from '../healing/answerTrust.js';
 import { isAuthProtectedSite, resolveSessionContext } from '../healing/authGuard.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import { usesBrowser } from '../healing/healingEngine.js';
+import { withPrices } from '../healing/priceValues.js';
 import { buildToolRequestUrl, hasActiveSearchFilter } from '../healing/toolUrlBuilder.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import { readArchivedCopy, type ArchiveOptions } from './waybackArchive.js';
@@ -53,7 +54,7 @@ export async function runArchived(
     archived: { date: copy.date, address: copy.address },
     sourceMode: 'html',
     blueprintVersion: blueprint.version,
-    data: extraction.data,
+    data: withPrices(extraction.data),
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     pagesFetched: 1,
     healed: false,

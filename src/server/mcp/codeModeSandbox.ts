@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { addedPrices } from '../../shared/prices.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
   CodeModeExecuteResult,
@@ -96,6 +97,10 @@ function buildToolDataType(tool: ToolSpec): string {
   const members = tool.fields.map(
     (f) => `${formatPropertyKey(f.name)}${f.required ? '' : '?'}: ${buildFieldType(f)}`,
   );
+  for (const { amount, currency } of addedPrices(tool.fields)) {
+    if (amount) members.push(`${formatPropertyKey(amount)}?: number`);
+    if (currency) members.push(`${formatPropertyKey(currency)}?: string`);
+  }
   const itemType = `{ ${members.join('; ')} }`;
   return isList ? `Array<${itemType}>` : itemType;
 }

@@ -1,5 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
+import { PRICE_FIELD_RE, PRICE_TEXT_RE } from '../../shared/prices.js';
 import type { SemanticFingerprint, ValueType } from '../../shared/types.js';
 import {
   extractElementTokens,
@@ -53,13 +54,27 @@ export function dateWithin(text: string): string | undefined {
   return DATE_WITHIN_RE.exec(text)?.[0];
 }
 
+function hasPriceSign(value: string): boolean {
+  return PRICE_RE.test(value) || /[£$€¥₹]\s*\d+(?:[.,]\d+)?/.test(value);
+}
+
+export function nameTypeOf(valueType: ValueType, values: string[]): ValueType {
+  const signed = values.filter((value) => hasPriceSign(value.trim())).length;
+  return valueType === 'price' && signed < values.length * 0.7 ? 'text' : valueType;
+}
+
+export function looksLikePrice(rawValue: string): boolean {
+  const value = rawValue.trim();
+  return hasPriceSign(value) || PRICE_TEXT_RE.test(value);
+}
+
 export function matchesValueType(rawValue: string, valueType: ValueType): boolean {
   const value = rawValue.trim();
   if (!value) return false;
 
   switch (valueType) {
     case 'price':
-      return PRICE_RE.test(value) || /[£$€¥₹]\s*\d+(?:[.,]\d+)?/.test(value);
+      return hasPriceSign(value) || PRICE_FIELD_RE.test(value);
     case 'currency':
       return CURRENCY_RE.test(value);
     case 'email':
@@ -106,7 +121,7 @@ export function inferValueType(
   }
 
   const ratio = (vt: ValueType) =>
-    nonEmpty.filter((v) => matchesValueType(v, vt)).length / nonEmpty.length;
+    nonEmpty.filter((v) => (vt === 'price' ? looksLikePrice(v) : matchesValueType(v, vt))).length / nonEmpty.length;
 
   if (ratio('email') >= 0.8) return 'email';
   if (ratio('price') >= 0.7) return 'price';

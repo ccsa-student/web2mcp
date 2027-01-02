@@ -38,6 +38,7 @@ import {
 import { extractToolData, validateExtraction } from './contractValidator.js';
 import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './healOrchestrator.js';
 import { executeJsonApiTool } from './jsonApiExecutor.js';
+import { withPrices } from './priceValues.js';
 import { htmlReader } from './quietChange.js';
 import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import {
@@ -267,7 +268,8 @@ export function usesBrowser(blueprint: SiteBlueprint, tool: ToolSpec, isSameOrig
 
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   let listRun: ExecutionResult | undefined;
-  const result = await executeToolInternal({ ...options, onListRun: (run) => (listRun = run) }, true);
+  const read = await executeToolInternal({ ...options, onListRun: (run) => (listRun = run) }, true);
+  const result = { ...read, data: withPrices(read.data) };
   const tool = options.blueprint.tools.find(({ name }) => name === options.toolName);
   if (!tool || effectOf(tool) === 'changes') return result;
   const saved = options.store ? (await options.store.getSite(options.blueprint.id))?.tools : options.blueprint.tools;
@@ -506,7 +508,7 @@ async function executeToolInternal(
     if (jsonResult.healed) {
       activeCache.invalidateSite(blueprint.id);
     } else if (jsonResult.ok && canWriteCache) {
-      activeCache.set(cacheKey, jsonResult, cacheTtlSeconds);
+      activeCache.set(cacheKey, { ...jsonResult, data: withPrices(jsonResult.data) }, cacheTtlSeconds);
     }
     return jsonResult;
   }
@@ -874,7 +876,7 @@ async function executeToolInternal(
     if (watched.healed) {
       activeCache.invalidateSite(blueprint.id);
     } else if (canWriteCache) {
-      activeCache.set(cacheKey, successResult, cacheTtlSeconds);
+      activeCache.set(cacheKey, { ...successResult, data: withPrices(successResult.data) }, cacheTtlSeconds);
     }
     return successResult;
   }

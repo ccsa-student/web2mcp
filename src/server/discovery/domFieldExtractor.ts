@@ -13,6 +13,7 @@ import {
 import { cellsOf, columnHeadings, dataCells, findPart, headingText, isIrregular, isWideRow } from '../healing/tableGrid.js';
 import {
   chooseFieldName,
+  CROSSED_OUT,
   DOMAIN_STATUS_TOKENS,
   extractReadableText,
   freeName,
@@ -29,7 +30,8 @@ import {
   toSnakeCase,
 } from './domTextUtils.js';
 import { areCounts, namesFromPage, type PageNames, withoutMadeUpWords } from './fieldNames.js';
-import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
+import { buildSemanticFingerprint, inferValueType, matchesValueType, nameTypeOf } from './fingerprint.js';
+import { findPriceToPay, PAYABLE_ONLY, readSalePrices, SHOP_AMOUNT, shopSelectorOf } from './salePrices.js';
 import {
   extractStructuredData,
   type ExtractedStructuredData,
@@ -281,7 +283,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[], hasShifts: boolean)
     if (sharesHeading(col.colIdx)) {
       for (let n = 2; usedNames.has(toSnakeCase(implicitHint ?? '')); n++) implicitHint = `${col.headerText} ${n}`;
     }
-    const name = chooseFieldName(withoutMadeUpWords(col.firstCell, effectiveTokens), col.valueType, 'td', usedNames, implicitHint);
+    const name = chooseFieldName(withoutMadeUpWords(col.firstCell, effectiveTokens), nameTypeOf(col.valueType, col.values), 'td', usedNames, implicitHint);
     let primarySel = hasShifts ? col.colSelector : buildCleanSelector($, col.firstCell, firstRow);
     try {
       if (!hasShifts && $(firstRow).find(primarySel).first()[0] !== col.firstCell) {
@@ -408,8 +410,9 @@ const MAX_ITEM_PARTS = 400;
 const MAX_LIST_FIELDS = 12;
 const SAMPLED_ITEMS = 5;
 const MAX_FOLLOWERS = 3;
+const USUAL_PRICE_LENGTH = 6;
 const PART_TAGS = new Set(
-  'h1 h2 h3 h4 h5 a img time p span strong small div dd bdi li td'.split(' '),
+  'h1 h2 h3 h4 h5 a img time p span strong small ins div dd bdi li td'.split(' '),
 );
 const TITLE_CLASS_RE = /title|headline|heading|name/i;
 
@@ -452,6 +455,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         .map((root) => ({ root, reach: (reach += `+ ${getElementTag(root)} `) })),
     ];
   };
+  const salePrices = readSalePrices($, (el) => isContainer.has(el) || holdsContainer(el));
   const every = Math.max(1, Math.floor(containers.length / SAMPLED_ITEMS));
   const sampled = containers.filter((_, at) => at % every === 0).slice(0, SAMPLED_ITEMS);
   const rootOf = new Map<Element, ItemRoot>();
@@ -460,7 +464,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     const helpers = new Set<AnyNode>(inside.filter(isCopyHelper).flatMap((helper) => [helper, ...$(helper).find('*').toArray()]));
     const parts = [...(from.reach ? [from.root] : []), ...inside]
       .filter((el) => {
-        if (helpers.has(el)) return false;
+        if (helpers.has(el) || salePrices.isRepeated(el)) return false;
+        if (salePrices.isOld(el)) return true;
         const tag = getElementTag(el);
         return (PART_TAGS.has(tag) || tag.includes('-')) && (tag !== 'a' || el.attribs?.href) && (tag !== 'img' || el.attribs?.src);
       })
@@ -488,7 +493,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                   : t === 'a'
                     ? 4
                     : 5;
-      return [el, { priority, length: txt.length }];
+      return [el, { priority, length: $(el).is(SHOP_AMOUNT) ? USUAL_PRICE_LENGTH : txt.length }];
     }),
   );
   const sortKey = (el: Element) => sortKeys.get(el) ?? { priority: 5, length: 0 };
@@ -524,16 +529,25 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     return own.length > 0 && plainer && /\.[^\s>+~,]+$/.test(selector) && containers.every(isWhole) ? selector + plainer : selector;
   };
 
+  const notCrossedOut = (selector: string, el: Element) => {
+    const isCrossedOut = (container: Element) => $(first(container, selector)).parent().closest(CROSSED_OUT).length > 0;
+    if (salePrices.isOld(el) || !($(el).is(SHOP_AMOUNT) || containers.some(isCrossedOut))) return selector;
+    const current = selector + PAYABLE_ONLY;
+    return containers.every((container) => !first(container, selector) || first(container, current)) ? current : selector;
+  };
+
   for (const el of descendants) {
-    if (!isLeafOrTextElement($, el)) continue;
+    const isOld = salePrices.isOld(el);
+    if (!isOld && !isLeafOrTextElement($, el)) continue;
 
     const tag = getElementTag(el);
     const { root, reach } = rootOf.get(el) as ItemRoot;
-    const ownSelector = el === root ? '' : buildCleanSelector($, el, root);
+    const plain = isOld ? ($(root).find(tag)[0] === el ? tag : undefined) : shopSelectorOf($, el, root);
+    const ownSelector = el === root ? '' : (plain ?? buildCleanSelector($, el, root));
     if (!ownSelector && el !== root) continue;
-    const narrow = plainest((reach + ownSelector).trim(), el);
+    const narrow = notCrossedOut(plainest((reach + ownSelector).trim(), el), el);
     const isNew = !usedSelectors.has(`${narrow}|text`) && tag !== 'img';
-    const isRare = isNew && el !== root && held(narrow) >= containers.length * 0.4 && held(narrow) < containers.length * 0.9;
+    const isRare = isNew && !isOld && el !== root && held(narrow) >= containers.length * 0.4 && held(narrow) < containers.length * 0.9;
     const parent = el.parent as Element;
     const wider = !isRare
       ? []
@@ -545,9 +559,10 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         ];
     const keepsChoice = (wide: string) =>
       containers.every((container) => !first(container, narrow) || first(container, wide) === first(container, narrow));
-    let selector = wider.find((wide) => held(wide) > held(narrow) && keepsChoice(wide)) ?? narrow;
+    const wide = wider.find((each) => held(each) > held(narrow) && keepsChoice(each));
+    let selector = wide ? notCrossedOut(wide, el) : narrow;
     const fallbacksOf = () =>
-      el === root ? [] : buildFallbackSelectors($, el, ownSelector, root).map((sel) => reach + sel);
+      el === root ? [] : buildFallbackSelectors($, el, ownSelector, root).map((sel) => notCrossedOut(reach + sel, el));
 
     if (tag !== 'img' && fields.length < MAX_LIST_FIELDS) {
       if (tag === 'a' && el.parent?.type === 'tag' && getElementTag(el.parent as Element) === 'p') {
@@ -582,7 +597,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         let { els: matchedEls, vals: values } = collectForSelector(selector);
         let coverage = values.length / containers.length;
         if (coverage < 0.4) {
-          const retryCandidates = buildFallbackSelectors($, el, selector, firstContainer);
+          const retryCandidates = buildFallbackSelectors($, el, selector, firstContainer).map((sel) => notCrossedOut(sel, el));
           if (['h1', 'h2', 'h3', 'h4', 'time'].includes(tag) && !retryCandidates.includes(tag)) {
             retryCandidates.push(tag);
           }
@@ -722,7 +737,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                         values.some((v) => readingLength(v) >= 35)
                       ? 'description'
                       : undefined);
-              const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint, names.beside);
+              const name = isOld ? freeName('old_price', usedNames) : chooseFieldName(tokens, nameTypeOf(valueType, values), tag, usedNames, explicitHint, names.beside);
+              usedNames.add(name);
               const fallbacks = fallbacksOf();
 
               fields.push({
@@ -733,7 +749,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                 ...(attr ? { attribute: attr } : {}),
                 fallbackSelectors: fallbacks,
                 valueType,
-                required: coverage >= 0.85 && fields.length < 5,
+                required: !isOld && coverage >= 0.85 && fields.length < 5,
                 fingerprint: buildSemanticFingerprint($, matchedEls, values, {
                   rootEl: firstContainer,
                   attribute: attr,
@@ -741,7 +757,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                   valueType,
                 }),
               });
-              if (!attr) made.set(fields[fields.length - 1], { el, matchedEls, values, tokens, tag, names, asked: toSnakeCase(explicitHint ?? '') || names.beside || valueType });
+              const asked = isOld ? name : toSnakeCase(explicitHint ?? '') || names.beside || valueType;
+              if (!attr) made.set(fields[fields.length - 1], { el, matchedEls, values, tokens, tag, names, asked });
             }
           }
         }
@@ -799,7 +816,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   const wraps = (field: FieldRecipe) => {
     const whole = first(firstContainer, field.selector);
     if (!made.has(field) || !whole || /^h[1-5]$/.test(getElementTag(whole))) return false;
-    const inside = fields.filter((other) => other !== field && made.has(other) && $.contains(whole, first(firstContainer, other.selector)));
+    const isPart = (other: FieldRecipe) => other !== field && made.has(other) && !salePrices.isOld(made.get(other)!.el);
+    const inside = fields.filter((other) => isPart(other) && $.contains(whole, first(firstContainer, other.selector)));
     return inside.length >= 2;
   };
   for (const wrapper of fields.filter(wraps)) {
@@ -818,10 +836,20 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   };
   for (const field of fields) {
     const asked = made.get(field)?.asked;
-    if (!asked || usedNames.has(asked) || field.name.replace(/_\d+$/, '') !== asked) continue;
+    const isStandIn = field.name.replace(/_\d+$/, '') === asked || (/^(?:amount|field_\d+)$/.test(field.name) && asked === 'price');
+    if (!asked || usedNames.has(asked) || !isStandIn) continue;
     usedNames.delete(field.name);
     usedNames.add(asked);
     rename(field, asked);
+  }
+  const toPay = findPriceToPay($, containers, fields, first);
+  if (toPay && made.has(toPay) && toPay.name !== 'price') {
+    const other = fields.find((field) => field.name === 'price');
+    usedNames.delete(toPay.name);
+    usedNames.add('price');
+    rename(toPay, 'price');
+    const part = other && made.get(other);
+    if (part) rename(other, chooseFieldName(part.tokens, other.valueType, part.tag, usedNames, part.names.told, part.names.beside));
   }
   const spread = (field: FieldRecipe) => {
     const { values } = made.get(field)!;

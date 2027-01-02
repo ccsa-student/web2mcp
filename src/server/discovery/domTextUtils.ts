@@ -34,7 +34,7 @@ export const LAYOUT_WRAPPER_CHROME_RE =
   /(?:^|[-_\s])(?:wrap(?:per)?|layout|shell)-(?:footer|header)|(?:footer|header)-(?:wrap(?:per)?|layout|shell)(?:$|[-_\s])/i;
 export const RICH_CARD_TOKEN_RE =
   /(?:^|[-_\s])(?:thumbnail|card|product|article|post|entry|listing|job|book|quote|repo|story|result|paper)(?:$|[-_\s])/i;
-export const PRICE_TEXT_RE = /[$€£¥]\s?\d/;
+export const PRICE_SIGN_RE = /[$€£¥]\s?\d/;
 export const DOMAIN_STATUS_TOKENS = new Set([
   'in stock',
   'out of stock',
@@ -403,8 +403,10 @@ const BLOCK_TEXT_BREAK_TAGS = new Set([
 ]);
 
 const SKIP_TEXT_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+export const CROSSED_OUT = 'del, s, strike';
+const LONGEST_PRICE = 60;
 const COPY_HELPER_RE = /(?:^|\s)(?:tooltip-?(?:text|content|inner)|(?:\S*-)?cop(?:y|ied)-(?:feedback|button|btn|message|tooltip))(?:\s|$)/i;
-const SPOKEN_ONLY_RE = /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\s|$)/i;
+export const SPOKEN_ONLY_RE = /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\s|$)/i;
 const CALL_TO_ACT_RE =
   /^[^\p{L}\p{N}]*(?:add|collapse|copied|copy|download|edit|expand|hide|learn|load|more|read|save|see|share|show|view)(?:\s+(?:all|cart|clipboard|code|copied|copy|details|here|info|it|less|link|more|now|page|post|share|the|this|to))*[^\p{L}\p{N}]*$/iu;
 
@@ -449,6 +451,58 @@ function collectNodeTextWithBreaks(node: AnyNode, parts: string[], isLeftOut?: (
   if (isBlock) parts.push(' ');
 }
 
+export const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
+
+export function isAlikePrice(price: string, old: string): boolean {
+  const unit = unitOf(old);
+  const sign = /\p{Sc}/u.exec(old)?.[0];
+  const isAlike = sign ? price.includes(sign) : unitOf(price) === unit || (/^\p{L}{2,4}$/u.test(unit) && price.toLowerCase().split(/[\d\s.,:]+/).includes(unit));
+  return /\d/.test(price) && isAlike;
+}
+
+const isCrossedOut = (node: AnyNode): boolean => 'name' in node && /^(?:del|s|strike)$/.test(node.name);
+const textBeside = (node: AnyNode): string =>
+  isCrossedOut(node) ? '' : 'children' in node ? node.children.map(textBeside).join('') : node.type === 'text' ? node.data : '';
+const textOfAll = (node: AnyNode): string => ('children' in node ? node.children.map(textOfAll).join('') : node.type === 'text' ? node.data : '');
+const firstCrossedIn = (node: AnyNode): Element | undefined => {
+  for (const child of 'children' in node ? node.children : []) {
+    const found = isCrossedOut(child) ? (child as Element) : firstCrossedIn(child);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+export function oldPriceHolder(crossed: Element): Element {
+  const old = textOfAll(crossed);
+  for (let node = crossed; /\d/.test(old) && node.parent?.type === 'tag'; node = node.parent as Element) {
+    if ((node.parent as Element).children.some((each) => each !== node && isAlikePrice(textBeside(each), old))) return node;
+    if (/\d/.test(textBeside(node.parent as Element))) break;
+  }
+  return crossed;
+}
+
+const isOldPriceLabel = (el: Element): boolean => {
+  const crossed = firstCrossedIn(el);
+  return crossed !== undefined && oldPriceHolder(crossed) === el;
+};
+
+export function currentPrice($: CheerioAPI, $el: Cheerio<AnyNode>): string | undefined {
+  const $old = $el.find(CROSSED_OUT).first();
+  const old = $old.text();
+  const lead = $old[0]?.prev;
+  const unit = unitOf(old);
+  const before = lead?.type === 'text' ? lead.data.trim().toLowerCase() : '';
+  const followsOwnCurrency = before.endsWith(unit) && /\d\s*$/.test(before.slice(0, before.length - unit.length));
+  const held = $old[0] && oldPriceHolder($old[0] as Element);
+  const isLabelled = held !== $old[0] && $el.find('*').toArray().includes(held);
+  if (!/\d/.test(old) || (!isLabelled && /[\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return undefined;
+  const parts: string[] = [];
+  for (const node of $el.toArray()) collectNodeTextWithBreaks(node, parts, (el) => isAside(el) || isCrossedOut(el) || isOldPriceLabel(el));
+  const label = lead?.type === 'text' && lead.data.trim() ? lead.data : $el.children().first().text();
+  const text = withoutLabel(parts.join(''), label);
+  return isAlikePrice(text, old) && text.length <= LONGEST_PRICE ? text : undefined;
+}
+
 export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): string {
   if ($el.length === 0) return '';
   let $target = $el;
@@ -481,6 +535,8 @@ export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): strin
     });
     $target = $clone;
   }
+  const price = currentPrice($, $target);
+  if (price) return price;
   const read = (isLeftOut?: (el: Element) => boolean) => {
     const parts: string[] = [];
     for (let i = 0; i < $target.length; i++) {
@@ -559,7 +615,7 @@ export function dropUnshown($: CheerioAPI): void {
   $('template:not([shadowrootmode]), [hidden]').remove();
 }
 
-const INLINE_TAGS = new Set('strong em b i small mark abbr br bdi bdo sup sub u s code wbr del ins'.split(' '));
+const INLINE_TAGS = new Set('strong em b i small mark abbr br bdi bdo sup sub u s strike code wbr del ins'.split(' '));
 
 export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
   const tag = getElementTag(el);
@@ -584,7 +640,8 @@ export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
     .filter((c): c is Element => {
       if (c.type !== 'tag') return false;
       const t = getElementTag(c);
-      return !INLINE_TAGS.has(t) && $(c).text().trim() !== '';
+      const isNote = SPOKEN_ONLY_RE.test(c.attribs.class ?? '') && $(c).siblings(CROSSED_OUT).length > 0;
+      return !INLINE_TAGS.has(t) && !isNote && !isOldPriceLabel(c) && $(c).text().trim() !== '';
     });
   if (childBlockTags.length === 0) {
     return true;
@@ -622,7 +679,7 @@ export function freeName(name: string, taken: Set<string>): string {
   return free;
 }
 
-const OLD_PRICE_TOKENS = new Set(['before', 'crossed', 'old', 'original', 'previous', 'strike', 'strikethrough', 'was']);
+const OLD_PRICE_TOKENS = new Set(['before', 'compare', 'crossed', 'old', 'original', 'previous', 'strike', 'strikethrough', 'was']);
 
 export function chooseFieldName(
   tokens: string[],

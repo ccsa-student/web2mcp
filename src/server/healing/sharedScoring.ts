@@ -1,3 +1,4 @@
+import { PRICE_FIELD_RE } from '../../shared/prices.js';
 import type { SemanticFingerprint, ValueType } from '../../shared/types.js';
 import { jaccardSimilarity } from '../discovery/fingerprint.js';
 import { splitIdentifierTokens } from './selectorUtils.js';
@@ -186,8 +187,8 @@ export function hasStrictCurrencyFormat(
   valueType: 'price' | 'currency',
 ): boolean {
   if (values.length === 0) return false;
-  const re = valueType === 'currency' ? STRICT_CURRENCY_SYMBOL_RE : STRICT_PRICE_SYMBOL_RE;
-  const hits = values.filter((v) => re.test(v.trim())).length;
+  const res = valueType === 'currency' ? [STRICT_CURRENCY_SYMBOL_RE] : [STRICT_PRICE_SYMBOL_RE, PRICE_FIELD_RE];
+  const hits = values.filter((v) => res.some((re) => re.test(v.trim()))).length;
   return hits / values.length >= 0.6;
 }
 

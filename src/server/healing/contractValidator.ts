@@ -16,6 +16,7 @@ import {
 } from '../discovery/structuredExtractor.js';
 import { NAMED_DATE_RE, NUMERIC_DATE_RE, readNamedDate, settleDatesOf, type WrittenDate } from '../discovery/writtenDates.js';
 import { nearbyReader, type NearbyReader } from './nearby.js';
+import { noteRow, type PricePage } from './priceValues.js';
 import { findPart, itemRows } from './tableGrid.js';
 import { readingLength } from '../discovery/textScripts.js';
 
@@ -256,6 +257,8 @@ export function extractJsonToolData(
   }
 
   const writtenDates = settleDatesOf(rawItems, tool.fields);
+  const pricePage: PricePage = { fields: tool.fields, rows: [] };
+  for (const item of rawItems) noteRow(pricePage, item);
   if (tool.kind === 'detail') {
     return {
       data: rawItems[0] ?? null,
@@ -704,6 +707,7 @@ export function extractToolData(
   const $ = preloadedCheerio ?? cheerio.load(html);
   const structured = extractStructuredData($, baseUrl);
   const language = $('html').attr('lang');
+  const pricePage: PricePage = { fields: tool.fields, rows: [], $ };
 
   if (tool.kind === 'structured') {
     const record: Record<string, unknown> = {};
@@ -721,6 +725,7 @@ export function extractToolData(
       jsonLd: structured.jsonLdBlocks,
       feeds: structured.feeds,
     };
+    noteRow(pricePage, payload, $.root()[0]);
     const hasContent =
       Object.keys(record).length > 0 ||
       Object.keys(structured.openGraph).length > 0 ||
@@ -756,6 +761,7 @@ export function extractToolData(
       }
     }
     settleDatesOf([record], tool.fields, language);
+    noteRow(pricePage, record, $scope[0]);
     const items = populatedCount > 0 ? [record] : [];
     return {
       data: populatedCount > 0 ? record : null,
@@ -793,6 +799,7 @@ export function extractToolData(
       }
       if (hasAny && (hasOwnField || tool.fields.every((f) => f.selector.startsWith('^ ')))) {
         rawItems.push(record);
+        noteRow(pricePage, record, el);
       }
     });
   } else {
@@ -805,7 +812,10 @@ export function extractToolData(
         hasAny = true;
       }
     }
-    if (hasAny) rawItems.push(record);
+    if (hasAny) {
+      rawItems.push(record);
+      noteRow(pricePage, record, $.root()[0]);
+    }
   }
 
   const writtenDates = settleDatesOf(rawItems, tool.fields, language);

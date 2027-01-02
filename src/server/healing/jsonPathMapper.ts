@@ -1,3 +1,4 @@
+import { holdsPrices } from '../../shared/prices.js';
 import type {
   FieldRecipe,
   SelectorDiff,
@@ -207,7 +208,7 @@ export function scoreJsonLeafCandidate(field: FieldRecipe, cand: JsonLeafCandida
       : allNumbers
         ? 'number'
         : inferValueType(cand.values, { tokens: cand.tokens });
-    if (['price', 'url', 'image', 'email', 'boolean'].includes(inferred)) {
+    if (['price', 'url', 'image', 'email', 'boolean'].includes(inferred) && !(inferred === 'price' && holdsPrices(field))) {
       typeScore = 0.12;
     } else if (inferred === 'number' || inferred === 'date') {
       const expectsNumOrDate = fpTokens.some((tok) =>
