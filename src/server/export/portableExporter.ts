@@ -2339,6 +2339,7 @@ function trustOf(answer, check) {
     [answer.healed, 'medium', 'The page had changed and the tool repaired itself during this run.'],
     [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
     [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
+    [answer.ok && answer.uncheckedEmpty, 'medium', 'The search found nothing, and an exported server does not check this against the full list.'],
     [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
   ].filter(([applies]) => applies);
   return {
@@ -2386,6 +2387,7 @@ async function executeTool(toolIndex, params = {}) {
     (tool.kind === 'collection' || tool.kind === 'search') &&
     Boolean(tool.paginationSelector || tool.jsonPagination);
   let check;
+  let uncheckedEmpty = false;
   const finish = (result) => {
     const answer = {
       ok: false,
@@ -2396,7 +2398,7 @@ async function executeTool(toolIndex, params = {}) {
       ...result,
       durationMs: Date.now() - startedAt,
     };
-    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, readAt: new Date(startedAt).toISOString() }, check) };
+    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, uncheckedEmpty, readAt: new Date(startedAt).toISOString() }, check) };
   };
   if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
 
@@ -2440,6 +2442,12 @@ async function executeTool(toolIndex, params = {}) {
   const warning =
     ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
   if (ok) check = validateItems(current, extraction.items);
+  uncheckedEmpty =
+    !isJson &&
+    tool.kind === 'search' &&
+    extraction.items.length === 0 &&
+    tool.params.some((param) => (param.name === 'query' || param.name === 'q') && param.in === 'query') &&
+    String(params.query ?? params.q ?? '').trim() !== '';
   return finish({
     ok,
     ...(warning ? { warning } : {}),

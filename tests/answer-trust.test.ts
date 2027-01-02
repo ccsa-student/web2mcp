@@ -170,6 +170,32 @@ describe('Every answer says how fresh and how certain it is', () => {
     });
   });
 
+  const searchFor = (listBody: string) =>
+    run(
+      list({
+        kind: 'search',
+        urlTemplate: 'https://shop.example/search?query={query}',
+        params: [{ name: 'query', type: 'string', description: '', required: false, in: 'query' }],
+      }),
+      (url) => page(url.includes('/search') ? `<h1>Search</h1><p>${'Open every day. '.repeat(20)}</p>` : listBody),
+      { query: 'lamp' },
+    );
+
+  it('doubts an empty search when the full list gives no item either', async () => {
+    const result = await searchFor('<div class="g-tile"><h3>Oak Lamp</h3></div>');
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({
+      certainty: 'medium',
+      reasons: ['The search found nothing, but no item could be read from the full list either, so this may not mean that nothing matches.'],
+    });
+  });
+
+  it('is certain of an empty search when the full list was read and nothing matches', async () => {
+    const result = await searchFor('<div class="item"><h3>Red Chair</h3></div>');
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({ certainty: 'high', reasons: ['The checks passed.'] });
+  });
+
   it('names an unchecked earlier warning', async () => {
     const result = await run(list({ needsLook: 'This may be wrong: x' }));
     expect(result.trust).toMatchObject({

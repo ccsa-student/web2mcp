@@ -190,6 +190,7 @@ export function generateOpenApiSpec(
         cacheAgeMs: { type: 'number', minimum: 0 },
         missedPage: { type: 'boolean', description: 'A later page could not be read.' },
         filteredFromList: { type: 'boolean', description: 'The search gave nothing usable, so the first page of the list was filtered.' },
+        emptyList: { type: 'boolean', description: 'The search found nothing, and no item could be read from the full list.' },
         trust: {
           type: 'object',
           description: 'How fresh and how certain the answer is. Given for tools that read.',

@@ -429,6 +429,7 @@ export interface ExecutionResult<T = unknown> {
   cacheAgeMs?: number;
   missedPage?: true;
   filteredFromList?: true;
+  emptyList?: true;
   trust?: AnswerTrust;
   validation: ValidationResult;
   warning?: string;

@@ -24,6 +24,7 @@ export function describeTrust(
       [ok && result.note, 'medium', 'A part of the page had moved, so the tool used another way to find it.'],
       [result.fallbackUsed, 'medium', "The site's data address did not answer as expected, so the web page was read instead."],
       [result.filteredFromList, 'medium', "The site's search gave nothing usable, so only the first page of the list was read and filtered."],
+      [result.emptyList, 'medium', 'The search found nothing, but no item could be read from the full list either, so this may not mean that nothing matches.'],
       [result.missedPage, 'medium', 'A later page could not be read, so the list may be incomplete.'],
       [ok && firstPageOnly, 'medium', 'Only the first page was read, because further pages are not read from an archived copy.'],
       [hasRows && validation.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],

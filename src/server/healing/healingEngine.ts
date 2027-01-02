@@ -744,6 +744,7 @@ async function executeToolInternal(
     tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'query') &&
     typeof (params.query ?? params.q) === 'string' &&
     String(params.query ?? params.q).trim().length > 0;
+  let emptyList: true | undefined;
   if (hasQueryParamSearch && (!validation.valid || extraction.rawItemCount === 0)) {
     try {
       const listFetch = await fetchPage(pageUrlOf(blueprint, tool), baseFetchOptions);
@@ -757,6 +758,7 @@ async function executeToolInternal(
         };
         const listExtraction = extractToolData(listFetch.html, listTool, listFetch.url, params, $list);
         const listItems = Array.isArray(listExtraction.data) ? listExtraction.data : [];
+        if (listExtraction.rawItemCount === 0) emptyList = true;
         if (listExtraction.rawItemCount > 0 && listItems.length > 0) {
           return {
             ok: true,
@@ -856,6 +858,7 @@ async function executeToolInternal(
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
       ...(paginated.missedPage ? { missedPage: true as const } : {}),
+      ...(emptyList && paginated.itemCount === 0 ? { emptyList } : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       ...describeWatch(watched),
       durationMs: Date.now() - startedAt,

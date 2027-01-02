@@ -550,6 +550,26 @@ describe('An exported server refuses inputs as the app does', () => {
   });
 });
 
+describe('An exported server says that it cannot check an empty search', () => {
+  it('against the full list', async () => {
+    const recipe = tool([field('h3', { required: true })], {
+      kind: 'search',
+      containerSelector: '.item',
+      params: [{ name: 'query', type: 'string', description: '', required: false, in: 'query' }],
+    });
+    const body = `<main><h1>Search</h1><p>${'Open every day. '.repeat(20)}</p></main>`;
+    const copy = loadExport(siteWith([recipe]), async () => ({ ok: true, statusCode: 200, url: PAGE, body }));
+    expect(await copy.executeTool(0, { query: 'lamp' })).toMatchObject({
+      ok: true,
+      data: [],
+      trust: {
+        certainty: 'medium',
+        reasons: ['The search found nothing, and an exported server does not check this against the full list.'],
+      },
+    });
+  });
+});
+
 describe('An exported server says that it read only the first page', () => {
   it.each<[string, Partial<ToolSpec>, string]>([
     ['with a next page link', { paginationSelector: 'a.next' }, ITEMS_PAGE],
