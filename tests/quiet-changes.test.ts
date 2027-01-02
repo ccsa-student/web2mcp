@@ -244,6 +244,43 @@ describe('ordinary change raises no alarm', () => {
     expect(result).not.toHaveProperty('warning');
   });
 
+  it.each<[number, number]>([
+    [3, 20],
+    [8, 8],
+  ])('%i known items, sold out with the old price beside them, among %i new ones', async (known, fresh) => {
+    const items = [...ALL.slice(0, known), ...ALL.slice(0, fresh).map((at) => at + 24)];
+    const today = shop({
+      items,
+      price: (amount, at) => (at < 24 ? `<span class="price">Sold out</span><s class="old">${usd(amount)}</s>` : `<span class="price">${usd(amount)}</span>`),
+    });
+    const { run, site, tool } = await openShop();
+    await run(shop());
+    for (const result of [await run(today), await run(today)]) {
+      expect(result).toMatchObject({ ok: true, healed: false });
+      expect(result).not.toHaveProperty('warning');
+      expect(result.data.filter(({ price }) => price?.startsWith('$'))).toHaveLength(fresh);
+    }
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+  });
+
+  it.each<[string, (amount: number) => string]>([
+    ['per night', (amount) => `$${amount.toFixed(2)} per night`],
+    ['with a VAT note', (amount) => `${Math.round(amount)} kr inkl. moms`],
+  ])('a price %s, half of them sold out with the old price beside the note, and a sale later', async (_, money) => {
+    const plain = shop({ price: priced(1, '', money) });
+    const { run, site, tool } = await openShop(plain);
+    await run(plain);
+    for (const note of ['<s class="old">OLD</s><span class="price">Sold out</span>', '<span class="price">Sold out</span><s class="old">OLD</s>']) {
+      const result = await run(shop({ price: (amount, at) => (at % 2 ? note.replace('OLD', money(amount)) : `<span class="price">${money(amount)}</span>`) }));
+      expect(result).toMatchObject({ ok: true, healed: false });
+      expect(result).not.toHaveProperty('warning');
+    }
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+    const sale = await run(shop({ price: priced(0.5, '<s class="old">OLD</s>', money) }));
+    expect(sale.data[0].price).toBe(money(10));
+    expect(sale).not.toHaveProperty('warning');
+  });
+
   it.each<[string, string, (amount: number) => string]>([
     ['a price read as text', 'Sold out, back in 2 weeks', kr],
     ['a price read as a price', 'Sold out, back in 2027', usd],
@@ -346,6 +383,16 @@ const swapped = shop({ price: priced(1.5, '<b class="now">OLD</b>') });
 const SWAP = 'This may be wrong: "price" has changed for 20 of 20 known items, but the page still shows the earlier value elsewhere, such as "$30.00" instead of "$20.00"';
 
 describe('a quiet change that cannot be repaired for certain is named', () => {
+  it('no repair that fills the field in fewer items than before', async () => {
+    const { run, site, tool } = await openShop();
+    await run(shop());
+    const items = [...ALL.slice(0, 3), ...ALL.map((at) => at + 24)];
+    const result = await run(shop({ items, price: (amount, at) => (at < 24 ? `<s class="old">${usd(amount)}</s>` : `<span class="price">${usd(amount)}</span>`) }));
+    expect(result).toMatchObject({ ok: true, healed: false });
+    expect(result.data.filter(({ price }) => price)).toHaveLength(20);
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+  });
+
   it('a price that may be the crossed-out one', async () => {
     const { run, site, tool } = await openShop();
     await run(shop());

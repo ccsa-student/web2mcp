@@ -311,7 +311,11 @@ function isAmount({ valueType }: FieldRecipe, known: string, value = known): boo
   return other.length <= 5 && (valueType !== 'text' || unit.includes(other) || other.includes(unit));
 }
 
-const isShortAmount = (field: FieldRecipe, known: string): boolean => isAmount(field, known) && unitOf(known).length <= 5;
+function isKnownAmount(field: FieldRecipe, known: string, rows: Record<string, string>[]): boolean {
+  const numbered = rows.map((row) => row[field.name] ?? '').filter((value) => /\d/.test(value));
+  const alike = numbered.filter((value) => unitOf(value) === unitOf(known));
+  return isAmount(field, known) && (field.valueType === 'price' || alike.length * 2 > numbered.length);
+}
 
 function stillHolds(value: string, known: string): boolean {
   const at = value.indexOf(known);
@@ -322,9 +326,10 @@ function lostValues(
   field: FieldRecipe,
   tool: ToolSpec,
   pairs: [Row, Record<string, string>][],
-  { places }: ToolReference,
+  rows: Row[],
+  { places, rows: earlier }: ToolReference,
 ): LostValue[] {
-  const showsAmounts = pairs.some(([row, before]) => isAmount(field, before[field.name] ?? '', row.values[field.name] ?? ''));
+  const showsAmounts = rows.some((row) => pairs.some(([, before]) => isAmount(field, before[field.name] ?? '', row.values[field.name] ?? '')));
   return pairs.flatMap(([row, before]) => {
     const known = before[field.name];
     const value = row.values[field.name];
@@ -333,7 +338,7 @@ function lostValues(
     if (field.valueType === 'text' && value && stillHolds(value, known)) return [];
     const hasAmounts = isAmount(field, known, value);
     if (hasAmounts && value && amountOf(value) <= amountOf(known)) return [];
-    const isNote = Boolean(value) && !hasAmounts && isShortAmount(field, known);
+    const isNote = Boolean(value) && !hasAmounts && isKnownAmount(field, known, earlier);
     if (isNote && showsAmounts) return [];
 
     const all = row.spots(field);
@@ -383,7 +388,7 @@ export function findQuietChanges(tool: ToolSpec, view: PageView, reference: Tool
   const pairs = pairRows(tool, rows, reference);
   for (const field of tool.fields.filter(isCompared)) {
     const known = pairs.filter(([, before]) => before[field.name]);
-    const lost = lostValues(field, tool, pairs, reference);
+    const lost = lostValues(field, tool, pairs, rows, reference);
     if (lost.length >= (isList(tool) ? Math.max(LEAST_ITEMS, known.length * LEAST_SHARE) : 1)) {
       const [{ row, known: before }] = lost;
       const now = row.values[field.name];
@@ -410,7 +415,7 @@ export function findQuietChanges(tool: ToolSpec, view: PageView, reference: Tool
 function relocate(tool: ToolSpec, { field, lost = [] }: Finding, view: PageView, reference: ToolReference, reader: PageReader): ToolSpec {
   const isGuess = lost.some(({ row, known }) => {
     const value = row.values[field!.name];
-    return value && (isAmount(field!, known, value) || (/\d/.test(value) && isShortAmount(field!, known)));
+    return value && (isAmount(field!, known, value) || (/\d/.test(value) && isKnownAmount(field!, known, reference.rows)));
   });
   if (!field || lost.length === 0 || isGuess) return tool;
 
@@ -425,12 +430,13 @@ function relocate(tool: ToolSpec, { field, lost = [] }: Finding, view: PageView,
       : []),
   ]);
 
+  const filled = (rows: Row[]) => rows.filter((row) => row.values[field.name]).length;
   let best = { right: 0, tool };
   for (const recipe of candidates) {
     const next = { ...tool, fields: tool.fields.map((each) => (each.name === field.name ? { ...each, ...recipe } : each)) };
     const rowsNow = reader.read(next).rows;
     const right = known.filter(([row, before]) => rowsNow[view.rows.indexOf(row)]?.values[field.name] === before[field.name]).length;
-    if (right > best.right) best = { right, tool: next };
+    if (right > best.right && filled(rowsNow) >= filled(view.rows)) best = { right, tool: next };
   }
   return best.right >= known.length * PROVEN_SHARE ? best.tool : tool;
 }
@@ -484,7 +490,7 @@ export function repairQuietChange(
 export function learn(tool: ToolSpec, view: PageView, now: string, earlier?: ToolReference): ToolReference {
   const fields = tool.fields.filter(isCompared);
   const pairs = earlier ? pairRows(tool, view.rows, earlier) : [];
-  const lost = fields.flatMap((field) => (earlier ? lostValues(field, tool, pairs, earlier).map((each) => ({ field, ...each })) : []));
+  const lost = fields.flatMap((field) => (earlier ? lostValues(field, tool, pairs, view.rows, earlier).map((each) => ({ field, ...each })) : []));
   const rows = view.rows.map((row) => ({
     ...Object.fromEntries(
       fields.map(({ name }) => [name, row.values[name]]).filter(([, value]) => value && value.length <= LONGEST_VALUE),
