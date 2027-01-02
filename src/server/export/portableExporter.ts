@@ -21,7 +21,9 @@ import {
 import { MONTHS, NAMED_DATE_RE, NUMERIC_DATE_RE } from '../discovery/writtenDates.js';
 import { AUTH_PATH_RE } from '../healing/authGuard.js';
 import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
+import { BROKEN_SEARCH } from '../healing/emptySearch.js';
 import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
+import { NOT_RESULTS, NOTHING_FOUND_RE, STOP_WORDS, WORD_INPUT } from '../healing/knownItem.js';
 import {
   CSS_MODULE_INFIX_HASH_RE,
   DOUBLE_UNDERSCORE_HASH_RE,
@@ -36,6 +38,7 @@ import {
   STRICT_CURRENCY_SYMBOL_RE,
   STRICT_PRICE_SYMBOL_RE,
 } from '../healing/sharedScoring.js';
+import { DATE_FOLDERS, GROUP_PAGE, HOME_PAGE, ITEM_KEY, LANGUAGE, MISSING_PAGE_RES, SEARCH_PAGE } from '../healing/removedItem.js';
 import { JSONLD_FIELD_PATHS, OG_FIELD_KEYS } from '../healing/tier1Fallback.js';
 import { GENERIC_STRUCTURAL_TAG_TOKENS, SKIP_LANDMARKS } from '../healing/tier2Synthesizer.js';
 import { PAGINATION_AND_SORT_PARAMS } from '../healing/toolUrlBuilder.js';
@@ -420,6 +423,19 @@ const BOOLEAN_RE = /^(?:true|false|yes|no)$/i;
 const PLAIN_NUMBER_RE = /^[+-]?\\d+(?:\\.\\d+)?$/;
 
 const MAINTENANCE_PATTERNS = [${MAINTENANCE_PATTERNS.join(', ')}];
+const WORD_INPUT = ${WORD_INPUT};
+const NOTHING_FOUND_RE = ${NOTHING_FOUND_RE};
+const NOT_RESULTS = ${JSON.stringify(NOT_RESULTS)};
+const STOP_WORDS = new Set(${JSON.stringify(STOP_WORDS)});
+const BROKEN_SEARCH = ${JSON.stringify(BROKEN_SEARCH)};
+const MISSING_PAGE_RES = [${MISSING_PAGE_RES.join(', ')}];
+const SEARCH_PAGE = ${SEARCH_PAGE};
+const GROUP_PAGE = ${GROUP_PAGE};
+const HOME_PAGE = ${HOME_PAGE};
+const LANGUAGE = ${LANGUAGE};
+const DATE_FOLDERS = ${DATE_FOLDERS};
+const ITEM_KEY = ${ITEM_KEY};
+const TESTED_FOR_MS = 10 * 60 * 1000;
 const UTILITY_CLASS_PATTERNS = [${UTILITY_CLASS_PATTERNS.join(', ')}];
 const HASHED_CLASS_PATTERNS = [${HASHED_CLASS_PATTERNS.join(', ')}];
 const CSS_MODULE_INFIX_HASH_RE = ${CSS_MODULE_INFIX_HASH_RE};
@@ -2101,10 +2117,10 @@ function keepsShape(tool, { items, confidence }, isFiltered) {
   });
 }
 
-function findRepair(tool, attempts, isFiltered) {
+function findRepair(tool, attempts, isFiltered, known) {
   for (const [index, attempt] of attempts.entries()) {
     const repair = attempt();
-    if (repair && keepsShape(tool, repair, isFiltered)) return { tool: repair.tool, tier: index + 1 };
+    if (repair && keepsShape(tool, repair, isFiltered) && (!known || findsKnown(repair.items, known))) return { tool: repair.tool, tier: index + 1 };
   }
   return undefined;
 }
@@ -2845,10 +2861,9 @@ function hasActiveSearch(tool, params) {
   );
 }
 
-function isLoginPage($, requestedUrl, finalUrl) {
+function isRedirectedToLogin(requestedUrl, finalUrl) {
   const { pathname } = new URL(finalUrl);
-  const isRedirected = pathname !== new URL(requestedUrl).pathname && AUTH_PATH_RE.test(pathname);
-  return isRedirected || $('input[type="password"]').length > 0;
+  return pathname !== new URL(requestedUrl).pathname && AUTH_PATH_RE.test(pathname);
 }
 
 function wordsOf(text) {
@@ -2944,6 +2959,227 @@ function describeQuietChange(tool, items) {
   return issues.length > 0 ? \`This may be wrong: \${issues.join('; ')}\` : undefined;
 }
 
+function defaultParamsOf({ params = [] }, except) {
+  const others = params.filter((param) => param !== except);
+  if (others.some((param) => param.required && param.defaultValue === undefined)) return undefined;
+  return Object.fromEntries(others.flatMap(({ name, defaultValue }) => (defaultValue === undefined ? [] : [[name, defaultValue]])));
+}
+
+const squash = (text) => text.replace(/\\s+/g, ' ').trim().toLowerCase();
+
+function wordInputOf({ kind, sourceMode, params = [] }) {
+  const isJson = sourceMode === 'json_api';
+  if (kind !== 'search' && !(isJson && kind === 'collection')) return undefined;
+  const inputs = params.filter(({ type, in: place = 'url', required, defaultValue = '' }) => type === 'string' && place !== 'url' && place !== 'filter' && defaultValue === '' && (required || !isJson));
+  return inputs.find(({ name, queryParamName = '' }) => WORD_INPUT.test(name) || WORD_INPUT.test(queryParamName));
+}
+
+function titleFieldOf({ fields }) {
+  const texts = fields.filter(({ valueType, multiple, transform }) => valueType === 'text' && !multiple && transform !== 'join_text');
+  return texts.find(({ name }) => /^(?:title|name|headline)$/.test(name)) ?? texts[0];
+}
+
+function titlesIn(tool, rows) {
+  const name = titleFieldOf(tool)?.name;
+  return name ? rows.map((row) => String(row?.[name] ?? '')) : [];
+}
+
+function knownIn(list, search, rows) {
+  if (!Array.isArray(rows)) return undefined;
+  const needed = new Set([...list.fields, ...search.fields].filter(({ required }) => required).map(({ name }) => name));
+  const names = list.fields.map(({ name }) => name).filter((name) => needed.has(name));
+  const isComplete = (row) => names.every((name) => String(row?.[name] ?? '').trim() !== '');
+  return pickKnown(titlesIn(list, rows.filter(isComplete)), titlesIn(list, rows.filter((row) => !isComplete(row))));
+}
+
+function savedTitles(tool) {
+  return (titleFieldOf(tool)?.fingerprint.sampleValues ?? []).filter((text) => text.length < 117);
+}
+
+function isTellingWord(word) {
+  return !STOP_WORDS.has(word.toLowerCase()) && ([...word].length > 2 || !/\\p{Script=Latin}/u.test(word));
+}
+
+function titleWords(title) {
+  const parts = [...new Intl.Segmenter('en', { granularity: 'word' }).segment(title)];
+  return parts.filter(({ isWordLike, segment }) => isWordLike && /\\p{L}/u.test(segment) && isTellingWord(segment)).map(({ segment }) => segment);
+}
+
+function pickKnown(found, lacking = []) {
+  const spoiled = new Set(lacking.flatMap(titleWords));
+  const titles = [...new Set(found.map((title) => title.trim()).filter(Boolean))];
+  if (titles.length * 2 <= found.length) return undefined;
+  const words = titles.map((title) => new Set(titleWords(title)));
+  const ranked = [...new Set(words.flatMap((each) => [...each]))].map((word) => {
+    const holding = titles.filter((_, at) => words[at].has(word));
+    const telling = holding.map(squash).filter((title) => title !== squash(word));
+    const rank = telling.length === 0 ? 2 : Number(telling.length < 2 || holding.length * 2 > titles.length);
+    return { word, titles: telling, rank };
+  });
+  const [best] = ranked.sort(
+    (a, b) => Number(spoiled.has(a.word)) - Number(spoiled.has(b.word)) || a.rank - b.rank || b.word.length - a.word.length,
+  );
+  return best && { word: best.word, titles: best.titles };
+}
+
+function pageText($) {
+  const $body = $('body').clone();
+  $body.find(NOT_RESULTS).remove();
+  return readableText($body);
+}
+
+function jsonText(payload) {
+  if (typeof payload === 'string') return payload;
+  return payload && typeof payload === 'object' ? Object.values(payload).map(jsonText).join('\\n') : '';
+}
+
+function showsKnown(text, { titles }) {
+  return titles.some((title) => squash(text).includes(title));
+}
+
+function findsKnown(rows, known) {
+  const holds = rows.map((row) => squash(jsonText(row)).includes(squash(known.word)));
+  return showsKnown(jsonText(rows), known) && holds.filter(Boolean).length * 2 >= rows.length;
+}
+
+function isAnswerOf(askedUrl, finalUrl, params) {
+  const pathOf = (url) => querystring.unescape(new URL(url).pathname.replace(/\\/$/, ''));
+  const sent = Object.values(params).map((value) => squash(String(value ?? ''))).filter(Boolean);
+  const parts = [...new URL(finalUrl).searchParams.values(), ...pathOf(finalUrl).split('/')];
+  return pathOf(askedUrl) === pathOf(finalUrl) || parts.some((part) => sent.includes(squash(part)));
+}
+
+const plain = (text) =>
+  text.normalize('NFKC').toLowerCase().replace(/['’]/g, '').replace(/[^\\p{L}\\p{M}\\p{N}]+/gu, ' ').trim();
+const addressWords = (text) => plain(text).split(' ').filter((word) => /\\p{L}/u.test(word));
+const codesIn = (text) =>
+  plain(text).split(' ').filter((word) => /\\d/.test(word) && word.length > 2 && !/^(?:19|20)\\d\\d$/.test(word));
+
+function saysMissing(text) {
+  const said = plain(text);
+  return said.length <= 120 && MISSING_PAGE_RES.some((pattern) => pattern.test(said));
+}
+
+function partsOf(address) {
+  const parts = new URL(address).pathname.toLowerCase().split('/').filter(Boolean);
+  const named = parts.map((part) => querystring.unescape(part).replace(/\\.(?:html?|php|aspx?|jsp)$/, ''));
+  return named.slice(LANGUAGE.test(named[0] ?? '') ? 1 : 0, HOME_PAGE.test(named.at(-1) ?? '') ? -1 : undefined);
+}
+
+function sharesMost(wanted, found) {
+  const distinct = [...new Set(wanted)];
+  return distinct.filter((word) => found.includes(word)).length * 2 > distinct.length;
+}
+
+function judgeAddress(askedUrl, finalUrl, lists) {
+  const [asked, final] = [askedUrl, finalUrl].map(partsOf);
+  if (asked.length === 0 || asked.join('/') === final.join('/')) return undefined;
+  const isSearch = (parts) => parts.some((part) => SEARCH_PAGE.test(part));
+  if (isSearch(final) && !isSearch(asked)) return 'gone';
+
+  const idsIn = (url) => [...new URL(url).searchParams].filter(([key]) => ITEM_KEY.test(key)).map(([, value]) => value);
+  const last = asked.at(-1);
+  const folders = asked.slice(0, -1).join('/').replace(DATE_FOLDERS, '').split('/').filter((part) => /^(?:\\d+|(?=.*\\d)[a-z\\d]{6,})$/.test(part));
+  const outside = [...folders.flatMap(codesIn), ...idsIn(askedUrl).flatMap((id) => (/^\\d+$/.test(id) ? [id] : codesIn(id)))];
+  const own = codesIn(last);
+  const ids = own.length > 0 ? own : outside;
+  const found = [...final, ...idsIn(finalUrl)];
+  const tokens = found.flatMap((part) => plain(part).split(' '));
+  if (found.includes(last) || ids.some((id) => tokens.includes(id)) || sharesMost(addressWords(last), tokens)) return undefined;
+  if (folders.some((folder) => tokens.includes(folder))) return 'doubt';
+
+  const pathOf = (parts) => parts.map((part) => part.replace(/s$/, '')).join('/');
+  const isAbove = \`\${pathOf(asked)}/\`.startsWith(final.length > 0 ? \`\${pathOf(final)}/\` : '');
+  const isList = lists.some((list) => pathOf(partsOf(list)) === pathOf(final));
+  const isGroup = final.slice(-2).some((part) => GROUP_PAGE.test(part) && !asked.includes(part));
+  if (isAbove || isList || isGroup || AUTH_PATH_RE.test(new URL(finalUrl).pathname)) return 'gone';
+  if (addressWords(last).length > 0) return outside.length === 0 ? 'doubt' : undefined;
+  return /^\\p{L}+s$/u.test(final.at(-1) ?? '') ? 'doubt' : undefined;
+}
+
+function judgeItemPage($, tool, item, { askedUrl, finalUrl, html, tools }) {
+  const textOf = (selector) =>
+    $(selector).toArray().filter((el) => $(el).closest(NOT_RESULTS).length === 0).map((el) => readableText($(el))).filter(Boolean);
+  const title = $('title').first().text().replace(/\\s+/g, ' ').trim();
+  const headings = textOf('h1').length > 0 ? textOf('h1') : textOf('h2').slice(0, 1);
+  const titleName = titleFieldOf(tool)?.name;
+  const read = titleName ? String(item?.[titleName] ?? '').trim() : '';
+  const below = [...textOf('main h1, main h2, main h3').slice(0, 1), ...textOf('h2').slice(0, 1), read];
+  const saved = savedTitles(tool);
+  const last = partsOf(askedUrl).at(-1) ?? '';
+  const isOwnName = (text) =>
+    plain(last).includes(plain(text)) || (/\\b404\\b/.test(last) && /\\b404\\b/.test(text)) || headings.some((heading) => !saysMissing(heading) && plain(heading).includes(plain(text)));
+
+  const inTitle = title.split(/\\s+[|\\-–—·•»:]+\\s+|\\|/).find(saysMissing);
+  const inHeading = [...headings, ...below].find(saysMissing);
+  const isUnderName = !inTitle && read !== '' && !saysMissing(read) && !headings.some(saysMissing);
+  const said = inHeading ?? inTitle;
+  if (said && !isOwnName(said) && !saved.some(saysMissing)) {
+    const isNamed = [title, ...headings].some((text) => !saysMissing(text) && sharesMost(addressWords(last), plain(text).split(' ')));
+    const measured = tool.fields.filter(({ valueType }) => !['text', 'url', 'image'].includes(valueType));
+    const isFilled = measured.length > 0 && measured.every(({ name }) => String(item?.[name] ?? '').trim() !== '');
+    const isSure = (inTitle && inHeading) || !(isNamed || isFilled || (inHeading && isUnderName));
+    return { verdict: isSure ? 'gone' : 'doubt', reason: \`the page says "\${said}"\` };
+  }
+
+  const lists = tools.filter(({ kind, urlTemplate }) => (kind === 'collection' || kind === 'search') && !urlTemplate.includes('{'));
+  const verdict = judgeAddress(askedUrl, finalUrl, lists.map(({ urlTemplate }) => urlTemplate));
+  const isKnown = headings.some((heading) => saved.some((each) => plain(each) === plain(heading)));
+  if (!verdict || (verdict === 'doubt' && isKnown)) return undefined;
+  return { verdict: isLikelyMaintenanceHtml(html, $) ? 'doubt' : verdict, reason: \`the site sent this address on to \${finalUrl}\` };
+}
+
+function listFor(search) {
+  const lists = blueprint.tools.filter((tool) => tool.kind === 'collection' && tool.branchId === search.branchId && defaultParamsOf(tool));
+  const saved = savedTitles(search);
+  return lists.find((list) => savedTitles(list).some((title) => saved.includes(title))) ?? lists[0];
+}
+
+async function runSearchTest(toolIndex) {
+  const tool = blueprint.tools[toolIndex];
+  const input = wordInputOf(tool);
+  const others = defaultParamsOf(tool, input);
+  if (!others) return undefined;
+  if (!input) return tool.sourceMode === 'json_api' ? executeTool(toolIndex, others, { isTest: true }) : undefined;
+  const list = listFor(tool);
+  const listed = list && (await executeTool(blueprint.tools.indexOf(list), defaultParamsOf(list), { isTest: true }));
+  const current = listed?.ok && !listed.warning ? knownIn(list, tool, listed.data) : undefined;
+  const saved = listFor(tool);
+  const known = current ?? pickKnown(savedTitles(tool)) ?? (saved && pickKnown(savedTitles(saved)));
+  if (!known) return undefined;
+  const usual = defaultParamsOf(tool);
+  const ask = (rest) => executeTool(toolIndex, { ...others, [input.name]: known.word }, { isTest: true, known, ...rest });
+  let test = await ask({ skipHealing: Boolean(usual) });
+  if (usual && test.isBroken) {
+    if (test.rowsRead > 0) {
+      const all = await executeTool(toolIndex, usual, { isTest: true, skipHealing: true });
+      if (all.ok && all.rowsRead > 0) return all;
+    }
+    if ((blueprint.healPolicy ?? 'auto') === 'auto') test = await ask();
+  }
+  if (test.isBroken && known.titles.length === 1 && usual) {
+    const all = await executeTool(toolIndex, usual, { isTest: true, known: { ...known, word: '' } });
+    if (all.healed) return all;
+  }
+  return test;
+}
+
+const searchTests = new Map();
+
+async function testSearch(toolIndex) {
+  const tool = blueprint.tools[toolIndex];
+  const earlier = searchTests.get(toolIndex);
+  if (earlier?.tool === tool && Date.now() - earlier.at < TESTED_FOR_MS) return earlier.test;
+  const entry = { tool, at: Date.now() };
+  searchTests.set(toolIndex, entry);
+  entry.test = runSearchTest(toolIndex).catch(() => undefined).then((test) => {
+    if (!test?.healed && (test?.ok || test?.isBroken)) entry.tool = blueprint.tools[toolIndex];
+    else searchTests.delete(toolIndex);
+    return test;
+  });
+  return entry.test;
+}
+
 function trustOf(answer, check) {
   const hasRows = answer.ok && answer.itemCount > 0;
   const doubts = [
@@ -2952,7 +3188,6 @@ function trustOf(answer, check) {
     [answer.healed, 'medium', 'The page had changed and the tool repaired itself during this run.'],
     [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
     [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
-    [answer.ok && answer.uncheckedEmpty, 'medium', 'The search found nothing, and an exported server does not check this against the full list.'],
     [answer.ok && answer.unreadPage, 'medium', 'No item could be read from the answer, so this may not mean that nothing matches.'],
     [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
   ].filter(([applies]) => applies);
@@ -2964,7 +3199,7 @@ function trustOf(answer, check) {
   };
 }
 
-async function executeTool(toolIndex, params = {}) {
+async function executeTool(toolIndex, params = {}, { isTest = false, known, repairedBy, skipHealing = false } = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
   if (isIncomplete(tool)) {
@@ -3001,7 +3236,6 @@ async function executeTool(toolIndex, params = {}) {
     (tool.kind === 'collection' || tool.kind === 'search') &&
     Boolean(tool.paginationSelector || tool.jsonPagination);
   let check;
-  let uncheckedEmpty = false;
   let unreadPage = false;
   const finish = (result) => {
     const answer = {
@@ -3010,12 +3244,14 @@ async function executeTool(toolIndex, params = {}) {
       url: fetched.url,
       statusCode: fetched.statusCode,
       healed: false,
+      ...(repairedBy ? { healed: true, healTier: repairedBy.healTier, diffs: repairedBy.diffs } : {}),
       ...result,
       durationMs: Date.now() - startedAt,
     };
-    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, uncheckedEmpty, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
+    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
   };
-  if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
+  const isMissing = tool.kind === 'detail' && [404, 410].includes(fetched.statusCode);
+  if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\`, ...(isMissing ? { errorKind: 'not_found' } : {}) });
 
   const payload = isJson ? parseJsonBody(fetched.body) : undefined;
   const $ = isJson ? undefined : cheerio.load(fetched.body);
@@ -3024,19 +3260,41 @@ async function executeTool(toolIndex, params = {}) {
       ? extractJsonToolData(payload, current, fetched.url, values)
       : extractHtmlToolData($, current, fetched.url, values);
   let extraction = read(tool);
-  if (!isJson && extraction.items.length === 0 && isLoginPage($, targetUrl, fetched.url)) {
-    return finish({ error: 'The site asked for a login, so nothing was read' });
+  const judged =
+    !isJson && tool.kind === 'detail'
+      ? judgeItemPage($, tool, extraction.items[0], { askedUrl: targetUrl, finalUrl: fetched.url, html: fetched.body, tools: blueprint.tools })
+      : undefined;
+  const isGone = judged?.verdict === 'gone';
+  const isUnread = extraction.items.length === 0;
+  const needsLogin = isRedirectedToLogin(targetUrl, fetched.url) ? isGone || isUnread : !isGone && isUnread && !isJson && $('input[type="password"]').length > 0;
+  if (!isJson && needsLogin) return finish({ error: 'The site asked for a login, so nothing was read' });
+  if (isGone || (judged && !validateItems(tool, extraction.items).valid && !isLikelyMaintenanceHtml(fetched.body, $))) {
+    return finish({ error: \`Not found: \${judged.reason}\`, errorKind: 'not_found', itemCount: 0, data: null });
   }
 
   const isFiltered = hasActiveSearch(tool, params);
-  const isEmptyAnswer = () =>
-    isJson
-      ? !isMaintenanceJson(payload) && (hasRows(payload) || JSON.stringify(resolveJsonPath(payload, tool.itemsJsonPath)) === '[]')
-      : !isLikelyMaintenanceHtml(fetched.body, $);
-  const isExpectedEmpty = isFiltered && extraction.items.length === 0 && isEmptyAnswer();
+  const isNarrowed = isFiltered && !isUsualCall(tool, params);
+  const isEmptyList = isJson && JSON.stringify(resolveJsonPath(payload, tool.itemsJsonPath)) === '[]';
+  const isBlank = isJson
+    ? isMaintenanceJson(payload) || (!hasRows(payload) && !isEmptyList)
+    : isLikelyMaintenanceHtml(fetched.body, $);
+  const isEmpty = isFiltered && extraction.items.length === 0 && !isBlank;
+  const text = isEmpty && !isEmptyList ? (isJson ? jsonText(payload) : pageText($)) : '';
+  const isHere = isAnswerOf(targetUrl, fetched.url, params);
+  const isMissed = isHere && Boolean(known) && showsKnown(text, known);
+  const isSaid = !isJson && NOTHING_FOUND_RE.test(text);
+  const isExpectedEmpty = isEmpty && !isMissed && (isEmptyList || isSaid || isNarrowed);
+  unreadPage = isExpectedEmpty && !isEmptyList;
+  if (unreadPage && isHere && !isTest && !repairedBy) {
+    const test = await testSearch(toolIndex);
+    if (test?.healed) return executeTool(toolIndex, params, { repairedBy: test });
+    if (test?.isBroken) return finish({ error: BROKEN_SEARCH, itemCount: 0, data: extraction.data });
+    unreadPage = !(test?.ok && test.rowsRead > 0);
+  }
+  if (repairedBy) unreadPage = false;
   let ok = isExpectedEmpty || validateItems(tool, extraction.items).valid;
   let repair;
-  if (!ok && (blueprint.healPolicy ?? 'auto') === 'auto') {
+  if (!ok && !skipHealing && !(known && isBlank) && (blueprint.healPolicy ?? 'auto') === 'auto') {
     const attempts = isJson
       ? [
           () => tryTier1JsonHeal(payload, tool, fetched.url),
@@ -3046,38 +3304,25 @@ async function executeTool(toolIndex, params = {}) {
           () => tryTier1HtmlHeal($, tool, fetched.url),
           () => tryTier2HtmlHeal($, fetched.body, tool, fetched.url),
         ];
-    repair = findRepair(tool, attempts, isFiltered);
+    repair = findRepair(tool, attempts, isNarrowed, known);
   }
   if (repair) {
-    keepRepair(toolIndex, repair.tool, params);
+    keepRepair(toolIndex, repair.tool, known ? {} : params);
     extraction = read(repair.tool);
     ok = true;
   }
   const current = repair?.tool ?? tool;
-  const warning =
-    ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
+  const quietChange =
+    ok && !judged && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
+  const warning = ok && judged ? \`This may not be the item you asked for: \${judged.reason}\` : quietChange;
   if (ok) check = validateItems(current, extraction.items);
-  uncheckedEmpty =
-    !isJson &&
-    tool.kind === 'search' &&
-    extraction.items.length === 0 &&
-    tool.params.some((param) => (param.name === 'query' || param.name === 'q') && param.in === 'query') &&
-    String(params.query ?? params.q ?? '').trim() !== '';
-  unreadPage =
-    extraction.items.length === 0 &&
-    (isJson
-      ? JSON.stringify(resolveJsonPath(payload, current.itemsJsonPath)) !== '[]'
-      : tool.kind === 'search' &&
-        tool.params.some(
-          (param) =>
-            param.in === 'filter' && !['limit', 'offset', 'maxPages'].includes(param.name) && String(params[param.name] ?? '').trim() !== '',
-        ));
   return finish({
     ok,
     ...(warning ? { warning } : {}),
     sourceMode: isJson ? 'json_api' : 'html',
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     ...(repair ? { healed: true, healTier: repair.tier, diffs: computeDiffs(tool, repair.tool) } : {}),
+    ...(isTest ? { rowsRead: extraction.items.length, isBroken: !ok && !isBlank } : {}),
     data: withPrices(extraction.data),
   });
 }

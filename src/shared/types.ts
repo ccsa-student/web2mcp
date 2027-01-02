@@ -141,6 +141,7 @@ export interface ToolReference {
   leftOut?: number;
   places?: string[];
   rows: Record<string, string>[];
+  accepted?: string[];
 }
 
 export type BranchState =

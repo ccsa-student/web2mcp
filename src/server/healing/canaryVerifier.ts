@@ -1,4 +1,5 @@
 import type { ToolSpec, ValidationResult } from '../../shared/types.js';
+import { findsKnown, type KnownItem } from './knownItem.js';
 
 export interface CanaryVerificationResult {
   passed: boolean;
@@ -7,6 +8,7 @@ export interface CanaryVerificationResult {
 
 export interface CanaryVerificationOptions {
   isFilteredSearch?: boolean;
+  known?: KnownItem;
 }
 
 const MIN_REQUIRED_COVERAGE = 0.7;
@@ -37,6 +39,10 @@ export function verifyHealCanary(
   const passedNotes: string[] = [];
   const itemCount = extractedItems.length;
   const isFilteredSearch = Boolean(options.isFilteredSearch);
+
+  if (options.known && !findsKnown(extractedItems, options.known)) {
+    failures.push('The repaired rows do not hold the item that the test search showed');
+  }
 
   if (oldTool.fields.length > 0 && repairedTool.fields.length === 0) {
     failures.push('Repaired tool dropped all extraction fields');

@@ -1,4 +1,4 @@
-import type { ToolSpec } from '../../shared/types.js';
+import type { ToolParam, ToolSpec } from '../../shared/types.js';
 import { UnsafeUrlError } from '../discovery/fetcher.js';
 
 export const PAGINATION_AND_SORT_PARAMS = new Set([
@@ -47,6 +47,12 @@ function setNestedProperty(
     }
   }
   current[parts[parts.length - 1]] = value;
+}
+
+export function defaultParamsOf({ params }: ToolSpec, except?: ToolParam): Record<string, unknown> | undefined {
+  const others = params.filter((param) => param !== except);
+  if (others.some((param) => param.required && param.defaultValue === undefined)) return undefined;
+  return Object.fromEntries(others.flatMap(({ name, defaultValue }) => (defaultValue === undefined ? [] : [[name, defaultValue]])));
 }
 
 export function clampMaxPages(raw: unknown): number {

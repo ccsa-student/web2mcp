@@ -23,7 +23,7 @@ import {
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import { executeActionTool } from './actionExecutor.js';
-import { describeTrust, filtersQueryHere } from './answerTrust.js';
+import { describeTrust } from './answerTrust.js';
 import {
   attachCookieHeader,
   buildAuthExpiredResult,
@@ -38,8 +38,11 @@ import {
 import { extractToolData, validateExtraction } from './contractValidator.js';
 import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './healOrchestrator.js';
 import { executeJsonApiTool } from './jsonApiExecutor.js';
+import { checkSearch, judgeEmpty, settleEmptySearch, type RunTool, type SearchRun } from './emptySearch.js';
+import { pageText, type KnownItem } from './knownItem.js';
 import { withPrices } from './priceValues.js';
-import { htmlReader } from './quietChange.js';
+import { judgeItemPage, NOT_SURE } from './removedItem.js';
+import { htmlReader, isUsualCall } from './quietChange.js';
 import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import {
   mergeCapturedApis,
@@ -88,6 +91,7 @@ export interface ExecuteToolOptions {
   allowLocalhost?: boolean;
   skipCache?: boolean;
   acceptChange?: boolean;
+  testSearch?: boolean;
   responseCache?: ToolResponseCache;
   llmConfig?: LlmProviderConfig;
   fetchOptions?: Partial<FetchOptions>;
@@ -113,7 +117,7 @@ async function tryDomFallback(
   persistStore: BlueprintStore | undefined,
   startedAt: number,
   now: string,
-  allowLocalhost: boolean,
+  allowLocalhost: boolean | undefined,
 ): Promise<ExecutionResult | undefined> {
   if (!allowFallback || !tool.fallbackToolName) return undefined;
   const fallbackTool = options.blueprint.tools.find(
@@ -268,10 +272,17 @@ export function usesBrowser(blueprint: SiteBlueprint, tool: ToolSpec, isSameOrig
 
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
   let listRun: ExecutionResult | undefined;
-  const read = await executeToolInternal({ ...options, onListRun: (run) => (listRun = run) }, true);
-  const result = { ...read, data: withPrices(read.data) };
+  const now = new Date().toISOString();
+  const run = (rest: Parameters<typeof executeToolInternal>[0]) => executeToolInternal(rest, true);
+  const runTool: RunTool = (rest) => run({ ...options, acceptChange: false, ...rest });
   const tool = options.blueprint.tools.find(({ name }) => name === options.toolName);
-  if (!tool || effectOf(tool) === 'changes') return result;
+  if (!tool) return run(options);
+  const readPageInstead = () => tryDomFallback(options, tool, true, undefined, Date.now(), now, options.allowLocalhost);
+  const read = options.testSearch
+    ? await checkSearch(options, tool, runTool)
+    : await settleEmptySearch(options, tool, await run({ ...options, onListRun: (each) => (listRun = each) }), runTool, readPageInstead);
+  const result = { ...read, data: withPrices(read.data) };
+  if (effectOf(tool) === 'changes') return result;
   const saved = options.store ? (await options.store.getSite(options.blueprint.id))?.tools : options.blueprint.tools;
   const isMarked = (name: string) => {
     const id = options.blueprint.tools.find((t) => t.name === name)?.id;
@@ -282,17 +293,17 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
 }
 
 async function executeToolInternal(
-  options: ExecuteToolOptions & { onListRun?: (run: ExecutionResult) => void },
+  options: ExecuteToolOptions & { onListRun?: (run: ExecutionResult) => void; known?: KnownItem },
   allowFallback: boolean,
-): Promise<ExecutionResult> {
+): Promise<SearchRun> {
   const startedAt = Date.now();
-  const { blueprint, toolName, params = {}, store } = options;
+  const { blueprint, toolName, params = {}, store, known } = options;
   const effectiveHealPolicy: HealPolicy = blueprint.healPolicy ?? 'auto';
   const activeCache = options.responseCache ?? toolResponseCache;
   const now = new Date().toISOString();
 
   const tool = blueprint.tools.find((t) => t.name === toolName);
-  const isCustomUrl = tool ? hasCustomUrlOverride(tool, params) : false;
+  const isCustomUrl = tool && !known ? hasCustomUrlOverride(tool, params) : false;
   let persistStore = options.dryRun || isCustomUrl ? undefined : store;
   if (!tool) {
     return {
@@ -481,6 +492,7 @@ async function executeToolInternal(
       autoHeal,
       healPolicy: effectiveHealPolicy,
       acceptChange: options.acceptChange,
+      known,
       responseCache: activeCache,
       store,
       persistStore,
@@ -507,7 +519,7 @@ async function executeToolInternal(
     });
     if (jsonResult.healed) {
       activeCache.invalidateSite(blueprint.id);
-    } else if (jsonResult.ok && canWriteCache) {
+    } else if (jsonResult.ok && canWriteCache && !jsonResult.emptySearch) {
       activeCache.set(cacheKey, { ...jsonResult, data: withPrices(jsonResult.data) }, cacheTtlSeconds);
     }
     return jsonResult;
@@ -658,7 +670,7 @@ async function executeToolInternal(
       healed: false,
       validation,
       error: fetched.error ?? `Upstream returned HTTP ${fetched.statusCode}`,
-      errorKind: 'transient_http',
+      errorKind: tool.kind === 'detail' && [404, 410].includes(fetched.statusCode) ? 'not_found' : 'transient_http',
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
@@ -719,9 +731,15 @@ async function executeToolInternal(
     }
   }
 
+  const judged =
+    tool.kind === 'detail' && !options.approval
+      ? judgeItemPage($, tool, extraction.items[0], { askedUrl: targetUrl, finalUrl: fetched.url, html: fetched.html, tools: blueprint.tools })
+      : undefined;
+  const isGone = judged?.verdict === 'gone';
   if (
-    extraction.rawItemCount === 0 &&
-    (isRedirectedToAuthUrl(targetUrl, fetched.url) || hasPasswordLoginWall(fetched.html, $))
+    isRedirectedToAuthUrl(targetUrl, fetched.url)
+      ? isGone || extraction.rawItemCount === 0
+      : !isGone && extraction.rawItemCount === 0 && hasPasswordLoginWall(fetched.html, $)
   ) {
     return buildAuthExpiredResult({
       blueprint,
@@ -734,14 +752,45 @@ async function executeToolInternal(
     });
   }
 
-  const allowEmptySearch = hasActiveSearchFilter(tool, params);
+  const empty =
+    extraction.rawItemCount === 0
+      ? judgeEmpty(tool, params, { text: pageText($), askedUrl: targetUrl, finalUrl: fetched.url, known })
+      : undefined;
+  const emptySearch = options.approval ? undefined : empty?.emptySearch;
   const validation = validateExtraction(tool, extraction, fetched.html, {
     httpStatus: fetched.statusCode,
-    allowEmptySearch,
+    allowEmptySearch: empty?.isAllowed,
   });
+
+  if (judged && (isGone || (!validation.valid && validation.failureKind !== 'empty_page'))) {
+    const error = `Not found: ${judged.reason}`;
+    return {
+      ok: false,
+      siteId: blueprint.id,
+      toolName,
+      url: fetched.url,
+      sourceMode: 'html',
+      statusCode: fetched.statusCode,
+      blueprintVersion: blueprint.version,
+      data: null,
+      itemCount: 0,
+      healed: false,
+      validation: { ...validation, valid: false, failureKind: 'empty_page', itemCount: 0, issues: [error] },
+      error,
+      errorKind: 'not_found',
+      durationMs: Date.now() - startedAt,
+      executedAt: now,
+    };
+  }
+  const doubt = judged && `${targetUrl} ${judged.reason}`;
+  if (doubt && options.acceptChange && !options.dryRun) await store?.acceptDoubt(blueprint.id, tool.id, doubt);
+  const isSettled =
+    doubt !== undefined && (options.acceptChange || (await store?.getReference(blueprint.id, tool.id))?.accepted?.includes(doubt));
+  const warning = judged && !isSettled ? `${NOT_SURE}: ${judged.reason}` : undefined;
 
   const hasQueryParamSearch =
     !options.approval &&
+    !known &&
     tool.kind === 'search' &&
     tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'query') &&
     typeof (params.query ?? params.q) === 'string' &&
@@ -786,6 +835,7 @@ async function executeToolInternal(
             durationMs: Date.now() - startedAt,
             executedAt: now,
             filteredFromList: true,
+            ...(validation.valid && emptySearch ? { emptySearch } : {}),
           };
         }
       }
@@ -800,6 +850,8 @@ async function executeToolInternal(
     if (
       persistStore &&
       !options.approval &&
+      !empty?.isAllowed &&
+      !warning &&
       blueprint.status !== 'healthy' &&
       blueprint.status !== 'healed' &&
       !blueprint.tools.some(({ needsLook }) => needsLook)
@@ -810,7 +862,7 @@ async function executeToolInternal(
         lastError: undefined,
       });
     }
-    const watched = await watchQuietChanges({
+    const watched = warning ? { tool, blueprint, validation, healed: false, warning } : await watchQuietChanges({
       blueprint,
       tool,
       params: effectiveParams,
@@ -851,7 +903,8 @@ async function executeToolInternal(
       allCapturedApis,
       scrollPassesUsed,
     });
-    const successResult: ExecutionResult = {
+    const isDoubtful = empty?.isAllowed && paginated.itemCount === 0;
+    const successResult: SearchRun = {
       ok: true,
       siteId: blueprint.id,
       toolName,
@@ -863,11 +916,8 @@ async function executeToolInternal(
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
       ...(paginated.missedPage ? { missedPage: true as const } : {}),
-      ...(emptyList && paginated.itemCount === 0 ? { emptyList } : {}),
-      ...(uncheckedList && paginated.itemCount === 0 ? { uncheckedList } : {}),
-      ...(extraction.rawItemCount === 0 && paginated.itemCount === 0 && filtersQueryHere(tool, params)
-        ? { unreadPage: true as const }
-        : {}),
+      ...(isDoubtful ? (emptyList ? { emptyList } : uncheckedList ? { uncheckedList } : { unreadPage: true as const }) : {}),
+      ...(isDoubtful && emptySearch ? { emptySearch } : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       ...describeWatch(watched),
       durationMs: Date.now() - startedAt,
@@ -875,13 +925,13 @@ async function executeToolInternal(
     };
     if (watched.healed) {
       activeCache.invalidateSite(blueprint.id);
-    } else if (canWriteCache) {
+    } else if (canWriteCache && !isDoubtful) {
       activeCache.set(cacheKey, { ...successResult, data: withPrices(successResult.data) }, cacheTtlSeconds);
     }
     return successResult;
   }
 
-  if (!autoHeal) {
+  if (!autoHeal || (known && validation.failureKind === 'empty_page')) {
     return {
       ok: false,
       siteId: blueprint.id,
@@ -915,7 +965,8 @@ async function executeToolInternal(
     store: persistStore,
     llmConfig: effectiveLlmConfig,
     llmFetchImpl: options.llmFetchImpl,
-    isFilteredSearch: allowEmptySearch,
+    isFilteredSearch: hasActiveSearchFilter(tool, params) && !isUsualCall(tool, params),
+    known,
     beforeData: extraction.data,
     healPolicy: effectiveHealPolicy,
   });
@@ -987,6 +1038,7 @@ async function executeToolInternal(
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: true,
       healEvent: healOutcome.healEvent,
+      repaired: healOutcome.updatedBlueprint,
       validation: healedValidation,
       durationMs: Date.now() - startedAt,
       executedAt: now,

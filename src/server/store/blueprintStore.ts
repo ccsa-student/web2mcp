@@ -38,6 +38,7 @@ export class StoreHttpError extends Error {
 export const MAX_HEAL_EVENTS = 500;
 const FILE_LOCK_STALE_MS = 15_000;
 const FILE_LOCK_MAX_WAIT_MS = 10_000;
+const MOST_ACCEPTED = 50;
 
 export interface UpdateSiteToolMutation {
   tool: ToolSpec;
@@ -109,6 +110,7 @@ export interface BlueprintStore {
   markTool(siteId: string, toolId: string, needsLook: string | undefined): Promise<void>;
   getReference(siteId: string, toolId: string): Promise<ToolReference | undefined>;
   saveReference(siteId: string, toolId: string, reference: ToolReference): Promise<void>;
+  acceptDoubt(siteId: string, toolId: string, doubt: string): Promise<void>;
   deleteSite(siteId: string): Promise<boolean>;
   listRevisions(siteId: string): Promise<BlueprintRevision[]>;
   getRevision(siteId: string, version: number): Promise<BlueprintRevision | undefined>;
@@ -361,6 +363,12 @@ export function createBlueprintStore(
 
   const readReferences = (siteId: string): Promise<Record<string, ToolReference>> =>
     readJsonFile(referenceFileFor(siteId), {});
+
+  const writeReference = (siteId: string, toolId: string, change: (earlier?: ToolReference) => ToolReference): Promise<void> =>
+    withLock(`ref:${siteId}`, async () => {
+      const references = await readReferences(siteId);
+      await atomicWriteJson(referenceFileFor(siteId), { ...references, [toolId]: change(references[toolId]) });
+    });
 
   async function encryptBlueprintHeaders(blueprint: SiteBlueprint): Promise<SiteBlueprint> {
     const cloned = deepClone(blueprint);
@@ -743,9 +751,17 @@ export function createBlueprintStore(
     },
 
     async saveReference(siteId, toolId, reference) {
-      await withLock(`ref:${siteId}`, async () => {
-        await atomicWriteJson(referenceFileFor(siteId), { ...(await readReferences(siteId)), [toolId]: reference });
-      });
+      await writeReference(siteId, toolId, (earlier) => ({
+        ...reference,
+        ...(earlier?.accepted ? { accepted: earlier.accepted } : {}),
+      }));
+    },
+
+    async acceptDoubt(siteId, toolId, doubt) {
+      await writeReference(siteId, toolId, (earlier = { recipe: '', learnedAt: '', count: 0, rows: [] }) => ({
+        ...earlier,
+        accepted: [...new Set([...(earlier.accepted ?? []), doubt])].slice(-MOST_ACCEPTED),
+      }));
     },
 
     async deleteSite(siteId: string): Promise<boolean> {
