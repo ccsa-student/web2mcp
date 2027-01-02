@@ -434,7 +434,7 @@ export async function executeJsonApiTool(
       healed: false,
       validation,
       error: fetched.error ?? `Upstream returned HTTP ${fetched.statusCode}`,
-      errorKind: 'transient_http',
+      errorKind: tool.kind === 'detail' && [404, 410].includes(fetched.statusCode) ? 'not_found' : 'transient_http',
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
