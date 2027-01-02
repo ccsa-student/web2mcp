@@ -285,7 +285,7 @@ function buildExportReadme(
     '',
     'Requests go out directly. Proxies set in web2mcp are not part of this export. With Node 24 or newer, `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` send them through one proxy.',
     '',
-    'Every answer has `trust`: when the data was read from the site, and how certain it is (`high`, `medium` or `low`) with the reasons. This server has no cache.',
+    'Every answer to a request the site replied to has `trust`: when the data was read from the site, and how certain it is (`high`, `medium` or `low`) with the reasons. This server has no cache.',
     '',
     'HTTP mode exposes:',
     '- `GET http://127.0.0.1:4321/health`',
@@ -2339,6 +2339,7 @@ function trustOf(answer, check) {
     [answer.healed, 'medium', 'The page had changed and the tool repaired itself during this run.'],
     [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
     [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
+    [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
   ].filter(([applies]) => applies);
   return {
     readAt: answer.readAt,
@@ -2380,6 +2381,10 @@ async function executeTool(toolIndex, params = {}) {
         }
       : {},
   );
+  const firstPageOnly =
+    Number(params.maxPages) > 1 &&
+    (tool.kind === 'collection' || tool.kind === 'search') &&
+    Boolean(tool.paginationSelector || tool.jsonPagination);
   let check;
   const finish = (result) => {
     const answer = {
@@ -2391,7 +2396,7 @@ async function executeTool(toolIndex, params = {}) {
       ...result,
       durationMs: Date.now() - startedAt,
     };
-    return { ...answer, trust: trustOf({ ...answer, readAt: new Date(startedAt).toISOString() }, check) };
+    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, readAt: new Date(startedAt).toISOString() }, check) };
   };
   if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
 

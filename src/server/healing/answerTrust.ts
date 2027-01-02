@@ -5,7 +5,7 @@ export const TRUST_NOTE =
 
 export function describeTrust(
   result: ExecutionResult,
-  { marked = false, archivedOn }: { marked?: boolean; archivedOn?: string } = {},
+  { marked = false, archivedOn, firstPageOnly = false }: { marked?: boolean; archivedOn?: string; firstPageOnly?: boolean } = {},
 ): AnswerTrust {
   const { ok, warning, validation, itemCount } = result;
   const hasRows = ok && itemCount > 0;
@@ -20,6 +20,7 @@ export function describeTrust(
       [result.fallbackUsed, 'medium', "The site's data address did not answer as expected, so the web page was read instead."],
       [result.filteredFromList, 'medium', "The site's search gave nothing usable, so the full list was read and filtered."],
       [result.missedPage, 'medium', 'A later page could not be read, so the list may be incomplete.'],
+      [ok && firstPageOnly, 'medium', 'Only the first page was read, because further pages are not read from an archived copy.'],
       [hasRows && validation.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
       [hasRows && validation.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
       [archivedOn, 'medium', 'This is a saved copy from the Internet Archive, not the live page.'],

@@ -76,6 +76,7 @@ const tool = (fields: FieldRecipe[], rest: Partial<ToolSpec> = {}): ToolSpec => 
   ...rest,
 });
 const list = (fields: FieldRecipe[]) => tool(fields, { kind: 'collection', containerSelector: '.item' });
+const ITEMS_PAGE = '<div class="item"><h3>Lamp</h3></div><a class="next" href="/lamps?page=2">Next</a>';
 const jsonLd = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 const from = (strategy: FieldRecipe['strategy'], path: string, rest: Partial<FieldRecipe> = {}) =>
   field('value', { strategy, selector: path, jsonPath: path, ...rest });
@@ -546,5 +547,24 @@ describe('An exported server refuses inputs as the app does', () => {
     ['a search of a JSON API', api(), { q: 'mutation' }],
   ])('but not %s', async (_, recipe, params) => {
     expect(await answers(recipe, params)).toEqual({ app: true, exported: true, opened: [1, 1] });
+  });
+});
+
+describe('An exported server says that it read only the first page', () => {
+  it.each<[string, Partial<ToolSpec>, string]>([
+    ['with a next page link', { paginationSelector: 'a.next' }, ITEMS_PAGE],
+    [
+      'with a paged JSON API',
+      { sourceMode: 'json_api', itemsJsonPath: 'rows', jsonPagination: { mode: 'page', paramName: 'page' } },
+      '{"rows":[{"h3":"Lamp"}]}',
+    ],
+  ])('%s', async (_, rest, body) => {
+    const recipe = { ...list([field('h3', { required: true, jsonPath: 'h3' })]), ...rest };
+    const copy = loadExport(siteWith([recipe]), async () => ({ ok: true, statusCode: 200, url: PAGE, body }));
+    expect((await copy.executeTool(0, { maxPages: 3 })).trust).toMatchObject({
+      certainty: 'medium',
+      reasons: ['Only the first page was read, because an exported server does not read further pages.'],
+    });
+    expect((await copy.executeTool(0)).trust.certainty).toBe('high');
   });
 });

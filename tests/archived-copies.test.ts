@@ -127,6 +127,13 @@ describe('running a tool on an archived copy', () => {
     expect((result.data as unknown[])[0]).toEqual({ title: 'Title 1', url: 'https://shop.example/p/1' });
   });
 
+  it('says that only the first page was read when more were asked for', async () => {
+    const paged = site({ paginationSelector: 'a.next' });
+    const reason = 'Only the first page was read, because further pages are not read from an archived copy.';
+    expect((await run(paged, '2025-03-01', { maxPages: 3 })).trust!.reasons).toContain(reason);
+    expect((await run(paged)).trust!.reasons).not.toContain(reason);
+  });
+
   it("sends the archive nothing of the site's and an honest user agent", async () => {
     await run();
     expect(requests.length).toBeGreaterThan(0);

@@ -67,5 +67,6 @@ export async function runArchived(
     durationMs: Date.now() - startedAt,
     executedAt: new Date().toISOString(),
   };
-  return { ...result, trust: describeTrust(result, { archivedOn: copy.date }) };
+  const firstPageOnly = Number(params.maxPages) > 1 && (tool.kind === 'collection' || tool.kind === 'search') && Boolean(tool.paginationSelector);
+  return { ...result, trust: describeTrust(result, { archivedOn: copy.date, firstPageOnly }) };
 }

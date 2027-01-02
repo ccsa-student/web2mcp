@@ -1097,7 +1097,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
               )}
               {result?.executedAt && formatFetchedTime(result.executedAt) && (
                 <span className="font-mono text-[10px] text-[#707781]">
-                  Read from the site {formatFetchedTime(result.trust?.readAt ?? result.executedAt)}
+                  {result.ok ? 'Read from the site' : 'Tried at'} {formatFetchedTime(result.trust?.readAt ?? result.executedAt)}
                   {result.cached ? ' · from cache' : ''}
                 </span>
               )}
