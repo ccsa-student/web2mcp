@@ -14,6 +14,7 @@ import {
   resolveJsonPath,
   type ExtractedStructuredData,
 } from '../discovery/structuredExtractor.js';
+import { NAMED_DATE_RE, NUMERIC_DATE_RE, readNamedDate, settleDatesOf, type WrittenDate } from '../discovery/writtenDates.js';
 import { nearbyReader, type NearbyReader } from './nearby.js';
 
 export interface ExtractionOutput {
@@ -21,6 +22,7 @@ export interface ExtractionOutput {
   items: Record<string, unknown>[];
   rawItemCount: number;
   structured: ExtractedStructuredData;
+  writtenDates?: WrittenDate[];
 }
 
 export const MAINTENANCE_PATTERNS = [
@@ -251,6 +253,7 @@ export function extractJsonToolData(
     }
   }
 
+  const writtenDates = settleDatesOf(rawItems, tool.fields);
   if (tool.kind === 'detail') {
     return {
       data: rawItems[0] ?? null,
@@ -267,6 +270,7 @@ export function extractJsonToolData(
     items: effectiveItems,
     rawItemCount: effectiveItems.length,
     structured,
+    writtenDates,
   };
 }
 
@@ -319,6 +323,8 @@ function normalizeIsoDateString(raw: string): string | undefined {
   const cleaned = raw.replace(/\s+/g, ' ').trim();
   const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(cleaned);
   if (isoMatch) return isoMatch[1];
+  if (NUMERIC_DATE_RE.test(cleaned)) return undefined;
+  if (NAMED_DATE_RE.test(cleaned)) return readNamedDate(cleaned);
   const candidate = cleaned.split(/\s*[·|•—–]\s*/)[0].replace(/(\b[A-Za-z]{3})\./g, '$1').trim();
   if (!/\b\d{4}\b/.test(candidate)) return undefined;
   const parsed = new Date(candidate);
@@ -695,6 +701,7 @@ export function extractToolData(
 ): ExtractionOutput {
   const $ = preloadedCheerio ?? cheerio.load(html);
   const structured = extractStructuredData($, baseUrl);
+  const language = $('html').attr('lang');
 
   if (tool.kind === 'structured') {
     const record: Record<string, unknown> = {};
@@ -704,6 +711,7 @@ export function extractToolData(
         record[field.name] = val;
       }
     }
+    settleDatesOf([record], tool.fields, language);
     const payload = {
       ...record,
       openGraph: structured.openGraph,
@@ -745,6 +753,7 @@ export function extractToolData(
         populatedCount++;
       }
     }
+    settleDatesOf([record], tool.fields, language);
     const items = populatedCount > 0 ? [record] : [];
     return {
       data: populatedCount > 0 ? record : null,
@@ -797,6 +806,7 @@ export function extractToolData(
     if (hasAny) rawItems.push(record);
   }
 
+  const writtenDates = settleDatesOf(rawItems, tool.fields, language);
   const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems);
   const filteredItems = applyClientFilters(effectiveItems, tool, params);
   return {
@@ -804,6 +814,7 @@ export function extractToolData(
     items: effectiveItems,
     rawItemCount: effectiveItems.length,
     structured,
+    writtenDates,
   };
 }
 
