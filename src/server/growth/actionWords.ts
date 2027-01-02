@@ -137,8 +137,10 @@ export const ACTION_ON_ITEM = new RegExp(
   `^(?:${spell(VERBS_BEFORE_ITEM)})[-_.]|[-_](?:${spell(VERBS_AFTER_ITEM)})$`,
   'i',
 );
+const VERBS_BY_ID = 'close reopen publish refund schließen fermer clôturer cerrar';
+export const VERB_BY_ID = new RegExp(`^(?:${spell(VERBS_BY_ID)})$`, 'i');
 export const VERB_AFTER_ID = new RegExp(
-  `^(?:${spell('close reopen publish archive refund complete block restore schließen fermer clôturer cerrar')})$`,
+  `^(?:${spell(`${VERBS_BY_ID} archive complete block restore trash deny void stop leave`)})$`,
   'i',
 );
 export const ACTION_NOUN = new RegExp(

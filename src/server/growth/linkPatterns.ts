@@ -12,6 +12,7 @@ import {
   PAGE_TITLE,
   SEARCH_KEY,
   VERB_AFTER_ID,
+  VERB_BY_ID,
   VERBS_ON_THINGS,
   type ActionMatcher,
 } from './actionWords.js';
@@ -267,8 +268,9 @@ function endsDate(segments: string[], at: number): boolean {
   return DATE.test(segments[start]);
 }
 
-function actsOnRecord(segments: string[], ids: boolean[], at: number): boolean {
+function actsOnRecord(segments: string[], ids: boolean[], at: number, hasItem: boolean): boolean {
   const name = segments[at];
+  if ((hasItem || ids[at + 1]) && VERB_BY_ID.test(name)) return true;
   if (!VERB_AFTER_ID.test(name) || !ids[at - 1]) return false;
   return !DATE_PAGE_NAME.test(name) || !endsDate(segments, at - 1);
 }
@@ -299,7 +301,7 @@ function namesAction(url: string, { phrase, start, opening }: ActionMatcher): bo
     segments.some(
       (name, at) =>
         isAction(name, ids[at + 1], ids[at - 1] && !endsDate(segments, at - 1)) ||
-        actsOnRecord(segments, ids, at) ||
+        actsOnRecord(segments, ids, at, hasItem) ||
         cancelsRecord(segments, ids, at, hasItem),
     ) ||
     [...searchParams].some(([key, value]) => {

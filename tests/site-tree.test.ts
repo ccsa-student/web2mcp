@@ -134,7 +134,9 @@ describe('link patterns', () => {
       '/sofort-kaufen /sofortkaufen /jetztkaufen /in-den-warenkorb-legen /in-den-einkaufswagen-legen /bestellung-aufgeben ' +
       '/passer-commande /passer-la-commande /mettre-au-panier /mettre-dans-le-panier /finalizar-pedido /realizar-pedido /fazer-pedido ' +
       '/bestelling-plaatsen /darme-de-baja /cerrar-mi-sesion /storno/3 /bestellung/3/storno /commande/annulation/3 ' +
-      '/order/3/cancellation /storno.php?id=3 /bestellung?action=storno'
+      '/order/3/cancellation /storno.php?id=3 /bestellung?action=storno ' +
+      '/tickets/close/5 /posts/publish/3 /tickets/reopen/5 /orders/refund?id=5 /tickets/close?id=5 /tickets/close.php?id=5 ' +
+      '/items/5/trash /requests/5/deny /orders/5/void /groups/5/leave /servers/5/stop'
     ).split(' '),
   )('recognises the action in %s', (path) => {
     expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
@@ -154,7 +156,8 @@ describe('link patterns', () => {
       '/purchase-orders /purchase-orders/5 /purchase_orders.php /admin/purchaseOrders /erp?module=purchase_orders /follow-up /follow-up/3 ' +
       '/2024/archive /2024/05/archive /2024/05/12/archive /blog/2024-05/archive /publish /refund /docs/complete ' +
       '/storno /stornobedingungen /help/cancellation /sofort-lieferbar /bestellung-verfolgen /passer-au-numerique /mettre-en-valeur ' +
-      '/finalizar /aufgeben /in-den-warenkorb-gelegt-was-nun'
+      '/finalizar /aufgeben /in-den-warenkorb-gelegt-was-nun ' +
+      '/archive/5 /block/5 /complete/5 /restore/5 /leave /stop'
     ).split(' '),
   )('finds no action in %s', (path) => {
     expect(isActionLink(B + path)).toBe(false);
