@@ -142,6 +142,7 @@ For a tool that only reads: 0 success, 2 failed run, 1 error.`,
     options: [
       '--no-heal             Disable automatic self-healing on drift (no effect for a tool that changes the site)',
       '--dry-run             Do not persist healed blueprint changes (refused for a tool that changes the site)',
+      '--accept              Take what the tool returns now as right, so that a warning about it stops',
       '--at <YYYY-MM-DD>     Read the Internet Archive copy of the page nearest to this date; nothing is saved or repaired',
       '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
     ],

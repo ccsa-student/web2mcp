@@ -37,7 +37,7 @@ This one asks another question: when a page changes, does the app notice, and is
 2. One kind of page or change: `npm run benchmark:repair -- --only "old price"`
 3. After a change to discovery or healing, record the new numbers: `npm run benchmark:repair -- --record`. This rewrites `repair-results.txt`, and `git diff` shows which cases moved.
 
-For each pair, the app makes a tool from the old version of a page and runs it on the new version, with repairs on and without an AI model. The answer is compared, item by item, with what the new page shows. Only the fields that the truth of a pair lists are graded. What the old tool reads on the new page without a repair decides whether a repair was needed.
+For each pair, the app makes a tool from the old version of a page, runs it there once, and then runs it on the new version, with repairs on and without an AI model. The answer is compared, item by item, with what the new page shows. Only the fields that the truth of a pair lists are graded. What the old tool reads on the new page without a repair decides whether a repair was needed.
 
 | Result | Meaning |
 |---|---|

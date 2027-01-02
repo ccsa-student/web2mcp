@@ -378,6 +378,45 @@ describe('An exported server repairs tools as the app does', () => {
   });
 });
 
+describe('An exported server names a quiet change as the app does', () => {
+  const names = ['Oak Lamp', 'Pine Desk', 'Wool Rug', 'Clay Pot', 'Cork Mat', 'Iron Hook', 'Jute Bag', 'Felt Hat'];
+  const shown = (titleOf = (name: string) => name) =>
+    names.map((name) => `<div class="item"><h3>${titleOf(name)}</h3><p>${name.length}</p></div>`);
+  const title = field('h3', {
+    required: true,
+    fingerprint: { ...field('h3', {}).fingerprint, sampleValues: names.slice(0, 5) },
+  });
+  const recipe = { ...list([title]), baselineSampleCount: 8 };
+
+  it.each<[string, string[], string | undefined]>([
+    ['not on the page of every day', shown(), undefined],
+    ['not for three items today', shown().slice(0, 3), undefined],
+    [
+      'not for three items today beside adverts',
+      [...shown().slice(0, 3), ...['A', 'B', 'C'].map((name) => `<div class="promo"><h3>${name}</h3><p>1</p></div>`)],
+      undefined,
+    ],
+    ['one text for every item', shown(() => 'Shop now'), 'This may be wrong: "h3" is "Shop now" for every item, but used to differ'],
+  ])('%s', async (_, cards, warning) => {
+    const site = siteWith([recipe], { healPolicy: 'off' });
+    const body = `<main><h1>Shop</h1><div class="grid">${cards.join('')}</div><p>${'Open every day. '.repeat(6)}</p></main>`;
+    const app = await executeTool({
+      blueprint: site,
+      toolName: 'read',
+      fetchOptions: {
+        maxRetries: 0,
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => new Response(body, { headers: { 'content-type': 'text/html' } }),
+      },
+    });
+    const exported = await loadExport(site, async () => ({ ok: true, statusCode: 200, url: PAGE, body })).executeTool(0);
+    expect(app).toMatchObject({ ok: true, healed: false });
+    expect(app.warning).toBe(warning);
+    expect(exported).toMatchObject({ ok: true, healed: false, data: app.data });
+    expect(exported.warning).toBe(warning);
+  });
+});
+
 describe('An exported server cannot ask the user', () => {
   it('so it leaves out tools that change the site and says which', () => {
     const exportOf = (tools: ToolSpec[]) => {

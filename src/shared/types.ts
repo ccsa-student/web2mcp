@@ -131,6 +131,16 @@ export interface ToolSpec {
   branchId?: string;
   useHeadless?: boolean;
   editedByUser?: true;
+  needsLook?: string;
+}
+
+export interface ToolReference {
+  recipe: string;
+  learnedAt: string;
+  count: number;
+  leftOut?: number;
+  places?: string[];
+  rows: Record<string, string>[];
 }
 
 export type BranchState =
@@ -409,6 +419,7 @@ export interface ExecutionResult<T = unknown> {
   cached?: boolean;
   cacheAgeMs?: number;
   validation: ValidationResult;
+  warning?: string;
   note?: string;
   error?: string;
   errorKind?: ExecutionErrorKind;
@@ -423,6 +434,7 @@ export interface ToolHealthSummary {
   healed: boolean;
   itemCount: number;
   error?: string;
+  warning?: string;
   healEventId?: string;
 }
 

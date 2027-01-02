@@ -463,7 +463,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     targetSite: SiteBlueprint,
     targetTool: ToolSpec,
     paramsToSend: Record<string, unknown>,
-    opts: { skipHealing: boolean; skipCache: boolean; dryRun?: boolean; switchToTable?: boolean },
+    opts: { skipHealing: boolean; skipCache: boolean; dryRun?: boolean; switchToTable?: boolean; acceptChange?: boolean },
   ) => {
     clearPendingFilterDebounce();
     const seq = ++runSeqRef.current;
@@ -480,6 +480,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
         disableLlm: true,
         ...(opts.dryRun !== undefined ? { dryRun: opts.dryRun } : {}),
         ...(hasCache && opts.skipCache ? { skipCache: true } : {}),
+        acceptChange: opts.acceptChange,
       });
       if (seq !== runSeqRef.current) return;
       if ('request' in res) {
@@ -784,6 +785,11 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     });
   };
 
+  const handleAccept = () =>
+    site &&
+    activeTool &&
+    executeToolRun(site, activeTool, typedParams, { skipHealing, skipCache, dryRun: false, acceptChange: true });
+
   const updateFilterValue = (paramName: string, nextVal: string | boolean) => {
     if (!site || !activeTool) return;
     const next: Record<string, string | boolean> = { ...paramValues, [paramName]: nextVal };
@@ -974,6 +980,9 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                     >
                       {tool.name}
                     </span>
+                    {tool.needsLook && (
+                      <AlertTriangle aria-label="Needs a look" className="ml-auto h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+                    )}
                     <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-[#707781]">
                       {String(toolOrder.indexOf(tool) + 1).padStart(2, '0')} · {shortKindTag(tool)}
                     </span>
@@ -1419,6 +1428,26 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 </div>
               </div>
               <CopyButton text={`web2mcp login ${site.slug}`} label="Copy login command" size="xs" />
+            </div>
+          )}
+
+          {result?.warning && (
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F59E0B]/35 bg-[#FFFBEB] px-4 py-3 sm:px-6 lg:px-7">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[#92400E]">Needs a look</div>
+                  <p className="mt-0.5 text-[11px] text-[#92400E]/90 [overflow-wrap:anywhere]">{result.warning}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void handleAccept()}
+                className="inline-flex shrink-0 items-center rounded border border-[#D97706]/40 bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.04em] text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-60"
+              >
+                This is right
+              </button>
             </div>
           )}
 

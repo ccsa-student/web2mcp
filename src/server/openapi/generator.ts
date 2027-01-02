@@ -192,6 +192,7 @@ export function generateOpenApiSpec(
         healEvent: { $ref: '#/components/schemas/HealEvent' },
         pendingHealEvent: { $ref: '#/components/schemas/HealEvent' },
         validation: { $ref: '#/components/schemas/ValidationResult' },
+        warning: { type: 'string' },
         error: { type: 'string' },
         errorKind: {
           type: 'string',

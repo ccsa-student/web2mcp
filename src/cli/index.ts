@@ -779,6 +779,7 @@ async function main(): Promise<void> {
       const result = await executor(site, toolName, params, {
         autoHeal,
         dryRun,
+        acceptChange: hasFlag(cmdArgs, '--accept'),
         allowLocalhost: site.allowLocalhost,
       });
       console.log(JSON.stringify({ ...result, exits: undefined }, null, 2));

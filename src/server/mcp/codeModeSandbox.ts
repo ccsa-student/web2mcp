@@ -108,6 +108,7 @@ export function generateCodeModeSdkTypes(blueprint: SiteBlueprint): string {
     '  itemCount: number;',
     '  healed: boolean;',
     '  error?: string;',
+    '  warning?: string;',
     '}',
     '',
     'declare const site: {',
@@ -637,7 +638,7 @@ export function executeCodeModeScript(
       };
       toolCalls.push(summary);
       try {
-        const { ok, data, itemCount, healed, durationMs, error } = await options.executeToolFn(
+        const { ok, data, itemCount, healed, durationMs, error, warning } = await options.executeToolFn(
           options.blueprint,
           toolName,
           params,
@@ -648,7 +649,7 @@ export function executeCodeModeScript(
         );
         if (finished) return undefined;
         Object.assign(summary, { ok, itemCount, healed, durationMs, ...(error ? { error } : {}) });
-        return JSON.stringify({ ok, data, itemCount, healed, error });
+        return JSON.stringify({ ok, data, itemCount, healed, error, warning });
       } catch (err) {
         if (finished) return undefined;
         const error = err instanceof Error ? err.message : String(err);

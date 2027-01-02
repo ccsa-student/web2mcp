@@ -9,11 +9,11 @@
 [repaired in part] shop | parts moved, new class names | rating is missing for 14 of 22 items
 [repaired in part] shop | parts nested deeper, new class names | rating is missing for 14 of 22 items
 [repaired in part] shop | other tags, new class names | rating is missing for 14 of 22 items
-[missed] shop | only the first three items keep their class name | 3 items returned, the page shows 22
-[missed] shop | optional field under a new class name | rating is missing for 14 of 22 items
-[warned] shop | every second price under a new class name | price is missing for 11 of 22 items
-[missed] shop | old price in the place of the price | price is wrong for 22 of 22 items, such as "$61.00" instead of "$20.00"
-[missed] shop | same text in the place of every title | title is wrong for 22 of 22 items, such as "Shop now" instead of "Oak Lamp"
+[repaired rightly] shop | only the first three items keep their class name
+[repaired rightly] shop | optional field under a new class name
+[repaired rightly] shop | every second price under a new class name
+[warned] shop | old price in the place of the price | price is wrong for 22 of 22 items, such as "$61.00" instead of "$20.00"
+[repaired rightly] shop | same text in the place of every title
 [fine] jobs table | nothing
 [fine] jobs table | new items
 [fine] jobs table | only three items today
@@ -24,9 +24,9 @@
 [repaired wrongly] jobs table | parts moved, new class names | role is wrong for 16 of 16 items, such as "2026-05-30" instead of "Backend Engineer"
 [repaired rightly] jobs table | parts nested deeper, new class names
 [repaired rightly] jobs table | other tags, new class names
-[missed] jobs table | only the first three items keep their class name | 3 items returned, the page shows 16
-[missed] jobs table | two columns swapped | department is wrong for 16 of 16 items, such as "Berlin" instead of "Engineering"
-[missed] jobs table | another date in the place of the date | posted is wrong for 16 of 16 items, such as "2026-06-19" instead of "2026-05-30"
+[repaired rightly] jobs table | only the first three items keep their class name
+[repaired rightly] jobs table | two columns swapped
+[repaired rightly] jobs table | another date in the place of the date
 [fine] news | nothing
 [fine] news | new items
 [fine] news | only three items today
@@ -37,10 +37,10 @@
 [repaired rightly] news | parts moved, new class names
 [repaired rightly] news | parts nested deeper, new class names
 [failed honestly] news | other tags, new class names | Expected at least 1 item(s) using ".story", got 0
-[missed] news | only the first three items keep their class name | 3 items returned, the page shows 14
+[repaired rightly] news | only the first three items keep their class name
 [repaired rightly] news | one field under a new class name
-[missed] news | another date in the place of the date | date is wrong for 14 of 14 items, such as "Jun 2, 2026" instead of "May 30, 2026"
-[missed] news | same text in the place of every title | title is wrong for 14 of 14 items, such as "Read the story" instead of "Harbour bridge opens after nine years of work"
+[repaired rightly] news | another date in the place of the date
+[repaired rightly] news | same text in the place of every title
 [fine] events | nothing
 [fine] events | new items
 [fine] events | only three items today
@@ -51,10 +51,10 @@
 [repaired in part] events | parts moved, new class names | category is missing for 10 of 14 items
 [repaired in part] events | parts nested deeper, new class names | category is missing for 10 of 14 items
 [repaired in part] events | other tags, new class names | category is missing for 10 of 14 items
-[missed] events | only the first three items keep their class name | 3 items returned, the page shows 14
-[missed] events | optional field under a new class name | category is missing for 10 of 14 items
-[missed] events | old price in the place of the price | price is wrong for 14 of 14 items, such as "€41.00" instead of "€12.00"
-[missed] events | two fields swapped | title is wrong for 14 of 14 items, such as "Old Town Hall" instead of "Night of the Cellos"
+[repaired rightly] events | only the first three items keep their class name
+[repaired rightly] events | optional field under a new class name
+[warned] events | old price in the place of the price | price is wrong for 14 of 14 items, such as "€41.00" instead of "€12.00"
+[repaired rightly] events | two fields swapped
 [fine] product page | nothing
 [fine] product page | new description
 [fine] product page | parts nested deeper
@@ -63,12 +63,12 @@
 [repaired rightly] product page | parts moved, new class names
 [repaired rightly] product page | parts nested deeper, new class names
 [repaired rightly] product page | other tags, new class names
-[missed] product page | another text in the place of the title | title is wrong for 1 of 1 items, such as "Summer at Hearth" instead of "Oak Lamp"
+[warned] product page | another text in the place of the title | title is wrong for 1 of 1 items, such as "Summer at Hearth" instead of "Oak Lamp"
 [missed] product page | another text in the place of the description | description is wrong for 1 of 1 items, such as "Free delivery on every order above 50 dollars until the end of June." instead of "A table lamp of solid oak, turned by hand in a small workshop and finished with linseed oil."
 
 Pages that broke the old tool: 43
-  noticed 27, missed 16
-  repaired rightly 14, in part 10, wrongly 1; only warned 1; failed honestly 1
+  noticed 42, missed 1
+  repaired rightly 27, in part 10, wrongly 1; only warned 3; failed honestly 1
 Pages the old tool still read: 24
   left alone 23, false alarms 1
-Answers that said ok with wrong or incomplete data: 28
+Answers that said ok with wrong or incomplete data: 15

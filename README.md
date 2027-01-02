@@ -166,6 +166,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 
 ### Self-Healing You Can Trust
 - Every repair candidate passes Canary verification to catch collapsed item counts, repeated constant values, or broken field coverage before anything is saved.
+- Notices quiet changes too. Every run with the usual inputs is compared with what the tool gave when it last worked well: how many items, which values, and whether they still differ. If the page still shows the earlier values in another place, the tool is repaired. If that is not certain, as with a price that may now be the crossed-out one, you get the data with a warning, and the site counts as **degraded** until the page is right again or you press **This is right** in Studio. Sales, sold-out items, new items and shorter lists raise no warning. For this, the values of up to 60 items per tool are kept in your data folder. They never go into an export.
 - Choose a per-site heal policy: **Auto-Heal**, **Propose Only** (review Before/After sample diffs and approve or reject in the UI), or **Off** (fail cleanly without mutating blueprints).
 - A repair changes only what it repaired. What you edit while it runs, or while a proposal waits for your answer, stays. If you changed the same part, yours wins, and a proposal that no longer fits is refused with the reason.
 - Keeps immutable version history (`v1`, `v2`, ...) with one-click rollback whenever you want to revert a change.
@@ -173,7 +174,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 ### Connect Anywhere
 - Serve tools over **Streamable HTTP** (`/mcp/:slug`), **stdio**, or the one-command `mcp <url>` CLI.
 - Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox. Each script runs in its own process, so one that never ends or uses more than 512 MB of memory is stopped while the app keeps running. Tools that change the site are offered as normal tools beside it, because code cannot call them.
-- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. Tools that change the site are left out, because nobody could be asked; the exported README lists them.
+- Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. It repairs no quiet changes and warns about only one of them: the same text for every item. Tools that change the site are left out, because nobody could be asked; the exported README lists them.
 - Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec. A tool that changes the site answers `202` with a request and a `statusUrl` to check it.
 
 ### Authenticated & Interactive Sites
@@ -212,7 +213,7 @@ All commands accept `--data-dir <path>` (or `--data-dir=<path>` / `WEB2MCP_DATA_
 | `status` | `web2mcp status books --json` | Inspect health, versions, tools, and session info for a saved site (or omit slug for summary). |
 | `login` | `web2mcp login my-site` | Open a browser session and store encrypted cookies/storage locally. |
 | `export` | `web2mcp export books --out ./books-mcp` | Generate a standalone portable MCP server folder with redacted header placeholders. |
-| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). A tool that changes the site waits up to 45 seconds for your answer in Studio. With `--at 2025-03-01` it reads an [archived copy](#run-a-tool-on-an-old-copy-of-a-page) instead. |
+| `invoke` (`run`) | `web2mcp run books list_items '{"maxPages":2}'` | Execute a tool directly and print JSON output (`--no-heal`, `--dry-run`). `--accept` takes what the tool returns now as right, so that a warning about it stops. A tool that changes the site waits up to 45 seconds for your answer in Studio. With `--at 2025-03-01` it reads an [archived copy](#run-a-tool-on-an-old-copy-of-a-page) instead. |
 | `check` | `web2mcp check books` | Run a health check against a saved site. |
 | `doctor` | `web2mcp doctor --json` | Check Node, browser/Playwright readiness, data store, and config health. |
 

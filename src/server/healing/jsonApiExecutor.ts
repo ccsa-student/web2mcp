@@ -33,6 +33,8 @@ import {
   validateExtraction,
 } from './contractValidator.js';
 import { describeProposal } from './healOrchestrator.js';
+import { jsonReader, type QuietRepair } from './quietChange.js';
+import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import { runJsonPagination } from './paginationRunner.js';
 import type { ToolResponseCache } from './responseCache.js';
 import {
@@ -68,6 +70,8 @@ export interface ExecuteJsonApiToolArgs {
   autoHeal: boolean;
   healPolicy?: HealPolicy;
   responseCache?: ToolResponseCache;
+  acceptChange?: boolean;
+  store?: BlueprintStore;
   persistStore?: BlueprintStore;
   fetchOptions?: Partial<FetchOptions>;
   llmConfig?: LlmProviderConfig;
@@ -100,6 +104,7 @@ export interface ExecuteJsonApiToolArgs {
     isFilteredSearch?: boolean;
     beforeData?: unknown;
     healPolicy?: HealPolicy;
+    quietRepair?: QuietRepair;
   }) => Promise<{
     healed: boolean;
     pending?: boolean;
@@ -491,7 +496,8 @@ export async function executeJsonApiTool(
       persistStore &&
       !args.approval &&
       blueprint.status !== 'healthy' &&
-      blueprint.status !== 'healed'
+      blueprint.status !== 'healed' &&
+      !blueprint.tools.some(({ needsLook }) => needsLook)
     ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
@@ -499,15 +505,41 @@ export async function executeJsonApiTool(
         lastError: undefined,
       });
     }
-    const paginated = await runJsonPagination({
-      tool,
+    const watched = await watchQuietChanges({
       blueprint,
+      tool,
+      params,
+      validation,
+      reader: jsonReader(jsonPayload, fetched.html, fetched.url),
+      store: args.store,
+      persistStore: args.approval ? undefined : persistStore,
+      mayRepair: autoHeal,
+      healPolicy: args.healPolicy ?? 'auto',
+      acceptChange: args.acceptChange,
+      heal: (quietRepair, triggerReason) =>
+        args.healJson({
+          blueprint,
+          tool,
+          jsonPayload,
+          url: fetched.url,
+          triggerReason,
+          store: persistStore,
+          beforeData: extraction.data,
+          healPolicy: args.healPolicy,
+          quietRepair,
+        }),
+    });
+    const paginated = await runJsonPagination({
+      tool: watched.tool,
+      blueprint: watched.blueprint,
       targetUrl,
       initialUrl: fetched.url,
       initialBody: builtBody.body,
       initialPayload: jsonPayload,
       initialHeaders: fetched.headers,
-      initialExtraction: extraction,
+      initialExtraction: watched.healed
+        ? extractJsonToolData(jsonPayload, watched.tool, fetched.url, params)
+        : extraction,
       params: args.approval ? { ...params, maxPages: 1 } : params,
       baseFetchOptions: jsonFetchOptions,
       overrideHeaders: args.fetchOptions?.headers,
@@ -522,12 +554,11 @@ export async function executeJsonApiTool(
       url: fetched.url,
       sourceMode: 'json_api',
       statusCode: fetched.statusCode,
-      blueprintVersion: blueprint.version,
+      blueprintVersion: watched.blueprint.version,
       data: paginated.data,
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
-      healed: false,
-      validation,
+      ...describeWatch(watched),
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };

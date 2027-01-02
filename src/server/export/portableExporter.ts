@@ -2301,6 +2301,29 @@ function isActionCall({ sourceMode, kind, urlTemplate, params = [] }, url) {
   );
 }
 
+function isUsualCall(tool, params) {
+  return Object.entries(params).every(([name, value]) => {
+    const param = (tool.params || []).find((each) => each.name === name);
+    const usual = param?.in === 'url' ? tool.urlTemplate : param?.defaultValue ?? '';
+    return name === 'limit' || name === 'maxPages' || param?.in === 'filter' || String(value ?? '') === String(usual);
+  });
+}
+
+function describeQuietChange(tool, items) {
+  if (tool.kind === 'detail' || tool.kind === 'structured') return undefined;
+  const issues = [];
+  for (const { name, valueType, required, multiple, transform, fingerprint } of tool.fields) {
+    const samples = fingerprint.sampleValues;
+    const isCompared = required && !multiple && transform !== 'join_text' && ['text', 'url'].includes(valueType);
+    if (!isCompared || samples.length < 5 || new Set(samples).size < 5) continue;
+    const values = items.map((item) => String(item[name] ?? '').trim()).filter(Boolean);
+    if (values.length >= 5 && new Set(values).size === 1) {
+      issues.push(\`"\${name}" is "\${values[0]}" for every item, but used to differ\`);
+    }
+  }
+  return issues.length > 0 ? \`This may be wrong: \${issues.join('; ')}\` : undefined;
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
@@ -2346,10 +2369,10 @@ async function executeTool(toolIndex, params = {}) {
 
   const payload = isJson ? parseJsonBody(fetched.body) : undefined;
   const $ = isJson ? undefined : cheerio.load(fetched.body);
-  const read = (current) =>
+  const read = (current, values = params) =>
     isJson
-      ? extractJsonToolData(payload, current, fetched.url, params)
-      : extractHtmlToolData($, current, fetched.url, params);
+      ? extractJsonToolData(payload, current, fetched.url, values)
+      : extractHtmlToolData($, current, fetched.url, values);
   let extraction = read(tool);
   if (!isJson && extraction.items.length === 0 && isLoginPage($, targetUrl, fetched.url)) {
     return finish({ error: 'The site asked for a login, so nothing was read' });
@@ -2380,8 +2403,12 @@ async function executeTool(toolIndex, params = {}) {
     extraction = read(repair.tool);
     ok = true;
   }
+  const current = repair?.tool ?? tool;
+  const warning =
+    ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
   return finish({
     ok,
+    ...(warning ? { warning } : {}),
     sourceMode: isJson ? 'json_api' : 'html',
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     ...(repair ? { healed: true, healTier: repair.tier, diffs: computeDiffs(tool, repair.tool) } : {}),
@@ -2603,7 +2630,7 @@ export function buildPortableExportBundle(
   const sanitizedBlueprint: SiteBlueprint = {
     ...hideHeaders(blueprint, {
       ...blueprint,
-      tools: tools.filter((tool) => !leftOut.includes(tool)),
+      tools: tools.filter((tool) => !leftOut.includes(tool)).map((tool) => ({ ...tool, needsLook: undefined })),
       tree: undefined,
       published: undefined,
       scripts: undefined,

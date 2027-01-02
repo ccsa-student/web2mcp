@@ -37,6 +37,8 @@ import {
 import { extractToolData, validateExtraction } from './contractValidator.js';
 import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './healOrchestrator.js';
 import { executeJsonApiTool } from './jsonApiExecutor.js';
+import { htmlReader } from './quietChange.js';
+import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import {
   mergeCapturedApis,
   resolveHeadlessScrollPasses,
@@ -83,6 +85,7 @@ export interface ExecuteToolOptions {
   disableLlm?: boolean;
   allowLocalhost?: boolean;
   skipCache?: boolean;
+  acceptChange?: boolean;
   responseCache?: ToolResponseCache;
   llmConfig?: LlmProviderConfig;
   fetchOptions?: Partial<FetchOptions>;
@@ -142,7 +145,7 @@ async function tryDomFallback(
     return undefined;
   }
 
-  if (persistStore && !fallbackResult.healed) {
+  if (persistStore && !fallbackResult.healed && !fallbackResult.warning) {
     await persistStore.updateSiteStatus(options.blueprint.id, {
       status: 'healthy',
       lastCheckedAt: now,
@@ -405,7 +408,7 @@ async function executeToolInternal(
   const cacheTtlSeconds = tool.cacheTtlSeconds ?? 0;
   const canWriteCache =
     cacheTtlSeconds > 0 && !options.dryRun && !options.approval && tool.kind !== 'action';
-  const canReadCache = canWriteCache && !options.skipCache;
+  const canReadCache = canWriteCache && !options.skipCache && !options.acceptChange;
   const cacheKey = canWriteCache
     ? buildResponseCacheKey({
         siteId: blueprint.id,
@@ -462,7 +465,9 @@ async function executeToolInternal(
       defaultMaxRetries,
       autoHeal,
       healPolicy: effectiveHealPolicy,
+      acceptChange: options.acceptChange,
       responseCache: activeCache,
+      store,
       persistStore,
       fetchOptions,
       llmConfig: effectiveLlmConfig,
@@ -775,7 +780,8 @@ async function executeToolInternal(
       persistStore &&
       !options.approval &&
       blueprint.status !== 'healthy' &&
-      blueprint.status !== 'healed'
+      blueprint.status !== 'healed' &&
+      !blueprint.tools.some(({ needsLook }) => needsLook)
     ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
@@ -783,12 +789,38 @@ async function executeToolInternal(
         lastError: undefined,
       });
     }
-    const paginated = await runHtmlPagination({
-      tool,
+    const watched = await watchQuietChanges({
       blueprint,
+      tool,
+      params: effectiveParams,
+      validation,
+      reader: htmlReader($, fetched.html, fetched.url),
+      store,
+      persistStore: options.approval ? undefined : persistStore,
+      mayRepair: autoHeal,
+      healPolicy: effectiveHealPolicy,
+      acceptChange: options.acceptChange,
+      heal: (quietRepair, triggerReason) =>
+        healToolOnHtml({
+          blueprint,
+          tool,
+          html: fetched.html,
+          url: fetched.url,
+          triggerReason,
+          store: persistStore,
+          beforeData: extraction.data,
+          healPolicy: effectiveHealPolicy,
+          quietRepair,
+        }),
+    });
+    const paginated = await runHtmlPagination({
+      tool: watched.tool,
+      blueprint: watched.blueprint,
       initialUrl: fetched.url,
       initialCheerio: $,
-      initialExtraction: extraction,
+      initialExtraction: watched.healed
+        ? extractToolData(fetched.html, watched.tool, fetched.url, params, $)
+        : extraction,
       params: options.approval ? { ...params, maxPages: 1 } : params,
       baseFetchOptions,
       overrideHeaders: fetchOptions?.headers,
@@ -805,17 +837,18 @@ async function executeToolInternal(
       url: fetched.url,
       sourceMode: 'html',
       statusCode: fetched.statusCode,
-      blueprintVersion: blueprint.version,
+      blueprintVersion: watched.blueprint.version,
       data: paginated.data,
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
-      healed: false,
-      validation,
+      ...describeWatch(watched),
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
-    if (canWriteCache) {
+    if (watched.healed) {
+      activeCache.invalidateSite(blueprint.id);
+    } else if (canWriteCache) {
       activeCache.set(cacheKey, successResult, cacheTtlSeconds);
     }
     return successResult;
@@ -963,6 +996,7 @@ export async function checkSiteHealth(
   let healedAny = false;
   let anyFailed = false;
   let allTransient = true;
+  let anyDoubtful = false;
 
   const readingTools = currentBlueprint.tools.filter((tool) => effectOf(tool) === 'reads');
   for (const tool of readingTools) {
@@ -993,6 +1027,7 @@ export async function checkSiteHealth(
       }
     }
 
+    if (res.warning) anyDoubtful = true;
     if (!res.ok) {
       anyFailed = true;
       if (res.errorKind !== 'transient_http') {
@@ -1006,6 +1041,7 @@ export async function checkSiteHealth(
       healed: res.healed,
       itemCount: res.itemCount,
       ...(res.error ? { error: res.error } : {}),
+      ...(res.warning ? { warning: res.warning } : {}),
       ...(res.healEvent ? { healEventId: res.healEvent.id } : {}),
     });
   }
@@ -1018,12 +1054,16 @@ export async function checkSiteHealth(
         ? allTransient
           ? 'degraded'
           : 'broken'
-        : healedAny
-          ? 'healed'
-          : 'healthy';
+        : anyDoubtful
+          ? 'degraded'
+          : healedAny
+            ? 'healed'
+            : 'healthy';
 
   if (options.store) {
-    const firstErr = toolResults.find((t) => !t.ok)?.error;
+    const doubtful = toolResults.find(({ warning }) => warning);
+    const firstErr =
+      toolResults.find((t) => !t.ok)?.error ?? (doubtful && `${doubtful.toolName}: ${doubtful.warning}`);
     await options.store.updateSiteStatus(currentBlueprint.id, {
       status,
       lastCheckedAt: checkedAt,

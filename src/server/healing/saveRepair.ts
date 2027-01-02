@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ActionStep, FieldRecipe, SelectorDiff, ToolSpec } from '../../shared/types.js';
+import { recipeOf } from './quietChange.js';
 import type {
   BlueprintStore,
   UpdateSiteToolMutation,
@@ -90,6 +91,7 @@ export function applyRepair(
     fields,
     actionSteps: latest.actionSteps && steps,
     lastVerifiedAt: repaired.lastVerifiedAt,
+    needsLook: undefined,
   };
   for (const key of [...SOURCE, 'paginationSelector'] as const) {
     if (isSame([key], latest, base)) Object.assign(tool, { [key]: repaired[key] });
@@ -121,5 +123,10 @@ export async function saveRepair(
       ? { ...describe(outcome.applied.diffs), tool: outcome.applied.tool }
       : null;
   });
-  return saved && outcome.applied ? { ...saved, ...outcome.applied } : outcome.failure;
+  if (!saved || !outcome.applied) return outcome.failure;
+  const reference = await store.getReference(siteId, base.id);
+  if (reference?.recipe === recipeOf(base)) {
+    await store.saveReference(siteId, base.id, { ...reference, recipe: recipeOf(repaired) });
+  }
+  return { ...saved, ...outcome.applied };
 }

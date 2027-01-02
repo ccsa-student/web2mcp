@@ -37,6 +37,7 @@ export type McpToolExecutor = (
     dryRun?: boolean;
     disableLlm?: boolean;
     skipCache?: boolean;
+    acceptChange?: boolean;
     checkUrl?: UrlCheck;
     approval?: Approval;
   },
@@ -432,6 +433,7 @@ async function runSiteTool(
           }
         : undefined,
       validation: result.validation,
+      ...(result.warning ? { warning: result.warning } : {}),
       durationMs: result.durationMs,
       executedAt: result.executedAt,
       ...(result.error ? { error: result.error, errorKind: result.errorKind } : {}),
