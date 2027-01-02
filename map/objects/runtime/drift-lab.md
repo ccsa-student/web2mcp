@@ -28,13 +28,13 @@ Testing self-healing against live third-party websites is flaky and non-reproduc
 - Not part of the lab: robots.txt, a sitemap or an API description, so **Check published files** finds nothing here
 - Controller API: `router`, `getLabState()`, `getSiteState(site)`, `setLabVersion(site, version)`, `getLabRawHtml(site, version)`
 
-Citations: `src/shared/types.ts:538-553`, `src/server/lab/driftLabRouter.ts:49-55`, `src/server/lab/driftLabRouter.ts:129-516`
+Citations: `src/shared/types.ts:569-584`, `src/server/lab/driftLabRouter.ts:49-55`, `src/server/lab/driftLabRouter.ts:129-516`
 
 ## Connected to
 
 - **owns:** in-memory `versions` map for `shop`, `jobs`, `spa`
-- **owned-by:** `createApp` (`src/server/app.ts:154`, mounted at `/lab`)
-- **joins:** `apiRouter.ts:1548-1580` (`GET|POST /api/lab/state`, `GET /api/lab/preview/:site/:version`)
+- **owned-by:** `createApp` (`src/server/app.ts:156`, mounted at `/lab`)
+- **joins:** `apiRouter.ts:1557-1589` (`GET|POST /api/lab/state`, `GET /api/lab/preview/:site/:version`)
 - **looks-like-but-is-not:** [site-blueprint.md](../blueprint/site-blueprint.md) — Drift Lab is the *target website* being scraped; discovering `/lab/shop` produces a `SiteBlueprint` stored in `BlueprintStore`.
 
 ## If you change this
@@ -46,8 +46,8 @@ Citations: `src/shared/types.ts:538-553`, `src/server/lab/driftLabRouter.ts:49-5
 
 | Surface | Role |
 |---|---|
-| `src/server/app.ts:235` | mounts `/lab` without `authMiddleware` |
-| `apiRouter.ts:1548-1580` | exposes `/api/lab/state` & `/api/lab/preview/:site/:version` |
+| `src/server/app.ts:237` | mounts `/lab` without `authMiddleware` |
+| `apiRouter.ts:1557-1589` | exposes `/api/lab/state` & `/api/lab/preview/:site/:version` |
 | `DriftLabPanel.tsx` | switches `v1`–`v4` and previews raw HTML |
 | Vitest suites (`e2e-drift-lab`, `headless-spa`, `json-api-promotion`, `ui-e2e`) | drives deterministic drift scenarios |
 

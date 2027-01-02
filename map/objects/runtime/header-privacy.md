@@ -30,12 +30,12 @@ Citations: `src/server/store/headerPrivacy.ts:8-36`, `src/server/store/headerPri
 - **owns:** none
 - **owned-by:** its callers, listed below
 - **joins:** [site-blueprint.md](../blueprint/site-blueprint.md) (`headers`), [portable-exporter.md](portable-exporter.md)
-- **looks-like-but-is-not:** `getSameOriginHeaders` (`src/server/discovery/fetcher.ts:268`), which decides where a saved header may be *sent* (only to the site's own origin). This card is about what is *shown*.
+- **looks-like-but-is-not:** `getSameOriginHeaders` (`src/server/discovery/fetcher.ts:269`), which decides where a saved header may be *sent* (only to the site's own origin). This card is about what is *shown*.
 
 ## If you change this
 
-- **Hits:** `src/server/mcp/mcpServerFactory.ts:319` (agents), `src/server/mcp/mcpServerFactory.ts:329` (answers about requests), `src/server/requests/requestDesk.ts:137` (results of approved runs), `src/server/routes/apiRouter.ts:467-472` (REST), `src/server/routes/apiRouter.ts:1192` (OpenAPI), `src/server/routes/apiRouter.ts:1255` (Code Mode over REST), `src/server/export/portableExporter.ts:2727`, `tests/mcp-protocol.test.ts`
-- **Does not hit:** `GET /api/sites/:slug` (`src/server/routes/apiRouter.ts:588`). The management routes behind Studio return the headers as saved, so set `WEB2MCP_API_TOKEN` when others can reach the server
+- **Hits:** `src/server/mcp/mcpServerFactory.ts:323` (agents), `src/server/mcp/mcpServerFactory.ts:333` (answers about requests), `src/server/requests/requestDesk.ts:137` (results of approved runs), `src/server/routes/apiRouter.ts:471-476` (REST), `src/server/routes/apiRouter.ts:1201` (OpenAPI), `src/server/routes/apiRouter.ts:1264` (Code Mode over REST), `src/server/export/portableExporter.ts:3671`, `tests/mcp-protocol.test.ts`
+- **Does not hit:** `GET /api/sites/:slug` (`src/server/routes/apiRouter.ts:592`). The management routes behind Studio return the headers as saved, so set `WEB2MCP_API_TOKEN` when others can reach the server
 
 ## Surfaces
 

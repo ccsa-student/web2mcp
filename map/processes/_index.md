@@ -2,7 +2,7 @@
 # Processes
 
 - [discover-site](discover-site.md) - Discover a website via HTTP/Playwright, analyze DOM/structured data, probe XHR APIs, read published files, start the page tree, and save a v1 blueprint (verified)
-- [execute-and-heal](execute-and-heal.md) - Execute an HTML, Direct JSON/GraphQL/POST API, or Action Macro tool with response caching, healPolicy gating (auto/propose/off), Session Vault auth checks, Canary-gated multi-tier self-healing with before/after samples, pagination, and hybrid fallback (verified)
+- [execute-and-heal](execute-and-heal.md) - Execute an HTML, Direct JSON/GraphQL/POST API, or Action Macro tool with response caching, checks of each answer, healPolicy gating (auto/propose/off), Session Vault auth checks, Canary-gated multi-tier self-healing with before/after samples, pagination, and hybrid fallback (verified)
 - [find-lists](find-lists.md) - Turn the markup of one page into list tools - find repeating items, name their parts, pick title and link, and add what the page shows beside them (verified)
 - [grow-site](grow-site.md) - Explore one branch of a site's tree for a user or an agent, propose tools for it, and make them live after approval (verified)
 - [promote-captured-api](promote-captured-api.md) - Probe a captured XHR JSON endpoint over plain HTTP and promote it into a Direct JSON API ToolSpec (verified)

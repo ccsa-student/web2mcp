@@ -4,16 +4,17 @@
 
 ## Where Everything Lives
 
-- `src/shared/` — Shared TypeScript types (`types.ts`), Zod schemas (`schemas.ts`), and small rules that server and Studio share (`siteTree.ts`, `robots.ts`, `capturedApis.ts`, `headerNames.ts`, `requests.ts`)
+- `src/shared/` — Shared TypeScript types (`types.ts`), Zod schemas (`schemas.ts`), and small rules that server and Studio share (`siteTree.ts`, `robots.ts`, `capturedApis.ts`, `headerNames.ts`, `requests.ts`, `prices.ts`, `commands.ts`, `npmPackage.ts`)
 - `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing (`healPolicy` auto/propose/off, before/after samples, response cache), live SSE `StudioEventBus`, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
   - `growth/` — Page tree: grouping links, exploring a branch, proposals, refreshing a stored site, robots.txt policy
   - `discovery/` — also the three sources of suggested APIs: published files, recorded sessions, scripts
   - `proxy/` — Rotation, pauses and tunnels for the user's own HTTP proxies
+  - `archive/` — Reading a tool from the Internet Archive copy of a page
   - `requests/` — Asking first: a tool that changes a site waits for the user's yes and is sent once
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
 - `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Map tab with agent growth and Suggested APIs, Requests tab, Settings for proxies, robots.txt and answering in the AI app, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
 - `scripts/` — Live benchmark harness (`eval-live.ts`), the code of the 70-site benchmark (`benchmark.ts`, `benchmark-grade.ts`, `benchmark-page.ts`), the offline repair benchmark (`benchmark-repair*.ts`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, asking first, list discovery, list fields, benchmark grading and page reading, repair grading, UI E2E, zero-comments guard)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, asking first, list discovery, list fields, page encodings, written dates, non-Latin text, tables, field names, sale and written prices, merged rows, several pages, archived copies, quiet changes, answer trust, empty searches, removed items, benchmark grading and page reading, repair grading, UI E2E, zero-comments guard)
 - `benchmark/` — What 70 live sites should give, how to run and judge the benchmark, and how good repairs are today (`repair-results.txt`)
 - `docs/` — Specs and plans that past features were built from (not kept up to date; the map is)
 - `desktop/` — Electron app around the built server and Studio, released by `.github/workflows/release-desktop.yml` once `test.yml` next to it passes

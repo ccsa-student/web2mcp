@@ -19,14 +19,14 @@ Separating site-level identity (`id`, `slug`, `origin`, `headers`, `useHeadless`
 
 ## Shape
 
-- Identity & routing: `id`, `slug`, `name`, `url`, `origin`, `status` (`SiteStatus`), `version` (monotonic integer)
+- Identity & routing: `id`, `slug`, `name`, `url`, `origin`, `status` (`SiteStatus`; `degraded` while a tool has `needsLook`), `version` (monotonic integer)
 - Execution flags: `allowLocalhost`, `useHeadless`, `renderedWithHeadless`, `requiresAuth`, `mcpCodeMode`, `healPolicy?: 'auto' | 'propose' | 'off'` (defaults to `'auto'`), `agentGrowth?: 'propose' | 'auto' | 'off'` (defaults to `'propose'`), `headers` (scoped strictly to `origin`)
 - Owned collections: `tools: ToolSpec[]`, `capturedApis?: CapturedApiEndpoint[]`, `structuredData?: StructuredDataSummary`, `tree?: SiteBranch[]` (missing on sites from before the tree)
 - `removedTools?: string[]`: names of Home tools the user renamed or deleted, which a refresh from the command line does not add again. Not in exports or the `spec` resource
 - Last readings: `published?: PublishedSources` (robots.txt rules, sitemap and API description), `scripts?: ScriptSearch`
 - Timestamps: `createdAt`, `updatedAt`, `lastCheckedAt`, `lastHealedAt`, `lastError`
 
-Citations: `src/shared/types.ts:3`, `src/shared/types.ts:259-288`, `src/shared/schemas.ts`
+Citations: `src/shared/types.ts:3`, `src/shared/types.ts:270-299`, `src/shared/schemas.ts`
 
 ## Connected to
 
@@ -37,16 +37,16 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:259-288`, `src/shared/s
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:246` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:540` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:625`, `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/shared/schemas.ts:246` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:560` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:633`, `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:192`) | writes initial v1 blueprint |
-| `apiRouter` (`src/server/routes/apiRouter.ts:501`) | reads / creates / patches / deletes |
-| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:625`) | reads tools & exposes `site://<slug>/spec` |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:186`) | writes initial v1 blueprint |
+| `apiRouter` (`src/server/routes/apiRouter.ts:505`) | reads / creates / patches / deletes |
+| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:633`) | reads tools & exposes `site://<slug>/spec` |
 | `BlueprintInspector.tsx` (`src/web/components/BlueprintInspector.tsx`) | reads & triggers tool edits/promotions |
 
 ## See

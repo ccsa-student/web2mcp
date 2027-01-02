@@ -23,26 +23,26 @@ User-configured webhook URLs are a classic SSRF vector. Validating every target 
 - Config (`WebhookConfig` / `PublicWebhookConfig`): `enabled`, `url?`, `secret?` (masked as `hasSecret` + `secretMasked`), `notifyOnHeal`, `notifyOnFailure`, `notifyOnAuthExpired`
 - Delivery: `POST` JSON, `X-Web2MCP-Signature: sha256=<hex>` when `secret` is set, 5s timeout, manual redirect rejection
 
-Citations: `src/shared/types.ts:468-480`, `src/server/watchdog/webhookNotifier.ts:5-120`, `src/server/watchdog/scheduler.ts:491-542`
+Citations: `src/shared/types.ts:499-511`, `src/server/watchdog/webhookNotifier.ts:5-120`, `src/server/watchdog/scheduler.ts:532-583`
 
 ## Connected to
 
 - **owns:** outbound HMAC-signed webhook HTTP requests
-- **owned-by:** `createWatchdogScheduler` (`src/server/watchdog/scheduler.ts:162`) and `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1445`)
+- **owned-by:** `createWatchdogScheduler` (`src/server/watchdog/scheduler.ts:169`) and `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1454`)
 - **joins:** [app-settings.md](app-settings.md) (`settings.webhook`)
-- **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:455`) — MCP notifications push `notifications/resources/updated` over connected MCP transports; webhooks push HTTP POSTs to external alerting endpoints.
+- **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:463`) — MCP notifications push `notifications/resources/updated` over connected MCP transports; webhooks push HTTP POSTs to external alerting endpoints.
 
 ## If you change this
 
-- **Hits:** `src/server/watchdog/scheduler.ts:491-542`, `src/server/routes/apiRouter.ts:1445-1477`, `src/server/store/blueprintStore.ts:182` (`maskSettings`), `src/web/components/SettingsPanel.tsx`, `tests/v3-pillars.test.ts`
+- **Hits:** `src/server/watchdog/scheduler.ts:532-583`, `src/server/routes/apiRouter.ts:1454-1486`, `src/server/store/blueprintStore.ts:188` (`maskSettings`), `src/web/components/SettingsPanel.tsx`, `tests/v3-pillars.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/discovery/discoverSite.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `scheduler.ts:491-542` | fires on `healed`, `failure`, and `auth_expired` |
-| `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1445`) | sends `test` ping using saved or override config |
+| `scheduler.ts:532-583` | fires on `healed`, `failure`, and `auth_expired` |
+| `POST /api/settings/webhook/test` (`src/server/routes/apiRouter.ts:1454`) | sends `test` ping using saved or override config |
 | `SettingsPanel.tsx` | configures URL, masked secret, toggles, and Send Test Ping |
 
 ## See

@@ -3,7 +3,7 @@ type: object
 cluster: healing
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/healing/selectorUtils.ts
 description: Shared rules for writing selectors that survive a redeploy, and for deciding that a repaired field is still the same one
@@ -20,12 +20,13 @@ Discovery writes selectors and healing rewrites them. If the two disagreed on wh
 ## Shape
 
 - Class names: utility classes (`UTILITY_CLASS_PATTERNS`) and build hashes (`HASHED_CLASS_PATTERNS`, `stripHashedSuffix`) are never trusted as names
-- `buildCleanSelector` (`src/server/healing/selectorUtils.ts:341`): the first of test id, `itemprop`, class, role and tag that points at the one element; otherwise one that reaches it first; otherwise a path by position. Up to four look-alikes in an item are told apart by position (`MAX_TOLD_APART`)
-- `extractElementTokens` (`src/server/healing/selectorUtils.ts:153`): the words an element is known by; `withSayings: false` leaves out tooltips and long labels, which discovery uses for naming
-- `hasFieldCorroboration` (`src/server/healing/sharedScoring.ts:194`): a repair needs a shared word, known sample values or a clear currency format. A matching type alone is not enough
-- JSON fields are matched by the same evidence in `src/server/healing/jsonPathMapper.ts:182`
+- `buildCleanSelector` (`src/server/healing/selectorUtils.ts:333`): the first of test id, `itemprop`, class, role and tag that points at the one element; otherwise one that reaches it first; otherwise a path by position. Up to four look-alikes in an item are told apart by position (`MAX_TOLD_APART`)
+- Tables are read as a grid (`src/server/healing/tableGrid.ts`: merged cells, headings, total and section rows). A cell of an irregular table is addressed as `:column(n) inner`, which is not CSS and is read by `findPart`; such fields get no fallbacks
+- `extractElementTokens` (`src/server/healing/selectorUtils.ts:154`): the words an element is known by; `withSayings: false` leaves out tooltips and long labels, which discovery uses for naming
+- `hasFieldCorroboration` (`src/server/healing/sharedScoring.ts:195`): a repair needs a shared word, known sample values or a clear currency format. A matching type alone is not enough
+- JSON fields are matched by the same evidence in `src/server/healing/jsonPathMapper.ts:183`
 
-Citations: `src/server/healing/selectorUtils.ts:62-123`, `src/server/healing/sharedScoring.ts:111-217`
+Citations: `src/server/healing/selectorUtils.ts:63-124`, `src/server/healing/sharedScoring.ts:112-218`
 
 ## Connected to
 
@@ -36,7 +37,7 @@ Citations: `src/server/healing/selectorUtils.ts:62-123`, `src/server/healing/sha
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/domFieldExtractor.ts`, `src/server/discovery/domCollectionDetector.ts`, `src/server/discovery/actionRunner.ts`, `src/server/healing/tier2Synthesizer.ts`, `src/server/healing/tier3LlmHealer.ts`, `src/server/healing/jsonPathMapper.ts`, `src/server/export/portableExporter.ts` (its copy, `buildElementSelector`), `tests/export-parity.test.ts`, `tests/healing.test.ts`, `tests/list-fields.test.ts`
+- **Hits:** `src/server/discovery/domFieldExtractor.ts`, `src/server/discovery/domCollectionDetector.ts`, `src/server/discovery/actionRunner.ts`, `src/server/healing/tier2Synthesizer.ts`, `src/server/healing/tier3LlmHealer.ts`, `src/server/healing/jsonPathMapper.ts`, `src/server/export/portableExporter.ts` (its copies, `buildElementSelector` and the table grid from `cellsOf` to `findPart`), `tests/export-parity.test.ts`, `tests/healing.test.ts`, `tests/list-fields.test.ts`, `tests/table-grid.test.ts`, `tests/table-columns.test.ts`
 - **Does not hit:** selectors that are already saved; they stay until a heal or a refresh
 
 ## Surfaces

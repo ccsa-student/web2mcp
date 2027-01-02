@@ -20,11 +20,11 @@ Rolling back creates a new forward version (`source: 'rollback'`) instead of del
 ## Shape
 
 - Identity & lineage: `id` (`rev_<12hex>`), `siteId`, `version` (positive integer, unique per site), `source` (`discovery` | `heal_tier1` | `heal_tier2` | `heal_tier3` | `manual` | `rollback` | `growth`)
-- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it. A tool that is Changes now, found by its id or name, stays Changes (`keepChanges`, `src/server/store/blueprintStore.ts:164`)
-- Numbering: a change gets the number after the highest one in the history (`nextVersion`, `src/server/store/blueprintStore.ts:513`). If the history has another site under the current number, because a refresh used to start again at version 1, the current site is recorded first.
+- Not versioned: dismissing a suggestion and searching scripts (`createRevision: false`), marking a tool `needsLook` (`markTool`) and the reference files ([tool-reference.md](tool-reference.md)). A rollback restores the snapshot except `agentGrowth` and `published`, which keep their current values, so the tree and suggestions of that version come back with it. A tool that is Changes now, found by its id or name, stays Changes (`keepChanges`, `src/server/store/blueprintStore.ts:170`)
+- Numbering: a change gets the number after the highest one in the history (`nextVersion`, `src/server/store/blueprintStore.ts:533`). If the history has another site under the current number, because a refresh used to start again at version 1, the current site is recorded first.
 - Payload: `reason`, `blueprint: SiteBlueprint` (deep-cloned snapshot), `createdAt`, `healEventId?: string`
 
-Citations: `src/shared/types.ts:290-308`, `src/shared/schemas.ts:277-296`, `src/server/store/blueprintStore.ts:487-511`, `src/server/store/blueprintStore.ts:754-793`
+Citations: `src/shared/types.ts:301-319`, `src/shared/schemas.ts:277-296`, `src/server/store/blueprintStore.ts:507-531`, `src/server/store/blueprintStore.ts:803-842`
 
 ## Connected to
 
@@ -35,7 +35,7 @@ Citations: `src/shared/types.ts:290-308`, `src/shared/schemas.ts:277-296`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:487` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:980` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/store/blueprintStore.ts:507` (`saveRevisionInternal`, `rollbackSite`), `src/server/routes/apiRouter.ts:989` (`/revisions` and `/rollback` routes), `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/healing/healingEngine.ts` (repairs save through `saveRepair`, which leaves revision creation to `store.updateSiteToolAtomic`) or `src/server/mcp/mcpServerFactory.ts`
 
 ## Surfaces

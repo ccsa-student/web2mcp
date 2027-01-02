@@ -19,13 +19,13 @@ Self-healing mutates live extraction contracts; keeping an append-only, bounded 
 
 ## Shape
 
-- Identity & outcome: `id` (`heal_<12hex>`), `siteId`, `toolName`, `timestamp`, `status` (`healed` | `failed` | `transient_error` | `rolled_back` | `pending` | `rejected`), `winningTier?: 1 | 2 | 3`, `confidence`, `durationMs`, `resolvedAt?`
+- Identity & outcome: `id` (`heal_<12hex>`), `siteId`, `toolName`, `timestamp`, `status` (`healed` | `failed` | `transient_error` | `rolled_back` | `pending` | `rejected`), `winningTier?: 1 | 2 | 3` (a repair of a quiet change is tier 2, strategy `known_values`; see [tool-reference.md](tool-reference.md)), `confidence`, `durationMs`, `resolvedAt?`
 - Version link: `fromVersion`, `toVersion?`, `triggerReason`
 - Details: `diffs: SelectorDiff[]` (`target: 'container' | 'field' | 'endpoint'`), `attempts: HealAttempt[]`, `validationSummary?: ValidationResult`, `canaryPassed?: boolean`, `canaryNotes?: string[]`
 - Trust & review: `beforeSamples?: Record<string, unknown>[]`, `afterSamples?: Record<string, unknown>[]` (compacted to `<= 2` rows, `<= 120`-char strings via `compactHealSamples`; none for a tool that changes the site, because its answer page may repeat what was typed), `proposedTool?: ToolSpec` and `baseTool?: ToolSpec` (the tool the proposal was made from; both stored while `status === 'pending'`, cleared on approve/reject)
 - Approving applies the proposal with `saveRepair` to the tool as it is now: `409` if it no longer fits, or if an old event has no `baseTool` and no revision holds the version it was made for. `diffs` and `canaryNotes` then say what was applied ([execute-and-heal.md](../../processes/execute-and-heal.md))
 
-Citations: `src/shared/types.ts:310-380`, `src/shared/schemas.ts`, `src/server/store/blueprintStore.ts:37` (`MAX_HEAL_EVENTS`), `src/server/store/blueprintStore.ts:837-998` (`approvePendingHeal`, `rejectPendingHeal`)
+Citations: `src/shared/types.ts:321-391`, `src/shared/schemas.ts`, `src/server/store/blueprintStore.ts:38` (`MAX_HEAL_EVENTS`), `src/server/store/blueprintStore.ts:886-1047` (`approvePendingHeal`, `rejectPendingHeal`)
 
 ## Connected to
 
@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:310-380`, `src/shared/schemas.ts`, `src/server/s
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healOrchestrator.ts:124` (`compactHealSamples`, `healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:28`, `src/server/healing/saveRepair.ts`, `tests/keep-edits.test.ts`, `src/server/store/blueprintStore.ts:837` (`approvePendingHeal`, `rejectPendingHeal`), `src/server/routes/apiRouter.ts:1041` (`POST /api/sites/:slug/heals/:eventId/approve|reject`, `GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:717` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
+- **Hits:** `src/server/healing/healOrchestrator.ts:130` (`compactHealSamples`, `healToolOnHtml`, `healToolOnJson`), `src/server/healing/canaryVerifier.ts:30`, `src/server/healing/saveRepair.ts`, `tests/keep-edits.test.ts`, `src/server/store/blueprintStore.ts:886` (`approvePendingHeal`, `rejectPendingHeal`), `src/server/routes/apiRouter.ts:1050` (`POST /api/sites/:slug/heals/:eventId/approve|reject`, `GET /api/heal-events`), `src/server/mcp/mcpServerFactory.ts:725` (`heal-log` resource), `src/server/openapi/generator.ts`, `src/web/components/HealTimeline.tsx`
 - **Does not hit:** `src/server/discovery/discoverSite.ts` (initial discovery creates a revision, not a heal event)
 
 ## Surfaces

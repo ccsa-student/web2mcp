@@ -7,3 +7,4 @@
 - [HealEvent](heal-event.md) - Audit record of a self-healing run or pending proposal with tier attempts, selector/endpoint diffs, before/after samples, and version transition (verified)
 - [PaginationRunner](pagination-runner.md) - Unified multi-page runner for HTML next-links, JSON cursor/page/offset/Link headers, and headless infinite scroll (verified)
 - [Selector rules](selector-rules.md) - Shared rules for writing selectors that survive a redeploy, and for deciding that a repaired field is still the same one (verified)
+- [ToolReference](tool-reference.md) - What a tool returned before, used to notice and repair quiet changes (verified)
