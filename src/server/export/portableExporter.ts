@@ -2746,7 +2746,15 @@ function titleFieldOf({ fields }) {
 
 function titlesIn(tool, rows) {
   const name = titleFieldOf(tool)?.name;
-  return name && Array.isArray(rows) ? rows.map((row) => String(row?.[name] ?? '')) : [];
+  return name ? rows.map((row) => String(row?.[name] ?? '')) : [];
+}
+
+function knownIn(list, search, rows) {
+  if (!Array.isArray(rows)) return undefined;
+  const needed = new Set([...list.fields, ...search.fields].filter(({ required }) => required).map(({ name }) => name));
+  const names = list.fields.map(({ name }) => name).filter((name) => needed.has(name));
+  const isComplete = (row) => names.every((name) => String(row?.[name] ?? '').trim() !== '');
+  return pickKnown(titlesIn(list, rows.filter(isComplete)), titlesIn(list, rows.filter((row) => !isComplete(row))));
 }
 
 function savedTitles(tool) {
@@ -2762,7 +2770,8 @@ function titleWords(title) {
   return parts.filter(({ isWordLike, segment }) => isWordLike && /\\p{L}/u.test(segment) && isTellingWord(segment)).map(({ segment }) => segment);
 }
 
-function pickKnown(found) {
+function pickKnown(found, lacking = []) {
+  const spoiled = new Set(lacking.flatMap(titleWords));
   const titles = [...new Set(found.map((title) => title.trim()).filter(Boolean))];
   if (titles.length * 2 <= found.length) return undefined;
   const words = titles.map((title) => new Set(titleWords(title)));
@@ -2772,7 +2781,9 @@ function pickKnown(found) {
     const rank = telling.length === 0 ? 2 : Number(telling.length < 2 || holding.length * 2 > titles.length);
     return { word, titles: telling, rank };
   });
-  const [best] = ranked.sort((a, b) => a.rank - b.rank || b.word.length - a.word.length);
+  const [best] = ranked.sort(
+    (a, b) => Number(spoiled.has(a.word)) - Number(spoiled.has(b.word)) || a.rank - b.rank || b.word.length - a.word.length,
+  );
   return best && { word: best.word, titles: best.titles };
 }
 
@@ -2817,12 +2828,20 @@ async function runSearchTest(toolIndex) {
   if (!input) return tool.sourceMode === 'json_api' ? executeTool(toolIndex, others, { isTest: true }) : undefined;
   const list = listFor(tool);
   const listed = list && (await executeTool(blueprint.tools.indexOf(list), defaultParamsOf(list), { isTest: true }));
-  const current = listed?.ok && !listed.warning ? pickKnown(titlesIn(list, listed.data)) : undefined;
+  const current = listed?.ok && !listed.warning ? knownIn(list, tool, listed.data) : undefined;
   const saved = listFor(tool);
   const known = current ?? pickKnown(savedTitles(tool)) ?? (saved && pickKnown(savedTitles(saved)));
   if (!known) return undefined;
-  const test = await executeTool(toolIndex, { ...others, [input.name]: known.word }, { isTest: true, known });
   const usual = defaultParamsOf(tool);
+  const ask = (rest) => executeTool(toolIndex, { ...others, [input.name]: known.word }, { isTest: true, known, ...rest });
+  let test = await ask({ skipHealing: Boolean(usual) });
+  if (usual && test.isBroken) {
+    if (test.rowsRead > 0) {
+      const all = await executeTool(toolIndex, usual, { isTest: true, skipHealing: true });
+      if (all.ok && all.rowsRead > 0) return all;
+    }
+    if ((blueprint.healPolicy ?? 'auto') === 'auto') test = await ask();
+  }
   if (test.isBroken && known.titles.length === 1 && usual) {
     const all = await executeTool(toolIndex, usual, { isTest: true, known: { ...known, word: '' } });
     if (all.healed) return all;
@@ -2839,7 +2858,7 @@ async function testSearch(toolIndex) {
   const entry = { tool, at: Date.now() };
   searchTests.set(toolIndex, entry);
   entry.test = runSearchTest(toolIndex).catch(() => undefined).then((test) => {
-    if (test?.ok || test?.isBroken) entry.tool = blueprint.tools[toolIndex];
+    if (!test?.healed && (test?.ok || test?.isBroken)) entry.tool = blueprint.tools[toolIndex];
     else searchTests.delete(toolIndex);
     return test;
   });
@@ -2865,7 +2884,7 @@ function trustOf(answer, check) {
   };
 }
 
-async function executeTool(toolIndex, params = {}, { isTest = false, known, repairedBy } = {}) {
+async function executeTool(toolIndex, params = {}, { isTest = false, known, repairedBy, skipHealing = false } = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
   if (isIncomplete(tool)) {
@@ -2951,7 +2970,7 @@ async function executeTool(toolIndex, params = {}, { isTest = false, known, repa
   if (repairedBy) unreadPage = false;
   let ok = isExpectedEmpty || validateItems(tool, extraction.items).valid;
   let repair;
-  if (!ok && !(known && isBlank) && (blueprint.healPolicy ?? 'auto') === 'auto') {
+  if (!ok && !skipHealing && !(known && isBlank) && (blueprint.healPolicy ?? 'auto') === 'auto') {
     const attempts = isJson
       ? [
           () => tryTier1JsonHeal(payload, tool, fetched.url),

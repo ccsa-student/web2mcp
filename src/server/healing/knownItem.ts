@@ -37,9 +37,17 @@ function titleFieldOf({ fields }: ToolSpec) {
   return texts.find(({ name }) => /^(?:title|name|headline)$/.test(name)) ?? texts[0];
 }
 
-export function titlesIn(tool: ToolSpec, rows: unknown): string[] {
+function titlesIn(tool: ToolSpec, rows: Record<string, unknown>[]): string[] {
   const name = titleFieldOf(tool)?.name;
-  return name && Array.isArray(rows) ? rows.map((row) => String(row?.[name] ?? '')) : [];
+  return name ? rows.map((row) => String(row?.[name] ?? '')) : [];
+}
+
+export function knownIn(list: ToolSpec, search: ToolSpec, rows: unknown): KnownItem | undefined {
+  if (!Array.isArray(rows)) return undefined;
+  const needed = new Set([...list.fields, ...search.fields].filter(({ required }) => required).map(({ name }) => name));
+  const names = list.fields.map(({ name }) => name).filter((name) => needed.has(name));
+  const isComplete = (row: Record<string, unknown>) => names.every((name) => String(row?.[name] ?? '').trim() !== '');
+  return pickKnown(titlesIn(list, rows.filter(isComplete)), titlesIn(list, rows.filter((row) => !isComplete(row))));
 }
 
 export function savedTitles(tool: ToolSpec): string[] { return (titleFieldOf(tool)?.fingerprint.sampleValues ?? []).filter((text) => text.length < 117); }
@@ -49,7 +57,8 @@ function wordsIn(title: string): string[] {
   return parts.filter(({ isWordLike, segment }) => isWordLike && /\p{L}/u.test(segment) && isTellingWord(segment)).map(({ segment }) => segment);
 }
 
-export function pickKnown(found: string[]): KnownItem | undefined {
+export function pickKnown(found: string[], lacking: string[] = []): KnownItem | undefined {
+  const spoiled = new Set(lacking.flatMap(wordsIn));
   const titles = [...new Set(found.map((title) => title.trim()).filter(Boolean))];
   if (titles.length * 2 <= found.length) return undefined;
   const words = titles.map((title) => new Set(wordsIn(title)));
@@ -59,7 +68,9 @@ export function pickKnown(found: string[]): KnownItem | undefined {
     const rank = telling.length === 0 ? 2 : Number(telling.length < 2 || holding.length * 2 > titles.length);
     return { word, titles: telling, rank };
   });
-  const [best] = ranked.sort((a, b) => a.rank - b.rank || b.word.length - a.word.length);
+  const [best] = ranked.sort(
+    (a, b) => Number(spoiled.has(a.word)) - Number(spoiled.has(b.word)) || a.rank - b.rank || b.word.length - a.word.length,
+  );
   return best && { word: best.word, titles: best.titles };
 }
 

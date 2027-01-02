@@ -3,11 +3,11 @@ import type { ExecutionResult, SiteBlueprint, ToolSpec } from '../../shared/type
 import type { ExecuteToolOptions } from './healingEngine.js';
 import {
   isAnswerOf,
+  knownIn,
   NOTHING_FOUND_RE,
   pickKnown,
   savedTitles,
   showsKnown,
-  titlesIn,
   wordInputOf,
   type KnownItem,
 } from './knownItem.js';
@@ -55,18 +55,26 @@ export function canTestSearch(blueprint: SiteBlueprint, tool: ToolSpec): boolean
   return Boolean(input && defaultParamsOf(tool, input) && savedKnown(blueprint, tool));
 }
 
-async function runTest({ blueprint }: ExecuteToolOptions, tool: ToolSpec, runTool: RunTool): Promise<SearchRun | undefined> {
+async function runTest({ blueprint, autoHeal, skipHealing }: ExecuteToolOptions, tool: ToolSpec, runTool: RunTool): Promise<SearchRun | undefined> {
   const input = wordInputOf(tool);
   const others = defaultParamsOf(tool, input);
   if (!others) return undefined;
   if (!input) return tool.sourceMode === 'json_api' ? runTool({ params: others, skipCache: true }) : undefined;
   const list = listFor(blueprint, tool);
   const listed = list && (await runTool({ toolName: list.name, params: defaultParamsOf(list), skipCache: true }));
-  const current = listed?.ok && !listed.warning ? pickKnown(titlesIn(list!, listed.data)) : undefined;
+  const current = listed?.ok && !listed.warning ? knownIn(list!, tool, listed.data) : undefined;
   const known = current ?? savedKnown(blueprint, tool);
   if (!known) return undefined;
-  const test = await runTool({ params: { ...others, [input.name]: known.word }, known, skipCache: true });
   const usual = defaultParamsOf(tool);
+  const ask = (rest: Parameters<RunTool>[0]) => runTool({ params: { ...others, [input.name]: known.word }, known, skipCache: true, ...rest });
+  let test = await ask(usual ? { skipHealing: true } : {});
+  if (usual && isBroken(test)) {
+    if (test.validation.itemCount > 0) {
+      const all = await runTool({ params: usual, skipHealing: true, skipCache: true });
+      if (all.ok && all.itemCount > 0) return all;
+    }
+    if (autoHeal !== false && !skipHealing && blueprint.healPolicy !== 'off') test = await ask({});
+  }
   if (isBroken(test) && known.titles.length === 1 && usual) {
     const all = await runTool({ params: usual, known: { ...known, word: '' }, skipCache: true });
     if (all.healed || all.pendingHealEvent) return all;

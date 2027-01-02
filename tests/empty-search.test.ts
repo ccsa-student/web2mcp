@@ -221,6 +221,16 @@ async function exported(site: SiteBlueprint, pages: Pages) {
   return { run, log };
 }
 
+const onSale =
+  (lacking: RegExp, price = '<del class="was">$40.00</del><span class="sale">$12.50</span>', items = ITEMS): Pages =>
+  (url) => {
+    const word = url.pathname === '/' ? null : url.searchParams.get('q');
+    const found = matching(items, word).map((item) =>
+      lacking.test(item) ? `<div class="card"><h3 class="title">${item}</h3>${price}</div>` : cards([item]),
+    );
+    return shell(found.join(''));
+  };
+
 const both = () => [listProducts(), search()];
 const titlesOf = (result: { data: unknown }) => (result.data as { title: string }[]).map(({ title }) => title);
 
@@ -439,6 +449,35 @@ describe.each([
   });
 });
 
+describe.each([
+  ['the app', inApp],
+  ['an exported server', exported],
+])('%s with items that lack a value', (_, start) => {
+  it.each<[string, () => ToolSpec[], Pages]>([
+    ['every item of a word is on sale', both, onSale(/Marble/)],
+    ['the word is from saved samples', () => [search()], onSale(/Marble/)],
+    ['the word is from saved samples and the price is a text', () => [search()], onSale(/Marble/, '<span class="price">Ask us</span>')],
+    [
+      'a required word mostly finds items on sale',
+      () => [listProducts(), find()],
+      onSale(/Marble (Bowl|Tray)/, undefined, [...ITEMS, 'Marble Tray']),
+    ],
+  ])('leaves a healthy search alone when %s', async (__, tools, pages) => {
+    const { run } = await start(siteWith(tools()), pages);
+    const name = tools().at(-1)!.name;
+    for (const keyword of ['sofa', 'door']) {
+      expect(await run(name, { keyword })).toMatchObject({ ...REAL, healed: false });
+    }
+    expect(await run(name, { keyword: 'lamp' })).toMatchObject({ ok: true, healed: false, data: [{ price: '$20.50' }] });
+  });
+
+  it('does not say again that it repaired the search', async () => {
+    const { run } = await start(siteWith(both()), shop({ look: 'new' }));
+    expect(await run('search', { keyword: 'sofa' })).toMatchObject({ ok: true, healed: true });
+    expect(await run('search', { keyword: 'door' })).toMatchObject({ ...REAL, healed: false });
+  });
+});
+
 describe('the app with an empty search', () => {
   it('saves the repair of a search on a branch of the site', async () => {
     const { run, saved } = await inApp(siteWith([listProducts(), search({ branchId: 'b1' })]), shop({ look: 'new' }));
@@ -490,6 +529,18 @@ describe('a health check of a search', () => {
     const { check, log } = await inApp(siteWith([...both(), find()]), shop());
     expect(await check()).toMatchObject({ status: 'healthy' });
     expect(log).toEqual(['/', '/find', ...TEST, ...TEST]);
+  });
+
+  it.each<[string, () => ToolSpec[], Pages]>([
+    ['every item of a word is on sale', both, onSale(/Marble/)],
+    ['the word is from saved samples', () => [search()], onSale(/Marble/)],
+  ])('is healthy and changes nothing when %s', async (__, tools, pages) => {
+    const { check, saved } = await inApp(siteWith(tools()), pages);
+    for (const round of [1, 2]) {
+      expect([round, (await check()).status]).toEqual([round, 'healthy']);
+    }
+    expect((await saved()).version).toBe(1);
+    expect((await saved()).tools).toEqual(tools());
   });
 
   it('is healthy for a search that ignores filler words', async () => {
