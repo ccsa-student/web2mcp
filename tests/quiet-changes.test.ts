@@ -244,6 +244,26 @@ describe('ordinary change raises no alarm', () => {
     expect(result).not.toHaveProperty('warning');
   });
 
+  it.each<[string, string, (amount: number) => string]>([
+    ['a price read as text', 'Sold out, back in 2 weeks', kr],
+    ['a price read as a price', 'Sold out, back in 2027', usd],
+  ])('%s, sold out with a note that has a number, and a sale later', async (_, note, money) => {
+    const plain = shop({ price: priced(1, '', money) });
+    const soldOutHalf = shop({
+      price: (amount, at) =>
+        at % 2 ? `<s class="old">${money(amount)}</s><span class="price">${note}</span>` : `<span class="price">${money(amount)}</span>`,
+    });
+    const { run, site, tool } = await openShop(plain);
+    await run(plain);
+    const result = await run(soldOutHalf);
+    expect(result).toMatchObject({ ok: true, healed: false });
+    expect(result).not.toHaveProperty('warning');
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+    const sale = await run(shop({ price: priced(0.5, '<s class="old">OLD</s>', money) }));
+    expect(sale.data[0].price).toBe(money(10));
+    expect(sale).not.toHaveProperty('warning');
+  });
+
   it('other inputs are not compared, and teach nothing', async () => {
     const html = shop();
     const { run, tool, store, site } = await openShop(html);
@@ -341,6 +361,21 @@ describe('a quiet change that cannot be repaired for certain is named', () => {
     await run(shop({ price: priced(1, '', kr) }));
     const { warning } = await run(shop({ price: (amount) => `<span class="price">1${kr(amount)}</span><b class="now">${kr(amount)}</b>` }));
     expect(warning).toContain('such as "120 kr" instead of "20 kr"');
+  });
+
+  it('a note with a number in place of every price is not repaired from the old one', async () => {
+    const { run } = await openShop(shop({ price: priced(1, '', kr) }));
+    await run(shop({ price: priced(1, '', kr) }));
+    const result = await run(shop({ price: (amount) => `<s class="old">${kr(amount)}</s><span class="price">Ships 12 Mar</span>` }));
+    expect(result).toMatchObject({ ok: true, healed: false });
+    expect(result.warning).toContain('"price"');
+  });
+
+  it('an argument that the tool does not have changes nothing about the comparison', async () => {
+    const { run } = await openShop();
+    await run(shop());
+    const { warning } = await run(shop({ title: () => 'Shop now' }), { params: { foo: 'bar', acceptChange: true } });
+    expect(warning).toContain('"title"');
   });
 
   it('the same title for every item', async () => {

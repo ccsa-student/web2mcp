@@ -2304,8 +2304,13 @@ function isActionCall({ sourceMode, kind, urlTemplate, params = [] }, url) {
 function isUsualCall(tool, params) {
   return Object.entries(params).every(([name, value]) => {
     const param = (tool.params || []).find((each) => each.name === name);
-    const usual = param?.in === 'url' ? tool.urlTemplate : param?.defaultValue ?? '';
-    return name === 'limit' || name === 'maxPages' || param?.in === 'filter' || String(value ?? '') === String(usual);
+    if (!param) {
+      const isSent = tool.isGraphql || typeof tool.requestBodyTemplate?.query === 'string' || name === tool.jsonPagination?.paramName;
+      const isInput = name !== 'limit' && name !== 'maxPages' && (['url', 'query', 'q', 'search'].includes(name) || PAGINATION_AND_SORT_PARAMS.has(name));
+      return !isSent && !isInput;
+    }
+    const usual = param.in === 'url' ? tool.urlTemplate : param.defaultValue ?? '';
+    return name === 'limit' || name === 'maxPages' || param.in === 'filter' || String(value ?? '') === String(usual);
   });
 }
 

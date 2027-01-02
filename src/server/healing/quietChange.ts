@@ -17,7 +17,7 @@ import { nearbyReader } from './nearby.js';
 import { stableSerialize } from './responseCache.js';
 import { buildCleanSelector, buildFallbackSelectors, getElementClasses, getElementTag } from './selectorUtils.js';
 import { buildContainerGroupSelector, computeDiffs } from './tier2Synthesizer.js';
-import { buildToolRequestUrl } from './toolUrlBuilder.js';
+import { buildToolRequestUrl, PAGINATION_AND_SORT_PARAMS } from './toolUrlBuilder.js';
 
 const MOST_ROWS = 60;
 const LONGEST_VALUE = 300;
@@ -25,6 +25,7 @@ const LEAST_ITEMS = 3;
 const LEAST_SHARE = 0.3;
 const PROVEN_SHARE = 0.9;
 const PAGE_FRAME = 'nav, header, footer, aside, script, style, noscript';
+const OTHER_INPUTS = new Set(['url', 'query', 'q', 'search']);
 
 interface Spot {
   text: string;
@@ -81,6 +82,10 @@ const isCompared = ({ valueType, multiple, transform }: FieldRecipe): boolean =>
   !multiple && transform !== 'join_text' && valueType !== 'boolean' && valueType !== 'currency';
 const isTelling = (text: string): boolean => text.length > 1 && !/^\d{1,3}$/.test(text);
 const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
+const standsByNumber = (text: string, unit: string): boolean => {
+  const parts = text.toLowerCase().replace(/[\s.,:]+/g, '').split(unit);
+  return parts.slice(1).some((after, at) => /^\d/.test(after) || /\d$/.test(parts[at]));
+};
 
 export function recipeOf(tool: ToolSpec): string {
   const { containerSelector, itemsJsonPath, requestBodyTemplate, params, fields } = tool;
@@ -93,8 +98,13 @@ export function recipeOf(tool: ToolSpec): string {
 export function isUsualCall(tool: ToolSpec, params: Record<string, unknown>): boolean {
   return Object.entries(params).every(([name, value]) => {
     const param = tool.params.find((each) => each.name === name);
-    const usual = param?.in === 'url' ? tool.urlTemplate : (param?.defaultValue ?? '');
-    return name === 'limit' || name === 'maxPages' || param?.in === 'filter' || squash(value) === squash(usual);
+    if (!param) {
+      const isSent = tool.isGraphql || typeof tool.requestBodyTemplate?.query === 'string' || name === tool.jsonPagination?.paramName;
+      const isInput = name !== 'limit' && name !== 'maxPages' && (OTHER_INPUTS.has(name) || PAGINATION_AND_SORT_PARAMS.has(name));
+      return !isSent && !isInput;
+    }
+    const usual = param.in === 'url' ? tool.urlTemplate : (param.defaultValue ?? '');
+    return name === 'limit' || name === 'maxPages' || param.in === 'filter' || squash(value) === squash(usual);
   });
 }
 
@@ -296,8 +306,12 @@ function amountOf(text: string): number {
 function isAmount({ valueType }: FieldRecipe, known: string, value = known): boolean {
   if (valueType === 'date' || valueType === 'url' || valueType === 'image') return false;
   const [unit, other] = [unitOf(known), unitOf(value)];
-  return /\d/.test(known) && /\d/.test(value) && (valueType !== 'text' || unit.includes(other) || other.includes(unit));
+  if (!/\d/.test(known) || !/\d/.test(value)) return false;
+  if (other === unit || (unit !== '' && standsByNumber(value, unit))) return true;
+  return other.length <= 5 && (valueType !== 'text' || unit.includes(other) || other.includes(unit));
 }
+
+const isShortAmount = (field: FieldRecipe, known: string): boolean => isAmount(field, known) && unitOf(known).length <= 5;
 
 function stillHolds(value: string, known: string): boolean {
   const at = value.indexOf(known);
@@ -319,7 +333,7 @@ function lostValues(
     if (field.valueType === 'text' && value && stillHolds(value, known)) return [];
     const hasAmounts = isAmount(field, known, value);
     if (hasAmounts && value && amountOf(value) <= amountOf(known)) return [];
-    const isNote = Boolean(value) && !/\d/.test(value) && isAmount(field, known) && unitOf(known).length <= 5;
+    const isNote = Boolean(value) && !hasAmounts && isShortAmount(field, known);
     if (isNote && showsAmounts) return [];
 
     const all = row.spots(field);
@@ -394,7 +408,10 @@ export function findQuietChanges(tool: ToolSpec, view: PageView, reference: Tool
 }
 
 function relocate(tool: ToolSpec, { field, lost = [] }: Finding, view: PageView, reference: ToolReference, reader: PageReader): ToolSpec {
-  const isGuess = lost.some(({ row, known }) => row.values[field!.name] && isAmount(field!, known, row.values[field!.name]));
+  const isGuess = lost.some(({ row, known }) => {
+    const value = row.values[field!.name];
+    return value && (isAmount(field!, known, value) || (/\d/.test(value) && isShortAmount(field!, known)));
+  });
   if (!field || lost.length === 0 || isGuess) return tool;
 
   const known = pairRows(tool, view.rows, reference).filter(([, before]) => before[field.name]);
