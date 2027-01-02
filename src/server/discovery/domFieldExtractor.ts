@@ -68,7 +68,7 @@ const SENTENCE_RE = /[。！？؟।]|[\p{L}\p{M}]{3}[.!?]$/u;
 
 function isFigure(value: string): boolean {
   const digits = value.match(/\p{N}/gu)?.length ?? 0;
-  return digits > 0 && digits >= (value.match(/\p{L}/gu)?.length ?? 0);
+  return /^\p{N}/u.test(value) || (digits > 0 && digits >= (value.match(/\p{L}/gu)?.length ?? 0));
 }
 
 function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {

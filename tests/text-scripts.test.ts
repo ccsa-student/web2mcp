@@ -87,6 +87,16 @@ describe('names in any script', () => {
     expect(itemsOf(table(['一', '二'], rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(names);
   });
 
+  it.each([
+    ['a price in roubles written out', ['Товар', 'Цена'], NAMES.russian, (i: number) => `${i + 1} 200 рублей`],
+    ['a date with the month written out', ['Событие', 'Дата'], NAMES.russian, (i: number) => `${i + 5} сентября 2024`],
+    ['a price in riyals written out', ['المنتج', 'السعر'], NAMES.arabic, (i: number) => `${i + 1}50 ريال سعودي`],
+    ['a price with a note on tax', ['製品/商品', '価格'], NAMES.japanese, (i: number) => `${i + 1},200円（税込み価格）`],
+  ])('title a table by the name, not by %s', (_, heads, names, figure) => {
+    const rows = names.map((name, i) => [name, figure(i)]);
+    expect(itemsOf(table(heads, rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(names);
+  });
+
   it('title a table by the question, not by a category that repeats', () => {
     const questions = ['Как оформить заказ на сайте?', 'Как вернуть товар обратно?', 'Где мой заказ сейчас?', 'Можно ли изменить адрес?', 'Как оплатить покупку картой?'];
     const rows = ['Заказ', 'Возврат', 'Заказ', 'Доставка', 'Оплата'].map((category, i) => [category, questions[i]]);
