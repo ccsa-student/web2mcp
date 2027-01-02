@@ -591,8 +591,8 @@ function stripCrossOriginHeaders(headers, customKeys) {
   return cleaned;
 }
 
-const PRESCAN_BYTES = 1024;
-const CHARSET_RE = /charset\\s*=\\s*["']?([^"';\\s]+)/i;
+const PRESCAN_BYTES = 8192;
+const CHARSET_RE = /charset\\s*=\\s*["']?([^"';,\\s]+)/i;
 
 function knownEncoding(label) {
   if (!label) return undefined;
@@ -604,8 +604,8 @@ function knownEncoding(label) {
 }
 
 function statedInPage(head, isHtml) {
-  const labels = [/^<\\?xml\\s[^>]*?\\bencoding\\s*=\\s*["']([^"']+)["']/.exec(head)?.[1]];
-  const markup = isHtml ? head.replace(/<!--[^]*?(?:-->|$)/g, '') : '';
+  const markup = isHtml ? head.replace(/<!--[^]*?(?:-->|$)/g, '').replace(/<script\\b[^>]*>[^]*?(?:<\\/script\\s*>|$)/gi, '') : '';
+  const labels = [];
   for (const [tag] of markup.matchAll(/<meta[\\s/](?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
     const attributes = new Map(
       [...tag.matchAll(/([^\\s"'<>/=]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)].map(
@@ -615,6 +615,7 @@ function statedInPage(head, isHtml) {
     const pragma = attributes.get('http-equiv')?.toLowerCase() === 'content-type';
     labels.push(attributes.get('charset') ?? (pragma ? CHARSET_RE.exec(attributes.get('content') ?? '')?.[1] : undefined));
   }
+  labels.push(/^<\\?xml\\s[^>]*?\\bencoding\\s*=\\s*["']([^"']+)["']/.exec(head)?.[1]);
   const found = labels.map(knownEncoding).find(Boolean);
   return found?.startsWith('utf-16') ? 'utf-8' : found;
 }
@@ -626,7 +627,7 @@ function encodingOf(head, contentType) {
   const stated = knownEncoding(CHARSET_RE.exec(contentType)?.[1]);
   if (stated) return stated;
   const type = contentType.split(';')[0].trim().toLowerCase();
-  const isHtml = type === '' || type.includes('html');
+  const isHtml = type === '' || type === 'text/html';
   if (!isHtml && !type.includes('xml')) return 'utf-8';
   return statedInPage(Buffer.from(head.subarray(0, PRESCAN_BYTES)).toString('latin1'), isHtml) ?? 'utf-8';
 }

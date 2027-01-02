@@ -1,10 +1,12 @@
 import fsp from 'node:fs/promises';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { fetchPage } from '../src/server/discovery/fetcher.js';
+import { closeHeadlessBrowser, fetchWithHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
 import { buildPortableExportBundle, writePortableExportToDir } from '../src/server/export/portableExporter.js';
 import type { SiteBlueprint } from '../src/shared/types.js';
 
@@ -17,6 +19,8 @@ const HANGUL = [0xc7, 0xd1, 0xb1, 0xdb];
 const ZHONGWEN = [0xd6, 0xd0, 0xce, 0xc4];
 const HTTP_EQUIV = '<meta content="text/html; charset=GB18030" http-equiv="Content-Type">';
 const XML = '<?xml version="1.0" encoding="windows-1252"?>';
+const XML_UTF8 = '<?xml version="1.0" encoding="UTF-8"?>';
+const CYRILLIC = [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2];
 const NOT_STATED = '<!-- <meta charset="shift_jis"> --><meta name="d" content="charset=shift_jis"><meta charset="windows-1252">';
 
 const CASES: Array<[string, string, Buffer, string]> = [
@@ -35,6 +39,10 @@ const CASES: Array<[string, string, Buffer, string]> = [
   ['JSON', 'application/json', utf8('{"a":"<meta charset=windows-1252> Café"}'), '{"a":"<meta charset=windows-1252> Café"}'],
   ['JSON with a header', 'application/json; charset=iso-8859-1', bytes('"', CAFE, '"'), '"Café €"'],
   ['a script', 'text/javascript', utf8('"<meta charset=windows-1252> Café"'), '"<meta charset=windows-1252> Café"'],
+  ['a meta tag over the XML declaration in HTML', 'text/html', bytes(`${XML_UTF8}<meta charset="windows-1252">`, CAFE), `${XML_UTF8}<meta charset="windows-1252">Café €`],
+  ['a comma after a doubled header', 'text/html; charset=windows-1252, text/html', bytes(CAFE), 'Café €'],
+  ['a meta tag inside an inline script', 'text/html', utf8('<script>var s = "<meta charset=windows-1252>";</script><meta charset="utf-8">Café'), '<script>var s = "<meta charset=windows-1252>";</script><meta charset="utf-8">Café'],
+  ['a meta tag after a long script', 'text/html', bytes(`<script>${'a'.repeat(3000)}</script><meta charset="windows-1251">`, CYRILLIC), `<script>${'a'.repeat(3000)}</script><meta charset="windows-1251">Привет`],
 ];
 
 const read = async (type: string, body: BodyInit) =>
@@ -150,6 +158,35 @@ describe('An exported server reads pages in the same encoding', () => {
       await client.close();
       await new Promise((resolve) => server.close(resolve));
       await fsp.rm(outDir, { recursive: true, force: true });
+    }
+  }, 60000);
+});
+
+describe('Headless fragments are read in the encoding they state', () => {
+  afterAll(async () => {
+    await closeHeadlessBrowser();
+  });
+
+  it('when a rendered page loads a windows-1252 fragment', async () => {
+    const fragment = bytes(`<html><body><p>${'x'.repeat(200)}</p><p>`, CAFE, '</p></body></html>');
+    const server = http.createServer((req, res) => {
+      if (req.url === '/fragment') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=windows-1252' }).end(fragment);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<html><body><h1>Home</h1><script>fetch("/fragment")</script></body></html>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const result = await fetchWithHeadlessBrowser(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, {
+        allowLocalhost: true,
+        timeoutMs: 20000,
+      });
+
+      expect(result.capturedHtmlFragments?.[0]?.html).toContain('Café €');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
     }
   }, 60000);
 });
