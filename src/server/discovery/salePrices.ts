@@ -1,6 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
-import { CROSSED_OUT, currentPrice, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
+import { CROSSED_OUT, currentPrice, isLeafOrTextElement, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
 import { matchesValueType } from './fingerprint.js';
 
 const LONGEST_UNIT = 4;
@@ -39,7 +39,7 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
       if ($(el).is(SHOP_AMOUNT)) return false;
       const part = isSpoken ? el : $(el).closest('ins')[0];
       const box = part?.parent as Element | undefined;
-      return box !== undefined && !isOutside(box) && currentPrice($, $(box)) !== undefined;
+      return box !== undefined && !isOutside(box) && isLeafOrTextElement($, box) && currentPrice($, $(box)) !== undefined;
     },
   };
 }

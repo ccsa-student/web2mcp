@@ -457,13 +457,15 @@ export function currentPrice($: CheerioAPI, $el: Cheerio<AnyNode>): string | und
   const $old = $el.find(CROSSED_OUT).first();
   const old = $old.text();
   const lead = $old[0]?.prev;
-  if (!/\d/.test(old) || (lead?.type === 'text' && /[\p{L}(]\s*$/u.test(lead.data))) return undefined;
+  const unit = unitOf(old);
+  const before = lead?.type === 'text' ? lead.data.trim().toLowerCase() : '';
+  const followsOwnCurrency = before.endsWith(unit) && /\d\s*$/.test(before.slice(0, before.length - unit.length));
+  if (!/\d/.test(old) || (/[\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return undefined;
   const parts: string[] = [];
   for (const node of $el.toArray()) collectNodeTextWithBreaks(node, parts, (el) => isAside(el) || $(el).is(CROSSED_OUT));
   const label = lead?.type === 'text' && lead.data.trim() ? lead.data : $el.children().first().text();
   const text = withoutLabel(parts.join(''), label);
   const sign = /\p{Sc}/u.exec(old)?.[0];
-  const unit = unitOf(old);
   const isAlike = sign ? text.includes(sign) : unitOf(text) === unit || (/^\p{L}{2,4}$/u.test(unit) && text.toLowerCase().split(/[\d\s.,:]+/).includes(unit));
   return /\d/.test(text) && isAlike && text.length <= LONGEST_PRICE ? text : undefined;
 }

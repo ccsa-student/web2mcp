@@ -412,7 +412,7 @@ const SAMPLED_ITEMS = 5;
 const MAX_FOLLOWERS = 3;
 const USUAL_PRICE_LENGTH = 6;
 const PART_TAGS = new Set(
-  'h1 h2 h3 h4 h5 a img time p span strong small div dd bdi li td'.split(' '),
+  'h1 h2 h3 h4 h5 a img time p span strong small ins div dd bdi li td'.split(' '),
 );
 const TITLE_CLASS_RE = /title|headline|heading|name/i;
 

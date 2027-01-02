@@ -89,7 +89,24 @@ describe.each(MARKUPS)('the price in a list with %s', (_, markup) => {
   });
 });
 
+const SHOWN_IN_A_SALE: [string, Markup][] = [
+  ['amounts in del and ins next to a saving', (now, old) => `<div class="price"><del><span class="amount">${old}</span></del> <ins><span class="amount">${now}</span></ins> <span class="save">-12%</span></div>`],
+  ['bare del and ins next to a saving', (now, old) => `<div class="price"><del>${old}</del> <ins>${now}</ins> <span class="off">12% off</span></div>`],
+  ['a wrapped del before a bare ins', (now, old) => `<div class="price"><span class="old"><del>${old}</del></span> <ins>${now}</ins></div>`],
+];
+
+it.each(SHOWN_IN_A_SALE)('offers the price to pay beside the old one in a list with %s', (_, markup) => {
+  const items = read(pageOf(markup, () => true));
+  expect(items.map(({ price, old_price }) => ({ price, old_price }))).toEqual(ALL.map((n) => ({ price: usd(nowOf(n)), old_price: usd(oldOf(n)) })));
+});
+
 describe('another list', () => {
+  it('has the price to pay first and a currency in letters behind both prices', () => {
+    const kr: Markup = (now, old) => `<div class="price">${now.slice(1)} kr${old ? ` <s>${old.slice(1)} kr</s>` : ''}</div>`;
+    const items = read(pageOf(kr, () => true));
+    expect(items[1]).toEqual({ price: '25.50 kr', old_price: '29.00 kr' });
+  });
+
   it('has words beside the price, which stay with it', () => {
     const from: Markup = (now, old) => `<div class="price">${old ? `<s>Was ${old}</s> ` : ''}From ${now} <small>incl. VAT</small></div>`;
     const items = read(pageOf(from, (n) => n % 2 === 0));

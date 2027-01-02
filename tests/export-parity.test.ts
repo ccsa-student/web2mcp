@@ -142,6 +142,7 @@ describe('An exported server reads pages as the app does', () => {
     ['the price to pay without the label of the crossed-out one', '<p>RRP: <s>$20</s> $15</p>', field('p', {}), '$15'],
     ['words beside the price to pay', '<p><s>$20</s> From $15 <small>incl. VAT</small></p>', field('p', {}), 'From $15 incl. VAT'],
     ['a currency in letters beside the price to pay', '<p><s>29 kr</s> 25 kr inkl. moms</p>', field('p', {}), '25 kr inkl. moms'],
+    ['a currency in letters on the price to pay and on the crossed-out one after it', '<p>15 USD <s>20 USD</s></p>', field('p', {}), '15 USD'],
     ['a crossed-out price within a sentence', '<p>Now $15 (was <s>$20</s>)</p>', field('p', {}), 'Now $15 (was $20)'],
     ['a crossed-out version in a title', '<p>Thing 7 <s>v1</s> v2</p>', field('p', {}), 'Thing 7 v1 v2'],
     ['a crossed-out price beside another text', '<p><s>$20</s> Sold out until 2027</p>', field('p', {}), '$20 Sold out until 2027'],

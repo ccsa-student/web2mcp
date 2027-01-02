@@ -1132,10 +1132,12 @@ function isAside(el) {
 function isCurrentPrice(text, $old) {
   const old = $old.text();
   const lead = $old[0]?.prev;
-  if (!/\\d/.test(old) || (lead?.type === 'text' && /[\\p{L}(]\\s*$/u.test(lead.data))) return false;
   const unitsIn = (price) => price.toLowerCase().split(/[\\d\\s.,:]+/);
-  const sign = /\\p{Sc}/u.exec(old)?.[0];
   const unit = unitsIn(old).join('');
+  const before = lead?.type === 'text' ? lead.data.trim().toLowerCase() : '';
+  const followsOwnCurrency = before.endsWith(unit) && /\\d\\s*$/.test(before.slice(0, before.length - unit.length));
+  if (!/\\d/.test(old) || (/[\\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return false;
+  const sign = /\\p{Sc}/u.exec(old)?.[0];
   const isAlike = sign ? text.includes(sign) : unitsIn(text).join('') === unit || (/^\\p{L}{2,4}$/u.test(unit) && unitsIn(text).includes(unit));
   return /\\d/.test(text) && isAlike && text.length <= 60;
 }
