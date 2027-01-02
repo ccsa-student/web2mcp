@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REQUEST_LIMITS } from '../src/shared/requests.js';
 import type { ExecutionResult, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
 import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
+import { TRUST_NOTE } from '../src/server/healing/answerTrust.js';
 import type { SiteGrower } from '../src/server/growth/siteGrower.js';
 import {
   createSiteMcpServer,
@@ -357,7 +358,7 @@ describe('AI apps', () => {
     await edit({ tools: [placeOrder, tool('check_request')] });
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map(({ description }) => description)).toEqual(['place_order', 'check_request']);
+    expect(tools.map(({ description }) => description)).toEqual(['place_order', `check_request. ${TRUST_NOTE}`]);
     expect((await order(client)).answer.message).not.toContain('check_request');
   });
 

@@ -414,6 +414,8 @@ describe('An exported server names a quiet change as the app does', () => {
     expect(app.warning).toBe(warning);
     expect(exported).toMatchObject({ ok: true, healed: false, data: app.data });
     expect(exported.warning).toBe(warning);
+    expect({ ...exported.trust, readAt: app.trust!.readAt }).toEqual(app.trust);
+    expect(exported.trust.readAt).toMatch(/^\d{4}-\d\d-\d\dT/);
   });
 });
 

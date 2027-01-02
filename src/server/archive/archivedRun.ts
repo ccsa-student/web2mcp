@@ -1,6 +1,7 @@
 import { effectOf } from '../../shared/requests.js';
 import type { ExecutionResult, SiteBlueprint } from '../../shared/types.js';
 import { carriesLogin } from '../discovery/fetcher.js';
+import { describeTrust } from '../healing/answerTrust.js';
 import { isAuthProtectedSite, resolveSessionContext } from '../healing/authGuard.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
 import { usesBrowser } from '../healing/healingEngine.js';
@@ -44,7 +45,7 @@ export async function runArchived(
     httpStatus: 200,
     allowEmptySearch: hasActiveSearchFilter(tool, params),
   });
-  return {
+  const result: ArchivedResult = {
     ok: validation.valid,
     siteId: blueprint.id,
     toolName,
@@ -66,4 +67,5 @@ export async function runArchived(
     durationMs: Date.now() - startedAt,
     executedAt: new Date().toISOString(),
   };
+  return { ...result, trust: describeTrust(result, { archivedOn: copy.date }) };
 }

@@ -399,6 +399,15 @@ export type ExecutionErrorKind =
   | 'bot_blocked'
   | 'needs_approval';
 
+export type Certainty = 'high' | 'medium' | 'low';
+
+export interface AnswerTrust {
+  readAt: string;
+  fromCache: boolean;
+  certainty: Certainty;
+  reasons: string[];
+}
+
 export interface ExecutionResult<T = unknown> {
   ok: boolean;
   siteId: string;
@@ -418,6 +427,9 @@ export interface ExecutionResult<T = unknown> {
   pendingHealEvent?: HealEvent;
   cached?: boolean;
   cacheAgeMs?: number;
+  missedPage?: true;
+  filteredFromList?: true;
+  trust?: AnswerTrust;
   validation: ValidationResult;
   warning?: string;
   note?: string;

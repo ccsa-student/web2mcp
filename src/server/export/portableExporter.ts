@@ -285,6 +285,8 @@ function buildExportReadme(
     '',
     'Requests go out directly. Proxies set in web2mcp are not part of this export. With Node 24 or newer, `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` send them through one proxy.',
     '',
+    'Every answer has `trust`: when the data was read from the site, and how certain it is (`high`, `medium` or `low`) with the reasons. This server has no cache.',
+    '',
     'HTTP mode exposes:',
     '- `GET http://127.0.0.1:4321/health`',
     '- `POST/GET http://127.0.0.1:4321/mcp` (Streamable HTTP MCP transport; optionally guarded by `WEB2MCP_API_TOKEN`)',
@@ -2329,6 +2331,23 @@ function describeQuietChange(tool, items) {
   return issues.length > 0 ? \`This may be wrong: \${issues.join('; ')}\` : undefined;
 }
 
+function trustOf(answer, check) {
+  const hasRows = answer.ok && answer.itemCount > 0;
+  const doubts = [
+    [!answer.ok, 'low', 'The run did not succeed, so the data may be missing or incomplete.'],
+    [answer.warning, 'low', 'Some values may be wrong. The warning says which.'],
+    [answer.healed, 'medium', 'The page had changed and the tool repaired itself during this run.'],
+    [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
+    [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
+  ].filter(([applies]) => applies);
+  return {
+    readAt: answer.readAt,
+    fromCache: false,
+    certainty: doubts.some(([, level]) => level === 'low') ? 'low' : doubts.length > 0 ? 'medium' : 'high',
+    reasons: doubts.length > 0 ? doubts.map(([, , reason]) => reason) : ['The checks passed.'],
+  };
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
@@ -2361,15 +2380,19 @@ async function executeTool(toolIndex, params = {}) {
         }
       : {},
   );
-  const finish = (result) => ({
-    ok: false,
-    toolName: tool.name,
-    url: fetched.url,
-    statusCode: fetched.statusCode,
-    healed: false,
-    ...result,
-    durationMs: Date.now() - startedAt,
-  });
+  let check;
+  const finish = (result) => {
+    const answer = {
+      ok: false,
+      toolName: tool.name,
+      url: fetched.url,
+      statusCode: fetched.statusCode,
+      healed: false,
+      ...result,
+      durationMs: Date.now() - startedAt,
+    };
+    return { ...answer, trust: trustOf({ ...answer, readAt: new Date(startedAt).toISOString() }, check) };
+  };
   if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
 
   const payload = isJson ? parseJsonBody(fetched.body) : undefined;
@@ -2411,6 +2434,7 @@ async function executeTool(toolIndex, params = {}) {
   const current = repair?.tool ?? tool;
   const warning =
     ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
+  if (ok) check = validateItems(current, extraction.items);
   return finish({
     ok,
     ...(warning ? { warning } : {}),
@@ -2445,7 +2469,8 @@ function createMcpInstance() {
     server.registerTool(
       tool.name,
       {
-        description: tool.description || \`Tool \${tool.name} for \${blueprint.name}\`,
+        description: (tool.description || \`Tool \${tool.name} for \${blueprint.name}\`).replace(/([^.!?])$/, '$1.') +
+          ' The answer\\'s "trust" says when the data was read from the site and how certain it is (high, medium or low) with reasons.',
         inputSchema: buildZodInputShape(tool.params || []),
       },
       async (rawArgs) => {

@@ -136,6 +136,17 @@ web2mcp never sends a request again by itself, but a website's own page can repe
 - **A wrong button can be pressed.** If a button or field is gone, web2mcp uses the one that fits its description best. The result says which it used.
 - **Results are shared per site.** Any AI app connected to the same site can read a result with `check_request`. The values you sent are left out, but the page's text may repeat them.
 
+## How Fresh and How Certain
+
+Every answer of a tool that reads has a `trust` field, over MCP, REST, the command line and in Studio:
+
+- `readAt`: when the data was read from the site.
+- `fromCache`: whether it was kept from an earlier run.
+- `certainty`: `high` (nothing looked odd), `medium` (usable, but read the reasons) or `low` (the run failed or values may be wrong).
+- `reasons`: why, in plain words, such as a repair made during the run, a repair waiting for your approval, a warning, a page that could not be read, or missing values.
+
+`high` means that the checks web2mcp has found nothing odd. It does not prove that every value is right. Exported servers give the same field, as far as they know it.
+
 ## Rotate Proxies
 
 Paste proxies that you already have into **Settings > Proxies** (`http://user:password@host:port`, `host:port` or `host:port:user:password`) and switch them on. web2mcp then spreads its website visits over them. It does not find or sell any, and SOCKS is not supported.

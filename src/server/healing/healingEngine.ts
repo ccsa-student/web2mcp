@@ -23,6 +23,7 @@ import {
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import { executeActionTool } from './actionExecutor.js';
+import { describeTrust } from './answerTrust.js';
 import {
   attachCookieHeader,
   buildAuthExpiredResult,
@@ -265,7 +266,13 @@ export function usesBrowser(blueprint: SiteBlueprint, tool: ToolSpec, isSameOrig
 }
 
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
-  return executeToolInternal(options, true);
+  const result = await executeToolInternal(options, true);
+  const tool = options.blueprint.tools.find(({ name }) => name === options.toolName);
+  if (!tool || effectOf(tool) === 'changes') return result;
+  const stored = options.store
+    ? (await options.store.getSite(options.blueprint.id))?.tools.find(({ id }) => id === tool.id)
+    : tool;
+  return { ...result, trust: describeTrust(result, { marked: Boolean(stored?.needsLook) }) };
 }
 
 async function executeToolInternal(
@@ -766,6 +773,7 @@ async function executeToolInternal(
             },
             durationMs: Date.now() - startedAt,
             executedAt: now,
+            filteredFromList: true,
           };
         }
       }
@@ -842,6 +850,7 @@ async function executeToolInternal(
       data: paginated.data,
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
+      ...(paginated.missedPage ? { missedPage: true as const } : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       ...describeWatch(watched),
       durationMs: Date.now() - startedAt,
@@ -957,6 +966,7 @@ async function executeToolInternal(
       data: paginated.data,
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
+      ...(paginated.missedPage ? { missedPage: true as const } : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: true,
       healEvent: healOutcome.healEvent,

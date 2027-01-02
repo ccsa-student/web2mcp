@@ -188,6 +188,28 @@ export function generateOpenApiSpec(
         healed: { type: 'boolean' },
         cached: { type: 'boolean' },
         cacheAgeMs: { type: 'number', minimum: 0 },
+        missedPage: { type: 'boolean', description: 'A later page could not be read.' },
+        filteredFromList: { type: 'boolean', description: 'The search failed, so the full list was filtered.' },
+        trust: {
+          type: 'object',
+          description: 'How fresh and how certain the answer is. Given for tools that read.',
+          properties: {
+            readAt: {
+              type: 'string',
+              description:
+                'When the data was read from the site, or when the run was tried if ok is false. For an archived copy, the date of the copy.',
+            },
+            fromCache: { type: 'boolean', description: 'The data was kept from an earlier run.' },
+            certainty: {
+              type: 'string',
+              enum: ['high', 'medium', 'low'],
+              description:
+                'high: nothing looked odd. medium: usable, but read the reasons. low: the run failed or values may be wrong.',
+            },
+            reasons: { type: 'array', items: { type: 'string' }, description: 'Why, in plain words.' },
+          },
+          required: ['readAt', 'fromCache', 'certainty', 'reasons'],
+        },
         pendingHealEventId: { type: 'string' },
         healEvent: { $ref: '#/components/schemas/HealEvent' },
         pendingHealEvent: { $ref: '#/components/schemas/HealEvent' },
