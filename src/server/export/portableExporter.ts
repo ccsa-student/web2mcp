@@ -2874,27 +2874,31 @@ function judgeItemPage($, tool, item, { askedUrl, finalUrl, html, tools }) {
     $(selector).toArray().filter((el) => $(el).closest(NOT_RESULTS).length === 0).map((el) => readableText($(el))).filter(Boolean);
   const title = $('title').first().text().replace(/\\s+/g, ' ').trim();
   const headings = textOf('h1').length > 0 ? textOf('h1') : textOf('h2').slice(0, 1);
+  const titleName = titleFieldOf(tool)?.name;
+  const read = titleName ? String(item?.[titleName] ?? '').trim() : '';
+  const below = [...textOf('main h1, main h2, main h3').slice(0, 1), ...textOf('h2').slice(0, 1), read];
   const saved = savedTitles(tool);
   const last = partsOf(askedUrl).at(-1) ?? '';
   const isOwnName = (text) =>
     plain(last).includes(plain(text)) || (/\\b404\\b/.test(last) && /\\b404\\b/.test(text)) || headings.some((heading) => !saysMissing(heading) && plain(heading).includes(plain(text)));
 
   const inTitle = title.split(/\\s+[|\\-–—·•»:]+\\s+|\\|/).find(saysMissing);
-  const inHeading = headings.find(saysMissing);
+  const inHeading = [...headings, ...below].find(saysMissing);
+  const isUnderName = !inTitle && read !== '' && !saysMissing(read) && !headings.some(saysMissing);
   const said = inHeading ?? inTitle;
   if (said && !isOwnName(said) && !saved.some(saysMissing)) {
     const isNamed = [title, ...headings].some((text) => !saysMissing(text) && sharesMost(addressWords(last), plain(text).split(' ')));
     const measured = tool.fields.filter(({ valueType }) => !['text', 'url', 'image'].includes(valueType));
     const isFilled = measured.length > 0 && measured.every(({ name }) => String(item?.[name] ?? '').trim() !== '');
-    const isSure = (inTitle && inHeading) || !(isNamed || isFilled);
+    const isSure = (inTitle && inHeading) || !(isNamed || isFilled || (inHeading && isUnderName));
     return { verdict: isSure ? 'gone' : 'doubt', reason: \`the page says "\${said}"\` };
   }
 
   const lists = tools.filter(({ kind, urlTemplate }) => (kind === 'collection' || kind === 'search') && !urlTemplate.includes('{'));
   const verdict = judgeAddress(askedUrl, finalUrl, lists.map(({ urlTemplate }) => urlTemplate));
   const isKnown = headings.some((heading) => saved.some((each) => plain(each) === plain(heading)));
-  if (!verdict || (verdict === 'doubt' && isKnown) || isLikelyMaintenanceHtml(html, $)) return undefined;
-  return { verdict, reason: \`the site sent this address on to \${finalUrl}\` };
+  if (!verdict || (verdict === 'doubt' && isKnown)) return undefined;
+  return { verdict: isLikelyMaintenanceHtml(html, $) ? 'doubt' : verdict, reason: \`the site sent this address on to \${finalUrl}\` };
 }
 
 function listFor(search) {

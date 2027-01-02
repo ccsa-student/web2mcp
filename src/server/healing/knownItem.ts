@@ -32,7 +32,7 @@ export function wordInputOf({ kind, sourceMode, params }: ToolSpec): ToolParam |
   return inputs.find(({ name, queryParamName = '' }) => WORD_INPUT.test(name) || WORD_INPUT.test(queryParamName));
 }
 
-function titleFieldOf({ fields }: ToolSpec) {
+export function titleFieldOf({ fields }: ToolSpec) {
   const texts = fields.filter(({ valueType, multiple, transform }) => valueType === 'text' && !multiple && transform !== 'join_text');
   return texts.find(({ name }) => /^(?:title|name|headline)$/.test(name)) ?? texts[0];
 }

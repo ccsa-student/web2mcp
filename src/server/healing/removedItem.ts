@@ -4,7 +4,7 @@ import type { ToolSpec } from '../../shared/types.js';
 import { extractReadableText } from '../discovery/domTextUtils.js';
 import { AUTH_PATH_RE } from './authGuard.js';
 import { isLikelyEmptyOrMaintenancePage } from './contractValidator.js';
-import { NOT_RESULTS, savedTitles } from './knownItem.js';
+import { NOT_RESULTS, savedTitles, titleFieldOf } from './knownItem.js';
 
 const LEAD = '(?:(?:404|error|erreur|fehler|errore|erro|http|status|oops|oups|whoops|uh|oh|no|sorry|were|we are|unfortunately|leider|désolé|lo sentimos|ops|ошибка) )*';
 const ARTICLE =
@@ -24,7 +24,8 @@ const SEEKING =
   '(?:we )?(?:cannot|can not|cant|could not|couldnt) find (?:the|that|this|what)|no se (?:ha encontrado|encontró|pudo encontrar) (?:la|el)|impossible de trouver (?:la|le|cette)|impossibile trovare (?:la|il)';
 
 export const MISSING_PAGE_RES = [
-  /^(?:(?:error|http|status|code|page|fehler|erreur) )*404(?: error| page)?$/,
+  /^(?:(?:error|http|status|code|page|fehler|erreur) )*(?:404(?: error| page)?|410 gone)$/,
+  new RegExp(`^${LEAD}${ARTICLE}${NOUN} (?:(?:(?:is|are) )?(?:unavailable|not available|isnt available)|has (?:ended|expired))$`),
   new RegExp(`^${LEAD}(?:${ARTICLE}${NOUN} (?:\\S+ ){0,7}(?<!(?:that|which) ))?(?:${MISSING})(?: 404| error)*$`),
   new RegExp(`^${LEAD}(?:${SEEKING})(?: \\S+){0,8}$`),
   /^(?:(?:404|error|抱歉|很抱歉|对不起|對不起|申し訳ありません|죄송합니다) )*(?:(?:\S+ ){0,2}\S{0,12}(?:页面|頁面|网页|網頁|商品|产品|產品|文章|内容|職位|职位|ページ|記事|求人|페이지|상품|게시물|게시글)\S{0,3} ?)?(?:見つかりません(?:でした)?|存在しません|不存在|找不到|未找到|已下架|찾을 수 없습니다|존재하지 않습니다|존재하지 않는 (?:페이지|상품)입니다)(?:\S{0,6}(?:页面|頁面|网页|網頁|商品|产品|產品|文章|内容))?$/,
@@ -96,25 +97,29 @@ export function judgeItemPage(
     $(selector).toArray().filter((el) => $(el).closest(NOT_RESULTS).length === 0).map((el) => extractReadableText($, $(el))).filter(Boolean);
   const title = $('title').first().text().replace(/\s+/g, ' ').trim();
   const headings = textOf('h1').length > 0 ? textOf('h1') : textOf('h2').slice(0, 1);
+  const titleName = titleFieldOf(tool)?.name;
+  const read = titleName ? String(item?.[titleName] ?? '').trim() : '';
+  const below = [...textOf('main h1, main h2, main h3').slice(0, 1), ...textOf('h2').slice(0, 1), read];
   const saved = savedTitles(tool);
   const last = partsOf(askedUrl).at(-1) ?? '';
   const isOwnName = (text: string) =>
     plain(last).includes(plain(text)) || (/\b404\b/.test(last) && /\b404\b/.test(text)) || headings.some((heading) => !saysMissing(heading) && plain(heading).includes(plain(text)));
 
   const inTitle = title.split(/\s+[|\-–—·•»:]+\s+|\|/).find(saysMissing);
-  const inHeading = headings.find(saysMissing);
+  const inHeading = [...headings, ...below].find(saysMissing);
+  const isUnderName = !inTitle && read !== '' && !saysMissing(read) && !headings.some(saysMissing);
   const said = inHeading ?? inTitle;
   if (said && !isOwnName(said) && !saved.some(saysMissing)) {
     const isNamed = [title, ...headings].some((text) => !saysMissing(text) && sharesMost(wordsIn(last), plain(text).split(' ')));
     const measured = tool.fields.filter(({ valueType }) => !['text', 'url', 'image'].includes(valueType));
     const isFilled = measured.length > 0 && measured.every(({ name }) => String(item?.[name] ?? '').trim() !== '');
-    const isSure = (inTitle && inHeading) || !(isNamed || isFilled);
+    const isSure = (inTitle && inHeading) || !(isNamed || isFilled || (inHeading && isUnderName));
     return { verdict: isSure ? 'gone' : 'doubt', reason: `the page says "${said}"` };
   }
 
   const lists = tools.filter(({ kind, urlTemplate }) => (kind === 'collection' || kind === 'search') && !urlTemplate.includes('{'));
   const verdict = judgeAddress(askedUrl, finalUrl, lists.map(({ urlTemplate }) => urlTemplate));
   const isKnown = headings.some((heading) => saved.some((each) => plain(each) === plain(heading)));
-  if (!verdict || (verdict === 'doubt' && isKnown) || isLikelyEmptyOrMaintenancePage(html, $)) return undefined;
-  return { verdict, reason: `the site sent this address on to ${finalUrl}` };
+  if (!verdict || (verdict === 'doubt' && isKnown)) return undefined;
+  return { verdict: isLikelyEmptyOrMaintenancePage(html, $) ? 'doubt' : verdict, reason: `the site sent this address on to ${finalUrl}` };
 }
