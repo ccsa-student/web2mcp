@@ -1675,6 +1675,13 @@ function piecesOf(node) {
   return node.type === 'tag' && /^(?:td|th|tr|li|p|dt|dd|h[1-6])$/.test(node.name) ? \`\\n\${inside}\\n\` : inside;
 }
 
+function arePrices(pieces, first, second) {
+  const gap = '[^\\\\p{L}\\\\d\\\\n]*';
+  const signBefore = \`\\\\p{Sc}\\\\t*\${first}\${gap}\\\\p{Sc}\\\\t*\${second}(?!\\\\d)\`;
+  const signBehind = \`\${first}\\\\t*\\\\p{Sc}\${gap}\${second}\\\\t*\\\\p{Sc}(?!\\\\d)\`;
+  return new RegExp(\`\${signBefore}|\${signBehind}\`, 'u').test(pieces);
+}
+
 function isWhole(scope, written, isShown) {
   const number = written.replace(/\\s|[.,][^\\d.,]+$/g, '');
   const pieces = piecesOf(scope);
@@ -1683,7 +1690,9 @@ function isWhole(scope, written, isShown) {
   const exact = number.replaceAll('.', '\\\\.');
   const centsAfter = new RegExp(\`\${exact}[^\\\\p{L}\\\\d\\\\n]{1,9}\\\\d\\\\d(?![^\\\\t\\\\n])\`, 'u');
   const wholeBefore = new RegExp(\`(?<![^\\\\t\\\\n])\\\\d{1,7}[.,]?\\\\t[^\\\\p{L}\\\\d\\\\n]{0,9}\${exact}\`, 'u');
-  return !centsAfter.test(pieces) && !(number.length === 2 && wholeBefore.test(pieces));
+  const hasCentsBeside = centsAfter.test(pieces) && !arePrices(pieces, exact, '\\\\d\\\\d');
+  const isItsCents = number.length === 2 && wholeBefore.test(pieces) && !arePrices(pieces, '\\\\d{1,7}[.,]?', exact);
+  return !hasCentsBeside && !isItsCents;
 }
 
 function currencyOfPage({ $ }) {

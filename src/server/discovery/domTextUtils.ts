@@ -34,7 +34,7 @@ export const LAYOUT_WRAPPER_CHROME_RE =
   /(?:^|[-_\s])(?:wrap(?:per)?|layout|shell)-(?:footer|header)|(?:footer|header)-(?:wrap(?:per)?|layout|shell)(?:$|[-_\s])/i;
 export const RICH_CARD_TOKEN_RE =
   /(?:^|[-_\s])(?:thumbnail|card|product|article|post|entry|listing|job|book|quote|repo|story|result|paper)(?:$|[-_\s])/i;
-export const PRICE_TEXT_RE = /[$€£¥]\s?\d/;
+export const PRICE_SIGN_RE = /[$€£¥]\s?\d/;
 export const DOMAIN_STATUS_TOKENS = new Set([
   'in stock',
   'out of stock',

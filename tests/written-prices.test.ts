@@ -173,6 +173,20 @@ describe('discovery of prices', () => {
     expect(rows.map(added)).toEqual([[12.5, 'CHF'], [32, 'CHF'], [9, 'CHF'], [45, 'CHF']]);
   });
 
+  it.each(['€#.99', '#,99 €', 'CHF #.50', '# kr', '#00円'])('lists the products of %s before a list of guides', async (writing) => {
+    const names = ['Oak Lamp', 'Pine Desk', 'Wool Rug', 'Clay Pot', 'Iron Hook', 'Cork Mat'];
+    const listed = (card: (label: string, index: number) => string) => `<div class="grid">${names.map(card).join('')}</div>`;
+    const products = listed((label, index) => `<div class="a"><a href="/p/${index}">${label}</a> <span>${writing.replace('#', `1${index}`)}</span></div>`);
+    const guides = listed((label, index) => `<div class="b"><a href="/blog/${index}">${label} care guide</a> <span>Read about it in our guide</span></div>`);
+    const site = await discoverSite({
+      url: PAGE,
+      ...fetching(`<main><h1>Shop</h1>${products}${guides}</main>`),
+      readPublished: false,
+      skipLinkedDetail: true,
+    });
+    expect(site.tools.find((each) => each.name === 'list_items')!.containerSelector).toBe('.a');
+  });
+
   it('keeps the name of a price with a sign for the field that had it', async () => {
     const cards = ['Oak Lamp', 'Pine Desk', 'Wool Rug', 'Clay Pot']
       .map((label, index) => `<div class="card"><h3><a href="/p/${index}">${label}</a></h3><span>1${index},99 €</span><span>$1${index}.99</span></div>`)
@@ -253,6 +267,26 @@ describe('amount and currency', () => {
     ['a dash set apart', '<b class="price">CHF 12<sup>.–</sup></b>', [12, 'CHF']],
   ])('reads only a price in one piece: %s', async (_, html, expected) => {
     expect(await readOf(html)).toEqual(expected);
+  });
+
+  const woo = (tag: string, html: string) => `<${tag}><bdi>${html}</bdi></${tag}>`;
+  const oldAndNew = (write: (amount: number) => string) => `${woo('del', write(40))} ${woo('ins', write(20))}`;
+  it.each<[string, string]>([
+    ['a shop with the sign before', oldAndNew((amount) => `<span>$</span>${amount}`)],
+    ['a shop with the sign behind', oldAndNew((amount) => `${amount}&nbsp;<span>€</span>`)],
+    ['the new price first', '<ins>$20</ins> <del><s>$40</s></del>'],
+    ['the old price first', '<del>$40</del> <ins>$20</ins>'],
+  ])('reads both whole prices of a sale: %s', async (_, html) => {
+    const read = shop([name, field('price', { selector: 'ins', valueType: 'price' }), field('old_price', { selector: 'del', valueType: 'price' })]);
+    const [row] = await answer(listOf([itemOf(html)]), read);
+    expect([row.price_amount, row.old_price_amount]).toEqual([20, 40]);
+  });
+
+  it.each<[string, string]>([
+    ['a sign between them', '<b class="price">12 €</b><sup>99</sup> <s>€15</s>'],
+    ['a sign before the cents', '<b class="price">12</b><sup>€99</sup>'],
+  ])('takes no two digits for a price beside cents: %s', async (_, html) => {
+    expect((await readOf(html))[0]).toBeUndefined();
   });
 
   it('reads a price between two numbers of a table', async () => {
