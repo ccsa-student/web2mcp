@@ -30,6 +30,10 @@ import type { ExtractedStructuredData } from './structuredExtractor.js';
 
 export { buildDetailTool, buildGroupSelector };
 
+export const LINK_BARS = ['nav[aria-label*="pagination" i] a[href]', '.pagination a[href]', '.pager a[href]'];
+
+export const NEXT_TEXT = /^(?:next(?:\s+page)?|more|older(?:\s+posts)?|next\s*[›»>→]|[›»>])$/i;
+
 export function detectPaginationSelector($: CheerioAPI): string | undefined {
   const candidates = [
     'a[rel="next"]',
@@ -41,9 +45,7 @@ export function detectPaginationSelector($: CheerioAPI): string | undefined {
     'a.morelink',
     'a[aria-label*="Next" i]',
     'a[data-testid*="next" i]',
-    'nav[aria-label*="pagination" i] a[href]',
-    '.pagination a[href]',
-    '.pager a[href]',
+    ...LINK_BARS,
   ];
   for (const sel of candidates) {
     try {
@@ -52,11 +54,7 @@ export function detectPaginationSelector($: CheerioAPI): string | undefined {
         return Boolean(href && !href.startsWith('#') && !href.startsWith('javascript:'));
       });
       if ($matches.length > 0) {
-        if (
-          sel === 'nav[aria-label*="pagination" i] a[href]' ||
-          sel === '.pagination a[href]' ||
-          sel === '.pager a[href]'
-        ) {
+        if (LINK_BARS.includes(sel)) {
           const hasNextLike = $matches.toArray().some((el) => {
             const text = $(el).text().replace(/\s+/g, ' ').trim();
             const rel = ($(el).attr('rel') ?? '').toLowerCase();
@@ -82,18 +80,19 @@ export function detectPaginationSelector($: CheerioAPI): string | undefined {
     const href = $(el).attr('href')?.trim();
     if (!href || href.startsWith('#') || href.startsWith('javascript:')) return false;
     const text = $(el).text().replace(/\s+/g, ' ').trim();
-    return /^(?:next(?:\s+page)?|more|older(?:\s+posts)?|next\s*[›»>→]|[›»>])$/i.test(text);
+    return NEXT_TEXT.test(text);
   });
   if ($textNext.length > 0) {
     const first = $textNext[0];
+    const isShared = (selector: string) => $(selector).length > $textNext.length;
     const cls = getElementClasses(first).find((c) => !isUtilityClass(c) && !isHashedClass(c));
-    if (cls) {
+    if (cls && !isShared(`a.${cssEscapeIdent(cls)}`)) {
       return `a.${cssEscapeIdent(cls)}`;
     }
     const prefix = getElementClasses(first)
       .map((c) => stripHashedSuffix(c))
       .find((p): p is string => Boolean(p && p.length >= 3));
-    if (prefix) {
+    if (prefix && !isShared(`a[class*="${prefix}"]`)) {
       return `a[class*="${prefix}"]`;
     }
     const testId = first.attribs?.['data-testid'];

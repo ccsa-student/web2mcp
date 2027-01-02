@@ -400,6 +400,8 @@ export type ExecutionErrorKind =
   | 'bot_blocked'
   | 'needs_approval';
 
+export type PageStop = 'limit' | 'failed' | 'login' | 'maintenance' | 'repeated';
+
 export type Certainty = 'high' | 'medium' | 'low';
 
 export interface AnswerTrust {
@@ -428,7 +430,8 @@ export interface ExecutionResult<T = unknown> {
   pendingHealEvent?: HealEvent;
   cached?: boolean;
   cacheAgeMs?: number;
-  missedPage?: true;
+  hasMorePages?: boolean;
+  stoppedEarly?: PageStop;
   filteredFromList?: true;
   emptyList?: true;
   uncheckedList?: true;

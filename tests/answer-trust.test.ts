@@ -129,9 +129,9 @@ describe('Every answer says how fresh and how certain it is', () => {
       (url) => (url.includes('page=2') ? page('', 404) : page(`${ITEMS}<a class="next" href="/lamps?page=2">Next</a>`)),
       { maxPages: 2 },
     );
-    expect(result.missedPage).toBe(true);
+    expect(result).toMatchObject({ hasMorePages: true, stoppedEarly: 'failed' });
     expect(result.trust!.certainty).toBe('medium');
-    expect(result.trust!.reasons).toContain('A later page could not be read, so the list may be incomplete.');
+    expect(result.trust!.reasons).toContain('A later page could not be found or read, so the list may be incomplete.');
   });
 
   it('does not count a bot check served for a later page', async () => {
@@ -141,8 +141,8 @@ describe('Every answer says how fresh and how certain it is', () => {
       (url) => (url.includes('page=2') ? page(challenge) : page(`${ITEMS}<a class="next" href="/lamps?page=2">Next</a>`)),
       { maxPages: 3 },
     );
-    expect(result).toMatchObject({ ok: true, itemCount: 2, pagesFetched: 1, missedPage: true });
-    expect(result.trust!.reasons).toEqual(['A later page could not be read, so the list may be incomplete.']);
+    expect(result).toMatchObject({ ok: true, itemCount: 2, pagesFetched: 1, stoppedEarly: 'failed' });
+    expect(result.trust!.reasons).toEqual(['A later page could not be found or read, so the list may be incomplete.']);
   });
 
   it('says that a filtered search read only the first page of the list', async () => {

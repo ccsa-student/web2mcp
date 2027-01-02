@@ -174,7 +174,7 @@ export function generateOpenApiSpec(
         fallbackFromTool: { type: 'string' },
         data: {},
         itemCount: { type: 'integer' },
-        pagesFetched: { type: 'integer', minimum: 1 },
+        pagesFetched: { type: 'integer', minimum: 1, description: 'How many pages were read.' },
         capturedApis: {
           type: 'array',
           items: {
@@ -194,7 +194,13 @@ export function generateOpenApiSpec(
         healed: { type: 'boolean' },
         cached: { type: 'boolean' },
         cacheAgeMs: { type: 'number', minimum: 0 },
-        missedPage: { type: 'boolean', description: 'A later page could not be read.' },
+        hasMorePages: { type: 'boolean', description: 'Whether the site has pages after the ones read, as far as its links and answers show. Missing when they do not.' },
+        stoppedEarly: {
+          type: 'string',
+          enum: ['limit', 'failed', 'login', 'maintenance', 'repeated'],
+          description:
+            'Why reading stopped before the end of the list or the number of pages asked for. limit: one run reads no more pages. failed: a later page could not be found or read. login or maintenance: the site showed that in place of a later page. repeated: a later page held only items already read.',
+        },
         filteredFromList: { type: 'boolean', description: 'The search gave nothing usable, so the first page of the list was filtered.' },
         emptyList: { type: 'boolean', description: 'The search found nothing, and no item could be read from the full list.' },
         uncheckedList: { type: 'boolean', description: 'The search found nothing, and the full list could not be read.' },

@@ -191,6 +191,26 @@ describe('An exported server reads pages as the app does', () => {
       [{ title: 'Lamp', url: 'https://shop.example/x' }],
     ],
     ['repeated items once', item('Lamp') + item('Lamp') + item('Chair'), [field('b', {})], [{ b: 'Lamp' }, { b: 'Chair' }]],
+    [
+      'variants with one link, each that says something else',
+      ['$4', '$6', '$4'].map((price) => `<div class="item"><a href="/x"><b>Lamp</b></a><i>${price}</i></div>`).join(''),
+      [field('title', { selector: 'b' }), field('url', { selector: 'a', attribute: 'href', valueType: 'url' }), field('price', { selector: 'i' })],
+      [
+        { title: 'Lamp', url: 'https://shop.example/x', price: '$4' },
+        { title: 'Lamp', url: 'https://shop.example/x', price: '$6' },
+      ],
+    ],
+    [
+      'one row for each date heading, and a featured copy not again',
+      ['Featured', 'Monday, 3 March', 'Tuesday, 4 March']
+        .map((day) => group(`<h2>${day}</h2>`, '<li class="item"><a href="/x"><b>Lamp</b></a></li>'))
+        .join(''),
+      [field('title', { selector: 'b' }), field('url', { selector: 'a', attribute: 'href', valueType: 'url' }), field('day', { selector: '^ h2' })],
+      [
+        { title: 'Lamp', url: 'https://shop.example/x', day: 'Monday, 3 March' },
+        { title: 'Lamp', url: 'https://shop.example/x', day: 'Tuesday, 4 March' },
+      ],
+    ],
   ])('%s', (_, html, fields, expected) => {
     expect(extractToolData(html, list(fields), PAGE).data).toEqual(expected);
     expect(server.extractHtmlToolData(cheerio.load(html), list(fields), PAGE).data).toEqual(expected);

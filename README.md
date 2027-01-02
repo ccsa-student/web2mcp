@@ -145,6 +145,14 @@ Every answer of a tool that reads has a `trust` field, over MCP, REST, the comma
 - `certainty`: `high` (nothing looked odd), `medium` (usable, but read the reasons) or `low` (the run failed or values may be wrong).
 - `reasons`: why, in plain words, such as a repair made during the run, a repair waiting for your approval, a warning, a page that could not be read, or missing values.
 
+A list tool that can read several pages (`maxPages`, at most 5 in one run) gives each item once and also says how far it got:
+
+- `pagesFetched`: how many pages it read.
+- `hasMorePages`: whether the site has more, as far as its links and answers show. It is missing when they do not show it.
+- `stoppedEarly`: why it stopped before the end or before the number of pages you asked for: `limit` (one run reads no more than 5 pages), `failed` (a page could not be found or read), `login` or `maintenance` (the site showed that in place of a page) or `repeated` (a page held only items already read).
+
+After an early stop you still get what was read, with `medium` certainty.
+
 `high` means that the checks web2mcp has found nothing odd. It does not prove that every value is right. Exported servers give the same field, as far as they know it.
 
 ## Rotate Proxies
@@ -173,8 +181,9 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 ### Auto-Discovery & Direct API Promotion
 - Handles static HTML (cards, lists, academic `<dl>` lists, and tables), search forms, and client-side JS SPAs via optional Playwright with Microsoft Edge or Chromium.
 - Captures GET, POST, and GraphQL XHR endpoints during discovery and promotes verified JSON APIs into fast direct tools with automatic DOM fallback if an API later breaks or gates access.
-- Supports HTML next-page links, JSON cursor/page/offset/`Link` header pagination, and bounded scroll pagination.
+- Supports HTML next-page links, JSON cursor/page/offset/`Link` header pagination, and bounded scroll pagination. Items that appear again on a later page are returned once, by the same rule as within a page.
 - Puts every table value under its own heading, also when rows start with a heading, when the headings fill two rows, or when a cell spans several rows or columns (its value is then given for each of them). A row that is one wide cell, such as a note below an item, is read under the first heading only. Headings of two rows are joined, such as `population_2010`. Rows that only name a section or add up a total are left out. In a table with cells that span, a field's selector can read `:column(2)`: the second column as you see it on the page. A table tool saved earlier keeps its old selectors until you refresh the site (`web2mcp discover <address> --slug <slug>`).
+- Returns an item that a page shows twice, such as in a desktop and a mobile version or as a picture link and a text link, only once. Rows with the same link are merged only when they say the same: every value is equal (capitals and spacing do not count), or one row has nothing that the other lacks. Variants with another price, size or date are all returned. A different picture, rank or section heading alone does not keep two rows apart, but a different date in the heading does.
 - Reads names and texts in any alphabet, such as Japanese, Chinese, Russian, Arabic and Hindi. Tool and field names stay in plain letters (a-z). A site named only in another alphabet gets its short name from its web address.
 - Names each field after what the page says about its value: a column heading, a label, a tooltip or a name in the page's code. Class names come last, and names that only describe styling are never used. No two fields found on a page share a name; a second `size` becomes `size_2`. A field is called `field_1` only when the page says nothing about it, and AI-Assisted Discovery can then name it. In a list with a sale, `price` is what you pay for each item, and the crossed-out price is called `old_price`. An item that is not on sale has no `old_price`. A tool saved earlier keeps its field names until you refresh the site.
 - Leaves tooltips, notes for screen readers and buttons that only offer an action, such as "Copy" or "Show more", out of a value that also has text of its own. A note for screen readers is kept only when it gives a figure that the visible text lacks, such as a rating. A note without a figure, such as a status that only screen readers are told, is left out of a value that has visible text. Any other button keeps its text.

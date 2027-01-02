@@ -55,7 +55,9 @@ export function defaultParamsOf({ params }: ToolSpec, except?: ToolParam): Recor
   return Object.fromEntries(others.flatMap(({ name, defaultValue }) => (defaultValue === undefined ? [] : [[name, defaultValue]])));
 }
 
-export function clampMaxPages(raw: unknown): number {
+export const MOST_PAGES = 5;
+
+function askedPages(raw: unknown): number {
   const num =
     typeof raw === 'number'
       ? raw
@@ -63,7 +65,15 @@ export function clampMaxPages(raw: unknown): number {
         ? Number(raw)
         : 1;
   if (!Number.isFinite(num)) return 1;
-  return Math.max(1, Math.min(5, Math.floor(num)));
+  return Math.max(1, Math.floor(num));
+}
+
+export function clampMaxPages(raw: unknown): number {
+  return Math.min(MOST_PAGES, askedPages(raw));
+}
+
+export function asksBeyondLimit(raw: unknown): boolean {
+  return askedPages(raw) > MOST_PAGES;
 }
 
 function hasOtherValues(tool: ToolSpec, params: Record<string, unknown>): boolean {
