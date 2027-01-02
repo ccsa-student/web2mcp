@@ -591,6 +591,50 @@ function stripCrossOriginHeaders(headers, customKeys) {
   return cleaned;
 }
 
+const PRESCAN_BYTES = 1024;
+const CHARSET_RE = /charset\\s*=\\s*["']?([^"';\\s]+)/i;
+
+function knownEncoding(label) {
+  if (!label) return undefined;
+  try {
+    return new TextDecoder(label).encoding;
+  } catch {
+    return undefined;
+  }
+}
+
+function statedInPage(head, isHtml) {
+  const labels = [/^<\\?xml\\s[^>]*?\\bencoding\\s*=\\s*["']([^"']+)["']/.exec(head)?.[1]];
+  const markup = isHtml ? head.replace(/<!--[^]*?(?:-->|$)/g, '') : '';
+  for (const [tag] of markup.matchAll(/<meta[\\s/](?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
+    const attributes = new Map(
+      [...tag.matchAll(/([^\\s"'<>/=]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)].map(
+        ([, name, double, single, bare]) => [name.toLowerCase(), double ?? single ?? bare],
+      ),
+    );
+    const pragma = attributes.get('http-equiv')?.toLowerCase() === 'content-type';
+    labels.push(attributes.get('charset') ?? (pragma ? CHARSET_RE.exec(attributes.get('content') ?? '')?.[1] : undefined));
+  }
+  const found = labels.map(knownEncoding).find(Boolean);
+  return found?.startsWith('utf-16') ? 'utf-8' : found;
+}
+
+function encodingOf(head, contentType) {
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return 'utf-8';
+  if (head[0] === 0xfe && head[1] === 0xff) return 'utf-16be';
+  if (head[0] === 0xff && head[1] === 0xfe) return 'utf-16le';
+  const stated = knownEncoding(CHARSET_RE.exec(contentType)?.[1]);
+  if (stated) return stated;
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  const isHtml = type === '' || type.includes('html');
+  if (!isHtml && !type.includes('xml')) return 'utf-8';
+  return statedInPage(Buffer.from(head.subarray(0, PRESCAN_BYTES)).toString('latin1'), isHtml) ?? 'utf-8';
+}
+
+function decodeBody(bytes, contentType) {
+  return new TextDecoder(encodingOf(bytes, contentType)).decode(bytes);
+}
+
 async function safeFetch(rawUrl, options = {}) {
   const allowLocalhost = isLocalhostAllowed();
   const initialParsed = await assertSafeResolvedUrl(rawUrl, allowLocalhost);
@@ -653,7 +697,7 @@ async function safeFetch(rawUrl, options = {}) {
       }
       const finalUrl = response.url || currentUrl;
       await assertSafeResolvedUrl(finalUrl, allowLocalhost);
-      const body = await response.text();
+      const body = decodeBody(new Uint8Array(await response.arrayBuffer()), response.headers.get('content-type') || '');
       return {
         ok: response.ok,
         statusCode: response.status,
