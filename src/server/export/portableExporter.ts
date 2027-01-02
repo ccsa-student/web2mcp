@@ -136,7 +136,7 @@ unlatch
 Copyright 2026 Constantin Ahrens
 
 This product includes software developed by Constantin Ahrens
-(https://github.com/ccsa-student/web2mcp).
+(https://github.com/ccsa-student/unlatch).
 
 Licensed under the Apache License, Version 2.0:
 https://www.apache.org/licenses/LICENSE-2.0

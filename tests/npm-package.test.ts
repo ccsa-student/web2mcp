@@ -124,7 +124,7 @@ describe('the npm package', () => {
     expect(readme).not.toMatch(
       /\bnpx\s+(-y\s+)?unlatch\b|\bnpm\s+(install|i)\s+(-g\s+)?unlatch\b/,
     );
-    expect(readme).toContain('git clone https://github.com/ccsa-student/web2mcp.git');
+    expect(readme).toContain('git clone https://github.com/ccsa-student/unlatch.git');
   });
 });
 

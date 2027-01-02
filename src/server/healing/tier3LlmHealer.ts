@@ -21,7 +21,7 @@ export const OPENROUTER_PRESET_MODELS = [
   'deepseek/deepseek-v4.1-flash-1214',
   'moonshotai/kimi-k3.2-flash',
 ] as const;
-export const OPENROUTER_REFERER = 'https://github.com/ccsa-student/web2mcp';
+export const OPENROUTER_REFERER = 'https://github.com/ccsa-student/unlatch';
 export const OPENROUTER_TITLE = 'unlatch';
 
 export interface LlmChatMessage {

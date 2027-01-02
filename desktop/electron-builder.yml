@@ -27,4 +27,4 @@ linux:
 publish:
   provider: github
   owner: ccsa-student
-  repo: web2mcp
+  repo: unlatch

@@ -18,7 +18,7 @@ export { closeHeadlessBrowser, DEFAULT_EDGE_EXECUTABLE_PATH, type CapturedHtmlFr
 
 const MAX_REDIRECT_HOPS = 5;
 const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
-const USER_AGENT = 'unlatch/0.1 (+https://github.com/ccsa-student/web2mcp)';
+const USER_AGENT = 'unlatch/0.1 (+https://github.com/ccsa-student/unlatch)';
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 const SENSITIVE_HEADER_NAMES = new Set([
   'authorization',

@@ -29,7 +29,7 @@ Open `http://127.0.0.1:4321` for the Studio UI. Your tools are served at:
 unlatch is not on npm yet. Get it from its source repository, then open the Studio UI straight in your browser:
 
 ```bash
-git clone https://github.com/ccsa-student/web2mcp.git unlatch
+git clone https://github.com/ccsa-student/unlatch.git
 cd unlatch
 npm install
 npm run build
