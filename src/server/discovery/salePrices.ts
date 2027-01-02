@@ -1,7 +1,7 @@
 import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
 import type { FieldRecipe } from '../../shared/types.js';
-import { CROSSED_OUT, currentPrice, extractReadableText, isLeafOrTextElement, oldPriceHolder, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
+import { CROSSED_OUT, currentPrice, extractReadableText, isAlikePrice, isLeafOrTextElement, oldPriceHolder, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
 import { matchesValueType } from './fingerprint.js';
 
 const LONGEST_UNIT = 4;
@@ -56,7 +56,7 @@ export function findPriceToPay(
 ): FieldRecipe | undefined {
   const shown = fields.filter((field) => !field.attribute);
   for (const container of containers) {
-    const amount = $(container).find(SHOP_AMOUNT + PAYABLE_ONLY)[0];
+    const amount = $(container).find(SHOP_AMOUNT + PAYABLE_ONLY).toArray().find((el) => !SAVING_RE.test($(el).parent().text().trim()));
     if (amount) return shown.find((field) => first(container, field.selector) === amount);
   }
   const old = shown.find((field) => field.name === 'old_price');
@@ -77,9 +77,11 @@ export function findPriceToPay(
   if (kept && !isNoPrice(kept)) return undefined;
   return shown
     .flatMap((field) => {
-      const el = field === old || field.valueType !== 'price' ? undefined : first(container, field.selector);
+      const el = field === old ? undefined : first(container, field.selector);
       const at = el ? held.indexOf(el) : -1;
       if (!el || at < 0 || isNoPrice(el)) return [];
+      const text = extractReadableText($, $(el));
+      if (field.valueType !== 'price' && !(unitOf(text).length <= LONGEST_UNIT && isAlikePrice(text, oldText))) return [];
       const apart = around.findIndex((node) => node === el || $.contains(node, el));
       const gap = at > crossedAt ? at - crossedAt - sizeOf(crossed) : crossedAt - at - sizeOf(el);
       return [{ field, apart, gap, isBefore: at < crossedAt }];

@@ -122,6 +122,11 @@ describe.each<[string, Markup]>([['old WooCommerce', wooOld], ['new WooCommerce'
   });
 });
 
+it.each<[string, Markup]>([['old WooCommerce', wooOld], ['new WooCommerce', wooNew]])("does not take a saving in the shop's own amount markup for the price to pay in a %s list", (_, markup) => {
+  const noted: Markup = (now, old) => `<span class="sale-flash">Save ${wooAmount('$3.50')}</span>${markup(now, old)}`;
+  expect(read(pageOf(noted, () => true)).map(({ price }) => price)).toEqual(ALL.map((n) => usd(nowOf(n))));
+});
+
 const BESIDE_A_SAVING: [string, Markup][] = [
   ...['price-item--sale', 'current-price', 'now', 'money'].map((name): [string, Markup] => [
     `a ${name} class`,
@@ -155,6 +160,28 @@ describe.each(WITH_ANOTHER_AMOUNT)('a list with %s', (_, markup, shown) => {
     ['every second item, the first one too,', (n) => n % 2 === 0],
   ])('has the price to pay, with %s on sale', (_sale, isOnSale) => {
     expect(read(pageOf(markup, isOnSale)).map(({ price }) => price)).toEqual(ALL.map((n) => shown(usd(nowOf(n)))));
+  });
+});
+
+const AMOUNTS: [string, (n: number) => string][] = [
+  ['euro written after the amount', (n) => `${n.toFixed(2).replace('.', ',')} €`],
+  ['a currency in letters', (n) => `${n.toFixed(2).replace('.', ',')} zł`],
+];
+
+const CURRENT_IN_AN_ELEMENT: [string, Markup][] = [
+  ...['s', 'strike'].map((tag): [string, Markup] => [
+    `${tag} and strong`,
+    (now, old) => `<div class="price">${old ? `<${tag}>${old}</${tag}> ` : ''}<strong>${now}</strong></div>`,
+  ]),
+  ['s and span', (now, old) => `<div class="price">${old ? `<s>${old}</s> ` : ''}<span>${now}</span></div>`],
+];
+
+describe.each(CURRENT_IN_AN_ELEMENT)('a list with %s, written the European way,', (_, markup) => {
+  it.each(AMOUNTS)('has the price to pay, with %s', (_currency, shown) => {
+    for (const isOnSale of [() => true, (n: number) => n % 2 === 0]) {
+      const written: Markup = (_now, _old, n = 0) => markup(shown(nowOf(n)), isOnSale(n) ? shown(oldOf(n)) : undefined);
+      expect(read(pageOf(written, isOnSale)).map(({ price }) => price)).toEqual(ALL.map((n) => shown(nowOf(n))));
+    }
   });
 });
 

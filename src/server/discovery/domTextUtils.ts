@@ -453,7 +453,7 @@ function collectNodeTextWithBreaks(node: AnyNode, parts: string[], isLeftOut?: (
 
 export const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
 
-function isAlikePrice(price: string, old: string): boolean {
+export function isAlikePrice(price: string, old: string): boolean {
   const unit = unitOf(old);
   const sign = /\p{Sc}/u.exec(old)?.[0];
   const isAlike = sign ? price.includes(sign) : unitOf(price) === unit || (/^\p{L}{2,4}$/u.test(unit) && price.toLowerCase().split(/[\d\s.,:]+/).includes(unit));
