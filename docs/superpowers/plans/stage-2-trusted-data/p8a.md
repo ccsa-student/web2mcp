@@ -8,7 +8,7 @@ In a list with a sale, `price` is what the customer pays for every item, and the
 ## Approach
 1. **Reading.** An element that holds a crossed-out amount (`del`, `s`, `strike`) and beside it a short text with an amount in the same currency is read without the crossed-out part: `<s>$20</s> From $10 incl. VAT` is `From $10 incl. VAT`. The rule is in `extractReadableText`, so discovery, runs and quiet changes agree; exported servers get it in their copy.
 2. **Finding fields.** The crossed-out element itself becomes the field `old_price` (never required, as a sale ends). Parts that only repeat what the price box says are left out. A selector for a current price that could hit a crossed-out one gets `:not(del *, s *, strike *)`. WooCommerce marks every amount with the class `woocommerce-Price-amount`. There the box, its spoken notes and the dash of a range are left out, and `price` is the first amount that is not crossed out. The upper end of a range is an amount that follows another one in the same box.
-3. **Quiet changes.** `regular` alone no longer means "old". It does only where some item of the page shows a lower amount of the same unit beside it.
+3. **Quiet changes.** `regular` alone no longer means "old". It does only where some item of the page shows beside it a lower amount of the same unit under a class for a sale or current price (`sale`, `special`, `current`, `now`, `discount`, `reduced`). A fee, deposit or instalment says nothing about the price beside it.
 
 Why not otherwise: renaming fields afterwards fails where only some items are on sale, since one selector then reads both prices. CSS alone cannot select the bare text in `<s>$39</s> $35`. A rule at run time that depends on the field's name breaks when a user renames it.
 
@@ -320,27 +320,28 @@ Import `CROSSED_OUT` from `./domTextUtils.js` (after `chooseFieldName`), and aft
 `notCrossedOut` adds `:not(...)` to every WooCommerce amount, so that a tool made before a sale does not silently return the old price once it begins.
 ## Step 4: `src/server/healing/quietChange.ts`
 - Import `{ CROSSED_OUT, extractReadableText, unitOf }` from `../discovery/domTextUtils.js` and delete the local `unitOf`.
-- Take `regular|` out of `FORMER` (keep the rest, `compare` too) and add below it `const REGULAR = /(^|[^a-z])regular($|[^a-z])/;`. Add `isRegular: boolean;` to `Spot` after `isFormer`.
+- Take `regular|` out of `FORMER` (keep the rest, `compare` too) and add below it `const REGULAR = /(^|[^a-z])regular($|[^a-z])/;`. Add `isRegular: boolean;` and `isCurrent: boolean;` to `Spot` after `isFormer`, and `const CURRENT = /(^|[^a-z])(sale|special|current|now|discount(ed)?|reduced)($|[^a-z])/;` below `REGULAR`.
 - Replace `const namesFormer = ...`:
 ```ts
 const says = (words: RegExp) => (name: string): boolean => words.test(name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase());
 const namesFormer = says(FORMER);
 const namesRegular = says(REGULAR);
+const namesCurrent = says(CURRENT);
 ```
 - In `spotsIn` of `htmlReader`, replace the two lines from `const isFormer` on:
 ```ts
         const classes = own.flatMap(getElementClasses);
         const isFormer = $(el).closest(CROSSED_OUT).length > 0 || classes.some(namesFormer);
-        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, isRegular: classes.some(namesRegular), recipe }];
+        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, isRegular: classes.some(namesRegular), isCurrent: classes.some(namesCurrent), recipe }];
 ```
-- In `jsonReader` (a key such as `regular_price` stays an old price), replace `isFormer: namesFormer(path),` by the two lines `isFormer: namesFormer(path) || namesRegular(path),` and `isRegular: false,`.
+- In `jsonReader` (a key such as `regular_price` stays an old price), replace `isFormer: namesFormer(path),` by the two lines `isFormer: namesFormer(path) || namesRegular(path),` `isRegular: false,` and `isCurrent: false,`.
 - Above `function lostValues` add:
 ```ts
 function marksOldPrices(field: FieldRecipe, rows: Row[]): boolean {
   return rows.some((row) => {
     const spots = row.spots(field).filter(({ text, isFormer }) => !isFormer && /\d/.test(text) && unitOf(text) !== '');
     const isLower = (text: string, than: string): boolean => unitOf(text) === unitOf(than) && amountOf(text) < amountOf(than);
-    return spots.some((regular) => regular.isRegular && spots.some(({ text }) => isLower(text, regular.text)));
+    return spots.some((regular) => regular.isRegular && spots.some(({ text, isCurrent }) => isCurrent && isLower(text, regular.text)));
   });
 }
 ```
@@ -390,6 +391,7 @@ No Studio or CLI text changes.
 - A badge beside a bare price stays in `price` (`$15 -10%`), as today. With two such elements on only some items, no field has the bare price, as today.
 - A label without a colon in an element of its own (`<span>Was</span> <s>$20</s> $15`) is read as `Was $15`.
 - A shop that drops the price of sold-out items and keeps only a class `regular-price`, with no sale on the page: the tool may follow that value.
+- A sale whose current price has a class that says nothing (`regular-price` beside a lower bare `price`), with no crossed-out element or word: the page does not show which price is old, so a field may follow the `regular` one.
 ## Done when
 1. The command of step 1 gives 440 passed.
 2. `npm run typecheck` passes, and after `npm run build` and with the two variables: `npx vitest run no-comments list-fields discovery table-columns healing answer-trust benchmark-repair export-security drift-lab quiet --maxWorkers=2 --minWorkers=1` passes (the words pick the test files by name).

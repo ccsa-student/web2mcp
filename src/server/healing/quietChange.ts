@@ -28,12 +28,14 @@ const PAGE_FRAME = 'nav, header, footer, aside, script, style, noscript';
 const OTHER_INPUTS = new Set(['url', 'query', 'q', 'search']);
 const FORMER = /(^|[^a-z])(old|was|compare|previous|original|crossed|strike(through)?|line-through)($|[^a-z])/;
 const REGULAR = /(^|[^a-z])regular($|[^a-z])/;
+const CURRENT = /(^|[^a-z])(sale|special|current|now|discount(ed)?|reduced)($|[^a-z])/;
 
 interface Spot {
   text: string;
   place: string;
   isFormer: boolean;
   isRegular: boolean;
+  isCurrent: boolean;
   recipe: () => Partial<FieldRecipe>;
 }
 
@@ -93,6 +95,7 @@ const standsByNumber = (text: string, unit: string): boolean => {
 const says = (words: RegExp) => (name: string): boolean => words.test(name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase());
 const namesFormer = says(FORMER);
 const namesRegular = says(REGULAR);
+const namesCurrent = says(CURRENT);
 
 export function recipeOf(tool: ToolSpec): string {
   const { containerSelector, itemsJsonPath, requestBodyTemplate, params, fields } = tool;
@@ -188,7 +191,7 @@ export function htmlReader($: CheerioAPI, html: string, url: string): PageReader
         const own = $(el).add($(el).parentsUntil(root as Element)).not('html, body').toArray() as Element[];
         const classes = own.flatMap(getElementClasses);
         const isFormer = $(el).closest(CROSSED_OUT).length > 0 || classes.some(namesFormer);
-        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, isRegular: classes.some(namesRegular), recipe }];
+        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, isRegular: classes.some(namesRegular), isCurrent: classes.some(namesCurrent), recipe }];
       });
     });
   };
@@ -258,6 +261,7 @@ export function jsonReader(payload: unknown, body: string, url: string): PageRea
               place: path,
               isFormer: namesFormer(path) || namesRegular(path),
               isRegular: false,
+              isCurrent: false,
               recipe: () => ({ selector: path, jsonPath: path, fallbackSelectors: [] }),
             })),
           places: () => leaves.map(([path]) => path),
@@ -338,7 +342,7 @@ function marksOldPrices(field: FieldRecipe, rows: Row[]): boolean {
   return rows.some((row) => {
     const spots = row.spots(field).filter(({ text, isFormer }) => !isFormer && /\d/.test(text) && unitOf(text) !== '');
     const isLower = (text: string, than: string): boolean => unitOf(text) === unitOf(than) && amountOf(text) < amountOf(than);
-    return spots.some((regular) => regular.isRegular && spots.some(({ text }) => isLower(text, regular.text)));
+    return spots.some((regular) => regular.isRegular && spots.some(({ text, isCurrent }) => isCurrent && isLower(text, regular.text)));
   });
 }
 

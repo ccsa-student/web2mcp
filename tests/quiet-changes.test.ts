@@ -373,6 +373,13 @@ describe('a quiet change that the page explains is repaired', () => {
       'every second price under the class of the current price in Shopify themes',
       { price: (amount, at) => `<span class="${at % 2 ? 'price-item price-item--regular' : 'price'}">${usd(amount)}</span>` },
     ],
+    [
+      'every second price under that class, one of those items with a lower fee beside it',
+      {
+        price: (amount, at) =>
+          `<span class="${at % 2 ? 'price-item price-item--regular' : 'price'}">${usd(amount)}</span>${at === 5 ? '<span class="shipping">$4.99</span>' : ''}`,
+      },
+    ],
     ['a rating under a font class', { rating: (stars) => `<div class="font-regular">${stars}</div>` }],
     ['another text in the place of the title', retitled],
     ['a button in the place of every price', { price: (amount) => `<span class="price">Add to cart</span><b class="now">${usd(amount)}</b>` }],
