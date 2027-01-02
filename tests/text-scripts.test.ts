@@ -106,6 +106,28 @@ describe('names in any script', () => {
   });
 
   it.each([
+    ['Latin', ['Desk Lamp', 'Oak Chair', 'Iron Pan', 'Wool Rug', 'Clay Pot', 'Cork Mat']],
+    ['Japanese', ['木の机', '鉄の鍋', '白い皿', '赤い布', '黒い箱', '椅子']],
+    ['Russian', ['Стол', 'Таз', 'Чаша', 'Шарф', 'Ящик', 'Стул']],
+    ['Arabic', ['كرسي', 'مكتب', 'قدر', 'طبق', 'قماش', 'صندوق']],
+    ['Thai', ['โต๊ะ', 'เก้าอี้', 'หม้อ', 'จาน', 'ผ้า', 'กล่อง']],
+    ['Hebrew', ['כיסא', 'שולחן', 'סיר', 'צלחת', 'בד', 'קופסה']],
+  ])('title a table by the name, not by a status that repeats (%s names)', (_, names) => {
+    const rows = names.map((name, i) => [`${i + 1}`, name, `${i + 1}00円`, i % 2 ? '在庫なし' : '在庫あり', `<a href="/d/${i}">詳細を見る</a>`]);
+    const items = itemsOf(table(['番号', '品名', '価格', '状態', '操作'], rows), 'tbody tr', extractTableFields);
+    expect(items.map((item) => item.title)).toEqual(names);
+  });
+
+  it.each([
+    ['linked one-character names', NAMES.chinese.slice(0, 3), (name: string, i: number) => `<a href="/p/${i}">${name}</a>`, ['在庫あり', '在庫なし', '在庫あり']],
+    ['unlinked names beside a linked category', NAMES.japanese, (name: string) => name, NAMES.japanese.map((_, i) => `<a href="/c/${i % 2}">${i % 2 ? '台所' : '家具'}</a>`)],
+  ])('title a table by what tells the rows apart: %s', (_, names, cell, beside) => {
+    const rows = names.map((name, i) => [cell(name, i), beside[i]]);
+    const items = itemsOf(table(['品名', '分類'], rows), 'tbody tr', extractTableFields);
+    expect(items.map((item) => item.title)).toEqual(names);
+  });
+
+  it.each([
     ['詳細', false],
     ['詳細', true],
     ['詳細を見る', false],

@@ -213,8 +213,14 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const words = candidates.filter((c) => !isFigures(c));
   const distinctShare = (c: TableColumnCandidate) => new Set(c.values).size / c.values.length;
   const figuresGiveWay = words.some((c) => distinctShare(c) >= 0.8);
+  const repeatsGiveWay =
+    candidates.some((c) => c.values.some(hasNonLatinLetter)) &&
+    words.some((c) => !c.isSentences && distinctShare(c) >= 0.8);
   const varied = candidates.filter(
-    (c) => new Set(c.values).size > 1 && (!figuresGiveWay || !isFigures(c) || hasDescriptiveLink(c)),
+    (c) =>
+      new Set(c.values).size > 1 &&
+      (!repeatsGiveWay || distinctShare(c) >= 0.8) &&
+      (!figuresGiveWay || !isFigures(c) || hasDescriptiveLink(c)),
   );
   const titlePool = varied.length > 0 ? varied : candidates;
   let bestTitleScore = -1;
