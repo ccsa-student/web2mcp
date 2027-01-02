@@ -71,6 +71,10 @@ function isFigure(value: string): boolean {
   return /^\p{N}/u.test(value) || (digits > 0 && digits >= (value.match(/\p{L}/gu)?.length ?? 0));
 }
 
+function isMostlyFigures(values: string[]): boolean {
+  return values.filter(isFigure).length * 2 > values.length;
+}
+
 function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const firstRow =
     rows.find((row) => {
@@ -210,8 +214,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const candidates = [titleTokenCols, namedCols, nonRankTextCols].find((pool) => pool.length > 0) ?? [];
   const hasDescriptiveLink = (c: TableColumnCandidate) =>
     c.primaryLinkVals.length / rows.length >= 0.6 && c.avgLinkTextLen >= 6;
-  const isFigures = (c: TableColumnCandidate) => c.values.filter(isFigure).length * 2 > c.values.length;
-  const words = candidates.filter((c) => !isFigures(c));
+  const words = candidates.filter((c) => !isMostlyFigures(c.values));
   const distinctShare = (c: TableColumnCandidate) => new Set(c.values).size / c.values.length;
   const hasOtherScript = candidates.some((c) => c.values.some(hasNonLatinLetter));
   const figuresGiveWay = hasOtherScript && words.some((c) => distinctShare(c) >= 0.8);
@@ -222,7 +225,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     (c) =>
       new Set(c.values).size > 1 &&
       (!repeatsGiveWay || distinctShare(c) >= 0.8) &&
-      (!figuresGiveWay || !isFigures(c) || hasDescriptiveLink(c)),
+      (!figuresGiveWay || !isMostlyFigures(c.values) || hasDescriptiveLink(c)),
   );
   const titlePool = varied.length > 0 ? varied : candidates;
   let bestTitleScore = -1;
@@ -795,6 +798,26 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     const { values } = made.get(field)!;
     return { held: values.length / containers.length, distinct: new Set(values).size / values.length };
   };
+  const isLinked = (field: FieldRecipe) => {
+    const { el } = made.get(field)!;
+    const link = $(el).closest('a[href]')[0] as Element | undefined;
+    return $(el).find('a[href]').length > 0 || (link !== undefined && !isContainer.has(link) && !holdsContainer(link));
+  };
+  const standing = (field: FieldRecipe) => {
+    const { el, tokens } = made.get(field)!;
+    const isNamed = !tokens.includes('author') && TITLE_CLASS_RE.test(`${el.attribs?.class ?? ''} ${el.attribs?.itemprop ?? ''} ${el.attribs?.['data-qa'] ?? ''}`);
+    return (isLinked(field) ? 2 : 0) + (isNamed ? 2 : 0);
+  };
+  const tellsApart = (f: FieldRecipe) => made.has(f) && spread(f).held >= 0.85 && spread(f).distinct >= 0.8;
+  const words = fields.filter((f) => {
+    if (f.valueType !== 'text' || !tellsApart(f)) return false;
+    const { values } = made.get(f)!;
+    return !isMostlyFigures(values) && values.some(hasNonLatinLetter);
+  });
+  const givesWay = (field: FieldRecipe) =>
+    made.has(field) &&
+    isMostlyFigures(made.get(field)!.values) &&
+    words.some((word) => standing(word) >= standing(field) && (isLinked(word) || !isLinked(field)));
   const named = fields.find((f) => f.name === 'title' && made.has(f));
   const isWeak =
     named !== undefined &&
@@ -803,15 +826,12 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     (spread(named).held < 0.85 || spread(named).distinct < 0.6);
   if (!fields.some((f) => f.name === 'title') || isWeak) {
     const fit = (field: FieldRecipe) => {
-      const { el, values, tokens } = made.get(field)!;
+      const { values } = made.get(field)!;
       const length = values.reduce((sum, value) => sum + value.length, 0) / values.length;
-      const link = $(el).closest('a[href]')[0] as Element | undefined;
-      const isLinked = $(el).find('a[href]').length > 0 || (link !== undefined && !isContainer.has(link) && !holdsContainer(link));
-      const isNamed = !tokens.includes('author') && TITLE_CLASS_RE.test(`${el.attribs?.class ?? ''} ${el.attribs?.itemprop ?? ''} ${el.attribs?.['data-qa'] ?? ''}`);
-      return (isLinked ? 2 : 0) + (isNamed ? 2 : 0) + ((length >= 3 || values.some(hasNonLatinLetter)) && length <= 150 ? 1 : 0);
+      return standing(field) + ((length >= 3 || values.some(hasNonLatinLetter)) && length <= 150 ? 1 : 0);
     };
     const best = fields
-      .filter((f) => f !== named && made.has(f) && f.valueType === 'text' && spread(f).held >= 0.85 && spread(f).distinct >= 0.8)
+      .filter((f) => f !== named && f.valueType === 'text' && tellsApart(f) && !givesWay(f))
       .sort((a, b) => fit(b) - fit(a) || spot(a) - spot(b))[0];
     if (best && fit(best) >= 2) {
       usedNames.delete(best.name);
@@ -834,9 +854,9 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         f.valueType === 'text' &&
         /^(?:field_\d+|description)$/.test(f.name) &&
         isLongEnough(f) &&
-        f.fingerprint.lengthAvg <= 160,
+        f.fingerprint.lengthAvg <= 160 &&
+        !givesWay(f),
     );
-    const tellsApart = (f: FieldRecipe) => made.has(f) && spread(f).held >= 0.85 && spread(f).distinct >= 0.8;
     const candidateIdx = fields.indexOf(unnamed.find(tellsApart) ?? unnamed.filter((f) => f.name !== 'description')[0]);
     if (candidateIdx >= 0) {
       usedNames.add('title');
@@ -851,7 +871,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
           f.valueType === 'text' &&
           !['description', 'category', 'author', 'location', 'stock', 'sku', 'company'].includes(f.name) &&
           isLongEnough(f) &&
-          f.fingerprint.lengthAvg <= 160,
+          f.fingerprint.lengthAvg <= 160 &&
+          !givesWay(f),
       );
       if (altTextIdx >= 0) {
         usedNames.add('title');

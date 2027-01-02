@@ -49,6 +49,29 @@ describe('names in any script', () => {
     expect(items[1]).toEqual({ title: '木の机', url: 'https://shop.example/p/1', field_1: '大阪' });
   });
 
+  const DISHES = ['김치찌개', '된장찌개', '비빔밥', '불고기', '냉면', '갈비탕'];
+  const HEADLINES = ['渋谷駅前に新しい店舗を開店しました', '春の新作を発表しました', '営業時間を変更します', '公式アプリを公開しました', '夏の催しを開きます', '会員制度を始めます'];
+  const SOUPS = ['Борщ', 'Щи', 'Уха', 'Солянка', 'Окрошка', 'Лагман'];
+  const NOTICES = ['新店舗を開店', '新作を発表', '時間を変更', 'アプリ公開', '夏の催し', '会員制度'];
+  const day = (i: number) => `2024年1月${i + 3}日`;
+
+  it.each([
+    ['a Korean menu', DISHES, (name: string, i: number) => `<p>${name}</p><p>${i + 4},000원</p>`],
+    ['a Russian menu', SOUPS, (name: string, i: number) => `<p>${name}</p><p>${i + 3}50 руб.</p>`],
+    ['a Japanese menu', NAMES.japanese, (name: string, i: number) => `<div>${name}</div><span>${i + 4}00円</span>`],
+    ['news with the date first inside one link', HEADLINES, (name: string, i: number) => `<a href="/n/${i}"><span>${day(i)}</span><span>${name}</span></a>`],
+    ['news without links', NOTICES, (name: string, i: number) => `<p>${name}</p><p>${day(i)}</p>`],
+  ])('are the titles, not the figures beside them: %s', (_, names, item) => {
+    const items = itemsOf(`<ul>${names.map((name, i) => `<li>${item(name, i)}</li>`).join('')}</ul>`, 'li');
+    expect(items.map((found) => found.title)).toEqual(names);
+  });
+
+  it('keep the title for a linked name that starts with a digit', () => {
+    const names = NAMES.russian.map((name, i) => `${i + 1}-камерный холодильник ${name}`);
+    const rows = names.map((name, i) => `<li><a href="/p/${i}"><b>${name}</b></a> <span>${['Бош', 'Атлант', 'Бирюса', 'Позис', 'Веко', 'Хайер'][i]}</span></li>`);
+    expect(itemsOf(`<ul>${rows.join('')}</ul>`, 'li').map((item) => item.title)).toEqual(names);
+  });
+
   it.each([
     ['linked names beside descriptions', ['品名', '説明'], true],
     ['unlinked names beside descriptions', ['Название', 'Описание'], false],
