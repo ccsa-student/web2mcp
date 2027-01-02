@@ -10,6 +10,7 @@ import {
   getSameOriginHeaders,
   type FetchOptions,
 } from './fetcher.js';
+import { findPart } from '../healing/tableGrid.js';
 import { inferValueType } from './fingerprint.js';
 
 export interface CapturePickerSnapshotOptions {
@@ -855,8 +856,8 @@ export async function previewPickerSelector(
         if (fieldSelector === ':scope' || fieldSelector === '.') {
           $matched = $container;
         } else {
-          $matched = $container.find(fieldSelector);
-          if ($matched.length === 0 && $container.is(fieldSelector)) {
+          $matched = findPart($, containerEl, fieldSelector);
+          if ($matched.length === 0 && !fieldSelector.startsWith(':column(') && $container.is(fieldSelector)) {
             $matched = $container;
           }
         }

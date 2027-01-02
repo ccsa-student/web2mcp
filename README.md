@@ -163,6 +163,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 - Handles static HTML (cards, lists, academic `<dl>` lists, and tables), search forms, and client-side JS SPAs via optional Playwright with Microsoft Edge or Chromium.
 - Captures GET, POST, and GraphQL XHR endpoints during discovery and promotes verified JSON APIs into fast direct tools with automatic DOM fallback if an API later breaks or gates access.
 - Supports HTML next-page links, JSON cursor/page/offset/`Link` header pagination, and bounded scroll pagination.
+- Puts every table value under its own heading, also when rows start with a heading, when the headings fill two rows, or when a cell spans several rows or columns (its value is then given for each of them). A row that is one wide cell, such as a note below an item, is read under the first heading only. Headings of two rows are joined, such as `population_2010`. Rows that only name a section or add up a total are left out. In a table with cells that span, a field's selector can read `:column(2)`: the second column as you see it on the page. A table tool saved earlier keeps its old selectors until you refresh the site (`web2mcp discover <address> --slug <slug>`).
 - Reads names and texts in any alphabet, such as Japanese, Chinese, Russian, Arabic and Hindi. Tool and field names stay in plain letters (a-z). A site named only in another alphabet gets its short name from its web address.
 
 ### Self-Healing You Can Trust

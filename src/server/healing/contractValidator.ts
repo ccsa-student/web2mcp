@@ -15,6 +15,7 @@ import {
   type ExtractedStructuredData,
 } from '../discovery/structuredExtractor.js';
 import { nearbyReader, type NearbyReader } from './nearby.js';
+import { findPart, itemRows } from './tableGrid.js';
 import { readingLength } from '../discovery/textScripts.js';
 
 export interface ExtractionOutput {
@@ -408,7 +409,7 @@ function extractCssValue(
       }
       $matches = found ?? $('');
     } else {
-      $matches = $scope.find(selector);
+      $matches = findPart($, $scope[0], selector);
       if ($matches.length === 0 && $scope.is(selector)) {
         $matches = $scope;
       }
@@ -760,7 +761,7 @@ export function extractToolData(
     dropUnshown($);
     let $containers: Cheerio<AnyNode>;
     try {
-      $containers = $(tool.containerSelector);
+      $containers = $(itemRows($, $(tool.containerSelector).toArray()));
     } catch {
       $containers = $([]);
     }

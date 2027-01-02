@@ -10,6 +10,7 @@ import {
   getElementClasses,
   getElementTag,
 } from '../healing/selectorUtils.js';
+import { cellsOf, columnHeadings, dataCells, findPart, headingText, isIrregular, isWideRow } from '../healing/tableGrid.js';
 import {
   chooseFieldName,
   DOMAIN_STATUS_TOKENS,
@@ -32,10 +33,11 @@ import {
 } from './structuredExtractor.js';
 import { hasNonLatinLetter, isNameHeading, readingLength } from './textScripts.js';
 
-export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
-  const columns = extractColumnFields($, rows);
+export function extractTableFields($: CheerioAPI, rows: Element[], allRows: Element[] = rows): FieldRecipe[] {
+  const hasShifts = isIrregular(allRows);
+  const columns = extractColumnFields($, rows, hasShifts);
   const sample = rows.slice(0, 20);
-  const found = (row: Element, field: FieldRecipe) => $(row).find(field.selector).first();
+  const found = (row: Element, field: FieldRecipe) => findPart($, row, field.selector).first();
   const read = (field: FieldRecipe) =>
     sample
       .map((row) => (field.attribute ? found(row, field).attr(field.attribute) : found(row, field).text()) ?? '')
@@ -44,8 +46,17 @@ export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[
   const repeats = (part: string[]) =>
     shown.some((column) => part.filter((value, row) => value && value === column[row]).length >= part.filter(Boolean).length * 0.8);
   const hasLink = columns.some((column) => column.name === 'url');
+  const columnOf = (row: Element, part: FieldRecipe) => {
+    const $el = found(row, part);
+    const inWideRow = $el.closest('tr').toArray().find(isWideRow);
+    return cellsOf(inWideRow ?? row).findIndex((cell) => cell && $el.closest(cell).length > 0);
+  };
+  const staysInColumn = (part: FieldRecipe) => {
+    const column = columnOf(rows[0], part);
+    return column >= 0 && rows.every((row) => columnOf(row, part) === column);
+  };
   const parts = extractListFields($, rows).filter(
-    (part) => !(hasLink && part.name === 'url') && !repeats(read(part)),
+    (part) => !(hasLink && part.name === 'url') && !repeats(read(part)) && (!hasShifts || staysInColumn(part)),
   );
   const isSplit = (column: FieldRecipe) => {
     const cell = found(rows[0], column)[0];
@@ -75,37 +86,25 @@ function isMostlyFigures(values: string[]): boolean {
   return values.filter(isFigure).length * 2 > values.length;
 }
 
-function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
+function extractColumnFields($: CheerioAPI, rows: Element[], hasShifts: boolean): FieldRecipe[] {
   const firstRow =
     rows.find((row) => {
-      const cells = $(row).children('td').toArray();
+      const cells = dataCells($, row);
       const nonEmpty = cells.filter((c) => $(c).text().replace(/\s+/g, ' ').trim().length > 0);
       return nonEmpty.length >= 2 && $(row).find('a[href]').length > 0;
     }) ??
     rows.find((row) => {
-      const cells = $(row).children('td').toArray();
+      const cells = dataCells($, row);
       const nonEmpty = cells.filter((c) => $(c).text().replace(/\s+/g, ' ').trim().length > 0);
       return nonEmpty.length >= 2;
     }) ??
     rows[0];
-  const $table = $(firstRow).closest('table');
-  const theadHeaders = $table
-    .children('thead')
-    .find('th')
-    .toArray()
-    .map((th) => $(th).text().replace(/\s+/g, ' ').trim());
-  const firstRowHeaders =
-    theadHeaders.length > 0
-      ? theadHeaders
-      : $table
-          .children('tbody')
-          .children('tr')
-          .first()
-          .children('th')
-          .toArray()
-          .map((th) => $(th).text().replace(/\s+/g, ' ').trim());
-
-  const firstCells = $(firstRow).children('td').toArray();
+  const headings = columnHeadings($, firstRow);
+  const sharesHeading = (colIdx: number) => {
+    const heading = headings[colIdx]?.at(-1);
+    return heading !== undefined && headings.some((others, at) => at !== colIdx && others.at(-1) === heading);
+  };
+  const firstCells = cellsOf(firstRow);
   const fields: FieldRecipe[] = [];
   const usedNames = new Set<string>();
 
@@ -131,15 +130,18 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const columns: TableColumnCandidate[] = [];
 
   for (let colIdx = 0; colIdx < firstCells.length; colIdx++) {
-    const colSelector = `td:nth-child(${colIdx + 1})`;
+    const cells = rows.map((row) => cellsOf(row)[colIdx]);
+    if (colIdx > 0 && rows.every((row, at) => cells[at] === cellsOf(row)[colIdx - 1])) continue;
+    const cell = firstCells[colIdx];
+    const colSelector =
+      hasShifts || !cell ? `:column(${colIdx + 1})` : `${getElementTag(cell)}:nth-child(${$(cell).index() + 1})`;
     const cellElements: Element[] = [];
     const values: string[] = [];
 
-    for (const row of rows) {
-      const $cell = $(row).children('td').eq(colIdx);
-      if ($cell.length > 0) {
-        cellElements.push($cell[0]);
-        const text = $cell.text().replace(/\s+/g, ' ').trim();
+    for (const each of cells) {
+      if (each) {
+        cellElements.push(each);
+        const text = $(each).text().replace(/\s+/g, ' ').trim();
         if (text) values.push(text);
       }
     }
@@ -148,18 +150,19 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     const coverage = values.length / rows.length;
     if (coverage < 0.5) continue;
 
-    const headerText = firstRowHeaders[colIdx] || undefined;
+    const headerText = headingText($, headings[colIdx]) || undefined;
     const firstCell = cellElements[0];
     const tokens = extractElementTokens($, firstCell);
     const valueType = inferValueType(values, { tagName: 'td', tokens });
     const isRank = isRankValueSeries(values);
-    const hasTitleToken = tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t));
+    const isRowHeading = !headerText && getElementTag(firstCell) === 'th';
+    const hasTitleToken = isRowHeading || tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t));
 
     const primaryLinkEls: Element[] = [];
     const primaryLinkVals: string[] = [];
     const primaryLinkTextLens: number[] = [];
-    for (const row of rows) {
-      const $rowLink = $(row).children('td').eq(colIdx).find('a[href]').first();
+    for (const each of cells) {
+      const $rowLink = $(each).find('a[href]').first();
       if ($rowLink.length > 0) {
         const href = $rowLink.attr('href')?.trim();
         if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
@@ -266,17 +269,20 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       effectiveTokens = col.tokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t));
     }
 
+    if (sharesHeading(col.colIdx)) {
+      for (let n = 2; usedNames.has(toSnakeCase(implicitHint ?? '')); n++) implicitHint = `${col.headerText} ${n}`;
+    }
     const name = chooseFieldName(effectiveTokens, col.valueType, 'td', usedNames, implicitHint);
-    let primarySel = buildCleanSelector($, col.firstCell, firstRow);
+    let primarySel = hasShifts ? col.colSelector : buildCleanSelector($, col.firstCell, firstRow);
     try {
-      if ($(firstRow).find(primarySel).first()[0] !== col.firstCell) {
+      if (!hasShifts && $(firstRow).find(primarySel).first()[0] !== col.firstCell) {
         primarySel = col.colSelector;
       }
     } catch {
       primarySel = col.colSelector;
     }
 
-    const rawFallbacks = buildFallbackSelectors($, col.firstCell, primarySel, firstRow);
+    const rawFallbacks = hasShifts ? [] : buildFallbackSelectors($, col.firstCell, primarySel, firstRow);
     const fallbacks = rawFallbacks.filter((fb) => {
       try {
         return $(firstRow).find(fb).first()[0] === col.firstCell;
@@ -307,6 +313,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
 
     const isEligibleUrlCol =
       !col.isRank &&
+      !(hasShifts && new Set(col.primaryLinkVals).size < col.primaryLinkVals.length) &&
       col.primaryLinkVals.length > 0 &&
       col.primaryLinkVals.length / rows.length >= 0.6 &&
       (preferredTitleColIdx === undefined ||
@@ -315,15 +322,15 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
 
     if (isEligibleUrlCol && !usedNames.has('url')) {
       usedNames.add('url');
-      let linkSel = buildCleanSelector($, col.primaryLinkEls[0], firstRow);
+      let linkSel = hasShifts ? `${col.colSelector} a[href]` : buildCleanSelector($, col.primaryLinkEls[0], firstRow);
       try {
-        if ($(firstRow).find(linkSel).first()[0] !== col.primaryLinkEls[0]) {
+        if (!hasShifts && $(firstRow).find(linkSel).first()[0] !== col.primaryLinkEls[0]) {
           linkSel = `${col.colSelector} a[href]`;
         }
       } catch {
         linkSel = `${col.colSelector} a[href]`;
       }
-      const linkFallbacks = buildFallbackSelectors($, col.primaryLinkEls[0], linkSel, firstRow).filter(
+      const linkFallbacks = (hasShifts ? [] : buildFallbackSelectors($, col.primaryLinkEls[0], linkSel, firstRow)).filter(
         (fb) => {
           try {
             return $(firstRow).find(fb).first()[0] === col.primaryLinkEls[0];

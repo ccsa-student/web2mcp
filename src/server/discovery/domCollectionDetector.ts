@@ -12,6 +12,7 @@ import {
   isUtilityClass,
   stripHashedSuffix,
 } from '../healing/selectorUtils.js';
+import { columnHeadings, dataCells, headingText, itemRows } from '../healing/tableGrid.js';
 import {
   extractReadableText,
   holdsMuchOfPage,
@@ -679,20 +680,14 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
           }))
         : [{ parentKey: 'table', rows: $table.children('tr').toArray() }];
 
-    const hasTableHeaders =
-      $table.children('thead').find('th').length >= 2 ||
-      $table.children('tbody').children('tr').first().children('th').length >= 2;
-
-    const headings = $table
-      .find('th')
-      .toArray()
-      .map((th) => $(th).text().replace(/\s+/g, ' ').trim())
-      .join('|');
+    const headingTexts = columnHeadings($, tableEl).map((cells) => headingText($, cells));
+    const hasTableHeaders = headingTexts.filter(Boolean).length >= 2;
+    const headings = headingTexts.join('|');
     const rowBuckets = new Map<string, Element[]>();
 
     for (const { parentKey, rows } of rowParents) {
-      for (const tr of rows) {
-        const $directCells = $(tr).children('td');
+      for (const tr of itemRows($, rows)) {
+        const $directCells = $(dataCells($, tr));
         if ($directCells.length < 2) continue;
         if ($directCells.find('table').length > 0) continue;
         const nonEmptyTdCount = $directCells
@@ -722,7 +717,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       : parts) {
       if (bucketRows.length < 2) continue;
       const avgCells =
-        bucketRows.reduce((sum, tr) => sum + $(tr).children('td').length, 0) / bucketRows.length;
+        bucketRows.reduce((sum, tr) => sum + dataCells($, tr).length, 0) / bucketRows.length;
 
       if (meanReadingLength($, bucketRows) < 12) continue;
 

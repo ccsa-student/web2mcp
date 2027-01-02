@@ -9,6 +9,7 @@ import type {
 import { matchesValueType } from '../discovery/fingerprint.js';
 import { resolveJsonPath, type ExtractedStructuredData } from '../discovery/structuredExtractor.js';
 import { nearbyReader } from './nearby.js';
+import { itemRows } from './tableGrid.js';
 import { extractFieldFromScope, extractToolData, validateExtraction } from './contractValidator.js';
 
 export interface Tier1Result {
@@ -127,9 +128,7 @@ export function runTier1Fallback(
   if (candidateTool.kind === 'collection' || candidateTool.kind === 'search') {
     if (candidateTool.containerSelector) {
       try {
-        $(candidateTool.containerSelector).each((_, el) => {
-          scopes.push($(el));
-        });
+        scopes.push(...itemRows($, $(candidateTool.containerSelector).toArray()).map((el) => $(el)));
       } catch {
         void 0;
       }

@@ -6,6 +6,7 @@ import {
   getElementTag,
   stripHashedSuffix,
 } from '../healing/selectorUtils.js';
+import { findPart } from '../healing/tableGrid.js';
 import { asciiName } from './textScripts.js';
 
 export const SKIP_ANCESTOR_TAGS = new Set([
@@ -519,7 +520,7 @@ export function pruneConstantFillerFields(
     const values: string[] = [];
     for (const el of elements) {
       try {
-        const $m = $(el).find(field.selector).first();
+        const $m = findPart($, el, field.selector).first();
         if ($m.length === 0) continue;
         const raw = field.attribute ? ($m.attr(field.attribute) ?? '') : $m.text();
         const val = raw.replace(/\s+/g, ' ').trim();

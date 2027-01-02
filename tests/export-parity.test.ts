@@ -185,6 +185,89 @@ describe('An exported server reads pages as the app does', () => {
     expect(server.extractHtmlToolData(cheerio.load(html), list(fields), PAGE).data).toEqual(expected);
   });
 
+  it.each<[string, string, unknown]>([
+    [
+      'a column that cells above reach into',
+      '<tr><td rowspan="2">Lights</td><td><a href="/1">Lamp</a></td><td>$4</td></tr><tr><td><a href="/2">Bulb</a></td><td>$2</td></tr>',
+      [
+        { group: 'Lights', url: 'https://shop.example/1', price: '$4' },
+        { group: 'Lights', url: 'https://shop.example/2', price: '$2' },
+      ],
+    ],
+    [
+      'a cell across two columns',
+      '<tr><td colspan="2"><a href="/1">Lamp</a></td><td>$4</td></tr><tr><td>Seats</td><td hidden>x</td><td><a href="/2">Chair</a></td><td>$9</td></tr>',
+      [
+        { group: 'Lamp', url: 'https://shop.example/1', price: '$4' },
+        { group: 'Seats', url: 'https://shop.example/2', price: '$9' },
+      ],
+    ],
+    [
+      'no heading, section or total of a table',
+      '<tr><th>Group</th><th>Name</th><th>Price</th></tr><tr><td colspan="3">Home</td></tr><tr><td>Lights</td><td><a href="/1">Lamp</a></td><td>$4</td></tr><tr><td>Seats</td><td><a href="/2">Chair</a></td><td>$9</td></tr><tr><th colspan="2">Total</th><td>$13</td></tr>',
+      [
+        { group: 'Lights', url: 'https://shop.example/1', price: '$4' },
+        { group: 'Seats', url: 'https://shop.example/2', price: '$9' },
+      ],
+    ],
+    [
+      'a wide row above every item under its first column only',
+      '<tr><td colspan="3">Home</td></tr><tr><td>Lights</td><td><a href="/1">Lamp</a></td><td>$4</td></tr><tr><td colspan="3">Office</td></tr><tr><td>Seats</td><td><a href="/2">Chair</a></td><td>$9</td></tr>',
+      [
+        { group: 'Home' },
+        { group: 'Lights', url: 'https://shop.example/1', price: '$4' },
+        { group: 'Office' },
+        { group: 'Seats', url: 'https://shop.example/2', price: '$9' },
+      ],
+    ],
+    [
+      'no heading row that ends in an empty cell, first or repeated',
+      '<tr><th>Group</th><th>Name</th><td></td></tr><tr><td>Lights</td><td><a href="/1">Lamp</a></td><td>$4</td></tr><tr><th>Kind</th><th>Name</th><td>Cost</td></tr><tr><td>Seats</td><td><a href="/2">Chair</a></td><td>$9</td></tr>',
+      [
+        { group: 'Lights', url: 'https://shop.example/1', price: '$4' },
+        { group: 'Seats', url: 'https://shop.example/2', price: '$9' },
+      ],
+    ],
+  ])('%s', (_, rows, expected) => {
+    const html = `<table><tbody>${rows}</tbody></table>`;
+    const fields = [
+      field('group', { selector: ':column(1)' }),
+      field('url', { selector: ':column(2) a[href]', attribute: 'href', valueType: 'url' }),
+      field('price', { selector: ':column(3)' }),
+    ];
+    const read = tool(fields, { kind: 'collection', containerSelector: 'tbody > tr' });
+    expect(extractToolData(html, read, PAGE).data).toEqual(expected);
+    expect(server.extractHtmlToolData(cheerio.load(html), read, PAGE).data).toEqual(expected);
+  });
+
+  it.each<[string, string, unknown]>([
+    [
+      'only so many columns of cells that reach over and down a table',
+      `<tr>${Array.from({ length: 100 }, (_, n) => `<td colspan="1000" rowspan="0">${n}</td>`).join('')}</tr><tr><td>left</td></tr><tr><td>right</td></tr>`,
+      [
+        { first: '0', last: '0', next: '1' },
+        { first: '0', last: '0', next: 'left' },
+        { first: '0', last: '0', next: 'right' },
+      ],
+    ],
+    [
+      'no total of a table that ends in thousands of them',
+      `<tr><td>Lamp</td></tr><tr><td>Chair</td><td>$9</td></tr>${'<tr><td>Total</td><td>$9</td></tr>'.repeat(12000)}`,
+      [{ first: 'Lamp' }, { first: 'Chair' }],
+    ],
+  ])('%s', (_, rows, expected) => {
+    const fields = [
+      field('first', { selector: ':column(1)' }),
+      field('last', { selector: ':column(300)' }),
+      field('next', { selector: ':column(301)' }),
+      field('beyond', { selector: ':column(1300)' }),
+    ];
+    const html = `<table><tbody>${rows}</tbody></table>`;
+    const read = tool(fields, { kind: 'collection', containerSelector: 'tbody > tr' });
+    expect(extractToolData(html, read, PAGE).data).toEqual(expected);
+    expect(server.extractHtmlToolData(cheerio.load(html), read, PAGE).data).toEqual(expected);
+  });
+
   it('everything published about a page', () => {
     const html = `${jsonLd({ '@type': 'Product', name: 'Lamp' })}<meta property="og:title" content="Lamp"><link rel="alternate" type="application/rss+xml" title="News" href="/feed">`;
     const read = tool([], { kind: 'structured' });
@@ -300,6 +383,20 @@ describe('An exported server repairs tools as the app does', () => {
     expect(exported).toEqual(app);
   });
 
+  it.each([
+    ['without headings', ''],
+    ['with headings', '<tr><th>Place</th><th>Title</th><th>Price</th></tr>'],
+  ])('after cards became a table with details in a second row, %s', async (_, head) => {
+    const body = rows.map(
+      (row, index) =>
+        `<tr><td rowspan="2">${index + 1}.</td><td><a href="/${index}">${row.title}</a></td><td>${row.price}</td></tr><tr><td>In stock</td><td>Free delivery</td></tr>`,
+    );
+    const { app, exported } = await runBoth(products(), page(`<table><tbody>${head}${body.join('')}</tbody></table>`));
+
+    expect(app).toMatchObject({ ok: true, tier: 2, data: expect.arrayContaining(rows) });
+    expect(exported).toEqual(app);
+  });
+
   const [boots] = LAB_PRODUCTS;
   const shopFields = [
     lost('title', 'text', LAB_PRODUCTS.map((product) => product.title)),
@@ -335,6 +432,39 @@ describe('An exported server repairs tools as the app does', () => {
       renderShopListHtml('v3', LAB_PRODUCTS),
       2,
       LAB_PRODUCTS.map((product) => ({ title: product.title, price: product.priceText })),
+    ],
+    [
+      'after cards became a table with row headings',
+      products(),
+      page(
+        `<table><thead><tr><th rowspan="2">Title</th><th colspan="2">Cost</th></tr><tr><th>Price</th><th>Tax</th></tr></thead><tbody>${rows
+          .map((row, index) => `<tr><th>${row.title}</th><td>${row.price}</td><td>${index} percent</td></tr>`)
+          .join('')}</tbody></table>`,
+      ),
+      2,
+      rows,
+    ],
+    [
+      'after cards became a table whose heading row ends in a plain cell',
+      products(),
+      page(
+        `<table><tbody><tr><th>Title</th><th>Price</th><td>Order</td></tr>${rows
+          .map((row, index) => `<tr><td>${row.title}</td><td>${row.price}</td><td>${index} left</td></tr>`)
+          .join('')}</tbody></table>`,
+      ),
+      2,
+      rows,
+    ],
+    [
+      'after cards became a table with cells that span rows',
+      products(),
+      page(
+        `<table><thead><tr><th>Room</th><th>Title</th><th>Price</th></tr></thead><tbody>${rows
+          .map((row, index) => `<tr>${index % 2 ? '' : `<td rowspan="2">Room ${index}</td>`}<td>${row.title}</td><td>${row.price}</td></tr>`)
+          .join('')}</tbody></table>`,
+      ),
+      2,
+      rows,
     ],
     ['on a single page', detail, page('<h1 class="title">Desk lamp</h1><p class="price">$10.00</p><p>Free delivery</p>'), 2, rows[0]],
     [
