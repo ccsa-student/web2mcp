@@ -20,6 +20,7 @@ import {
 import {
   buildCleanSelector,
   buildFallbackSelectors,
+  columnSelector,
   cssEscapeIdent,
   extractElementTokens,
   getElementClasses,
@@ -36,6 +37,8 @@ import {
   expandTokensWithSynonyms,
   hasFieldCorroboration,
 } from './sharedScoring.js';
+import { dataCells, findPart, isIrregular, itemRows } from './tableGrid.js';
+import { readingLength } from '../discovery/textScripts.js';
 
 export interface Tier2Result {
   succeeded: boolean;
@@ -254,8 +257,8 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
     const directTbodyRows = $table.children('tbody').children('tr').toArray();
     const directRows =
       directTbodyRows.length >= 2 ? directTbodyRows : $table.children('tr').toArray();
-    const dataRows = directRows.filter((tr) => {
-      const $cells = $(tr).children('td');
+    const dataRows = itemRows($, directRows).filter((tr) => {
+      const $cells = $(dataCells($, tr));
       return $cells.length >= 2 && $cells.find('table').length === 0;
     });
     if (dataRows.length < 2) return;
@@ -269,7 +272,7 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
         .sort()
         .slice(0, 2)
         .join('.');
-      const key = `${clsSig}|cols:${$(tr).children('td').length}`;
+      const key = `${clsSig}|cols:${dataCells($, tr).length}`;
       const list = rowBuckets.get(key) ?? [];
       list.push(tr);
       rowBuckets.set(key, list);
@@ -297,7 +300,7 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
     const buckets = new Map<string, Element[]>();
     for (const child of children) {
       const text = $(child).text().replace(/\s+/g, ' ').trim();
-      if (text.length < 8) continue;
+      if (readingLength(text) < 8) continue;
       const tag = getElementTag(child);
       const sigClasses = getElementClasses(child)
         .filter((c) => !isUtilityClass(c))
@@ -318,7 +321,7 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
         (el) =>
           $(el).children().length === 1 &&
           $(el).children('a').length === 1 &&
-          $(el).text().trim().length < 35,
+          readingLength($(el).text().trim()) < 35,
       );
       if (allThinLinks) continue;
 
@@ -351,7 +354,7 @@ function collectCandidateContainerGroups($: CheerioAPI): CandidateContainerGroup
 
 function isLeafCandidate($: CheerioAPI, el: Element): boolean {
   const tag = getElementTag(el);
-  if (['img', 'time', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'dd'].includes(tag)) {
+  if (['img', 'time', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'dd'].includes(tag)) {
     return true;
   }
   const blockChildren = $(el)
@@ -461,6 +464,7 @@ function gatherCandidateSelectorsInScopes(
   $: CheerioAPI,
   scopes: Element[],
   isCollection: boolean,
+  hasShifts: boolean,
 ): Array<{
   selector: string;
   attribute?: string;
@@ -473,7 +477,7 @@ function gatherCandidateSelectorsInScopes(
   if (!firstScope) return [];
 
   const descendants = $(firstScope)
-    .find('h1, h2, h3, h4, h5, h6, a[href], img[src], time, td, dd, p, span, strong, em, small, div')
+    .find(`h1, h2, h3, h4, h5, h6, a[href], img[src], time, td, ${getElementTag(firstScope) === 'tr' ? 'th, ' : ''}dd, p, span, strong, em, small, div`)
     .toArray();
 
   const seenModeSelector = new Set<string>();
@@ -487,7 +491,7 @@ function gatherCandidateSelectorsInScopes(
   }> = [];
 
   const evalCandidate = (el: Element, attribute?: string) => {
-    const selector = buildCleanSelector($, el, isCollection ? firstScope : undefined);
+    const selector = hasShifts ? columnSelector($, firstScope, el) : buildCleanSelector($, el, isCollection ? firstScope : undefined);
     if (!selector) return;
     const modeKey = `${selector}|${attribute ?? 'text'}`;
     if (seenModeSelector.has(modeKey)) return;
@@ -497,7 +501,7 @@ function gatherCandidateSelectorsInScopes(
     let hits = 0;
     for (const scope of scopes) {
       try {
-        const $m = isCollection ? $(scope).find(selector).first() : $(selector).first();
+        const $m = isCollection ? findPart($, scope, selector).first() : $(selector).first();
         if ($m.length > 0) {
           const raw = attribute ? ($m.attr(attribute) ?? '') : $m.text();
           const cleaned = raw.replace(/\s+/g, ' ').trim();
@@ -550,8 +554,9 @@ function matchFieldsToScopes(
   tool: ToolSpec,
   scopes: Element[],
   isCollection: boolean,
+  hasShifts = false,
 ): { matchedFields: FieldRecipe[]; avgScore: number } {
-  const pool = gatherCandidateSelectorsInScopes($, scopes, isCollection);
+  const pool = gatherCandidateSelectorsInScopes($, scopes, isCollection, hasShifts);
   const firstScope = isCollection ? scopes[0] : undefined;
 
   interface Pair {
@@ -621,7 +626,7 @@ function matchFieldsToScopes(
   const matchedFields: FieldRecipe[] = tool.fields.map((field, idx) => {
     const match = assignedField.get(idx);
     if (!match) return deepClone(field);
-    const fallbacks = buildFallbackSelectors($, match.sampleEl, match.selector, firstScope);
+    const fallbacks = hasShifts ? [] : buildFallbackSelectors($, match.sampleEl, match.selector, firstScope);
     return {
       ...deepClone(field),
       strategy: match.strategy,
@@ -738,7 +743,7 @@ export function runTier2Synthesizer(
       .slice(0, 12);
 
     for (const { group } of rankedGroups) {
-      const { matchedFields, avgScore } = matchFieldsToScopes($, tool, group.elements, true);
+      const { matchedFields, avgScore } = matchFieldsToScopes($, tool, group.elements, true, isIrregular(itemRows($, $(group.selector).toArray())));
       if (avgScore < 0.42) continue;
 
       const candidateTool: ToolSpec = {

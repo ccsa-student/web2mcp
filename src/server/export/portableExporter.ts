@@ -1101,6 +1101,32 @@ const BLOCK_TAGS =
 const JOIN_TEXT_NOISE_RE =
   /^(?:cookie|cookies|we use cookies|subscribe|sign up|all rights reserved|privacy policy|terms of service|share this|follow us)\\b/i;
 
+const COPY_HELPER_RE = /(?:^|\\s)(?:tooltip-?(?:text|content|inner)|(?:\\S*-)?cop(?:y|ied)-(?:feedback|button|btn|message|tooltip))(?:\\s|$)/i;
+const SPOKEN_ONLY_RE = /(?:^|\\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\\s|$)/i;
+const CALL_TO_ACT_RE =
+  /^[^\\p{L}\\p{N}]*(?:add|collapse|copied|copy|download|edit|expand|hide|learn|load|more|read|save|see|share|show|view)(?:\\s+(?:all|cart|clipboard|code|copied|copy|details|here|info|it|less|link|more|now|page|post|share|the|this|to))*[^\\p{L}\\p{N}]*$/iu;
+
+function wordsIn(node) {
+  return node.type === 'text' ? node.data : (node.children ?? []).map(wordsIn).join(' ');
+}
+
+function isActionButton(el) {
+  const { name, attribs, prev, next } = el;
+  if (name !== 'button') return false;
+  const words = wordsIn(el);
+  const isInSentence =
+    prev?.type === 'text' && next?.type === 'text' && /\\p{L}\\s*$/u.test(prev.data) && /^\\s*[\\p{L}.,;:!?)]/u.test(next.data);
+  return !isInSentence && CALL_TO_ACT_RE.test(/[\\p{L}\\p{N}]/u.test(words) ? words : attribs['aria-label'] ?? attribs.title ?? '');
+}
+
+function isControl(el) {
+  return isActionButton(el) || el.name === 'clipboard-copy' || el.attribs.role === 'tooltip' || COPY_HELPER_RE.test(el.attribs.class ?? '');
+}
+
+function isAside(el) {
+  return isControl(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
+}
+
 function readableText($el) {
   const $copy = $el.clone();
   $copy.find('script, style, noscript, template').remove();
@@ -1115,13 +1141,23 @@ function readableText($el) {
     $options.not(shown).remove();
   });
   $copy.find(BLOCK_TAGS).before(' ').after(' ');
-  return $copy.text();
+  const without = (isLeftOut) => {
+    const $kept = $copy.clone();
+    $kept.find('*').filter((_, el) => isLeftOut(el)).replaceWith(' ');
+    return $kept.text();
+  };
+  const shown = without(isAside);
+  const spokenFigures = /\\d/.test($copy.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
+  const needsSpoken = $copy.find('[aria-hidden="true"]').text().trim() !== '' || (spokenFigures && !/\\d/.test(shown));
+  const hasWords = (text) => /\\p{L}/u.test(text);
+  const quiet = hasWords(shown) && !needsSpoken ? shown : without(isControl);
+  return hasWords(quiet) ? quiet : $copy.text();
 }
 
 function joinTextParts(parts) {
   const useful = parts.filter((text) => !JOIN_TEXT_NOISE_RE.test(text));
   const [kept = []] = [25, 15]
-    .map((minLength) => useful.filter((text) => text.length >= minLength))
+    .map((minLength) => useful.filter((text) => readingLength(text) >= minLength))
     .filter((texts) => texts.length > 0);
   const joined = kept
     .filter((text, at) => text.toLowerCase() !== kept[at - 1]?.toLowerCase())
@@ -1144,6 +1180,208 @@ function headingAbove($scope, selector) {
   return $scope.slice(0, 0);
 }
 
+const COLUMN_RE = /^:column\\((\\d+)\\)\\s*(.*)$/;
+const TOTAL_RE = /^(?:(?:grand |sub-? ?)?totals?|total g[eé]n[eé]ral|totale|sum|summe|gesamt|suma|итого|всего|合計|总计|總計)\\s*:?$/iu;
+const MAX_COLUMNS = 300;
+const MAX_HEADINGS = 10;
+const grids = new WeakMap();
+const detailSections = new WeakMap();
+const headRows = new WeakMap();
+const headColumns = new WeakMap();
+const cellTexts = new WeakMap();
+
+function childrenNamed(node, ...names) {
+  return (node.children ?? []).filter((child) => names.includes(child.name) && child.attribs.hidden === undefined);
+}
+
+function spanOf(cell, name) {
+  const span = Number.parseInt(cell.attribs[name] ?? '', 10);
+  return span >= 0 ? span : 1;
+}
+
+function gridOf(section) {
+  const known = grids.get(section);
+  if (known) return known;
+  const grid = new Map();
+  const above = [];
+  for (const row of childrenNamed(section, 'tr')) {
+    const cells = [];
+    above.forEach((span, column) => {
+      if (span.rowsLeft > 0) cells[column] = span.cell;
+      span.rowsLeft -= 1;
+    });
+    let column = 0;
+    for (const cell of childrenNamed(row, 'td', 'th')) {
+      while (cells[column]) column += 1;
+      const end = Math.max(column + 1, Math.min(column + spanOf(cell, 'colspan'), MAX_COLUMNS));
+      const rowsLeft = (spanOf(cell, 'rowspan') || Infinity) - 1;
+      for (; column < end && !cells[column]; column += 1) {
+        cells[column] = cell;
+        if (column < MAX_COLUMNS) above[column] = { cell, rowsLeft };
+      }
+    }
+    grid.set(row, Array.from(cells));
+  }
+  grids.set(section, grid);
+  return grid;
+}
+
+function cellsOf(row) {
+  return (row.parent && gridOf(row.parent).get(row)) ?? [];
+}
+
+function distinctCells(row) {
+  return [...new Set(cellsOf(row))].filter(Boolean);
+}
+
+function isWideRow(row) {
+  const cells = distinctCells(row);
+  return cells.length === 1 && spanOf(cells[0], 'colspan') > 1;
+}
+
+function cellText($, cell) {
+  const known = cellTexts.get(cell);
+  if (known !== undefined) return known;
+  const unshown = 'template:not([shadowrootmode]), [hidden]';
+  const $shown = $(cell).find(unshown).length > 0 ? $(cell).clone() : $(cell);
+  if ($shown[0] !== cell) $shown.find(unshown).remove();
+  const text = $shown.text().replace(/\\s+/g, ' ').trim();
+  cellTexts.set(cell, text);
+  return text;
+}
+
+function isBare($, row) {
+  return distinctCells(row).every((cell) => cell.name === 'th' || !cellText($, cell));
+}
+
+function isHeadingRow($, row) {
+  return distinctCells(row).at(-1)?.name === 'th' && isBare($, row);
+}
+
+function headsIn(row) {
+  return distinctCells(row).filter((cell) => cell.name === 'th').length;
+}
+
+function usualHeads(rows) {
+  return rows.map(headsIn).sort((a, b) => a - b)[(rows.length - 1) >> 1];
+}
+
+function leadingHeadings($, rows) {
+  const first = rows.find((row) => distinctCells(row).length > 1);
+  const usual = usualHeads(rows);
+  const isLabels = (row) => headsIn(row) > usual && (isBare($, row) || (row === first && headsIn(row) >= 2));
+  const firstItem = rows.findIndex((row) => !isHeadingRow($, row) && !isLabels(row));
+  return rows.slice(0, firstItem < 0 ? undefined : firstItem);
+}
+
+function headingRows($, table) {
+  if (!table) return new Set();
+  const known = headRows.get(table);
+  if (known) return known;
+  const inHead = childrenNamed(table, 'thead')
+    .flatMap((head) => childrenNamed(head, 'tr'))
+    .filter((row) => childrenNamed(row, 'th').length > 0);
+  const rows = childrenNamed(table, 'tbody').slice(0, 1).flatMap((body) => childrenNamed(body, 'tr'));
+  const isComplete = inHead.some((row) => distinctCells(row).length > 1);
+  const headings = new Set(isComplete ? inHead : [...inHead, ...leadingHeadings($, rows)]);
+  headRows.set(table, headings);
+  return headings;
+}
+
+function columnHeadings($, within) {
+  const table = $(within).closest('table')[0];
+  const known = table && headColumns.get(table);
+  if (known) return known;
+  const rows = [...headingRows($, table)];
+  const hasFullRow = rows.some((row) => distinctCells(row).length > 1);
+  const isTitle = (row) => distinctCells(row).length === 1 && (hasFullRow || isWideRow(row));
+  const columns = [];
+  for (const row of rows.filter((each) => !isTitle(each)).slice(0, MAX_HEADINGS)) {
+    cellsOf(row).forEach((cell, column) => {
+      const headings = (columns[column] ??= []);
+      const isGrouped = headings.every((heading) => spanOf(heading, 'colspan') > 1);
+      if (cell && isGrouped && !headings.includes(cell) && cellText($, cell)) headings.push(cell);
+    });
+  }
+  const headings = Array.from(columns, (each) => each ?? []);
+  if (table) headColumns.set(table, headings);
+  return headings;
+}
+
+function headingsOver($, cell) {
+  const column = cell.parent ? cellsOf(cell.parent).indexOf(cell) : -1;
+  return (columnHeadings($, cell)[column] ?? []).filter((heading) => heading !== cell);
+}
+
+function hasDetailRows($, section) {
+  const known = detailSections.get(section);
+  if (known !== undefined) return known;
+  const rows = itemRows($, [...gridOf(section).keys()]);
+  const isReached = (row) => distinctCells(row).some((cell) => cell.parent !== row);
+  const isStoryOrDetails = (row) => {
+    const own = childrenNamed(row, 'td', 'th');
+    const single = own.filter((cell) => spanOf(cell, 'rowspan') === 1);
+    const isLinked = $(single).find('a[href]').length > 0;
+    return isReached(row) ? !isLinked : isLinked && single.length < own.length;
+  };
+  const hasDetails = rows.some(isReached) && rows.every(isStoryOrDetails);
+  detailSections.set(section, hasDetails);
+  return hasDetails;
+}
+
+function dataCells($, row) {
+  const hasHeadings = columnHeadings($, row).filter((headings) => headings.length > 0).length >= 2;
+  const countsSpans = hasHeadings && !hasDetailRows($, row.parent);
+  return distinctCells(row).filter((cell) => (hasHeadings || cell.name === 'td') && (countsSpans || cell.parent === row));
+}
+
+function itemRows($, nodes) {
+  if (!nodes.every((node) => node.name === 'tr')) return nodes;
+  const usual = usualHeads(nodes);
+  const repeatsHeading = (cell, column, cells) =>
+    cell?.name === 'th' &&
+    cell !== cells[column - 1] &&
+    (columnHeadings($, cell)[column] ?? []).some((heading) => heading !== cell && cellText($, heading) === cellText($, cell));
+  const isHeading = (row) =>
+    isHeadingRow($, row) ||
+    (headsIn(row) > usual && isBare($, row)) ||
+    headingRows($, $(row).closest('table')[0]).has(row) ||
+    cellsOf(row).some(repeatsHeading);
+  const totals = new Set();
+  const isTotal = (row) => {
+    const [label, ...others] = distinctCells(row).map((cell) => cellText($, cell)).filter(Boolean);
+    if (!TOTAL_RE.test(label ?? '') || others.length === 0 || others.some((text) => /\\p{L}/u.test(text) && !/\\p{N}/u.test(text))) return false;
+    const next = $(row).next('tr')[0];
+    return !next || isWideRow(next) || isHeading(next) || totals.has(next);
+  };
+  const rows = nodes.filter((row) => !isHeading(row));
+  for (const row of [...rows].reverse()) if (isTotal(row)) totals.add(row);
+  const sections = new Set(rows.filter(isWideRow));
+  const items = rows.filter((row) => !totals.has(row) && !(sections.has(row) && sections.size * 2 < rows.length));
+  return items.length > 0 ? items : nodes;
+}
+
+function isIrregular(rows) {
+  const places = [];
+  return rows.filter((row) => !isWideRow(row)).some((row) => {
+    const own = new Map(childrenNamed(row, 'td', 'th').map((cell, at) => [cell, \`\${cell.name}\${at}\`]));
+    return cellsOf(row).some((cell, column) => {
+      if (!cell) return false;
+      const place = own.get(cell);
+      places[column] ??= place ?? '';
+      return !place || places[column] !== place;
+    });
+  });
+}
+
+function findPart($scope, selector) {
+  const [, column, inner] = COLUMN_RE.exec(selector) ?? [];
+  if (!column) return $scope.find(selector);
+  const cells = isWideRow($scope[0]) ? distinctCells($scope[0]) : cellsOf($scope[0]);
+  const $cell = $scope.slice(0, 0).add(cells.slice(column - 1, column).filter(Boolean));
+  return inner ? $cell.find(inner) : $cell;
+}
+
 function extractCssValues($scope, selector, attribute, multiple, isDate) {
   if (!selector) return [];
   let $matches;
@@ -1153,7 +1391,7 @@ function extractCssValues($scope, selector, attribute, multiple, isDate) {
     } else if (selector.startsWith('^ ')) {
       $matches = headingAbove($scope, selector.slice(2).trim());
     } else {
-      $matches = $scope.find(selector);
+      $matches = findPart($scope, selector);
       if ($matches.length === 0 && $scope.is(selector)) {
         $matches = $scope;
       }
@@ -1370,7 +1608,7 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
     $('template:not([shadowrootmode]), [hidden]').remove();
     let $containers;
     try {
-      $containers = $(tool.containerSelector);
+      $containers = $(itemRows($, $(tool.containerSelector).toArray()));
     } catch {
       $containers = $([]);
     }
@@ -1407,12 +1645,16 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
   return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 
+function readingLength(text) {
+  return text.length + 2 * (text.match(/[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]/gu)?.length ?? 0);
+}
+
 function isLikelyMaintenanceHtml(html, $) {
   if (!html || html.trim().length < 60) return true;
   const clone = $('body').clone();
   clone.find('script, style, noscript').remove();
   const visible = clone.text().replace(/\\s+/g, ' ').trim();
-  if (visible.length < 25) return true;
+  if (readingLength(visible) < 25) return true;
   if (visible.length < 600 && MAINTENANCE_PATTERNS.some((re) => re.test(visible))) return true;
   return false;
 }
@@ -1493,8 +1735,8 @@ function isUtilityClass(cls) {
 function splitTokens(raw) {
   if (!raw) return [];
   return String(raw)
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .replace(/(\\p{Ll})(\\p{Lu})/gu, '$1 $2')
+    .replace(/[^\\p{L}\\p{M}\\p{N}]+/gu, ' ')
     .toLowerCase()
     .trim()
     .split(/\\s+/)
@@ -1654,13 +1896,10 @@ function extractElTokens($, el) {
   const parent = el.parent;
   const isOnlyChild = ['div', 'span', 'p', 'dd', 'li'].includes(getElTag(parent)) && $(parent).children().length === 1;
   const hasOwnClass = getElClasses(el).some((cls) => !isUtilityClass(cls) && !isHashedClass(cls));
-  if (tag === 'td') {
-    const column = $(el).index();
-    const $table = $(el).closest('table');
-    const $head = $table.children('thead').find('th').eq(column);
-    const $header =
-      $head.length > 0 ? $head : $table.children('tbody').children('tr').first().children('th').eq(column);
-    texts.push($header.text(), $header.attr('data-field'), $header.attr('data-col'));
+  if (tag === 'td' || tag === 'th') {
+    for (const heading of headingsOver($, el)) {
+      texts.push($(heading).text(), heading.attribs['data-field'], heading.attribs['data-col']);
+    }
   }
   if (tag === 'dd') texts.push($(el).prev('dt').text());
   const $prev = $(el).prev();
@@ -1680,7 +1919,7 @@ function extractElTokens($, el) {
 
 function selectAll($, selector, rootEl) {
   try {
-    return (rootEl ? $(rootEl).find(selector) : $(selector)).toArray();
+    return (rootEl ? findPart($(rootEl), selector) : $(selector)).toArray();
   } catch {
     return [];
   }
@@ -1732,7 +1971,7 @@ function buildElementSelector($, el, rootEl) {
     stable,
     role && \`\${tag}[role="\${role}"]\`,
     !rootEl && label && label.length <= 24 && \`\${tag}[aria-label="\${label}"]\`,
-    tag === 'td' && \`td:nth-child(\${$(el).index() + 1})\`,
+    (tag === 'td' || tag === 'th') && \`\${tag}:nth-child(\${$(el).index() + 1})\`,
     ['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a', 'p', 'strong', 'em'].includes(tag) && tag,
   ].filter(Boolean);
   const countMatches = (selector) => {
@@ -1771,6 +2010,14 @@ function buildElementSelector($, el, rootEl) {
   return rootEl && node === rootEl ? \`> \${path}\` : path;
 }
 
+function columnSelector($, row, el) {
+  const cells = cellsOf(row);
+  const column = cells.findIndex((cell) => cell && (cell === el || $.contains(cell, el)));
+  const cell = cells[column];
+  if (!cell) return '';
+  return cell === el ? \`:column(\${column + 1})\` : \`:column(\${column + 1}) \${buildElementSelector($, el, cell)}\`;
+}
+
 function buildFallbackSelectors($, el, primary, rootEl) {
   const tag = getElTag(el);
   const classSelectors = getElClasses(el)
@@ -1785,7 +2032,7 @@ function buildFallbackSelectors($, el, primary, rootEl) {
   const candidates = [
     ...markerSelectors(el),
     ...classSelectors,
-    tag === 'td' && \`td:nth-child(\${$(el).index() + 1})\`,
+    (tag === 'td' || tag === 'th') && \`\${tag}:nth-child(\${$(el).index() + 1})\`,
     ['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a'].includes(tag) && tag,
   ];
   const isUsable = (selector) => selector && selector !== primary && selectAll($, selector, rootEl).includes(el);
@@ -1802,7 +2049,7 @@ function tryTier1HtmlHeal($, tool, baseUrl) {
       (tool.containerFallbackSelectors ?? []).find((selector) => selectAll($, selector).length >= minItems) ??
       containerSelector;
   }
-  const containers = selectAll($, containerSelector);
+  const containers = isList ? itemRows($, selectAll($, containerSelector)) : selectAll($, containerSelector);
   const scopes = isList ? containers : tool.kind === 'detail' ? [containers[0] ?? $.root()[0]] : [];
   const readNearby = nearbyReader($, scopes);
   const isReadable = (field) => {
@@ -1912,11 +2159,11 @@ function collectContainerGroups($) {
     if (isInSkippedLandmark(table)) continue;
     const bodyRows = $(table).children('tbody').children('tr').toArray();
     const rows = bodyRows.length >= 2 ? bodyRows : $(table).children('tr').toArray();
-    const dataRows = rows.filter((row) => {
-      const $cells = $(row).children('td');
+    const dataRows = itemRows($, rows).filter((row) => {
+      const $cells = $(dataCells($, row));
       return $cells.length >= 2 && $cells.find('table').length === 0;
     });
-    bucketsOf(dataRows, (row) => $(row).children('td').length).forEach(register);
+    bucketsOf(dataRows, (row) => dataCells($, row).length).forEach(register);
   }
 
   for (const parent of $('body, main, section, div, ul, ol').toArray()) {
@@ -1924,10 +2171,10 @@ function collectContainerGroups($) {
     const children = $(parent)
       .children('article, li, div, section')
       .toArray()
-      .filter((child) => $(child).text().replace(/\\s+/g, ' ').trim().length >= 8);
+      .filter((child) => readingLength($(child).text().replace(/\\s+/g, ' ').trim()) >= 8);
     for (const elements of bucketsOf(children, getElTag)) {
       const isThinLink = (el) =>
-        $(el).children().length === 1 && $(el).children('a').length === 1 && $(el).text().trim().length < 35;
+        $(el).children().length === 1 && $(el).children('a').length === 1 && readingLength($(el).text().trim()) < 35;
       if (elements.every(isThinLink)) continue;
       register(elements);
       let inner = elements;
@@ -1941,10 +2188,10 @@ function collectContainerGroups($) {
   return [...groups.values()];
 }
 
-function collectElementCandidates($, scopes, isList) {
+function collectElementCandidates($, scopes, isList, hasShifts) {
   const candidates = new Map();
   const add = (el, attribute) => {
-    const selector = buildElementSelector($, el, isList ? scopes[0] : undefined);
+    const selector = hasShifts ? columnSelector($, scopes[0], el) : buildElementSelector($, el, isList ? scopes[0] : undefined);
     const key = \`\${selector}|\${attribute ?? 'text'}\`;
     if (candidates.has(key)) return;
     const values = scopes
@@ -1955,10 +2202,11 @@ function collectElementCandidates($, scopes, isList) {
     candidates.set(key, { el, selector, attribute, values, coverage: values.length / scopes.length, keys: [key, sample] });
   };
   const inline = 'strong, em, b, i, small, mark, abbr, br, script, style';
-  const $all = $(scopes[0]).find('h1, h2, h3, h4, h5, h6, a[href], img[src], time, td, dd, p, span, strong, em, small, div');
+  const heads = scopes[0].name === 'tr' ? 'th, ' : '';
+  const $all = $(scopes[0]).find(\`h1, h2, h3, h4, h5, h6, a[href], img[src], time, td, \${heads}dd, p, span, strong, em, small, div\`);
   for (const el of $all.toArray()) {
     const { src, href, datetime } = el.attribs;
-    const isLeaf = $(el).is('img, time, a, h1, h2, h3, h4, h5, h6, td, dd') || $(el).children().not(inline).length === 0;
+    const isLeaf = $(el).is('img, time, a, h1, h2, h3, h4, h5, h6, td, th, dd') || $(el).children().not(inline).length === 0;
     if (!isLeaf) continue;
     if (getElTag(el) === 'img') {
       if (src) add(el, 'src');
@@ -2028,11 +2276,11 @@ function scoreElement($, field, { el, attribute, values, coverage }, rootEl) {
   return Math.min(1, base * (0.75 + 0.25 * coverage) + sampleOverlap(values, fingerprint.sampleValues, 0.8) * 0.18);
 }
 
-function matchFields($, tool, scopes, isList) {
+function matchFields($, tool, scopes, isList, hasShifts = false) {
   const rootEl = isList ? scopes[0] : undefined;
   const { matches, average } = assignFields(
     tool.fields,
-    collectElementCandidates($, scopes, isList),
+    collectElementCandidates($, scopes, isList, hasShifts),
     (field, candidate) => scoreElement($, field, candidate, rootEl),
     0.35,
     ({ keys }) => keys,
@@ -2041,7 +2289,7 @@ function matchFields($, tool, scopes, isList) {
     const match = matches.get(index)?.candidate;
     if (!match) return field;
     const { el, selector, attribute } = match;
-    const fallbacks = [...buildFallbackSelectors($, el, selector, rootEl), ...field.fallbackSelectors];
+    const fallbacks = [...(hasShifts ? [] : buildFallbackSelectors($, el, selector, rootEl)), ...field.fallbackSelectors];
     return {
       ...field,
       strategy: attribute ? 'attribute' : 'css',
@@ -2073,7 +2321,7 @@ function tryTier2HtmlHeal($, html, tool, baseUrl) {
       .slice(0, 12);
     repair = pickBestRepair(
       groups.map(({ selector, elements }) => {
-        const { fields, average } = matchFields($, tool, elements, true);
+        const { fields, average } = matchFields($, tool, elements, true, isIrregular(itemRows($, selectAll($, selector))));
         if (average < 0.42) return undefined;
         const repaired = { ...tool, containerSelector: selector, fields };
         return check(repaired, ({ requiredCoverage, typeAccuracy, itemCount }) =>

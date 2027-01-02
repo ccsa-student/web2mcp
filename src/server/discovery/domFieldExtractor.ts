@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { CheerioAPI } from 'cheerio';
-import type { Element } from 'domhandler';
+import type { AnyNode, Element } from 'domhandler';
 import type { FieldRecipe, ToolParam, ToolSpec, ValueType } from '../../shared/types.js';
 import {
   buildCleanSelector,
@@ -10,12 +10,15 @@ import {
   getElementClasses,
   getElementTag,
 } from '../healing/selectorUtils.js';
+import { cellsOf, columnHeadings, dataCells, findPart, headingText, isIrregular, isWideRow } from '../healing/tableGrid.js';
 import {
   chooseFieldName,
   DOMAIN_STATUS_TOKENS,
   extractReadableText,
+  freeName,
   isBoilerplateHeadingText,
   isConstantFillerSeries,
+  isCopyHelper,
   isInsideSkippedLandmark,
   isLeafOrTextElement,
   isRankValueSeries,
@@ -25,16 +28,19 @@ import {
   TITLE_SYNONYM_TOKENS,
   toSnakeCase,
 } from './domTextUtils.js';
+import { areCounts, namesFromPage, type PageNames, withoutMadeUpWords } from './fieldNames.js';
 import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
 import {
   extractStructuredData,
   type ExtractedStructuredData,
 } from './structuredExtractor.js';
+import { hasNonLatinLetter, isNameHeading, readingLength } from './textScripts.js';
 
-export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
-  const columns = extractColumnFields($, rows);
+export function extractTableFields($: CheerioAPI, rows: Element[], allRows: Element[] = rows): FieldRecipe[] {
+  const hasShifts = isIrregular(allRows);
+  const columns = extractColumnFields($, rows, hasShifts);
   const sample = rows.slice(0, 20);
-  const found = (row: Element, field: FieldRecipe) => $(row).find(field.selector).first();
+  const found = (row: Element, field: FieldRecipe) => findPart($, row, field.selector).first();
   const read = (field: FieldRecipe) =>
     sample
       .map((row) => (field.attribute ? found(row, field).attr(field.attribute) : found(row, field).text()) ?? '')
@@ -43,8 +49,17 @@ export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[
   const repeats = (part: string[]) =>
     shown.some((column) => part.filter((value, row) => value && value === column[row]).length >= part.filter(Boolean).length * 0.8);
   const hasLink = columns.some((column) => column.name === 'url');
+  const columnOf = (row: Element, part: FieldRecipe) => {
+    const $el = found(row, part);
+    const inWideRow = $el.closest('tr').toArray().find(isWideRow);
+    return cellsOf(inWideRow ?? row).findIndex((cell) => cell && $el.closest(cell).length > 0);
+  };
+  const staysInColumn = (part: FieldRecipe) => {
+    const column = columnOf(rows[0], part);
+    return column >= 0 && rows.every((row) => columnOf(row, part) === column);
+  };
   const parts = extractListFields($, rows).filter(
-    (part) => !(hasLink && part.name === 'url') && !repeats(read(part)),
+    (part) => !(hasLink && part.name === 'url') && !repeats(read(part)) && (!hasShifts || staysInColumn(part)),
   );
   const isSplit = (column: FieldRecipe) => {
     const cell = found(rows[0], column)[0];
@@ -55,45 +70,49 @@ export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[
   return [
     ...kept,
     ...parts.map((part) => {
-      let name = part.name;
-      for (let n = 2; names.has(name); n++) name = `${part.name}_${n}`;
+      const name = freeName(part.name, names);
       names.add(name);
       return { ...part, name };
     }),
   ];
 }
 
-function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
+const SENTENCE_RE = /[。！？؟।]|[\p{L}\p{M}]{3}[.!?]$/u;
+
+function isFigure(value: string): boolean {
+  const digits = value.match(/\p{N}/gu)?.length ?? 0;
+  return /^\p{N}/u.test(value) || (digits > 0 && digits >= (value.match(/\p{L}/gu)?.length ?? 0));
+}
+
+function isCountingUp(values: string[]): boolean {
+  const numbers = values.map((value) => Number(value.replace(/\D/g, '')));
+  const isRising = numbers.every((number, i) => i === 0 || number >= numbers[i - 1]);
+  return isRising && numbers[numbers.length - 1] - numbers[0] < values.length * 2;
+}
+
+function isMostlyFigures(values: string[]): boolean {
+  return values.filter(isFigure).length * 2 > values.length;
+}
+
+function extractColumnFields($: CheerioAPI, rows: Element[], hasShifts: boolean): FieldRecipe[] {
   const firstRow =
     rows.find((row) => {
-      const cells = $(row).children('td').toArray();
+      const cells = dataCells($, row);
       const nonEmpty = cells.filter((c) => $(c).text().replace(/\s+/g, ' ').trim().length > 0);
       return nonEmpty.length >= 2 && $(row).find('a[href]').length > 0;
     }) ??
     rows.find((row) => {
-      const cells = $(row).children('td').toArray();
+      const cells = dataCells($, row);
       const nonEmpty = cells.filter((c) => $(c).text().replace(/\s+/g, ' ').trim().length > 0);
       return nonEmpty.length >= 2;
     }) ??
     rows[0];
-  const $table = $(firstRow).closest('table');
-  const theadHeaders = $table
-    .children('thead')
-    .find('th')
-    .toArray()
-    .map((th) => $(th).text().replace(/\s+/g, ' ').trim());
-  const firstRowHeaders =
-    theadHeaders.length > 0
-      ? theadHeaders
-      : $table
-          .children('tbody')
-          .children('tr')
-          .first()
-          .children('th')
-          .toArray()
-          .map((th) => $(th).text().replace(/\s+/g, ' ').trim());
-
-  const firstCells = $(firstRow).children('td').toArray();
+  const headings = columnHeadings($, firstRow);
+  const sharesHeading = (colIdx: number) => {
+    const heading = headings[colIdx]?.at(-1);
+    return heading !== undefined && headings.some((others, at) => at !== colIdx && others.at(-1) === heading);
+  };
+  const firstCells = cellsOf(firstRow);
   const fields: FieldRecipe[] = [];
   const usedNames = new Set<string>();
 
@@ -113,20 +132,24 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     primaryLinkVals: string[];
     avgLinkTextLen: number;
     avgTextLen: number;
+    isSentences: boolean;
   }
 
   const columns: TableColumnCandidate[] = [];
 
   for (let colIdx = 0; colIdx < firstCells.length; colIdx++) {
-    const colSelector = `td:nth-child(${colIdx + 1})`;
+    const cells = rows.map((row) => cellsOf(row)[colIdx]);
+    if (colIdx > 0 && rows.every((row, at) => cells[at] === cellsOf(row)[colIdx - 1])) continue;
+    const cell = firstCells[colIdx];
+    const colSelector =
+      hasShifts || !cell ? `:column(${colIdx + 1})` : `${getElementTag(cell)}:nth-child(${$(cell).index() + 1})`;
     const cellElements: Element[] = [];
     const values: string[] = [];
 
-    for (const row of rows) {
-      const $cell = $(row).children('td').eq(colIdx);
-      if ($cell.length > 0) {
-        cellElements.push($cell[0]);
-        const text = $cell.text().replace(/\s+/g, ' ').trim();
+    for (const each of cells) {
+      if (each) {
+        cellElements.push(each);
+        const text = $(each).text().replace(/\s+/g, ' ').trim();
         if (text) values.push(text);
       }
     }
@@ -135,24 +158,25 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     const coverage = values.length / rows.length;
     if (coverage < 0.5) continue;
 
-    const headerText = firstRowHeaders[colIdx] || undefined;
+    const headerText = headingText($, headings[colIdx]) || undefined;
     const firstCell = cellElements[0];
     const tokens = extractElementTokens($, firstCell);
     const valueType = inferValueType(values, { tagName: 'td', tokens });
     const isRank = isRankValueSeries(values);
-    const hasTitleToken = tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t));
+    const isRowHeading = !headerText && getElementTag(firstCell) === 'th';
+    const hasTitleToken = isRowHeading || tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t));
 
     const primaryLinkEls: Element[] = [];
     const primaryLinkVals: string[] = [];
     const primaryLinkTextLens: number[] = [];
-    for (const row of rows) {
-      const $rowLink = $(row).children('td').eq(colIdx).find('a[href]').first();
+    for (const each of cells) {
+      const $rowLink = $(each).find('a[href]').first();
       if ($rowLink.length > 0) {
         const href = $rowLink.attr('href')?.trim();
         if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
           primaryLinkEls.push($rowLink[0]);
           primaryLinkVals.push(href);
-          primaryLinkTextLens.push($rowLink.text().replace(/\s+/g, ' ').trim().length);
+          primaryLinkTextLens.push(readingLength($rowLink.text().replace(/\s+/g, ' ').trim()));
         }
       }
     }
@@ -161,7 +185,9 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       primaryLinkTextLens.length > 0
         ? primaryLinkTextLens.reduce((s, n) => s + n, 0) / primaryLinkTextLens.length
         : 0;
-    const avgTextLen = values.reduce((s, v) => s + v.length, 0) / values.length;
+    const sentences = values.filter((v) => hasNonLatinLetter(v) && SENTENCE_RE.test(v)).length;
+    const isSentences = sentences * 2 > values.length;
+    const avgTextLen = values.reduce((s, v) => s + readingLength(v), 0) / values.length;
 
     columns.push({
       colIdx,
@@ -179,6 +205,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       primaryLinkVals,
       avgLinkTextLen,
       avgTextLen,
+      isSentences,
     });
   }
 
@@ -194,7 +221,24 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   );
 
   const titleTokenCols = nonRankTextCols.filter((c) => c.hasTitleToken);
-  const titlePool = titleTokenCols.length > 0 ? titleTokenCols : nonRankTextCols;
+  const namedCols = nonRankTextCols.filter((c) => isNameHeading(c.headerText ?? '') && new Set(c.values).size > 1);
+  const candidates = [titleTokenCols, namedCols, nonRankTextCols].find((pool) => pool.length > 0) ?? [];
+  const hasDescriptiveLink = (c: TableColumnCandidate) =>
+    c.primaryLinkVals.length / rows.length >= 0.6 && c.avgLinkTextLen >= 6;
+  const words = candidates.filter((c) => !isMostlyFigures(c.values));
+  const distinctShare = (c: TableColumnCandidate) => new Set(c.values).size / c.values.length;
+  const hasOtherScript = candidates.some((c) => c.values.some(hasNonLatinLetter));
+  const figuresGiveWay = hasOtherScript && words.some((c) => distinctShare(c) >= 0.8);
+  const repeatsGiveWay =
+    hasOtherScript &&
+    words.some((c) => !c.isSentences && distinctShare(c) >= 0.8);
+  const varied = candidates.filter(
+    (c) =>
+      new Set(c.values).size > 1 &&
+      (!repeatsGiveWay || distinctShare(c) >= 0.8) &&
+      (!figuresGiveWay || !isMostlyFigures(c.values) || hasDescriptiveLink(c)),
+  );
+  const titlePool = varied.length > 0 ? varied : candidates;
   let bestTitleScore = -1;
   for (const col of titlePool) {
     const cleanHeader = col.headerText ? toSnakeCase(col.headerText) : '';
@@ -203,11 +247,10 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     if (hasNonTitleExplicitHeader && titleTokenCols.length === 0) {
       continue;
     }
-    const hasDescriptiveLink =
-      col.primaryLinkVals.length / rows.length >= 0.6 && col.avgLinkTextLen >= 6;
+    const givesWay = col.isSentences && words.some((c) => !c.isSentences && distinctShare(c) > 0.8);
     const score =
-      (hasDescriptiveLink ? 1000 + col.avgLinkTextLen * 2 : 0) +
-      col.avgTextLen +
+      (hasDescriptiveLink(col) ? 1000 + col.avgLinkTextLen * 2 : 0) +
+      (givesWay ? 0 : col.avgTextLen) +
       (col.hasTitleToken ? 50 : 0);
     if (score > bestTitleScore) {
       bestTitleScore = score;
@@ -218,7 +261,8 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   for (const col of columns) {
     const cleanHeader = col.headerText ? toSnakeCase(col.headerText) : '';
     let effectiveTokens = col.tokens;
-    let implicitHint: string | undefined = col.headerText;
+    const fromPage = col.headerText ? {} : namesFromPage($, col.cellElements, (el) => getElementTag(el) === 'tr');
+    let implicitHint = col.headerText ?? fromPage.told;
 
     if (col.isRank) {
       effectiveTokens = col.tokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t));
@@ -234,17 +278,20 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       effectiveTokens = col.tokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t));
     }
 
-    const name = chooseFieldName(effectiveTokens, col.valueType, 'td', usedNames, implicitHint);
-    let primarySel = buildCleanSelector($, col.firstCell, firstRow);
+    if (sharesHeading(col.colIdx)) {
+      for (let n = 2; usedNames.has(toSnakeCase(implicitHint ?? '')); n++) implicitHint = `${col.headerText} ${n}`;
+    }
+    const name = chooseFieldName(withoutMadeUpWords(col.firstCell, effectiveTokens), col.valueType, 'td', usedNames, implicitHint);
+    let primarySel = hasShifts ? col.colSelector : buildCleanSelector($, col.firstCell, firstRow);
     try {
-      if ($(firstRow).find(primarySel).first()[0] !== col.firstCell) {
+      if (!hasShifts && $(firstRow).find(primarySel).first()[0] !== col.firstCell) {
         primarySel = col.colSelector;
       }
     } catch {
       primarySel = col.colSelector;
     }
 
-    const rawFallbacks = buildFallbackSelectors($, col.firstCell, primarySel, firstRow);
+    const rawFallbacks = hasShifts ? [] : buildFallbackSelectors($, col.firstCell, primarySel, firstRow);
     const fallbacks = rawFallbacks.filter((fb) => {
       try {
         return $(firstRow).find(fb).first()[0] === col.firstCell;
@@ -275,6 +322,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
 
     const isEligibleUrlCol =
       !col.isRank &&
+      !(hasShifts && new Set(col.primaryLinkVals).size < col.primaryLinkVals.length) &&
       col.primaryLinkVals.length > 0 &&
       col.primaryLinkVals.length / rows.length >= 0.6 &&
       (preferredTitleColIdx === undefined ||
@@ -283,15 +331,15 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
 
     if (isEligibleUrlCol && !usedNames.has('url')) {
       usedNames.add('url');
-      let linkSel = buildCleanSelector($, col.primaryLinkEls[0], firstRow);
+      let linkSel = hasShifts ? `${col.colSelector} a[href]` : buildCleanSelector($, col.primaryLinkEls[0], firstRow);
       try {
-        if ($(firstRow).find(linkSel).first()[0] !== col.primaryLinkEls[0]) {
+        if (!hasShifts && $(firstRow).find(linkSel).first()[0] !== col.primaryLinkEls[0]) {
           linkSel = `${col.colSelector} a[href]`;
         }
       } catch {
         linkSel = `${col.colSelector} a[href]`;
       }
-      const linkFallbacks = buildFallbackSelectors($, col.primaryLinkEls[0], linkSel, firstRow).filter(
+      const linkFallbacks = (hasShifts ? [] : buildFallbackSelectors($, col.primaryLinkEls[0], linkSel, firstRow)).filter(
         (fb) => {
           try {
             return $(firstRow).find(fb).first()[0] === col.primaryLinkEls[0];
@@ -408,8 +456,11 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   const sampled = containers.filter((_, at) => at % every === 0).slice(0, SAMPLED_ITEMS);
   const rootOf = new Map<Element, ItemRoot>();
   for (const from of sampled.flatMap(rootsOf)) {
-    const parts = [...(from.reach ? [from.root] : []), ...($(from.root).find('*').toArray() as Element[])]
+    const inside = $(from.root).find('*').toArray() as Element[];
+    const helpers = new Set<AnyNode>(inside.filter(isCopyHelper).flatMap((helper) => [helper, ...$(helper).find('*').toArray()]));
+    const parts = [...(from.reach ? [from.root] : []), ...inside]
       .filter((el) => {
+        if (helpers.has(el)) return false;
         const tag = getElementTag(el);
         return (PART_TAGS.has(tag) || tag.includes('-')) && (tag !== 'a' || el.attribs?.href) && (tag !== 'img' || el.attribs?.src);
       })
@@ -417,7 +468,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     for (const el of parts) rootOf.set(el, from);
   }
   const descendants = [...rootOf.keys()];
-  const made = new Map<FieldRecipe, { el: Element; matchedEls: Element[]; values: string[]; tokens: string[]; tag: string }>();
+  const made = new Map<FieldRecipe, { el: Element; matchedEls: Element[]; values: string[]; tokens: string[]; tag: string; names: PageNames; asked: string }>();
 
   const sortKeys = new Map(
     descendants.map((el) => {
@@ -588,7 +639,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
             const isTinyNoise =
               !attr &&
               valueType === 'text' &&
-              ((avgValLen <= 3 && !values.some((v) => /\d/.test(v))) || values.every((v) => /^[^a-zA-Z0-9]+$/.test(v)));
+              ((avgValLen <= 3 && !values.some((v) => /\p{N}/u.test(v) || hasNonLatinLetter(v))) ||
+                values.every((v) => !/[\p{L}\p{N}]/u.test(v)));
             const isDuplicateOfExisting =
               !attr &&
               valueType === 'text' &&
@@ -628,9 +680,11 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
               seenValueSignatures.add(valSig);
               usedSelectors.add(selKey);
               const isRank = !attr && isRankValueSeries(values);
-              const tokens = isRank
-                ? rawTokens.filter((t) => !TITLE_SYNONYM_TOKENS.has(t))
-                : rawTokens;
+              const telling = withoutMadeUpWords(el, rawTokens);
+              const tokens = isRank ? telling.filter((t) => !TITLE_SYNONYM_TOKENS.has(t)) : telling;
+              const names = /^h[1-5]$/.test(tag)
+                ? {}
+                : namesFromPage($, matchedEls, (each) => isContainer.has(each) || holdsContainer(each));
               const avgLenForHint =
                 values.reduce((s, v) => s + v.length, 0) / Math.max(1, values.length);
               const uniqueLowerCount = new Set(values.map((v) => v.toLowerCase())).size;
@@ -650,24 +704,25 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                 values.length >= 3 &&
                 avgLenForHint >= 3 &&
                 avgLenForHint <= 28 &&
-                values.every((v) => v.split(/\s+/).length <= 4 && !/[.!?]/.test(v)) &&
+                values.every((v) => v.split(/\s+/).length <= 4 && !/[.!?。！？؟।]/.test(v)) &&
                 (uniqueLowerCount / values.length <= 0.75 ||
                   /eyebrow|kicker|subject|pill|badge|topic|cat|tag/i.test(el.attribs?.class ?? '') ||
                   (tag === 'a' && /\/(?:tag|tags|category|categories|topic|topics)\//i.test(el.attribs?.href ?? '')));
               const explicitHint = isRank
-                ? 'rank'
-                : el.attribs?.itemprop ||
+                ? (names.told ?? (isCountingUp(values) ? 'rank' : undefined))
+                : el.attribs?.itemprop?.replace(/([a-z])([A-Z])/g, '$1_$2') ||
                   el.attribs?.['data-field'] ||
+                  names.told ||
                   (isShortTaxonomyLabel
                     ? 'category'
                     : !tokens.some((t) => TITLE_SYNONYM_TOKENS.has(t)) &&
                         (tag === 'p' || tag === 'div' || tag === 'span') &&
                         valueType === 'text' &&
                         !usedNames.has('description') &&
-                        values.some((v) => v.length >= 35)
+                        values.some((v) => readingLength(v) >= 35)
                       ? 'description'
                       : undefined);
-              const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint);
+              const name = chooseFieldName(tokens, valueType, tag, usedNames, explicitHint, names.beside);
               const fallbacks = fallbacksOf();
 
               fields.push({
@@ -686,7 +741,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
                   valueType,
                 }),
               });
-              if (!attr) made.set(fields[fields.length - 1], { el, matchedEls, values, tokens, tag });
+              if (!attr) made.set(fields[fields.length - 1], { el, matchedEls, values, tokens, tag, names, asked: toSnakeCase(explicitHint ?? '') || names.beside || valueType });
             }
           }
         }
@@ -761,49 +816,78 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
       valueType: field.valueType,
     });
   };
+  for (const field of fields) {
+    const asked = made.get(field)?.asked;
+    if (!asked || usedNames.has(asked) || field.name.replace(/_\d+$/, '') !== asked) continue;
+    usedNames.delete(field.name);
+    usedNames.add(asked);
+    rename(field, asked);
+  }
   const spread = (field: FieldRecipe) => {
     const { values } = made.get(field)!;
     return { held: values.length / containers.length, distinct: new Set(values).size / values.length };
   };
+  const isLinked = (field: FieldRecipe) => {
+    const { el } = made.get(field)!;
+    const link = $(el).closest('a[href]')[0] as Element | undefined;
+    return $(el).find('a[href]').length > 0 || (link !== undefined && !isContainer.has(link) && !holdsContainer(link));
+  };
+  const standing = (field: FieldRecipe) => {
+    const { el, tokens } = made.get(field)!;
+    const isNamed = !tokens.includes('author') && TITLE_CLASS_RE.test(`${el.attribs?.class ?? ''} ${el.attribs?.itemprop ?? ''} ${el.attribs?.['data-qa'] ?? ''}`);
+    return (isLinked(field) ? 2 : 0) + (isNamed ? 2 : 0);
+  };
+  const tellsApart = (f: FieldRecipe) => made.has(f) && spread(f).held >= 0.85 && spread(f).distinct >= 0.8;
+  const words = fields.filter((f) => {
+    if (f.valueType !== 'text' || !tellsApart(f)) return false;
+    const { values } = made.get(f)!;
+    return !isMostlyFigures(values) && values.some(hasNonLatinLetter);
+  });
+  const hasWords = fields.some((f) => f.valueType === 'text' && tellsApart(f) && !isMostlyFigures(made.get(f)!.values));
+  const isBareCount = (field: FieldRecipe) => hasWords && made.has(field) && areCounts(made.get(field)!.values);
+  const givesWay = (field: FieldRecipe) =>
+    isBareCount(field) ||
+    (made.has(field) &&
+      isMostlyFigures(made.get(field)!.values) &&
+      words.some((word) => standing(word) >= standing(field) && (isLinked(word) || !isLinked(field))));
   const named = fields.find((f) => f.name === 'title' && made.has(f));
   const isWeak =
     named !== undefined &&
     !/^h[1-5]$/.test(made.get(named)!.tag) &&
-    containers.length >= 5 &&
-    (spread(named).held < 0.85 || spread(named).distinct < 0.6);
+    (isBareCount(named) || (containers.length >= 5 && (spread(named).held < 0.85 || spread(named).distinct < 0.6)));
   if (!fields.some((f) => f.name === 'title') || isWeak) {
     const fit = (field: FieldRecipe) => {
-      const { el, values, tokens } = made.get(field)!;
+      const { values } = made.get(field)!;
       const length = values.reduce((sum, value) => sum + value.length, 0) / values.length;
-      const link = $(el).closest('a[href]')[0] as Element | undefined;
-      const isLinked = $(el).find('a[href]').length > 0 || (link !== undefined && !isContainer.has(link) && !holdsContainer(link));
-      const isNamed = !tokens.includes('author') && TITLE_CLASS_RE.test(`${el.attribs?.class ?? ''} ${el.attribs?.itemprop ?? ''} ${el.attribs?.['data-qa'] ?? ''}`);
-      return (isLinked ? 2 : 0) + (isNamed ? 2 : 0) + (length >= 3 && length <= 150 ? 1 : 0);
+      return standing(field) + ((length >= 3 || values.some(hasNonLatinLetter)) && length <= 150 ? 1 : 0);
     };
     const best = fields
-      .filter((f) => f !== named && made.has(f) && f.valueType === 'text' && spread(f).held >= 0.85 && spread(f).distinct >= 0.8)
+      .filter((f) => f !== named && f.valueType === 'text' && tellsApart(f) && !givesWay(f))
       .sort((a, b) => fit(b) - fit(a) || spot(a) - spot(b))[0];
-    if (best && fit(best) >= 2) {
+    if (best && (fit(best) >= 2 || (named && isBareCount(named)))) {
       usedNames.delete(best.name);
       if (named) {
         const part = made.get(named)!;
         const rest = part.tokens.filter((token) => !TITLE_SYNONYM_TOKENS.has(token));
-        rename(named, chooseFieldName(rest, named.valueType, part.tag, usedNames));
+        rename(named, chooseFieldName(rest, named.valueType, part.tag, usedNames, part.names.told, part.names.beside));
       }
       usedNames.add('title');
       rename(best, 'title');
     }
   }
 
+  const isLongEnough = ({ fingerprint }: FieldRecipe) =>
+    fingerprint.lengthAvg >= 3 || fingerprint.sampleValues.some(hasNonLatinLetter);
+
   if (!usedNames.has('title') && !usedNames.has('name')) {
     const unnamed = fields.filter(
       (f) =>
         f.valueType === 'text' &&
         /^(?:field_\d+|description)$/.test(f.name) &&
-        f.fingerprint.lengthAvg >= 3 &&
-        f.fingerprint.lengthAvg <= 160,
+        isLongEnough(f) &&
+        f.fingerprint.lengthAvg <= 160 &&
+        !givesWay(f),
     );
-    const tellsApart = (f: FieldRecipe) => made.has(f) && spread(f).held >= 0.85 && spread(f).distinct >= 0.8;
     const candidateIdx = fields.indexOf(unnamed.find(tellsApart) ?? unnamed.filter((f) => f.name !== 'description')[0]);
     if (candidateIdx >= 0) {
       usedNames.add('title');
@@ -817,8 +901,9 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
         (f) =>
           f.valueType === 'text' &&
           !['description', 'category', 'author', 'location', 'stock', 'sku', 'company'].includes(f.name) &&
-          f.fingerprint.lengthAvg >= 3 &&
-          f.fingerprint.lengthAvg <= 160,
+          isLongEnough(f) &&
+          f.fingerprint.lengthAvg <= 160 &&
+          !givesWay(f),
       );
       if (altTextIdx >= 0) {
         usedNames.add('title');
@@ -833,7 +918,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
           const ariaSel = buildCleanSelector($, $ariaLink[0], firstContainer);
           const ariaVals = containers
             .map((c) => $(c).find(ariaSel).first().attr('aria-label')?.trim() ?? '')
-            .filter((v) => v.length >= 4);
+            .filter((v) => readingLength(v) >= 4);
           if (ariaVals.length / containers.length >= 0.6) {
             usedNames.add('title');
             fields.unshift({
@@ -868,7 +953,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     const values: string[] = [];
     for (const container of containers) {
       const text = extractReadableText($, $(container));
-      if (text.length >= 2) {
+      if (readingLength(text) >= 2) {
         matchedEls.push(container);
         values.push(text);
       }
@@ -898,7 +983,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
       const samples = f.fingerprint.sampleValues;
       if (samples.length < 3) return false;
       if (f.fingerprint.lengthAvg < 3 || f.fingerprint.lengthAvg > 28) return false;
-      if (samples.some((v) => v.split(/\s+/).length > 4 || /[.!?]/.test(v))) return false;
+      if (samples.some((v) => v.split(/\s+/).length > 4 || /[.!?。！？؟।]/.test(v))) return false;
       if (samples.some((v) => DOMAIN_STATUS_TOKENS.has(v.toLowerCase()))) return false;
       const uniqueRatio = new Set(samples.map((v) => v.toLowerCase())).size / samples.length;
       return uniqueRatio <= 0.75;
@@ -915,8 +1000,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
 
   const written = fields.find((f) => f.name === 'url' && f.attribute !== 'href' && f.selector !== ':scope');
   if (written) {
-    usedNames.add('link');
-    written.name = 'link';
+    written.name = freeName('link', usedNames);
+    usedNames.add(written.name);
     written.description = 'Extracted link (url)';
   }
 
@@ -1553,7 +1638,7 @@ export function buildDetailTool(
       .find((el) => {
         if (isInsideSkippedLandmark($, el)) return false;
         const t = extractReadableText($, $(el));
-        return t.length >= 2 && !isBoilerplateHeadingText(t);
+        return readingLength(t) >= 2 && !isBoilerplateHeadingText(t);
       });
     const fallbackH1 =
       h1El ??
@@ -1562,7 +1647,7 @@ export function buildDetailTool(
         .find((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 2 && !isBoilerplateHeadingText(t);
+          return readingLength(t) >= 2 && !isBoilerplateHeadingText(t);
         });
     if (fallbackH1) {
       const text = extractReadableText($, $(fallbackH1));
@@ -1591,7 +1676,7 @@ export function buildDetailTool(
         .find((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 2 && !isBoilerplateHeadingText(t);
+          return readingLength(t) >= 2 && !isBoilerplateHeadingText(t);
         });
       if (h2El) {
         const text = extractReadableText($, $(h2El));
@@ -1661,7 +1746,7 @@ export function buildDetailTool(
         }
       } else {
         const $timeEl = ($root.find('time').length > 0 ? $root.find('time') : $('article time, main time'))
-          .filter((_, el) => !isInsideSkippedLandmark($, el) && extractReadableText($, $(el)).length >= 4)
+          .filter((_, el) => !isInsideSkippedLandmark($, el) && readingLength(extractReadableText($, $(el))) >= 4)
           .first();
         if ($timeEl.length > 0) {
           const txt = extractReadableText($, $timeEl);
@@ -1796,18 +1881,18 @@ export function buildDetailTool(
           return false;
         }
         const t = extractReadableText($, $(el));
-        return t.length >= 30;
+        return readingLength(t) >= 30;
       });
     const joinedPreviewRaw = proseParagraphs
       .map((el) => extractReadableText($, $(el)))
       .join('\n\n')
       .slice(0, 5000);
-    if (proseParagraphs.length > 0 && joinedPreviewRaw.length >= 40) {
+    if (proseParagraphs.length > 0 && readingLength(joinedPreviewRaw) >= 40) {
       const rootTag = getElementTag(rootEl);
       const bodySel =
         rootTag === 'article' ? 'article p' : rootTag === 'main' ? 'main p' : 'p';
       const joinedPreview = joinedPreviewRaw;
-      if (joinedPreview.length >= 40) {
+      if (readingLength(joinedPreview) >= 40) {
         const existingIdx = fields.findIndex((f) => f.name === 'description');
         if (existingIdx >= 0) fields.splice(existingIdx, 1);
         usedNames.add('description');
@@ -1842,13 +1927,13 @@ export function buildDetailTool(
           if (isInsideSkippedLandmark($, el)) return false;
           if ($(el).children('div, p, ul, ol').length > 2) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 15 && t.length <= 1200;
+          return readingLength(t) >= 15 && t.length <= 1200;
         });
       const shortJoined = shortBlocks
         .map((el) => extractReadableText($, $(el)))
         .join('\n\n')
         .slice(0, 5000);
-      if (shortBlocks.length >= 1 && shortJoined.length >= 40) {
+      if (shortBlocks.length >= 1 && readingLength(shortJoined) >= 40) {
         const rootTag = getElementTag(rootEl);
         const sel =
           rootTag === 'main' || rootTag === 'article'
@@ -1884,7 +1969,7 @@ export function buildDetailTool(
         .find((el) => {
           if (isInsideSkippedLandmark($, el)) return false;
           const t = extractReadableText($, $(el));
-          return t.length >= 40 && t.length <= 3500;
+          return readingLength(t) >= 40 && t.length <= 3500;
         });
       if (proseDiv) {
         const txt = extractReadableText($, $(proseDiv));
@@ -1905,7 +1990,7 @@ export function buildDetailTool(
         });
       } else {
         const ogDesc = structured.openGraph['og:description'] ?? structured.metaTags['description'];
-        if (ogDesc && ogDesc.length >= 20) {
+        if (ogDesc && readingLength(ogDesc) >= 20) {
           const key = structured.openGraph['og:description'] ? 'og:description' : 'description';
           usedNames.add('description');
           fields.push(makeMetaDetailField('description', key, ogDesc, 'text', false));
@@ -1913,7 +1998,7 @@ export function buildDetailTool(
           const $rootClone = $root.clone();
           $rootClone.find('style, script, noscript, nav, header, footer, h1').remove();
           const rootText = extractReadableText($, $rootClone);
-          if (rootText.length >= 20 && rootText.length <= 1200) {
+          if (readingLength(rootText) >= 20 && rootText.length <= 1200) {
             const rootTag = getElementTag(rootEl);
             usedNames.add('description');
             fields.push({
@@ -1958,7 +2043,7 @@ export function buildDetailTool(
         if (isInsideSkippedLandmark($, el)) return false;
         if ($(el).find('h1').length > 0) return false;
         const txt = extractReadableText($, $(el));
-        return txt.length >= 3 && txt.length <= 100 && txt.toLowerCase() !== titleVal;
+        return readingLength(txt) >= 3 && txt.length <= 100 && txt.toLowerCase() !== titleVal;
       });
     if (roleEl) {
       const txt = extractReadableText($, $(roleEl));

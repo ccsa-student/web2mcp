@@ -369,7 +369,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
                 AI-Assisted Discovery
               </span>
               <span className="block text-[10px] text-[#707781]">
-                Uses your configured Settings LLM to help infer tool schemas and selectors when deterministic heuristics miss structure
+                Uses your configured Settings LLM to help infer tool schemas and selectors when deterministic heuristics miss structure, and to name fields the page leaves unnamed
               </span>
             </span>
           </label>

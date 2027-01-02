@@ -1,5 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
+import { cellsOf, headingsOver } from './tableGrid.js';
 
 export const UTILITY_CLASS_PATTERNS = [
   /^(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)(?:-|$)/,
@@ -127,8 +128,8 @@ export function cssEscapeIdent(value: string): string {
 export function splitIdentifierTokens(raw: string): string[] {
   if (!raw) return [];
   const cleaned = raw
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .toLowerCase()
     .trim();
   if (!cleaned) return [];
@@ -208,20 +209,11 @@ export function extractElementTokens($: CheerioAPI, el: Element, withSayings = t
     }
   }
 
-  if (tag === 'td') {
-    const $el = $(el);
-    const colIdx = $el.index();
-    const $table = $el.closest('table');
-    if ($table.length > 0 && colIdx >= 0) {
-      const $th = $table.children('thead').find('th').eq(colIdx);
-      const $fallbackTh =
-        $th.length > 0 ? $th : $table.children('tbody').children('tr').first().children('th').eq(colIdx);
-      const $header = $th.length > 0 ? $th : $fallbackTh;
-      if ($header.length > 0) {
-        addTokens($header.text());
-        addTokens($header.attr('data-field'));
-        addTokens($header.attr('data-col'));
-      }
+  if (tag === 'td' || tag === 'th') {
+    for (const heading of headingsOver($, el)) {
+      addTokens($(heading).text());
+      addTokens(heading.attribs['data-field']);
+      addTokens(heading.attribs['data-col']);
     }
   }
 
@@ -379,11 +371,8 @@ export function buildCleanSelector(
     candidates.push(`${tag}[aria-label="${attrs['aria-label']}"]`);
   }
 
-  if (tag === 'td') {
-    const colIdx = $(el).index() + 1;
-    if (colIdx > 0) {
-      candidates.push(`td:nth-child(${colIdx})`);
-    }
+  if (tag === 'td' || tag === 'th') {
+    candidates.push(`${tag}:nth-child(${$(el).index() + 1})`);
   }
 
   if (['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a', 'p', 'strong', 'em'].includes(tag)) {
@@ -463,6 +452,14 @@ export function buildCleanSelector(
   }
 }
 
+export function columnSelector($: CheerioAPI, row: Element, el: Element): string {
+  const cells = cellsOf(row);
+  const column = cells.findIndex((cell) => cell && (cell === el || $.contains(cell, el)));
+  const cell = cells[column];
+  if (!cell) return '';
+  return cell === el ? `:column(${column + 1})` : `:column(${column + 1}) ${buildCleanSelector($, el, cell)}`;
+}
+
 export function buildFallbackSelectors(
   $: CheerioAPI,
   el: Element,
@@ -507,9 +504,8 @@ export function buildFallbackSelectors(
     }
   }
 
-  if (tag === 'td') {
-    const colIdx = $(el).index() + 1;
-    if (colIdx > 0) addIfValid(`td:nth-child(${colIdx})`);
+  if (tag === 'td' || tag === 'th') {
+    addIfValid(`${tag}:nth-child(${$(el).index() + 1})`);
   }
 
   if (['h1', 'h2', 'h3', 'h4', 'time', 'img', 'a'].includes(tag)) {

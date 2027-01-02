@@ -12,6 +12,7 @@ import {
   isUtilityClass,
   stripHashedSuffix,
 } from '../healing/selectorUtils.js';
+import { columnHeadings, dataCells, headingText, itemRows } from '../healing/tableGrid.js';
 import {
   extractReadableText,
   holdsMuchOfPage,
@@ -23,6 +24,7 @@ import {
   RICH_CARD_TOKEN_RE,
   STRUCTURAL_CONTAINER_TAGS,
 } from './domTextUtils.js';
+import { readingLength } from './textScripts.js';
 
 export interface CandidateGroup {
   containerSelector: string;
@@ -47,14 +49,14 @@ function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
     const href = (el.attribs?.href ?? '').trim();
     if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
       const totalLen = extractReadableText($, $(el)).length;
-      if (totalLen >= 10 && totalLen <= 400) {
+      if (readingLength(extractReadableText($, $(el))) >= 10 && totalLen <= 400) {
         const leafTextEls = $(el)
           .find('div, span, p, time')
           .toArray()
           .filter(
             (d) =>
               $(d).find('div, span, p, time').length === 0 &&
-              extractReadableText($, $(d)).length >= 2,
+              readingLength(extractReadableText($, $(d))) >= 2,
           );
         if (leafTextEls.length >= 2) return true;
       }
@@ -65,6 +67,11 @@ function isRichInteractiveCard($: CheerioAPI, el: Element): boolean {
     .toArray()
     .filter((child) => $(child).text().trim().length > 0);
   return textParts.length >= 2 || (RICH_CARD_TOKEN_RE.test(el.attribs?.class ?? '') && textParts.length > 0);
+}
+
+function meanReadingLength($: CheerioAPI, elements: Element[]): number {
+  const total = elements.reduce((sum, el) => sum + readingLength($(el).text().replace(/\s+/g, ' ').trim()), 0);
+  return total / elements.length;
 }
 
 function hasNestedRepeatingRichChildren($: CheerioAPI, rootEl: Element): boolean {
@@ -90,7 +97,7 @@ function hasNestedRepeatingRichChildren($: CheerioAPI, rootEl: Element): boolean
         const $c = $(child);
         if ($c.find('h1, h2, h3, h4, h5').length > 0) return true;
         const hasLink = getElementTag(child) === 'a' || $c.find('a[href]').length > 0;
-        const textLen = $c.text().replace(/\s+/g, ' ').trim().length;
+        const textLen = readingLength($c.text().replace(/\s+/g, ' ').trim());
         return hasLink && textLen >= 25;
       }).length;
       if (richCount >= 2) return true;
@@ -673,20 +680,14 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
           }))
         : [{ parentKey: 'table', rows: $table.children('tr').toArray() }];
 
-    const hasTableHeaders =
-      $table.children('thead').find('th').length >= 2 ||
-      $table.children('tbody').children('tr').first().children('th').length >= 2;
-
-    const headings = $table
-      .find('th')
-      .toArray()
-      .map((th) => $(th).text().replace(/\s+/g, ' ').trim())
-      .join('|');
+    const headingTexts = columnHeadings($, tableEl).map((cells) => headingText($, cells));
+    const hasTableHeaders = headingTexts.filter(Boolean).length >= 2;
+    const headings = headingTexts.join('|');
     const rowBuckets = new Map<string, Element[]>();
 
     for (const { parentKey, rows } of rowParents) {
-      for (const tr of rows) {
-        const $directCells = $(tr).children('td');
+      for (const tr of itemRows($, rows)) {
+        const $directCells = $(dataCells($, tr));
         if ($directCells.length < 2) continue;
         if ($directCells.find('table').length > 0) continue;
         const nonEmptyTdCount = $directCells
@@ -697,7 +698,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
           }).length;
         if (nonEmptyTdCount < 2) continue;
         const rowText = $(tr).text().replace(/\s+/g, ' ').trim();
-        if (rowText.length < 4) continue;
+        if (readingLength(rowText) < 4) continue;
 
         const key = `${headings.length > 1 ? headings : `${index}|${parentKey}`}|cols:${$directCells.length}`;
         rowBuckets.set(key, [...(rowBuckets.get(key) ?? []), tr]);
@@ -716,12 +717,9 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       : parts) {
       if (bucketRows.length < 2) continue;
       const avgCells =
-        bucketRows.reduce((sum, tr) => sum + $(tr).children('td').length, 0) / bucketRows.length;
+        bucketRows.reduce((sum, tr) => sum + dataCells($, tr).length, 0) / bucketRows.length;
 
-      const avgTextLen =
-        bucketRows.reduce((sum, tr) => sum + $(tr).text().replace(/\s+/g, ' ').trim().length, 0) /
-        bucketRows.length;
-      if (avgTextLen < 12) continue;
+      if (meanReadingLength($, bucketRows) < 12) continue;
 
       const { primary, fallbacks } = buildGroupSelector($, bucketRows);
       const hasSharedSemanticRowClass = getElementClasses(bucketRows[0]).some(
@@ -756,7 +754,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       .filter((c): c is Element => {
         if (c.type !== 'tag') return false;
         const text = $(c).text().replace(/\s+/g, ' ').trim();
-        return text.length >= 12;
+        return readingLength(text) >= 12;
       });
     if (dds.length < 2) return;
 
@@ -767,7 +765,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     const avgTextLen =
       dds.reduce((sum, el) => sum + $(el).text().replace(/\s+/g, ' ').trim().length, 0) /
       dds.length;
-    if (subElCount < 1 && avgTextLen < 25) return;
+    if (subElCount < 1 && meanReadingLength($, dds) < 25) return;
 
     const linkedTerms = dds
       .map((dd) => $(dd).prev('dt')[0])
@@ -832,13 +830,13 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     const repeatsAsContent = (child: Element) =>
       (classCounts.get(child.attribs?.class ?? '') ?? 0) >= 5 && holdsMuchOfPage($, parentEl);
     const textOf = (child: Element) => $(child).text().replace(/\s+/g, ' ').trim();
-    const longClasses = new Set(children.filter((child) => textOf(child).length >= 8).map((child) => child.attribs?.class));
+    const longClasses = new Set(children.filter((child) => readingLength(textOf(child)) >= 8).map((child) => child.attribs?.class));
     const buckets = new Map<string, Element[]>();
     for (const child of children) {
       const tag = getElementTag(child);
       if (tag === 'tr' && !isSingleCellBody($, parentEl)) continue;
       if (isSkippedChromeElement(child) && !repeatsAsContent(child)) continue;
-      const { length } = textOf(child);
+      const length = readingLength(textOf(child));
       if (length < 8 && !(length > 0 && child.attribs?.class && longClasses.has(child.attribs.class))) continue;
       if ($(child).find('*').length > MAX_ITEM_ELEMENTS) continue;
       const key = getGroupKey(child, commonByTag.get(tag));
@@ -925,10 +923,10 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       const allJustLinks = elems.every((el) => {
         const childrenCount = $(el).children().length;
         const hasSingleLink = $(el).children('a').length === 1 && childrenCount === 1;
-        return hasSingleLink && $(el).text().trim().length < 35;
+        return hasSingleLink && readingLength($(el).text().trim()) < 35;
       });
       if (allJustLinks) continue;
-      if (subElCount < 1 && avgTextLen < 25) continue;
+      if (subElCount < 1 && meanReadingLength($, elems) < 25) continue;
 
       const firstCls = first.attribs?.class ?? '';
       const hasRichClass = RICH_CARD_TOKEN_RE.test(firstCls);
@@ -1034,7 +1032,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
         if (el.type !== 'tag') return false;
         const href = (el.attribs?.href ?? el.attribs?.['xlink:href'] ?? '').trim();
         if (!href || href.startsWith('#') || href.startsWith('javascript:')) return false;
-        return extractReadableText($, $(el)).length >= 2;
+        return readingLength(extractReadableText($, $(el))) >= 2;
       });
     if (links.length < 5) return;
 
@@ -1091,7 +1089,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     (!hasStrongSpecificGroup || allArticles.length >= maxSpecificArticleGroupLen * 1.5)
   ) {
     const richArticles = allArticles.filter(
-      (el) => $(el).find('a[href]').length > 0 && extractReadableText($, $(el)).length >= 12,
+      (el) => $(el).find('a[href]').length > 0 && readingLength(extractReadableText($, $(el))) >= 12,
     );
     const grouped = new Set(groups.filter((g) => g.elements.length >= 5).flatMap((g) => g.elements));
     const areGrouped = richArticles.filter((el) => grouped.has(el)).length >= richArticles.length * 0.8;
@@ -1151,7 +1149,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
       if (withLinks < elems.length * 0.6) continue;
       const avgLen =
         elems.reduce((sum, el) => sum + extractReadableText($, $(el)).length, 0) / elems.length;
-      if (avgLen < 12 || avgLen > 1200) continue;
+      if (meanReadingLength($, elems) < 12 || avgLen > 1200) continue;
       const score = Math.min(elems.length, 30) * 3.5 + 36;
       groups.push({
         containerSelector: tag,
@@ -1170,7 +1168,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
     const href = (el.attribs?.href ?? '').trim();
     if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
     if ($(el).find('img, h2, h3, h4, time').length === 0) return;
-    if (extractReadableText($, $(el)).length < 12) return;
+    if (readingLength(extractReadableText($, $(el))) < 12) return;
     const semanticCls = getElementClasses(el).find(
       (c) => !isUtilityClass(c) && !isHashedClass(c) && /(?:tile|card|story|post|article|item|news)/i.test(c),
     );
@@ -1210,7 +1208,7 @@ export function detectRepeatingCollections($: CheerioAPI, url: string): Candidat
             el.type === 'tag' &&
             !isInsideSkippedLandmark($, el) &&
             $(el).find('a[href]').length > 0 &&
-            extractReadableText($, $(el)).length >= 6,
+            readingLength(extractReadableText($, $(el))) >= 6,
         );
       if (headings.length < 4) continue;
       const sharedCls = getElementClasses(headings[0]).find(

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectOf, requestMessage } from '../src/shared/requests.js';
-import type { ActionRequest, ExecutionResult, StudioEvent } from '../src/shared/types.js';
+import type { ActionRequest, ExecutionResult, FieldRecipe, StudioEvent } from '../src/shared/types.js';
 import { createApp, createDefaultToolExecutor, type CreateAppOptions, type Web2McpApp } from '../src/server/app.js';
 import { getHeadlessEnvironmentStatus } from '../src/server/discovery/fetcher.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
@@ -150,6 +150,20 @@ describe('requests over HTTP and on the command line', () => {
       body: { error: 'Another tool is already named "place_order".' },
     });
     expect(await store.getSite('shop')).toEqual(before);
+  });
+
+  it('refuses a changed tool that gives two fields one name', async () => {
+    await start({ executeToolFn: execute });
+    const fingerprint = { valueType: 'text', lengthMin: 0, lengthMax: 9, lengthAvg: 2, semanticTokens: [], preferredTags: [], attributeHints: [], structuralDepth: 1, sampleValues: [] } as FieldRecipe['fingerprint'];
+    const field: FieldRecipe = { name: 'size', description: 'Size', strategy: 'css', selector: 'b', fallbackSelectors: [], valueType: 'text', required: false, fingerprint };
+    const tool = { ...shop.tool, fields: [field, { ...field, selector: 'i' }] };
+
+    expect(await call('POST', '/api/sites/shop/tools', { tool })).toEqual({
+      status: 400,
+      body: { error: 'Two fields are named "size". Give each field a name of its own.' },
+    });
+    await store.mutateSite('shop', (site) => ({ ...site, tools: [tool] }), {});
+    expect((await call('POST', '/api/sites/shop/tools', { tool: { ...tool, cacheTtlSeconds: 60 } })).status).toBe(200);
   });
 
   it('refuses a tool with the id of one tool and the name of another', async () => {

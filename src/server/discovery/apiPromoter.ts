@@ -11,7 +11,7 @@ import type {
 import { isRedirectedToAuthUrl } from '../healing/authGuard.js';
 import { splitIdentifierTokens } from '../healing/selectorUtils.js';
 import { buildToolRequestBody, buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
-import { isActionKey, isReadingCall, isWriteLike } from './apiPatterns.js';
+import { isActionKey, isReadingCall, isWriteLike, uniqueName } from './apiPatterns.js';
 import {
   assertSafeResolvedUrl,
   fetchPage,
@@ -23,6 +23,7 @@ import { getRegexHintForType, inferValueType, matchesValueType } from './fingerp
 import { filterSafeRequestHeaders } from './headlessBrowser.js';
 import { isDataName } from './privateNames.js';
 import { resolveJsonPath } from './structuredExtractor.js';
+import { asciiName } from './textScripts.js';
 
 export interface JsonItemsArrayMatch {
   itemsPath: string;
@@ -687,12 +688,7 @@ function inferJsonFieldValueType(leaf: LeafFieldSummary): ValueType {
 }
 
 export function toSnakeCaseIdentifier(raw: string): string {
-  const cleaned = raw
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return cleaned || 'field';
+  return asciiName(raw.replace(/([a-z0-9])([A-Z])/g, '$1_$2'), '_') || 'field';
 }
 
 function assignUniqueFieldName(jsonPath: string, used: Set<string>): string {
@@ -1032,6 +1028,14 @@ function buildPromotedToolParams(
 ): ToolParam[] {
   const params: ToolParam[] = [...(api.params ?? [])];
   const seenNames = new Set<string>(params.map(({ name }) => name));
+  const seenKeys = new Set<string>(params.map(({ name, queryParamName }) => queryParamName ?? name));
+  const claimName = (rawKey: string): string | undefined => {
+    if (seenKeys.has(rawKey)) return undefined;
+    seenKeys.add(rawKey);
+    const name = uniqueName(rawKey, params);
+    seenNames.add(name);
+    return name;
+  };
 
   const observedKeys = new Set<string>(api.params ? [] : api.queryParams);
   try {
@@ -1044,9 +1048,8 @@ function buildPromotedToolParams(
   }
 
   for (const rawKey of observedKeys) {
-    const name = toSnakeCaseIdentifier(rawKey);
-    if (!name || seenNames.has(name) || isActionKey(rawKey)) continue;
-    seenNames.add(name);
+    const name = isActionKey(rawKey) ? undefined : claimName(rawKey);
+    if (!name) continue;
     params.push({
       name,
       type: 'string',
@@ -1062,9 +1065,8 @@ function buildPromotedToolParams(
       if (typeof val !== 'string' && typeof val !== 'number' && typeof val !== 'boolean') {
         continue;
       }
-      const name = toSnakeCaseIdentifier(rawKey);
-      if (!name || seenNames.has(name)) continue;
-      seenNames.add(name);
+      const name = claimName(rawKey);
+      if (!name) continue;
       params.push({
         name,
         type: inferScalarParamType(val),
@@ -1080,9 +1082,8 @@ function buildPromotedToolParams(
       if (typeof val !== 'string' && typeof val !== 'number' && typeof val !== 'boolean') {
         continue;
       }
-      const name = toSnakeCaseIdentifier(rawKey);
-      if (!name || seenNames.has(name)) continue;
-      seenNames.add(name);
+      const name = claimName(rawKey);
+      if (!name) continue;
       params.push({
         name,
         type: inferScalarParamType(val),

@@ -4,9 +4,11 @@ import type { FieldRecipe } from '../../shared/types.js';
 import { extractFieldFromScope } from '../healing/contractValidator.js';
 import { holdersOf, nearbyReader } from '../healing/nearby.js';
 import { cssEscapeIdent, extractElementTokens, getElementClasses, getElementTag, isHashedClass } from '../healing/selectorUtils.js';
-import { chooseFieldName, isLeafOrTextElement } from './domTextUtils.js';
+import { chooseFieldName, freeName, isLeafOrTextElement } from './domTextUtils.js';
+import { withoutMadeUpWords } from './fieldNames.js';
 import { buildSemanticFingerprint, dateWithin, inferValueType } from './fingerprint.js';
 import { extractStructuredData } from './structuredExtractor.js';
+import { readingLength } from './textScripts.js';
 
 interface Sign {
   kind: 'date' | 'section' | 'note';
@@ -49,7 +51,7 @@ export function withNearbyFields($: CheerioAPI, url: string, items: Element[], f
   };
   const addDateOf = (candidates: FieldRecipe[]) => {
     const dated = hasDate() ? undefined : candidates.map(datedPart).find(Boolean);
-    if (dated) all.push(dated);
+    if (dated) all.push({ ...dated, name: freeName('date', new Set(all.map((field) => field.name))) });
   };
 
   const fieldOf = (sign: Sign, item: Element): FieldRecipe | undefined => {
@@ -66,7 +68,7 @@ export function withNearbyFields($: CheerioAPI, url: string, items: Element[], f
     const valueType = inferValueType(values);
     const name =
       sign.kind === 'note' || taken.has(sign.kind)
-        ? chooseFieldName(extractElementTokens($, sign.el, false), valueType, getElementTag(sign.el), taken)
+        ? chooseFieldName(withoutMadeUpWords(sign.el, extractElementTokens($, sign.el, false)), valueType, getElementTag(sign.el), taken)
         : sign.kind;
     return {
       name,
@@ -122,7 +124,7 @@ function signsAround($: CheerioAPI, item: Element, itemHolders: Set<AnyNode>): S
     const isLone = !$(at).siblings().toArray().some((sibling) => itemHolders.has(sibling));
     for (const el of isLone ? $(at).nextAll().toArray().flatMap(partsOf) : []) {
       if (isFull('note')) break;
-      if (isLeafOrTextElement($, el) && $(el).closest('a, button').length === 0 && textOf(el).length > 2) signs.push({ kind: 'note', el });
+      if (isLeafOrTextElement($, el) && $(el).closest('a, button').length === 0 && readingLength(textOf(el)) > 2) signs.push({ kind: 'note', el });
     }
   }
   return signs;

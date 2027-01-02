@@ -21,9 +21,11 @@ import {
   extractListFields,
   extractTableFields,
 } from './domFieldExtractor.js';
-import { dropUnshown, toSingularEntity } from './domTextUtils.js';
+import { dropUnshown } from './domTextUtils.js';
 import { buildSemanticFingerprint } from './fingerprint.js';
 import { withNearbyFields } from './nearbyFields.js';
+import { toSingularEntity } from './wordForms.js';
+import { itemRows } from '../healing/tableGrid.js';
 import type { ExtractedStructuredData } from './structuredExtractor.js';
 
 export { buildDetailTool, buildGroupSelector };
@@ -533,7 +535,7 @@ export function analyzeDomForTools(
   for (const candidate of collections.slice(0, 6)) {
     const fields =
       candidate.kind === 'table'
-        ? extractTableFields($, candidate.elements)
+        ? extractTableFields($, candidate.elements, itemRows($, $(candidate.containerSelector).toArray()))
         : extractListFields($, candidate.elements);
     if (fields.length === 0) continue;
 
