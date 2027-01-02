@@ -110,6 +110,7 @@ const NOTES: [string, string, string][] = [
   ['a charge for shipping after it', '', '<span class="shipping">+ $4.99 shipping</span>'],
   ['instalments after it', '', '<span class="payments">or 3 payments of $9.99</span>'],
   ['a unit price after it', '', `<p class="price price-unit">${wooAmount('$7.70')} / kg</p>`],
+  ["a sale badge with the shop's own amount markup before it", `<span class="onsale">Save ${wooAmount('$3.50')}</span>`, ''],
 ];
 
 describe.each<[string, Markup]>([['old WooCommerce', wooOld], ['new WooCommerce', wooNew]])('a %s list with other money texts', (_, markup) => {
@@ -135,6 +136,26 @@ it.each(BESIDE_A_SAVING)('does not take a saving for the price to pay, with %s',
   const items = read(pageOf(markup, () => true));
   expect(items.map(({ price }) => price)).toEqual(ALL.map((n) => usd(nowOf(n))));
   expect(items.every((item) => 'old_price' in item)).toBe(true);
+});
+
+const priced = (name: string, text: string) => `<span class="${name}">${text}</span>`;
+const WITH_ANOTHER_AMOUNT: [string, Markup, (now: string) => string][] = [
+  ['a fee beside a price per month', (now, old) => `${old ? `<s>${old}</s> ` : ''}${priced('price', `${now}/month`)} ${priced('fee-amount', '$9.99')}`, (now) => `${now}/month`],
+  ['a total beside a price per night', (now, old) => `${old ? `<del>${old}</del> ` : ''}${priced('price', `${now} per night`)} ${priced('total-amount', '$310.00')}`, (now) => `${now} per night`],
+  ['a delivery cost beside a price with tax', (now, old) => `${old ? `<s>${old}</s> ` : ''}${priced('price', `${now} incl. VAT`)} <p>Delivery: ${priced('delivery-cost', '$4.99')}</p>`, (now) => `${now} incl. VAT`],
+  ['a unit price below a price to start from', (now, old) => `${old ? `<s>${old}</s> ` : ''}${priced('price', `From ${now}`)}<div class="unit">$1.99/kg</div>`, (now) => `From ${now}`],
+  ['shipping before the old price', (now, old) => `${priced('shipping', '$4.99')} ${old ? `<s>${old}</s> ` : ''}${priced('price', now)}`, (now) => now],
+  ['a fee beside a rate per month', (now, old) => `${old ? `<s>${old}</s> ` : ''}${priced('rate', `${now}/month`)} ${priced('fee-amount', '$9.99')}`, (now) => `${now}/month`],
+  ['shipping before the old price and a price in a class of no meaning', (now, old) => `${priced('shipping', '$4.99')} ${old ? `<s>${old}</s> ` : ''}${priced('x', now)}`, (now) => now],
+];
+
+describe.each(WITH_ANOTHER_AMOUNT)('a list with %s', (_, markup, shown) => {
+  it.each<[string, (n: number) => boolean]>([
+    ['every item', () => true],
+    ['every second item, the first one too,', (n) => n % 2 === 0],
+  ])('has the price to pay, with %s on sale', (_sale, isOnSale) => {
+    expect(read(pageOf(markup, isOnSale)).map(({ price }) => price)).toEqual(ALL.map((n) => shown(usd(nowOf(n)))));
+  });
 });
 
 describe('another list', () => {

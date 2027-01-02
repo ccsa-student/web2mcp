@@ -31,7 +31,7 @@ import {
 } from './domTextUtils.js';
 import { areCounts, namesFromPage, type PageNames, withoutMadeUpWords } from './fieldNames.js';
 import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
-import { findPriceToPay, NOT_CROSSED_OUT, readSalePrices, SHOP_AMOUNT, UPPER_AMOUNT } from './salePrices.js';
+import { findPriceToPay, PAYABLE_ONLY, readSalePrices, SHOP_AMOUNT, UPPER_AMOUNT } from './salePrices.js';
 import {
   extractStructuredData,
   type ExtractedStructuredData,
@@ -532,7 +532,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
   const notCrossedOut = (selector: string, el: Element) => {
     const isCrossedOut = (container: Element) => $(first(container, selector)).parent().closest(CROSSED_OUT).length > 0;
     if (salePrices.isOld(el) || !($(el).is(SHOP_AMOUNT) || containers.some(isCrossedOut))) return selector;
-    const current = selector + NOT_CROSSED_OUT;
+    const current = selector + PAYABLE_ONLY;
     return containers.every((container) => !first(container, selector) || first(container, current)) ? current : selector;
   };
 
@@ -543,7 +543,7 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     const tag = getElementTag(el);
     const { root, reach } = rootOf.get(el) as ItemRoot;
     const plain = isOld ? tag : $(el).is(UPPER_AMOUNT) ? UPPER_AMOUNT : SHOP_AMOUNT;
-    const isFirst = $(root).find(isOld ? tag : plain + NOT_CROSSED_OUT)[0] === el;
+    const isFirst = $(root).find(isOld ? tag : plain + PAYABLE_ONLY)[0] === el;
     const ownSelector = el === root ? '' : isFirst ? plain : buildCleanSelector($, el, root);
     if (!ownSelector && el !== root) continue;
     const narrow = notCrossedOut(plainest((reach + ownSelector).trim(), el), el);

@@ -7,7 +7,7 @@ import { matchesValueType } from './fingerprint.js';
 const LONGEST_UNIT = 4;
 const SAVING_RE = /^\s*[-−+]|^[^\p{N}]*\b(?:sav(?:e|ed|ing|ings)|discount)\b|^[^\p{L}]*\p{N}[^\p{L}]*(?:off|saved)\W*$/iu;
 
-export const NOT_CROSSED_OUT = ':not(del *, s *, strike *)';
+export const PAYABLE_ONLY = ':not(del *, s *, strike *, .onsale *)';
 export const SHOP_AMOUNT = 'span.woocommerce-Price-amount';
 export const UPPER_AMOUNT = `${SHOP_AMOUNT} ~ ${SHOP_AMOUNT}`;
 const SHOP_PRICE = `${SHOP_AMOUNT}, del:has(${SHOP_AMOUNT}), ins:has(${SHOP_AMOUNT})`;
@@ -35,7 +35,7 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
       if (isOld(el)) return false;
       const crossed = $(el).find(CROSSED_OUT)[0] as Element | undefined;
       if (crossed && isPrice(crossed)) {
-        const holdsAmount = crossed.parent === el && $(el).find(SHOP_AMOUNT + NOT_CROSSED_OUT).length > 0;
+        const holdsAmount = crossed.parent === el && $(el).find(SHOP_AMOUNT + PAYABLE_ONLY).length > 0;
         if (holdsAmount || textOf(crossed) === textOf(el)) return true;
         const held = oldPriceHolder(crossed);
         if (held !== crossed && !isOutside(held) && (el === held || $.contains(held, el))) return true;
@@ -56,7 +56,7 @@ export function findPriceToPay(
 ): FieldRecipe | undefined {
   const shown = fields.filter((field) => !field.attribute);
   for (const container of containers) {
-    const amount = $(container).find(SHOP_AMOUNT + NOT_CROSSED_OUT)[0];
+    const amount = $(container).find(SHOP_AMOUNT + PAYABLE_ONLY)[0];
     if (amount) return shown.find((field) => first(container, field.selector) === amount);
   }
   const old = shown.find((field) => field.name === 'old_price');
@@ -65,14 +65,24 @@ export function findPriceToPay(
   const crossed = first(container, old.selector) as Element;
   const around = [crossed, ...($(crossed).parents().toArray() as Element[])];
   const held = $(container).find('*').toArray() as Element[];
+  const crossedAt = held.indexOf(crossed);
+  const sizeOf = (el: Element) => $(el).find('*').length;
+  const oldText = extractReadableText($, $(crossed));
+  const isNoPrice = (el: Element) => {
+    const text = extractReadableText($, $(el));
+    return SAVING_RE.test(text) || ($.contains(el, crossed) && text.includes(oldText));
+  };
+  const named = shown.find((field) => field.name === 'price');
+  const kept = named && first(container, named.selector);
+  if (kept && !isNoPrice(kept)) return undefined;
   return shown
     .flatMap((field) => {
       const el = field === old || field.valueType !== 'price' ? undefined : first(container, field.selector);
       const at = el ? held.indexOf(el) : -1;
-      if (!el || at < 0) return [];
-      const text = extractReadableText($, $(el));
+      if (!el || at < 0 || isNoPrice(el)) return [];
       const apart = around.findIndex((node) => node === el || $.contains(node, el));
-      return SAVING_RE.test(text) ? [] : [{ field, at, apart, isWorded: unitOf(text).length > LONGEST_UNIT }];
+      const gap = at > crossedAt ? at - crossedAt - sizeOf(crossed) : crossedAt - at - sizeOf(el);
+      return [{ field, apart, gap, isBefore: at < crossedAt }];
     })
-    .sort((a, b) => Number(a.isWorded) - Number(b.isWorded) || a.apart - b.apart || a.at - b.at)[0]?.field;
+    .sort((a, b) => a.apart - b.apart || a.gap - b.gap || Number(a.isBefore) - Number(b.isBefore))[0]?.field;
 }
