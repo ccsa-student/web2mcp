@@ -103,6 +103,40 @@ it.each(SHOWN_IN_A_SALE)('offers the price to pay beside the old one in a list w
   expect(items.map(({ price, old_price }) => ({ price, old_price }))).toEqual(ALL.map((n) => ({ price: usd(nowOf(n)), old_price: usd(oldOf(n)) })));
 });
 
+const SAVED = '<span class="you-save">Save $3.50</span>';
+const NOTES: [string, string, string][] = [
+  ['a saving before it and after it', '<span class="onsale">Save $3.50</span>', SAVED],
+  ['a saving with a minus before it', '<span class="onsale">-$3.50</span>', ''],
+  ['a charge for shipping after it', '', '<span class="shipping">+ $4.99 shipping</span>'],
+  ['instalments after it', '', '<span class="payments">or 3 payments of $9.99</span>'],
+  ['a unit price after it', '', `<p class="price price-unit">${wooAmount('$7.70')} / kg</p>`],
+];
+
+describe.each<[string, Markup]>([['old WooCommerce', wooOld], ['new WooCommerce', wooNew]])('a %s list with other money texts', (_, markup) => {
+  it.each(NOTES)('has the price to pay, with %s', (_note, before, after) => {
+    for (const isOnSale of [() => true, (n: number) => n % 2 === 0, (n: number) => n % 2 === 1]) {
+      const noted: Markup = (now, old) => `${old ? before : ''}${markup(now, old)}${after}`;
+      expect(read(pageOf(noted, isOnSale)).map(({ price }) => price)).toEqual(ALL.map((n) => usd(nowOf(n))));
+    }
+  });
+});
+
+const BESIDE_A_SAVING: [string, Markup][] = [
+  ...['price-item--sale', 'current-price', 'now', 'money'].map((name): [string, Markup] => [
+    `a ${name} class`,
+    (now, old) => `<div class="price"><s>${old}</s> <span class="${name}">${now}</span> <span class="save">Save $3.50</span></div>`,
+  ]),
+  ['del and ins', (now, old) => `<div class="price"><del>${old}</del> <ins>${now}</ins> <span class="save">Save $3.50</span></div>`],
+  ['the saving first', (now, old) => `<div class="price"><span class="save">Save $3.50</span> <s>${old}</s> <span class="now">${now}</span></div>`],
+  ['the saving beside the old price in a wrapper', (now, old) => `<div class="price"><span>Was <s>${old}</s> Save $3.50</span> <span class="now">${now}</span></div>`],
+];
+
+it.each(BESIDE_A_SAVING)('does not take a saving for the price to pay, with %s', (_, markup) => {
+  const items = read(pageOf(markup, () => true));
+  expect(items.map(({ price }) => price)).toEqual(ALL.map((n) => usd(nowOf(n))));
+  expect(items.every((item) => 'old_price' in item)).toBe(true);
+});
+
 describe('another list', () => {
   it('has the price to pay first and a currency in letters behind both prices', () => {
     const kr: Markup = (now, old) => `<div class="price">${now.slice(1)} kr${old ? ` <s>${old.slice(1)} kr</s>` : ''}</div>`;

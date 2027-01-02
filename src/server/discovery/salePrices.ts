@@ -1,9 +1,11 @@
 import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
-import { CROSSED_OUT, currentPrice, isLeafOrTextElement, oldPriceHolder, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
+import type { FieldRecipe } from '../../shared/types.js';
+import { CROSSED_OUT, currentPrice, extractReadableText, isLeafOrTextElement, oldPriceHolder, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
 import { matchesValueType } from './fingerprint.js';
 
 const LONGEST_UNIT = 4;
+const SAVING_RE = /^\s*[-−+]|^[^\p{N}]*\b(?:sav(?:e|ed|ing|ings)|discount)\b|^[^\p{L}]*\p{N}[^\p{L}]*(?:off|saved)\W*$/iu;
 
 export const NOT_CROSSED_OUT = ':not(del *, s *, strike *)';
 export const SHOP_AMOUNT = 'span.woocommerce-Price-amount';
@@ -44,4 +46,33 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
       return box !== undefined && !isOutside(box) && isLeafOrTextElement($, box) && currentPrice($, $(box)) !== undefined;
     },
   };
+}
+
+export function findPriceToPay(
+  $: CheerioAPI,
+  containers: Element[],
+  fields: FieldRecipe[],
+  first: (container: Element, selector: string) => Element | undefined,
+): FieldRecipe | undefined {
+  const shown = fields.filter((field) => !field.attribute);
+  for (const container of containers) {
+    const amount = $(container).find(SHOP_AMOUNT + NOT_CROSSED_OUT)[0];
+    if (amount) return shown.find((field) => first(container, field.selector) === amount);
+  }
+  const old = shown.find((field) => field.name === 'old_price');
+  const container = old && containers.find((each) => first(each, old.selector));
+  if (!container) return undefined;
+  const crossed = first(container, old.selector) as Element;
+  const around = [crossed, ...($(crossed).parents().toArray() as Element[])];
+  const held = $(container).find('*').toArray() as Element[];
+  return shown
+    .flatMap((field) => {
+      const el = field === old || field.valueType !== 'price' ? undefined : first(container, field.selector);
+      const at = el ? held.indexOf(el) : -1;
+      if (!el || at < 0) return [];
+      const text = extractReadableText($, $(el));
+      const apart = around.findIndex((node) => node === el || $.contains(node, el));
+      return SAVING_RE.test(text) ? [] : [{ field, at, apart, isWorded: unitOf(text).length > LONGEST_UNIT }];
+    })
+    .sort((a, b) => Number(a.isWorded) - Number(b.isWorded) || a.apart - b.apart || a.at - b.at)[0]?.field;
 }

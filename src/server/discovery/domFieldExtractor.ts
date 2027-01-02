@@ -31,7 +31,7 @@ import {
 } from './domTextUtils.js';
 import { areCounts, namesFromPage, type PageNames, withoutMadeUpWords } from './fieldNames.js';
 import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
-import { NOT_CROSSED_OUT, readSalePrices, SHOP_AMOUNT, UPPER_AMOUNT } from './salePrices.js';
+import { findPriceToPay, NOT_CROSSED_OUT, readSalePrices, SHOP_AMOUNT, UPPER_AMOUNT } from './salePrices.js';
 import {
   extractStructuredData,
   type ExtractedStructuredData,
@@ -842,6 +842,15 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
     usedNames.delete(field.name);
     usedNames.add(asked);
     rename(field, asked);
+  }
+  const toPay = findPriceToPay($, containers, fields, first);
+  if (toPay && made.has(toPay) && toPay.name !== 'price') {
+    const other = fields.find((field) => field.name === 'price');
+    usedNames.delete(toPay.name);
+    usedNames.add('price');
+    rename(toPay, 'price');
+    const part = other && made.get(other);
+    if (part) rename(other, chooseFieldName(part.tokens, other.valueType, part.tag, usedNames, part.names.told, part.names.beside));
   }
   const spread = (field: FieldRecipe) => {
     const { values } = made.get(field)!;
