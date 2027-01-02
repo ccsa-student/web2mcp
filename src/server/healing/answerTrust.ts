@@ -1,7 +1,14 @@
-import type { AnswerTrust, Certainty, ExecutionResult } from '../../shared/types.js';
+import type { AnswerTrust, Certainty, ExecutionResult, ToolSpec } from '../../shared/types.js';
 
 export const TRUST_NOTE =
   'The answer\'s "trust" says when the data was read from the site, whether it came from the cache, and how certain it is (high, medium or low) with reasons.';
+
+export function filtersQueryHere(tool: ToolSpec, params: Record<string, unknown>): boolean {
+  return (
+    tool.kind === 'search' &&
+    tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'filter' && String(params[p.name] ?? '').trim() !== '')
+  );
+}
 
 export function describeTrust(
   result: ExecutionResult,
@@ -25,6 +32,8 @@ export function describeTrust(
       [result.fallbackUsed, 'medium', "The site's data address did not answer as expected, so the web page was read instead."],
       [result.filteredFromList, 'medium', "The site's search gave nothing usable, so only the first page of the list was read and filtered."],
       [result.emptyList, 'medium', 'The search found nothing, but no item could be read from the full list either, so this may not mean that nothing matches.'],
+      [result.uncheckedList, 'medium', 'The search found nothing, and the full list could not be read to check this.'],
+      [result.unreadPage, 'medium', 'No item could be read from the page, so this may not mean that nothing matches.'],
       [result.missedPage, 'medium', 'A later page could not be read, so the list may be incomplete.'],
       [ok && firstPageOnly, 'medium', 'Only the first page was read, because further pages are not read from an archived copy.'],
       [hasRows && validation.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],

@@ -570,6 +570,38 @@ describe('An exported server says that it cannot check an empty search', () => {
   });
 });
 
+describe('An exported server doubts an empty filtered search as the app does', () => {
+  it.each([
+    ['no item could be read from the page', '<div class="g-tile"><h3>Oak Lamp</h3></div>', 'medium'],
+    ['the page gave items and none match', '<div class="item"><h3>Red Chair</h3></div>', 'high'],
+  ])('%s', async (_, cards, certainty) => {
+    const site = siteWith([
+      tool([field('h3', { required: true })], {
+        kind: 'search',
+        containerSelector: '.item',
+        params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+      }),
+    ]);
+    const body = `<main><h1>Shop</h1><p>${'Open every day. '.repeat(20)}</p>${cards}</main>`;
+    const app = await executeTool({
+      blueprint: site,
+      toolName: 'read',
+      params: { query: 'lamp' },
+      fetchOptions: {
+        maxRetries: 0,
+        lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => new Response(body, { headers: { 'content-type': 'text/html' } }),
+      },
+    });
+    const exported = await loadExport(site, async () => ({ ok: true, statusCode: 200, url: PAGE, body })).executeTool(0, {
+      query: 'lamp',
+    });
+    expect(app).toMatchObject({ ok: true, data: [], trust: { certainty } });
+    expect(exported).toMatchObject({ ok: true, data: [] });
+    expect({ ...exported.trust, readAt: app.trust!.readAt }).toEqual(app.trust);
+  });
+});
+
 describe('An exported server says that it read only the first page', () => {
   it.each<[string, Partial<ToolSpec>, string]>([
     ['with a next page link', { paginationSelector: 'a.next' }, ITEMS_PAGE],

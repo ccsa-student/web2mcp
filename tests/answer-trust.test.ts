@@ -196,6 +196,52 @@ describe('Every answer says how fresh and how certain it is', () => {
     expect(result.trust).toMatchObject({ certainty: 'high', reasons: ['The checks passed.'] });
   });
 
+  const filler = `<h1>Shop</h1><p>${'Open every day. '.repeat(20)}</p>`;
+  const filterSearch = list({
+    kind: 'search',
+    params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+  });
+  const unread = 'No item could be read from the page, so this may not mean that nothing matches.';
+
+  it('doubts an empty filtered search when no item could be read from the page', async () => {
+    const result = await run(filterSearch, () => page(`${filler}<div class="g-tile"><h3>Oak Lamp</h3></div>`), { query: 'lamp' });
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({ certainty: 'medium', reasons: [unread] });
+  });
+
+  it('is certain of an empty filtered search when the page gave items and none match', async () => {
+    const result = await run(filterSearch, () => page(`${filler}<div class="item"><h3>Red Chair</h3></div>`), { query: 'lamp' });
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({ certainty: 'high', reasons: ['The checks passed.'] });
+  });
+
+  it('doubts an empty filtered search of a JSON answer whose items could not be read', async () => {
+    const result = await run(
+      { ...filterSearch, sourceMode: 'json_api', itemsJsonPath: '$.items' },
+      () => new Response('{"items":[{"label":"Oak Lamp"}]}', { headers: { 'content-type': 'application/json' } }),
+      { query: 'lamp' },
+    );
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({ certainty: 'medium', reasons: [unread] });
+  });
+
+  it('doubts an empty search when the full list cannot be fetched', async () => {
+    const result = await run(
+      list({
+        kind: 'search',
+        urlTemplate: 'https://shop.example/search?query={query}',
+        params: [{ name: 'query', type: 'string', description: '', required: false, in: 'query' }],
+      }),
+      (url) => (url.includes('/search') ? page(filler) : page('', 500)),
+      { query: 'lamp' },
+    );
+    expect(result).toMatchObject({ ok: true, data: [], itemCount: 0 });
+    expect(result.trust).toMatchObject({
+      certainty: 'medium',
+      reasons: ['The search found nothing, and the full list could not be read to check this.'],
+    });
+  });
+
   it('names an unchecked earlier warning', async () => {
     const result = await run(list({ needsLook: 'This may be wrong: x' }));
     expect(result.trust).toMatchObject({

@@ -2340,6 +2340,7 @@ function trustOf(answer, check) {
     [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
     [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
     [answer.ok && answer.uncheckedEmpty, 'medium', 'The search found nothing, and an exported server does not check this against the full list.'],
+    [answer.ok && answer.unreadPage, 'medium', 'No item could be read from the page, so this may not mean that nothing matches.'],
     [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
   ].filter(([applies]) => applies);
   return {
@@ -2388,6 +2389,7 @@ async function executeTool(toolIndex, params = {}) {
     Boolean(tool.paginationSelector || tool.jsonPagination);
   let check;
   let uncheckedEmpty = false;
+  let unreadPage = false;
   const finish = (result) => {
     const answer = {
       ok: false,
@@ -2398,7 +2400,7 @@ async function executeTool(toolIndex, params = {}) {
       ...result,
       durationMs: Date.now() - startedAt,
     };
-    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, uncheckedEmpty, readAt: new Date(startedAt).toISOString() }, check) };
+    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, uncheckedEmpty, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
   };
   if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
 
@@ -2448,6 +2450,12 @@ async function executeTool(toolIndex, params = {}) {
     extraction.items.length === 0 &&
     tool.params.some((param) => (param.name === 'query' || param.name === 'q') && param.in === 'query') &&
     String(params.query ?? params.q ?? '').trim() !== '';
+  unreadPage =
+    tool.kind === 'search' &&
+    extraction.items.length === 0 &&
+    tool.params.some(
+      (param) => (param.name === 'query' || param.name === 'q') && param.in === 'filter' && String(params[param.name] ?? '').trim() !== '',
+    );
   return finish({
     ok,
     ...(warning ? { warning } : {}),

@@ -23,7 +23,7 @@ import {
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import { executeActionTool } from './actionExecutor.js';
-import { describeTrust } from './answerTrust.js';
+import { describeTrust, filtersQueryHere } from './answerTrust.js';
 import {
   attachCookieHeader,
   buildAuthExpiredResult,
@@ -745,10 +745,13 @@ async function executeToolInternal(
     typeof (params.query ?? params.q) === 'string' &&
     String(params.query ?? params.q).trim().length > 0;
   let emptyList: true | undefined;
+  let uncheckedList: true | undefined;
   if (hasQueryParamSearch && (!validation.valid || extraction.rawItemCount === 0)) {
     try {
       const listFetch = await fetchPage(pageUrlOf(blueprint, tool), baseFetchOptions);
-      if (listFetch.ok && listFetch.html.length > 0) {
+      if (!listFetch.ok || listFetch.html.length === 0) {
+        uncheckedList = true;
+      } else {
         const $list = cheerio.load(listFetch.html);
         const listTool: ToolSpec = {
           ...tool,
@@ -785,7 +788,7 @@ async function executeToolInternal(
         }
       }
     } catch {
-      void 0;
+      uncheckedList = true;
     }
   }
 
@@ -859,6 +862,10 @@ async function executeToolInternal(
       pagesFetched: paginated.pagesFetched,
       ...(paginated.missedPage ? { missedPage: true as const } : {}),
       ...(emptyList && paginated.itemCount === 0 ? { emptyList } : {}),
+      ...(uncheckedList && paginated.itemCount === 0 ? { uncheckedList } : {}),
+      ...(extraction.rawItemCount === 0 && paginated.itemCount === 0 && filtersQueryHere(tool, params)
+        ? { unreadPage: true as const }
+        : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       ...describeWatch(watched),
       durationMs: Date.now() - startedAt,

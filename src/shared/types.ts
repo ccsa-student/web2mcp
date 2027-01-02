@@ -430,6 +430,8 @@ export interface ExecutionResult<T = unknown> {
   missedPage?: true;
   filteredFromList?: true;
   emptyList?: true;
+  uncheckedList?: true;
+  unreadPage?: true;
   trust?: AnswerTrust;
   validation: ValidationResult;
   warning?: string;
