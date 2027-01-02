@@ -26,10 +26,12 @@ const LEAST_SHARE = 0.3;
 const PROVEN_SHARE = 0.9;
 const PAGE_FRAME = 'nav, header, footer, aside, script, style, noscript';
 const OTHER_INPUTS = new Set(['url', 'query', 'q', 'search']);
+const FORMER = /(^|[^a-z])(old|was|regular|compare|previous|original|crossed|strike(through)?|line-through)($|[^a-z])/;
 
 interface Spot {
   text: string;
   place: string;
+  isFormer: boolean;
   recipe: () => Partial<FieldRecipe>;
 }
 
@@ -86,6 +88,8 @@ const standsByNumber = (text: string, unit: string): boolean => {
   const parts = text.toLowerCase().replace(/[\s.,:]+/g, '').split(unit);
   return parts.slice(1).some((after, at) => /^\d/.test(after) || /\d$/.test(parts[at]));
 };
+
+const namesFormer = (name: string): boolean => FORMER.test(name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase());
 
 export function recipeOf(tool: ToolSpec): string {
   const { containerSelector, itemsJsonPath, requestBodyTemplate, params, fields } = tool;
@@ -178,7 +182,9 @@ export function htmlReader($: CheerioAPI, html: string, url: string): PageReader
             fallbackSelectors: buildFallbackSelectors($, el, selector, root as Element),
           };
         };
-        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, recipe }];
+        const own = $(el).add($(el).parentsUntil(root as Element)).not('html, body').toArray() as Element[];
+        const isFormer = $(el).closest('s, del, strike').length > 0 || own.some((each) => getElementClasses(each).some(namesFormer));
+        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, recipe }];
       });
     });
   };
@@ -246,6 +252,7 @@ export function jsonReader(payload: unknown, body: string, url: string): PageRea
             leaves.map(([path, value]) => ({
               text: squash(typeof value === 'string' ? applyTransform(value, field, url) : value),
               place: path,
+              isFormer: namesFormer(path),
               recipe: () => ({ selector: path, jsonPath: path, fallbackSelectors: [] }),
             })),
           places: () => leaves.map(([path]) => path),
@@ -346,7 +353,7 @@ function lostValues(
     const others = tool.fields.filter((other) => other !== field && row.values[other.name] === known);
     const isSwapped = Boolean(value) && others.some((other) => before[other.name] === value);
     const isHeld = hasAmounts && others.some((other) => before[other.name] === known);
-    const spots = all.filter((spot) => spot.text === known && (isSwapped || isNew(spot)));
+    const spots = all.filter((spot) => spot.text === known && (isSwapped || isNew(spot)) && !(spot.isFormer && isAmount(field, known)));
     if (hasAmounts && !value && all.some((spot) => isNew(spot) && isAmount(field, known, spot.text) && amountOf(spot.text) < amountOf(known))) {
       return [];
     }

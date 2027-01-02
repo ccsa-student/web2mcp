@@ -281,6 +281,43 @@ describe('ordinary change raises no alarm', () => {
     expect(sale).not.toHaveProperty('warning');
   });
 
+  it.each<[string, number, (old: string) => string]>([
+    ['every third item sold out, only a struck price left', 3, (old) => `<s class="old">${old}</s>`],
+    ['every second item sold out, only a struck price left', 2, (old) => `<s class="old">${old}</s>`],
+    ['every third item sold out, only a deleted price left', 3, (old) => `<del>${old}</del>`],
+    ['every third item sold out, only a struck price inside a box left', 3, (old) => `<strike><b>${old}</b></strike>`],
+    ['every third item sold out, only a price with the class of an old one left', 3, (old) => `<span class="wasPrice">${old}</span>`],
+    ['every item sold out at once, the old price struck beside the note', 1, (old) => `<span class="price">Sold out</span><s class="old">${old}</s>`],
+  ])('%s, and a sale later', async (_, every, left) => {
+    const { run, site, tool } = await openShop();
+    await run(shop());
+    const result = await run(
+      shop({ price: (amount, at) => (at % every ? `<span class="price">${usd(amount)}</span>` : `${left(usd(amount))}<span class="stock">Sold out</span>`) }),
+    );
+    expect(result).toMatchObject({ ok: true, healed: false });
+    expect(result).not.toHaveProperty('warning');
+    const sale = await run(shop({ price: (amount) => `<s class="old">${usd(amount)}</s><span class="price">${usd(amount / 2)}</span>` }));
+    expect(sale.data.map(({ price }) => price)).toEqual(ALL.map((at) => usd((20 + at * 3.5) / 2)));
+    expect(sale).not.toHaveProperty('warning');
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+  });
+
+  it('sold out in a JSON answer, with only the old price left, and a sale later', async () => {
+    const answer = (item: (at: number) => object) => JSON.stringify({ items: ALL.map((at) => ({ title: NAMES[at], ...item(at) })) });
+    const fields = [
+      recipe('title', { jsonPath: 'title' }),
+      recipe('price', { jsonPath: 'price', required: false }),
+    ];
+    const { run, site, tool } = await opened(siteWith({ sourceMode: 'json_api', itemsJsonPath: 'items', fields }));
+    await run(answer((at) => ({ price: `$${at + 20}` })));
+    const result = await run(answer((at) => (at % 3 ? { price: `$${at + 20}` } : { old_price: `$${at + 20}` })));
+    expect(result).toMatchObject({ ok: true, healed: false });
+    expect(result).not.toHaveProperty('warning');
+    const sale = await run(answer((at) => ({ old_price: `$${at + 20}`, price: `$${at + 10}` })));
+    expect(sale.data[0].price).toBe('$10');
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+  });
+
   it.each<[string, string, (amount: number) => string]>([
     ['a price read as text', 'Sold out, back in 2 weeks', kr],
     ['a price read as a price', 'Sold out, back in 2027', usd],
@@ -389,6 +426,17 @@ describe('a quiet change that cannot be repaired for certain is named', () => {
     const items = [...ALL.slice(0, 3), ...ALL.map((at) => at + 24)];
     const result = await run(shop({ items, price: (amount, at) => (at < 24 ? `<s class="old">${usd(amount)}</s>` : `<span class="price">${usd(amount)}</span>`) }));
     expect(result).toMatchObject({ ok: true, healed: false });
+    expect(result.data.filter(({ price }) => price)).toHaveLength(20);
+    expect(result).not.toHaveProperty('warning');
+    expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
+  });
+
+  it('no repair from another place that fills the field in fewer items than before, but a warning', async () => {
+    const { run, site, tool } = await openShop();
+    await run(shop());
+    const items = [...ALL.slice(0, 3), ...ALL.map((at) => at + 24)];
+    const result = await run(shop({ items, price: (amount, at) => (at < 24 ? `<i class="last">${usd(amount)}</i>` : `<span class="price">${usd(amount)}</span>`) }));
+    expect(result).toMatchObject({ ok: true, healed: false, warning: expect.stringContaining('"price" is missing') });
     expect(result.data.filter(({ price }) => price)).toHaveLength(20);
     expect((await site()).tools.find(({ id }) => id === tool.id)?.fields).toEqual(tool.fields);
   });
