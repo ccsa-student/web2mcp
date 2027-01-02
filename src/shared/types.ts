@@ -374,6 +374,7 @@ export interface HealEvent {
   beforeSamples?: Record<string, unknown>[];
   afterSamples?: Record<string, unknown>[];
   proposedTool?: ToolSpec;
+  baseTool?: ToolSpec;
   resolvedAt?: string;
   durationMs: number;
 }

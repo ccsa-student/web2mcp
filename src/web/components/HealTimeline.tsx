@@ -285,7 +285,7 @@ export const HealTimeline: React.FC<HealTimelineProps> = ({
       onToast(
         'success',
         `Approved heal for ${ev.toolName}`,
-        `${updatedSite.name} updated to v${healEvent.toVersion ?? updatedSite.version}.`,
+        `${updatedSite.name} updated to v${healEvent.toVersion ?? updatedSite.version}.${healEvent.diffs.length < ev.diffs.length ? ' Parts that were changed meanwhile stay as they are.' : ''}`,
       );
       await Promise.all([loadEvents(), loadRevisions()]);
     } catch (err) {

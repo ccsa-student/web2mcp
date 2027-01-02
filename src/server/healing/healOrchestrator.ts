@@ -34,6 +34,7 @@ import {
 import { deepClone } from './jsonPathMapper.js';
 import { mergeCapturedApis, preserveOrHealPagination } from './paginationRunner.js';
 import { hasCustomUrlOverride, isPatternTool } from './toolUrlBuilder.js';
+import { saveRepair } from './saveRepair.js';
 import { runTier1Fallback } from './tier1Fallback.js';
 import { runTier2Synthesizer } from './tier2Synthesizer.js';
 import { runTier3LlmHealer } from './tier3LlmHealer.js';
@@ -189,11 +190,17 @@ export function describeProposal(
   return { healEvent, error: `Drift detected — repair not saved${advice}` };
 }
 
+const DISCARDED = {
+  removed: 'The tool was removed while it was being repaired',
+  changed: 'The tool was changed while it was being repaired, so the repair was not saved',
+};
+
 function discardHeal(
   blueprint: SiteBlueprint,
   tool: ToolSpec,
   attempts: HealAttempt[],
   startedAt: number,
+  why: keyof typeof DISCARDED = 'removed',
 ): HealToolDirectResult {
   return {
     healed: false,
@@ -205,7 +212,7 @@ function discardHeal(
       status: 'failed',
       confidence: 0,
       fromVersion: blueprint.version,
-      triggerReason: 'The tool was removed while it was being repaired',
+      triggerReason: DISCARDED[why],
       diffs: [],
       attempts,
       durationMs: Date.now() - startedAt,
@@ -334,7 +341,7 @@ export async function healToolOnHtml(
       };
 
       if (store) {
-        await store.appendHealEvent(pendingEvent);
+        await store.appendHealEvent({ ...pendingEvent, baseTool: tool });
       }
 
       return {
@@ -360,22 +367,20 @@ export async function healToolOnHtml(
     updatedBlueprint.updatedAt = now;
     delete updatedBlueprint.lastError;
 
-    const healReason = `Auto-healed "${tool.name}" via Tier ${winningTier} (${winningDiffs.length} selector update(s))`;
     if (store) {
-      const atomicRes = await store.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
-        tool: repairedTool!,
+      const repair = { base: tool, repaired: repairedTool, diffs: winningDiffs };
+      const saved = await saveRepair(store, blueprint.id, repair, (diffs) => ({
         ...(effectOf(tool) === 'reads'
           ? { status: 'healed', lastCheckedAt: now, clearLastError: true }
           : {}),
         lastHealedAt: now,
-        reason: healReason,
+        reason: `Auto-healed "${tool.name}" via Tier ${winningTier} (${diffs.length} selector update(s))`,
         source: tierToRevisionSource(winningTier!),
         healEventId: eventId,
       }));
-      if (!atomicRes) return discardHeal(blueprint, tool, attempts, startedAt);
-      updatedBlueprint = atomicRes.blueprint;
-      fromVersion = atomicRes.fromVersion;
-      toVersion = atomicRes.toVersion;
+      if (typeof saved === 'string') return discardHeal(blueprint, tool, attempts, startedAt, saved);
+      ({ blueprint: updatedBlueprint, fromVersion, toVersion, diffs: winningDiffs } = saved);
+      winningCanary.notes.push(...saved.notes);
     }
 
     const healEvent: HealEvent = {
@@ -603,7 +608,7 @@ export async function healToolOnJson(
       };
 
       if (store) {
-        await store.appendHealEvent(pendingEvent);
+        await store.appendHealEvent({ ...pendingEvent, baseTool: tool });
       }
 
       return {
@@ -635,23 +640,21 @@ export async function healToolOnJson(
     delete updatedBlueprint.lastError;
 
     const label = isEndpointGone ? 'Tier 2.5 endpoint rediscovery' : `Tier ${winningTier}`;
-    const healReason = `Auto-healed JSON API "${tool.name}" via ${label} (${winningDiffs.length} update(s))`;
     if (store) {
-      const atomicRes = await store.updateSiteToolAtomic(blueprint.id, tool.name, () => ({
-        tool: repairedTool!,
+      const repair = { base: tool, repaired: repairedTool, diffs: winningDiffs };
+      const saved = await saveRepair(store, blueprint.id, repair, (diffs) => ({
         capturedApis: rediscoveredApis,
         status: 'healed',
         lastHealedAt: now,
         lastCheckedAt: now,
         clearLastError: true,
-        reason: healReason,
+        reason: `Auto-healed JSON API "${tool.name}" via ${label} (${diffs.length} update(s))`,
         source: tierToRevisionSource(winningTier!),
         healEventId: eventId,
       }));
-      if (!atomicRes) return discardHeal(blueprint, tool, attempts, startedAt);
-      updatedBlueprint = atomicRes.blueprint;
-      fromVersion = atomicRes.fromVersion;
-      toVersion = atomicRes.toVersion;
+      if (typeof saved === 'string') return discardHeal(blueprint, tool, attempts, startedAt, saved);
+      ({ blueprint: updatedBlueprint, fromVersion, toVersion, diffs: winningDiffs } = saved);
+      winningCanary.notes.push(...saved.notes);
     }
 
     const healEvent: HealEvent = {

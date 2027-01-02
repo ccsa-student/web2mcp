@@ -19,6 +19,7 @@ import type {
   WebhookConfig,
 } from '../../shared/types.js';
 import { resolveEffectiveLlmConfig } from '../healing/tier3LlmHealer.js';
+import { saveRepair } from '../healing/saveRepair.js';
 import { toolResponseCache } from '../healing/responseCache.js';
 import { resolveDefaultDataDir } from './dataDir.js';
 import { createSecretCrypto, isEncryptedSecret } from './secretCrypto.js';
@@ -868,11 +869,21 @@ export function createBlueprintStore(
           );
         }
 
+        const { proposedTool: proposed, toolName } = existing;
+        const recorded = (await readRevisionsRaw(site.id))
+          .filter(({ version }) => version <= existing.fromVersion)
+          .at(-1);
+        const base =
+          existing.baseTool ??
+          recorded?.blueprint.tools.find(({ id, name }) => id === proposed.id && name === toolName);
+        if (!base) {
+          throw new StoreHttpError(
+            409,
+            `This repair of "${toolName}" cannot be applied, because the version it was made for is no longer on record. Reject it, and the next run that needs a repair proposes a new one`,
+          );
+        }
+
         const now = new Date().toISOString();
-        const approvedTool: ToolSpec = {
-          ...deepClone(existing.proposedTool),
-          lastVerifiedAt: now,
-        };
         const source: RevisionSource =
           existing.winningTier === 1
             ? 'heal_tier1'
@@ -882,8 +893,12 @@ export function createBlueprintStore(
                 ? 'heal_tier3'
                 : 'manual';
 
-        const atomicRes = await store.updateSiteToolAtomic(site.id, existing.toolName, () => ({
-          tool: approvedTool,
+        const repair = {
+          base,
+          repaired: { ...proposed, lastVerifiedAt: now },
+          diffs: existing.diffs,
+        };
+        const saved = await saveRepair(store, site.id, repair, () => ({
           status: 'healed',
           lastHealedAt: now,
           lastCheckedAt: now,
@@ -892,8 +907,14 @@ export function createBlueprintStore(
           source,
           healEventId: existing.id,
         }));
-        if (!atomicRes) {
-          throw new StoreHttpError(404, `Tool "${existing.toolName}" no longer exists`);
+        if (saved === 'removed') {
+          throw new StoreHttpError(404, `Tool "${toolName}" no longer exists`);
+        }
+        if (saved === 'changed') {
+          throw new StoreHttpError(
+            409,
+            `"${toolName}" was changed after this repair was proposed, so the repair was not applied and the tool stays as it is. Reject it, and the next run that needs a repair proposes a new one`,
+          );
         }
 
         toolResponseCache.invalidateSite(site.id);
@@ -901,15 +922,18 @@ export function createBlueprintStore(
         const updatedEvent: HealEvent = {
           ...deepClone(existing),
           status: 'healed',
-          toVersion: atomicRes.toVersion,
+          toVersion: saved.toVersion,
+          diffs: saved.diffs,
+          canaryNotes: [...(existing.canaryNotes ?? []), ...saved.notes],
           resolvedAt: now,
         };
         delete updatedEvent.proposedTool;
+        delete updatedEvent.baseTool;
         events[idx] = updatedEvent;
         await atomicWriteJson(eventsFile, events);
 
         return {
-          site: atomicRes.blueprint,
+          site: saved.blueprint,
           healEvent: deepClone(updatedEvent),
         };
       });
@@ -948,6 +972,7 @@ export function createBlueprintStore(
           resolvedAt: now,
         };
         delete updatedEvent.proposedTool;
+        delete updatedEvent.baseTool;
         events[idx] = updatedEvent;
         await atomicWriteJson(eventsFile, events);
         return deepClone(updatedEvent);

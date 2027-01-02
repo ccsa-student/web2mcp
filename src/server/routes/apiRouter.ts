@@ -663,9 +663,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       site.id,
       (latest) => {
         const tools = [...latest.tools];
-        const isReplaced = (t: ToolSpec) => t.name === tool.name || t.id === tool.id;
-        if (tools.filter(isReplaced).length > 1) throw new StoreHttpError(409, `Another tool is already named "${tool.name}".`);
-        const index = tools.findIndex(isReplaced);
+        const index = tools.findIndex((t) => t.id === tool.id);
+        if (tools.some((t, i) => i !== index && t.name === tool.name)) {
+          throw new StoreHttpError(409, `Another tool is already named "${tool.name}".`);
+        }
         const stored: ToolSpec | undefined = tools[index];
         existed = index >= 0;
         if (tool.branchId && stored?.branchId !== tool.branchId) return null;

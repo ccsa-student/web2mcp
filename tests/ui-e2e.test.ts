@@ -2229,6 +2229,36 @@ describe('Requests in Studio', () => {
     return ((await response.json()) as { request: ActionRequest }).request;
   }
 
+  it('refuses a new tool under a taken name, at the name field', async () => {
+    const before = (await studio.store.getSite('shop'))!.tools;
+    const taken = 'Another tool is already named "place_order".';
+    await tab(/Blueprint/);
+
+    await button('Add Custom Tool').click();
+    await page.getByPlaceholder('list_featured_items').fill('Place Order');
+    await page.getByPlaceholder('field_name (e.g. title)').fill('heading');
+    await page.getByPlaceholder('CSS selector (e.g. h2)').fill('h1');
+    await button('Save Custom Tool').click();
+    const formError = page.locator('#custom-tool-name-error');
+    await visible(formError);
+    expect(await formError.textContent()).toBe(taken);
+    await page.getByPlaceholder('list_featured_items').fill('place_order_2');
+    await hidden(formError);
+    await button('Cancel').click();
+
+    await button('Visual Field Picker').click();
+    await page.getByLabel('Target tool').selectOption('__new__');
+    await page.getByLabel('New tool name').fill('place_order');
+    await page.locator('#picker-field-name').fill('heading');
+    await page.locator('#picker-field-selector').fill('h1');
+    await button('Add Field').click();
+    await button('Save Tool to Blueprint').click();
+    const pickerError = page.locator('#picker-tool-name-error');
+    await visible(pickerError);
+    expect(await pickerError.textContent()).toBe(taken);
+    expect((await studio.store.getSite('shop'))!.tools).toEqual(before);
+  }, 60000);
+
   it('opens the requests when the desktop app asks for them', async () => {
     await page.addInitScript(
       'window.web2mcpDesktop = { onOpenRequests: (listener) => { window.openRequests = listener; } };',

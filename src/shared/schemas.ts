@@ -362,6 +362,7 @@ export const healEventSchema = z.object({
   beforeSamples: z.array(z.record(z.string(), z.unknown())).optional(),
   afterSamples: z.array(z.record(z.string(), z.unknown())).optional(),
   proposedTool: toolSpecSchema.optional(),
+  baseTool: toolSpecSchema.optional(),
   resolvedAt: z.string().optional(),
   durationMs: z.number().nonnegative(),
 });

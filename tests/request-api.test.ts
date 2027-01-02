@@ -119,9 +119,9 @@ describe('requests over HTTP and on the command line', () => {
       [{ ...shop.tool, effect: 'reads' }, 'reads'],
       [shop.tool, 'changes'],
       [{ ...shop.tool, effect: 'reads' }, 'reads'],
-      [{ ...shop.tool, id: 'tool_2' }, 'changes'],
-      [{ ...list, id: 'tool_3', effect: 'changes' }, 'changes'],
-      [{ ...list, id: 'tool_4' }, 'changes'],
+      [shop.tool, 'changes'],
+      [{ ...list, effect: 'changes' }, 'changes'],
+      [list, 'changes'],
     ] as const) {
       const { body } = await call('POST', '/api/sites/shop/tools', { tool });
       const saved = (await store.getSite('shop'))!.tools;
@@ -139,6 +139,17 @@ describe('requests over HTTP and on the command line', () => {
     const reads = { ...list, id: 'tool_list', name: 'list' };
     await store.mutateSite('shop', (site) => ({ ...site, tools: [reads] }), {});
     expect(await replace({ ...shop.tool, id: reads.id })).toBe('changes');
+  });
+
+  it('refuses a new tool under a taken name and changes nothing', async () => {
+    await start({ executeToolFn: execute });
+    const before = await store.getSite('shop');
+
+    expect(await call('POST', '/api/sites/shop/tools', { tool: { ...shop.tool, id: 'custom-place_order-1' } })).toEqual({
+      status: 409,
+      body: { error: 'Another tool is already named "place_order".' },
+    });
+    expect(await store.getSite('shop')).toEqual(before);
   });
 
   it('refuses a tool with the id of one tool and the name of another', async () => {
