@@ -6,11 +6,11 @@ import { AUTH_PATH_RE } from './authGuard.js';
 import { isLikelyEmptyOrMaintenancePage } from './contractValidator.js';
 import { NOT_RESULTS, savedTitles } from './knownItem.js';
 
-const LEAD = '(?:(?:404|error|erreur|fehler|errore|erro|http|status|oops|whoops|uh|oh|no|sorry|were|we are|unfortunately|leider|désolé|lo sentimos|ops|ошибка) )*';
+const LEAD = '(?:(?:404|error|erreur|fehler|errore|erro|http|status|oops|oups|whoops|uh|oh|no|sorry|were|we are|unfortunately|leider|désolé|lo sentimos|ops|ошибка) )*';
 const ARTICLE =
   '(?:(?:the|this|that|your|requested|die|der|das|diese[rs]?|gewünschte[rs]?|angeforderte[rs]?|gesuchte[rs]?|la|le|el|il|a|o|cette|cet?|est[ae]|quest[ao]|de|het|deze|dit|запрашиваем(?:ая|ый)|данная|эта|этот|такой) )*';
 const NOUN =
-  'l?(?:page|product|item|article|post|listing|ad|job|offer|event|recipe|document|file|content|url|link|seite|produkt|artikel|beitrag|angebot|anzeige|stelle|inhalt|produit|contenu|p[aá]gina|produc?to|prodotto|artículo|artigo|articolo|annonce|an[uú]ncio|annuncio|offre|oferta|offerta|contenido|conteúdo|advertentie|vacature|страница|товар|статья|объявление)';
+  'l?(?:page|product|item|article|post|listing|ad|job|offer|event|recipe|document|file|content|url|link|seite|produkt|artikel|beitrag|angebot|anzeige|stelle|inhalt|produit|contenu|p[aá]gina|produc?to|prodotto|artículo|artigo|articolo|annonce|an[uú]ncio|annuncio|offre|oferta|offerta|contenido|conteúdo|advertentie|vacature|position|vacancy|страница|товар|статья|объявление)';
 const MISSING = [
   '(?:(?:was|is|were) )?not found(?: on this (?:server|site|website))?|(?:cannot|can not|cant|could not|couldnt) be found|(?:does not|doesnt|no longer) exists?(?: anymore)?|(?:is )?no longer (?:available|active|online|listed)|(?:has been|was) (?:removed|deleted)',
   '(?:(?:wurde|konnte) )?(?:leider )?nicht (?:mehr )?gefunden(?: werden)?|existiert (?:leider )?nicht(?: mehr)?|(?:ist )?(?:leider )?nicht mehr (?:verfügbar|vorhanden|online)|gibt es (?:leider )?nicht(?: mehr)?',
@@ -35,6 +35,8 @@ export const HOME_PAGE = /^(?:index|home|homepage|start|startseite|default|main|
 export const LANGUAGE = /^[a-z]{2}(?:[-_][a-z]{2})?$/;
 export const DATE_FOLDERS = /\b(?:19|20)\d\d\/[01]?\d(?:\/[0-3]?\d)?(?=\/|$)/;
 export const ITEM_KEY = /^(?:.*[-_])?(?:id|p|sku|item|product)$/i;
+
+export const NOT_SURE = 'This may not be the item you asked for';
 
 export interface PageDoubt { verdict: 'gone' | 'doubt'; reason: string; }
 
@@ -82,7 +84,8 @@ function judgeAddress(askedUrl: string, finalUrl: string, lists: string[]): Page
   const isList = lists.some((list) => pathOf(partsOf(list)) === pathOf(final));
   const isGroup = final.slice(-2).some((part) => GROUP_PAGE.test(part) && !asked.includes(part));
   if (isAbove || isList || isGroup || AUTH_PATH_RE.test(new URL(finalUrl).pathname)) return 'gone';
-  return wordsIn(last).length > 0 && outside.length === 0 ? 'doubt' : undefined;
+  if (wordsIn(last).length > 0) return outside.length === 0 ? 'doubt' : undefined;
+  return /^\p{L}+s$/u.test(final.at(-1) ?? '') ? 'doubt' : undefined;
 }
 
 export function judgeItemPage(

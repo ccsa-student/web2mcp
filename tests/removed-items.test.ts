@@ -53,7 +53,7 @@ describe('A page that says the item is missing', () => {
   it.each([
     '404', 'Product not found', 'Oops! That page can’t be found.', "Sorry, we couldn't find the page you're looking for",
     'The page you are looking for does not exist', 'This job is no longer available', 'Die gewünschte Seite konnte nicht gefunden werden', 'Page introuvable',
-    'Página no encontrada', 'No se encontró la página', 'Esta página não existe mais', 'Deze pagina bestaat niet meer', 'Страница не найдена', 'お探しのページは見つかりませんでした', '找不到页面', '您访问的页面不存在', '该商品已下架', '페이지를 찾을 수 없습니다',
+    'Página no encontrada', 'No se encontró la página', 'Esta página não existe mais', 'Deze pagina bestaat niet meer', 'Страница не найдена', 'お探しのページは見つかりませんでした', '找不到页面', '您访问的页面不存在', '该商品已下架', '페이지를 찾을 수 없습니다', 'This position is no longer available', 'This vacancy has been removed', 'Oups ! Page non trouvée',
   ])('%s', (text) => expect(saysMissing(text)).toBe(true));
   it.each([
     'Peugeot 404', '404 Error Mug', 'How to fix "page not found" errors', 'Not Found: a novel', '找不到工作的年轻人怎么办', 'The job that no longer exists', '完美的人不存在',
@@ -97,7 +97,7 @@ describe('An address that leads to another page', () => {
   });
   it.each([
     ['/q/12/old-title', '/q/12'], ['/item/2015/old-title', '/item/2015'], ['/t/my-topic/45/1', '/t/my-topic/45'], ['/q/123/top-500-tips', '/q/123'],
-    ['/p/oak-lamp', '/p/pine-desk'], ['/catalogue/oak-lamp', '/catalogue/pine-desk'],
+    ['/p/oak-lamp', '/p/pine-desk'], ['/catalogue/oak-lamp', '/catalogue/pine-desk'], ['/p/123', '/c/lamps'],
   ])('%s to %s is read with a warning, and no repair is made from it', async (asked, landed) => {
     const reason = `the site sent this address on to ${SHOP}${landed}`;
     const { app, exported } = await ask(asked, landed, page('Pine Desk', 'Pine Desk'));
@@ -120,33 +120,64 @@ it('An item page with status 404 is not found', async () => {
   expect(seen).toMatchObject({ app: { errorKind: 'not_found' }, exported: { errorKind: 'not_found' } });
 });
 
-describe('A health check whose example item was removed', () => {
-  async function check(reply: { status?: number; location?: string; html?: string }, isLeft: boolean) {
-    const web = await startCyclicSite();
-    const folder = await fsp.mkdtemp(path.join(os.tmpdir(), 'removed-'));
-    const store = createBlueprintStore(folder);
-    try {
-      const links = ['/p/first', '/p/second', '/p/third'];
-      web.overrides.set('/lamps', { html: page('Lamps', 'Lamps', links.map((link) => `<div class="card"><h2><a href="${link}">${link}</a></h2></div>`).join('')) });
-      for (const link of links) web.overrides.set(link, isLeft && link === '/p/third' ? { html: page('Third', 'Third') } : reply);
-      await store.saveSite({ ...siteWith(item(TITLE, `${web.baseUrl}/p/first`), web.baseUrl, links), allowLocalhost: true });
-      const watchdog = createWatchdogScheduler({ store, executeToolFn: createDefaultToolExecutor(store), allowLocalhost: true, pauseMs: 0 });
-      const [{ status }] = await watchdog.runCheckNow('shop');
-      const { tools, lastError } = (await store.getSite('shop'))!;
-      return { status, example: new URL(tools[0].urlTemplate).pathname, heals: await store.listHealEvents(), lastError };
-    } finally {
-      await web.close();
-      await fsp.rm(folder, { recursive: true, force: true });
-    }
+const LINKS = ['/p/first', '/p/second', '/p/third'];
+type Reply = { status?: number; location?: string; html?: string };
+async function withShop<T>(replies: (link: string) => Reply, use: (shop: Awaited<ReturnType<typeof openShop>>) => Promise<T>): Promise<T> {
+  const web = await startCyclicSite();
+  const folder = await fsp.mkdtemp(path.join(os.tmpdir(), 'removed-'));
+  try {
+    return await use(await openShop(web, folder, replies));
+  } finally {
+    await web.close();
+    await fsp.rm(folder, { recursive: true, force: true });
   }
+}
+async function openShop(web: Awaited<ReturnType<typeof startCyclicSite>>, folder: string, replies: (link: string) => Reply) {
+  const store = createBlueprintStore(folder);
+  web.overrides.set('/lamps', { html: page('Lamps', 'Lamps', LINKS.map((link) => `<div class="card"><h2><a href="${link}">${link}</a></h2></div>`).join('')) });
+  web.overrides.set('/x/renamed-thing', { html: page('Renamed Thing', 'Renamed Thing') });
+  for (const link of LINKS) web.overrides.set(link, replies(link));
+  await store.saveSite({ ...siteWith(item(TITLE, `${web.baseUrl}/p/first`), web.baseUrl, LINKS), allowLocalhost: true });
+  const execute = createDefaultToolExecutor(store);
+  const watchdog = createWatchdogScheduler({ store, executeToolFn: execute, allowLocalhost: true, pauseMs: 0 });
+  const check = async () => {
+    const [{ status }] = await watchdog.runCheckNow('shop');
+    const { tools, lastError } = (await store.getSite('shop'))!;
+    return { status, example: new URL(tools[0].urlTemplate).pathname, heals: await store.listHealEvents(), lastError };
+  };
+  const run = async (link: string, acceptChange?: boolean) =>
+    (await execute((await store.getSite('shop'))!, 'get_item', { url: `${web.baseUrl}${link}` }, { acceptChange, skipCache: true, allowLocalhost: true })).warning;
+  return { check, run };
+}
+
+describe('A health check whose example item was removed', () => {
+  const check = (reply: Reply, isLeft: boolean) =>
+    withShop((link) => (isLeft && link === '/p/third' ? { html: page('Third', 'Third') } : reply), (shop) => shop.check());
   it.each([
     ['sends it home', { status: 302, location: '/' }],
     ['says so', { html: page('Shop', 'Product not found') }],
     ['answers 404', { status: 404, html: 'Not found' }],
+    ['sends it on to another item', { status: 302, location: '/x/renamed-thing' }],
   ])('moves to another item of the list when the site %s', async (_, reply) => {
     expect(await check(reply, true)).toEqual({ status: 'healthy', example: '/p/third', heals: [], lastError: undefined });
   });
   it('keeps the example and says why when no item is left', async () => {
     expect(await check({ status: 302, location: '/' }, false)).toMatchObject({ example: '/p/first', heals: [], lastError: expect.stringContaining('Not found: the site sent') });
+  });
+});
+
+describe('An example page that is said to be right', () => {
+  it.each([
+    ['sends the address on', { status: 302, location: '/x/renamed-thing' }],
+    ['says it is not found beside the name of the item', { html: page('First Second Third | Shop', 'Product not found') }],
+  ])('stays so when the site %s', async (_, reply) => {
+    await withShop(() => reply, async (shop) => {
+      expect(await shop.check()).toMatchObject({ status: 'degraded', lastError: expect.stringContaining('This may not be the item') });
+      expect([await shop.run('/p/first', true), await shop.run('/p/first')]).toEqual([undefined, undefined]);
+      expect(await shop.check()).toMatchObject({ status: 'healthy', lastError: undefined });
+      expect(await shop.check()).toMatchObject({ status: 'healthy', lastError: undefined });
+      expect(await shop.run('/p/second')).toContain('This may not be the item');
+      expect([await shop.run('/p/second', true), await shop.run('/p/second'), await shop.run('/p/first')]).toEqual([undefined, undefined, undefined]);
+    });
   });
 });

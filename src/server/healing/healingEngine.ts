@@ -40,7 +40,7 @@ import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './
 import { executeJsonApiTool } from './jsonApiExecutor.js';
 import { checkSearch, judgeEmpty, settleEmptySearch, type RunTool, type SearchRun } from './emptySearch.js';
 import { pageText, type KnownItem } from './knownItem.js';
-import { judgeItemPage } from './removedItem.js';
+import { judgeItemPage, NOT_SURE } from './removedItem.js';
 import { htmlReader, isUsualCall } from './quietChange.js';
 import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import {
@@ -780,7 +780,11 @@ async function executeToolInternal(
       executedAt: now,
     };
   }
-  const warning = judged && !options.acceptChange ? `This may not be the item you asked for: ${judged.reason}` : undefined;
+  const doubt = judged && `${targetUrl} ${judged.reason}`;
+  if (doubt && options.acceptChange && !options.dryRun) await store?.acceptDoubt(blueprint.id, tool.id, doubt);
+  const isSettled =
+    doubt !== undefined && (options.acceptChange || (await store?.getReference(blueprint.id, tool.id))?.accepted?.includes(doubt));
+  const warning = judged && !isSettled ? `${NOT_SURE}: ${judged.reason}` : undefined;
 
   const hasQueryParamSearch =
     !options.approval &&

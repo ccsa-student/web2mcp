@@ -2865,7 +2865,8 @@ function judgeAddress(askedUrl, finalUrl, lists) {
   const isList = lists.some((list) => pathOf(partsOf(list)) === pathOf(final));
   const isGroup = final.slice(-2).some((part) => GROUP_PAGE.test(part) && !asked.includes(part));
   if (isAbove || isList || isGroup || AUTH_PATH_RE.test(new URL(finalUrl).pathname)) return 'gone';
-  return addressWords(last).length > 0 && outside.length === 0 ? 'doubt' : undefined;
+  if (addressWords(last).length > 0) return outside.length === 0 ? 'doubt' : undefined;
+  return /^\\p{L}+s$/u.test(final.at(-1) ?? '') ? 'doubt' : undefined;
 }
 
 function judgeItemPage($, tool, item, { askedUrl, finalUrl, html, tools }) {

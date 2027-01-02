@@ -12,6 +12,7 @@ import type {
 import { UnsafeUrlError } from '../discovery/fetcher.js';
 import { isActionLink, isChangingLink, paramsForSample } from '../growth/linkPatterns.js';
 import { canTestSearch } from '../healing/emptySearch.js';
+import { NOT_SURE } from '../healing/removedItem.js';
 import { buildToolRequestUrl, defaultParamsOf } from '../healing/toolUrlBuilder.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
@@ -332,7 +333,8 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           if (test && (result.ok ? test.healed || !isFine : isFine && test.itemCount > 0)) result = test;
         }
         const toolKey = `${currentSite.id}::${tool.name}`;
-        if (result !== test && !result.ok && (result.errorKind === 'not_found' || result.statusCode === 404 || result.statusCode === 410)) {
+        const isGone = !result.ok && (result.errorKind === 'not_found' || result.statusCode === 404 || result.statusCode === 410);
+        if (result !== test && (isGone || result.warning?.startsWith(NOT_SURE))) {
           const search = await findWorkingExample(
             currentSite,
             tool,
