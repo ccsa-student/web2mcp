@@ -1,0 +1,138 @@
+import * as cheerio from 'cheerio';
+import type { Element } from 'domhandler';
+import { describe, expect, it } from 'vitest';
+import { extractListFields } from '../src/server/discovery/domFieldExtractor.js';
+import { extractToolData } from '../src/server/healing/contractValidator.js';
+import type { ToolSpec } from '../src/shared/types.js';
+
+const PAGE = 'https://shop.example/things';
+const ALL = Array.from({ length: 12 }, (_, n) => n);
+type Markup = (now: string, old?: string, n?: number) => string;
+const usd = (amount: number) => `$${amount.toFixed(2)}`;
+const nowOf = (n: number) => 15.5 + n * 10;
+const oldOf = (n: number) => 19 + n * 10;
+
+const wooAmount = (price: string) =>
+  `<span class="woocommerce-Price-amount amount"><bdi><span class="woocommerce-Price-currencySymbol">${price[0]}</span>${price.slice(1)}</bdi></span>`;
+const spoken = (text: string) => `<span class="screen-reader-text">${text}</span>`;
+const hidden = (text: string) => `<span class="visually-hidden visually-hidden--inline">${text}</span>`;
+const bare = (tag: string): Markup => (now, old) => `<div class="price">${old ? `<${tag}>${old}</${tag}> ` : ''}${now}</div>`;
+
+const wooOld: Markup = (now, old) =>
+  `<span class="price">${old ? `<del>${wooAmount(old)}</del> <ins>${wooAmount(now)}</ins>` : wooAmount(now)}</span>`;
+const wooNew: Markup = (now, old) =>
+  old
+    ? `<span class="price"><del aria-hidden="true">${wooAmount(old)}</del> ${spoken(`Original price was: ${old}.`)}<ins aria-hidden="true">${wooAmount(now)}</ins>${spoken(`Current price is: ${now}.`)}</span>`
+    : wooOld(now);
+const withSuffix = (markup: Markup, suffix: string): Markup => (now, old) => markup(now, old).replace(/<\/span>$/, ` ${suffix}</span>`);
+const TAX = '<small class="woocommerce-price-suffix">incl. VAT</small>';
+const dawn: Markup = (now, old = '') =>
+  `<div class="price"><div class="price__container"><div class="price__regular">${hidden('Regular price')}<span class="price-item price-item--regular">${now}</span></div><div class="price__sale">${hidden('Regular price')}<span><s class="price-item price-item--regular">${old}</s></span>${hidden('Sale price')}<span class="price-item price-item--sale price-item--last">${now}</span></div></div></div>`;
+
+const MARKUPS: [string, Markup][] = [
+  ['WooCommerce without notes for screen readers', wooOld],
+  ['WooCommerce with notes for screen readers', wooNew],
+  ['the product grid of WooCommerce', (now, old) => `<div class="wc-block-grid__product-price">${wooNew(now, old).replaceAll('span class="price"', 'div class="price"').replace(/span>$/, 'div>')}</div>`],
+  ['WooCommerce with a tax note', withSuffix(wooOld, TAX)],
+  ['WooCommerce with notes for screen readers and a tax note', withSuffix(wooNew, TAX)],
+  ['WooCommerce subscriptions', withSuffix(wooNew, '<span class="subscription-details"> / month</span>')],
+  ['Dawn of Shopify', dawn],
+  ['del and ins', (now, old) => `<p class="price">${old ? `<del>${old}</del> <ins>${now}</ins>` : now}</p>`],
+  ['del and ins, each with a note for screen readers', (now, old) => `<div class="price">${old ? `${hidden('Old price')}<del>${old}</del> ${hidden('New price')}<ins>${now}</ins>` : now}</div>`],
+  ['s before a bare price', bare('s')],
+  ['strike before a bare price', bare('strike')],
+  ['strike and strong', (now, old) => `<div class="price">${old ? `<strike><span>${old}</span></strike> ` : ''}<strong>${now}</strong></div>`],
+];
+
+const pageOf = (markup: Markup, isOnSale: (n: number) => boolean) =>
+  `<!doctype html><html><head><title>Things</title></head><body><main><ul>${ALL.map(
+    (n) => `<li><h3><a href="/p/${n}">Thing ${n}</a></h3>${markup(usd(nowOf(n)), isOnSale(n) ? usd(oldOf(n)) : undefined, n)}</li>`,
+  ).join('')}</ul></main></body></html>`;
+
+function fieldsOf(html: string): ToolSpec['fields'] {
+  const $ = cheerio.load(html);
+  return extractListFields($, $('li').toArray() as Element[]);
+}
+
+function read(html: string, fields = fieldsOf(html)): Record<string, unknown>[] {
+  const tool: ToolSpec = {
+    id: 'tool', name: 'list_items', description: 'items', kind: 'collection', method: 'GET', urlTemplate: PAGE,
+    containerSelector: 'li', minItems: 1, params: [], fields,
+  };
+  return extractToolData(html, tool, PAGE, {}).items.map(({ title, url, ...rest }) => rest);
+}
+
+describe.each(MARKUPS)('the price in a list with %s', (_, markup) => {
+  it.each<[string, (n: number) => boolean]>([
+    ['every item', () => true],
+    ['every second item, the first one too,', (n) => n % 2 === 0],
+    ['every second item, but not the first,', (n) => n % 2 === 1],
+    ['every third item', (n) => n % 3 === 2],
+    ['only the last item', (n) => n === ALL.length - 1],
+    ['no item', () => false],
+  ])('is the one to pay, with %s on sale', (_sale, isOnSale) => {
+    const items = read(pageOf(markup, isOnSale));
+    const hasOld = items.some((item) => 'old_price' in item);
+    expect(items).toEqual(ALL.map((n) => ({ price: usd(nowOf(n)), ...(hasOld && isOnSale(n) ? { old_price: usd(oldOf(n)) } : {}) })));
+  });
+
+  it('stands beside an old price that may be missing once the sale ends', () => {
+    const old = fieldsOf(pageOf(markup, () => true)).find(({ name }) => name === 'old_price');
+    expect(old?.required).toBe(false);
+  });
+
+  it('stays the one to pay when a sale begins or ends after the tool was made', () => {
+    const none = pageOf(markup, () => false);
+    const some = pageOf(markup, (n) => n % 2 === 0);
+    expect(read(some, fieldsOf(none)).map(({ price }) => price)).toEqual(ALL.map((n) => usd(nowOf(n))));
+    expect(read(none, fieldsOf(some)).map(({ price }) => price)).toEqual(ALL.map((n) => usd(nowOf(n))));
+  });
+});
+
+describe('another list', () => {
+  it('has words beside the price, which stay with it', () => {
+    const from: Markup = (now, old) => `<div class="price">${old ? `<s>Was ${old}</s> ` : ''}From ${now} <small>incl. VAT</small></div>`;
+    const items = read(pageOf(from, (n) => n % 2 === 0));
+    expect(items.slice(1, 3)).toEqual([{ price: 'From $25.50 incl. VAT' }, { price: 'From $35.50 incl. VAT', old_price: 'Was $39.00' }]);
+  });
+
+  it('has a badge beside a bare price, and keeps the price of every item', () => {
+    const badge: Markup = (now, old) => `<div class="price">${old ? `<s>${old}</s> ${now} <span class="badge">-10%</span>` : now}</div>`;
+    const items = read(pageOf(badge, (n) => n % 2 === 0));
+    expect(items.map(({ price }) => price)).toEqual(ALL.map((n) => (n % 2 ? usd(nowOf(n)) : `${usd(nowOf(n))} -10%`)));
+  });
+
+  it.each<[string, (n: number) => boolean, (n: number) => boolean]>([
+    ['every item', () => true, () => false],
+    ['every second item, and a sale for the others', (n) => n % 2 === 0, (n) => n % 2 === 1],
+    ['every third item, after simple and sale ones', (n) => n % 3 === 2, (n) => n % 3 === 1],
+    ['three of twelve items, next to three on sale', (n) => n % 4 === 0, (n) => n % 4 === 1],
+    ['only the first item, next to six on sale', (n) => n === 0, (n) => n % 2 === 1],
+  ])('has a range of WooCommerce prices for %s, which starts at the price', (_, isRange, isOnSale) => {
+    const topOf = (n: number) => usd(nowOf(n) + 99);
+    const range = (now: string, top: string) =>
+      `<span class="price">${wooAmount(now)} <span aria-hidden="true">&ndash;</span> ${wooAmount(top)} ${spoken(`Price range: ${now} through ${top}`)}</span>`;
+    const items = read(pageOf((now, old, n = 0) => (isRange(n) ? range(now, topOf(n)) : wooNew(now, old)), isOnSale));
+    const some = (name: string) => items.some((item) => name in item);
+    const oldIf = (n: number) => (some('old_price') && isOnSale(n) ? { old_price: usd(oldOf(n)) } : {});
+    const topIf = (n: number) => (some('amount') && isRange(n) ? { amount: topOf(n) } : {});
+    expect(items).toEqual(ALL.map((n) => ({ price: usd(nowOf(n)), ...oldIf(n), ...topIf(n) })));
+  });
+
+  it('has both prices of an item under one class, without a box around them', () => {
+    const both: Markup = (now, old) => `${old ? `<s><span class="amount">${old}</span></s> ` : ''}<span class="amount">${now}</span>`;
+    const items = read(pageOf(both, (n) => n % 2 === 0));
+    expect(items.slice(1, 3)).toEqual([{ price: '$25.50' }, { price: '$35.50', old_price: '$39.00' }]);
+  });
+
+  it('has an old price with a compare-at class', () => {
+    const items = read(pageOf((now, old) => `<div><span class="compare-at-price">${old}</span><span class="price">${now}</span></div>`, () => true));
+    expect(items[1]).toEqual({ price: '$25.50', old_price: '$29.00' });
+  });
+
+  it('keeps crossed-out texts that are no prices', () => {
+    const town = (n: number) => `<span class="city">Town ${n}</span>`;
+    const html = `<ul>${ALL.map((n) => `<li><h3>Day ${n}</h3>${n % 2 ? town(n) : `<s>${town(n)}</s>`} <s><span class="hour">${n + 1} pm</span></s></li>`).join('')}</ul>`;
+    expect(read(html)).toEqual(ALL.map((n) => ({ location: `Town ${n}`, hour: `${n + 1} pm` })));
+  });
+});

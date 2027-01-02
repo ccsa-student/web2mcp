@@ -1129,6 +1129,17 @@ function isAside(el) {
   return isControl(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
 }
 
+function isCurrentPrice(text, $old) {
+  const old = $old.text();
+  const lead = $old[0]?.prev;
+  if (!/\\d/.test(old) || (lead?.type === 'text' && /[\\p{L}(]\\s*$/u.test(lead.data))) return false;
+  const unitsIn = (price) => price.toLowerCase().split(/[\\d\\s.,:]+/);
+  const sign = /\\p{Sc}/u.exec(old)?.[0];
+  const unit = unitsIn(old).join('');
+  const isAlike = sign ? text.includes(sign) : unitsIn(text).join('') === unit || (/^\\p{L}{2,4}$/u.test(unit) && unitsIn(text).includes(unit));
+  return /\\d/.test(text) && isAlike && text.length <= 60;
+}
+
 function readableText($el) {
   const $copy = $el.clone();
   $copy.find('script, style, noscript, template').remove();
@@ -1148,6 +1159,11 @@ function readableText($el) {
     $kept.find('*').filter((_, el) => isLeftOut(el)).replaceWith(' ');
     return $kept.text();
   };
+  const $old = $el.find('del, s, strike').first();
+  const label = $old[0]?.prev?.type === 'text' ? $old[0].prev.data.replace(/\\s+/g, ' ').trim() : '';
+  const beside = $old.length > 0 ? without((el) => isAside(el) || /^(?:del|s|strike)$/.test(el.name)).replace(/\\s+/g, ' ').trim() : '';
+  const price = label.endsWith(':') && beside.startsWith(label) ? beside.slice(label.length).trim() : beside;
+  if (isCurrentPrice(price, $old)) return price;
   const shown = without(isAside);
   const spokenFigures = /\\d/.test($copy.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
   const needsSpoken = $copy.find('[aria-hidden="true"]').text().trim() !== '' || (spokenFigures && !/\\d/.test(shown));

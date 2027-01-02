@@ -180,6 +180,16 @@ describe('ordinary change raises no alarm', () => {
       shop(),
     ],
     ['longer titles', shop(), shop({ title: (name) => `${name} 2027` })],
+    [
+      'a sale with the old price under a class for the regular one, in a part of the list',
+      shop(),
+      shop({
+        price: (amount, at) =>
+          at % 10 < 6
+            ? `<span class="price">${usd(amount)}</span>`
+            : `<span class="regular-price">${usd(amount)}</span>${at % 10 === 9 ? `<span class="sale-price">${usd(amount * 0.8)}</span>` : ''}`,
+      }),
+    ],
     ['a sale that gets milder, beside the lowest price', shop(milder(0.7)), shop(milder(0.85))],
   ])('%s', async (_, before, after) => {
     const { run, site } = await openShop(before);
@@ -359,6 +369,11 @@ describe('a quiet change that the page explains is repaired', () => {
       'every second price under a new class name',
       { price: (amount, at) => `<span class="${at % 2 ? 'amount' : 'price'}">${usd(amount)}</span>` },
     ],
+    [
+      'every second price under the class of the current price in Shopify themes',
+      { price: (amount, at) => `<span class="${at % 2 ? 'price-item price-item--regular' : 'price'}">${usd(amount)}</span>` },
+    ],
+    ['a rating under a font class', { rating: (stars) => `<div class="font-regular">${stars}</div>` }],
     ['another text in the place of the title', retitled],
     ['a button in the place of every price', { price: (amount) => `<span class="price">Add to cart</span><b class="now">${usd(amount)}</b>` }],
   ])('%s', async (_, look) => {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode, Element } from 'domhandler';
 import type { FieldRecipe, HealAttempt, SelectorDiff, ToolReference, ToolSpec, ValidationResult } from '../../shared/types.js';
-import { extractReadableText } from '../discovery/domTextUtils.js';
+import { CROSSED_OUT, extractReadableText, unitOf } from '../discovery/domTextUtils.js';
 import { extractStructuredData } from '../discovery/structuredExtractor.js';
 import { verifyHealCanary } from './canaryVerifier.js';
 import {
@@ -26,12 +26,14 @@ const LEAST_SHARE = 0.3;
 const PROVEN_SHARE = 0.9;
 const PAGE_FRAME = 'nav, header, footer, aside, script, style, noscript';
 const OTHER_INPUTS = new Set(['url', 'query', 'q', 'search']);
-const FORMER = /(^|[^a-z])(old|was|regular|compare|previous|original|crossed|strike(through)?|line-through)($|[^a-z])/;
+const FORMER = /(^|[^a-z])(old|was|compare|previous|original|crossed|strike(through)?|line-through)($|[^a-z])/;
+const REGULAR = /(^|[^a-z])regular($|[^a-z])/;
 
 interface Spot {
   text: string;
   place: string;
   isFormer: boolean;
+  isRegular: boolean;
   recipe: () => Partial<FieldRecipe>;
 }
 
@@ -83,13 +85,14 @@ const isList = ({ kind }: ToolSpec): boolean => kind !== 'detail';
 const isCompared = ({ valueType, multiple, transform }: FieldRecipe): boolean =>
   !multiple && transform !== 'join_text' && valueType !== 'boolean' && valueType !== 'currency';
 const isTelling = (text: string): boolean => text.length > 1 && !/^\d{1,3}$/.test(text);
-const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
 const standsByNumber = (text: string, unit: string): boolean => {
   const parts = text.toLowerCase().replace(/[\s.,:]+/g, '').split(unit);
   return parts.slice(1).some((after, at) => /^\d/.test(after) || /\d$/.test(parts[at]));
 };
 
-const namesFormer = (name: string): boolean => FORMER.test(name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase());
+const says = (words: RegExp) => (name: string): boolean => words.test(name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase());
+const namesFormer = says(FORMER);
+const namesRegular = says(REGULAR);
 
 export function recipeOf(tool: ToolSpec): string {
   const { containerSelector, itemsJsonPath, requestBodyTemplate, params, fields } = tool;
@@ -183,8 +186,9 @@ export function htmlReader($: CheerioAPI, html: string, url: string): PageReader
           };
         };
         const own = $(el).add($(el).parentsUntil(root as Element)).not('html, body').toArray() as Element[];
-        const isFormer = $(el).closest('s, del, strike').length > 0 || own.some((each) => getElementClasses(each).some(namesFormer));
-        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, recipe }];
+        const classes = own.flatMap(getElementClasses);
+        const isFormer = $(el).closest(CROSSED_OUT).length > 0 || classes.some(namesFormer);
+        return [{ text, place: `${placeOf(el, root)}${attribute ? `@${attribute}` : ''}`, isFormer, isRegular: classes.some(namesRegular), recipe }];
       });
     });
   };
@@ -252,7 +256,8 @@ export function jsonReader(payload: unknown, body: string, url: string): PageRea
             leaves.map(([path, value]) => ({
               text: squash(typeof value === 'string' ? applyTransform(value, field, url) : value),
               place: path,
-              isFormer: namesFormer(path),
+              isFormer: namesFormer(path) || namesRegular(path),
+              isRegular: false,
               recipe: () => ({ selector: path, jsonPath: path, fallbackSelectors: [] }),
             })),
           places: () => leaves.map(([path]) => path),
@@ -329,6 +334,14 @@ function stillHolds(value: string, known: string): boolean {
   return at >= 0 && !(/^\d/.test(known) && /\d[\s.,]*$/.test(value.slice(0, at)));
 }
 
+function marksOldPrices(field: FieldRecipe, rows: Row[]): boolean {
+  return rows.some((row) => {
+    const spots = row.spots(field).filter(({ text, isFormer }) => !isFormer && /\d/.test(text) && unitOf(text) !== '');
+    const isLower = (text: string, than: string): boolean => unitOf(text) === unitOf(than) && amountOf(text) < amountOf(than);
+    return spots.some((regular) => regular.isRegular && spots.some(({ text }) => isLower(text, regular.text)));
+  });
+}
+
 function lostValues(
   field: FieldRecipe,
   tool: ToolSpec,
@@ -336,6 +349,8 @@ function lostValues(
   rows: Row[],
   { places, rows: earlier }: ToolReference,
 ): LostValue[] {
+  let isRegularOld: boolean | undefined;
+  const isOld = ({ isFormer, isRegular }: Spot): boolean => isFormer || (isRegular && (isRegularOld ??= marksOldPrices(field, rows)));
   const showsAmounts = rows.some((row) => pairs.some(([, before]) => isAmount(field, before[field.name] ?? '', row.values[field.name] ?? '')));
   return pairs.flatMap(([row, before]) => {
     const known = before[field.name];
@@ -353,7 +368,7 @@ function lostValues(
     const others = tool.fields.filter((other) => other !== field && row.values[other.name] === known);
     const isSwapped = Boolean(value) && others.some((other) => before[other.name] === value);
     const isHeld = hasAmounts && others.some((other) => before[other.name] === known);
-    const spots = all.filter((spot) => spot.text === known && (isSwapped || isNew(spot)) && !(spot.isFormer && isAmount(field, known)));
+    const spots = all.filter((spot) => spot.text === known && (isSwapped || isNew(spot)) && !(isAmount(field, known) && isOld(spot)));
     if (hasAmounts && !value && all.some((spot) => isNew(spot) && isAmount(field, known, spot.text) && amountOf(spot.text) < amountOf(known))) {
       return [];
     }

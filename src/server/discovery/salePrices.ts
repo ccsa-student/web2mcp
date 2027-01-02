@@ -1,0 +1,45 @@
+import type { CheerioAPI } from 'cheerio';
+import type { Element } from 'domhandler';
+import { CROSSED_OUT, currentPrice, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
+import { matchesValueType } from './fingerprint.js';
+
+const LONGEST_UNIT = 4;
+
+export const NOT_CROSSED_OUT = ':not(del *, s *, strike *)';
+export const SHOP_AMOUNT = 'span.woocommerce-Price-amount';
+export const UPPER_AMOUNT = `${SHOP_AMOUNT} ~ ${SHOP_AMOUNT}`;
+const SHOP_PRICE = `${SHOP_AMOUNT}, del:has(${SHOP_AMOUNT}), ins:has(${SHOP_AMOUNT})`;
+
+export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolean) {
+  if ($(`${CROSSED_OUT}, ${SHOP_AMOUNT}`).length === 0) return { isOld: () => false, isRepeated: () => false };
+  const textOf = (el: Element) => $(el).text().replace(/\s+/g, ' ').trim();
+  const isPrice = (crossed?: Element): boolean => {
+    if (!crossed) return false;
+    const text = textOf(crossed);
+    const named = $(crossed).closest('[class*="price" i]')[0] as Element | undefined;
+    const isNamed = named !== undefined && !isOutside(named);
+    if (!text) return isNamed;
+    return /\d/.test(text) && unitOf(text).length <= LONGEST_UNIT && (isNamed || matchesValueType(text, 'price'));
+  };
+  const isOld = (el: Element) => $(el).is(CROSSED_OUT) && isPrice(el);
+
+  return {
+    isOld,
+    isRepeated(el: Element): boolean {
+      const $above = $(el).parent();
+      if ($above.closest(SHOP_AMOUNT).length > 0 || isPrice($above.closest(CROSSED_OUT)[0] as Element | undefined)) return true;
+      const isSpoken = SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
+      if ((isSpoken || !/[\p{L}\p{N}]/u.test(textOf(el))) && $(el).siblings(SHOP_PRICE).length > 0) return true;
+      if (isOld(el)) return false;
+      const crossed = $(el).find(CROSSED_OUT)[0] as Element | undefined;
+      if (crossed && isPrice(crossed)) {
+        const holdsAmount = crossed.parent === el && $(el).find(SHOP_AMOUNT + NOT_CROSSED_OUT).length > 0;
+        if (holdsAmount || textOf(crossed) === textOf(el)) return true;
+      }
+      if ($(el).is(SHOP_AMOUNT)) return false;
+      const part = isSpoken ? el : $(el).closest('ins')[0];
+      const box = part?.parent as Element | undefined;
+      return box !== undefined && !isOutside(box) && currentPrice($, $(box)) !== undefined;
+    },
+  };
+}

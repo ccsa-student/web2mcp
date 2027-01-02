@@ -403,8 +403,10 @@ const BLOCK_TEXT_BREAK_TAGS = new Set([
 ]);
 
 const SKIP_TEXT_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+export const CROSSED_OUT = 'del, s, strike';
+const LONGEST_PRICE = 60;
 const COPY_HELPER_RE = /(?:^|\s)(?:tooltip-?(?:text|content|inner)|(?:\S*-)?cop(?:y|ied)-(?:feedback|button|btn|message|tooltip))(?:\s|$)/i;
-const SPOKEN_ONLY_RE = /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\s|$)/i;
+export const SPOKEN_ONLY_RE = /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\s|$)/i;
 const CALL_TO_ACT_RE =
   /^[^\p{L}\p{N}]*(?:add|collapse|copied|copy|download|edit|expand|hide|learn|load|more|read|save|see|share|show|view)(?:\s+(?:all|cart|clipboard|code|copied|copy|details|here|info|it|less|link|more|now|page|post|share|the|this|to))*[^\p{L}\p{N}]*$/iu;
 
@@ -449,6 +451,23 @@ function collectNodeTextWithBreaks(node: AnyNode, parts: string[], isLeftOut?: (
   if (isBlock) parts.push(' ');
 }
 
+export const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
+
+export function currentPrice($: CheerioAPI, $el: Cheerio<AnyNode>): string | undefined {
+  const $old = $el.find(CROSSED_OUT).first();
+  const old = $old.text();
+  const lead = $old[0]?.prev;
+  if (!/\d/.test(old) || (lead?.type === 'text' && /[\p{L}(]\s*$/u.test(lead.data))) return undefined;
+  const parts: string[] = [];
+  for (const node of $el.toArray()) collectNodeTextWithBreaks(node, parts, (el) => isAside(el) || $(el).is(CROSSED_OUT));
+  const label = lead?.type === 'text' && lead.data.trim() ? lead.data : $el.children().first().text();
+  const text = withoutLabel(parts.join(''), label);
+  const sign = /\p{Sc}/u.exec(old)?.[0];
+  const unit = unitOf(old);
+  const isAlike = sign ? text.includes(sign) : unitOf(text) === unit || (/^\p{L}{2,4}$/u.test(unit) && text.toLowerCase().split(/[\d\s.,:]+/).includes(unit));
+  return /\d/.test(text) && isAlike && text.length <= LONGEST_PRICE ? text : undefined;
+}
+
 export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): string {
   if ($el.length === 0) return '';
   let $target = $el;
@@ -481,6 +500,8 @@ export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): strin
     });
     $target = $clone;
   }
+  const price = currentPrice($, $target);
+  if (price) return price;
   const read = (isLeftOut?: (el: Element) => boolean) => {
     const parts: string[] = [];
     for (let i = 0; i < $target.length; i++) {
@@ -559,7 +580,7 @@ export function dropUnshown($: CheerioAPI): void {
   $('template:not([shadowrootmode]), [hidden]').remove();
 }
 
-const INLINE_TAGS = new Set('strong em b i small mark abbr br bdi bdo sup sub u s code wbr del ins'.split(' '));
+const INLINE_TAGS = new Set('strong em b i small mark abbr br bdi bdo sup sub u s strike code wbr del ins'.split(' '));
 
 export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
   const tag = getElementTag(el);
@@ -584,7 +605,8 @@ export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
     .filter((c): c is Element => {
       if (c.type !== 'tag') return false;
       const t = getElementTag(c);
-      return !INLINE_TAGS.has(t) && $(c).text().trim() !== '';
+      const isNote = SPOKEN_ONLY_RE.test(c.attribs.class ?? '') && $(c).siblings(CROSSED_OUT).length > 0;
+      return !INLINE_TAGS.has(t) && !isNote && $(c).text().trim() !== '';
     });
   if (childBlockTags.length === 0) {
     return true;
@@ -622,7 +644,7 @@ export function freeName(name: string, taken: Set<string>): string {
   return free;
 }
 
-const OLD_PRICE_TOKENS = new Set(['before', 'crossed', 'old', 'original', 'previous', 'strike', 'strikethrough', 'was']);
+const OLD_PRICE_TOKENS = new Set(['before', 'compare', 'crossed', 'old', 'original', 'previous', 'strike', 'strikethrough', 'was']);
 
 export function chooseFieldName(
   tokens: string[],
