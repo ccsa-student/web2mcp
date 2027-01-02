@@ -3,17 +3,17 @@ import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
 import type {
   CapturedApiEndpoint,
+  PageStop,
   SiteBlueprint,
   ToolSpec,
 } from '../../shared/types.js';
-import { detectPaginationSelector } from '../discovery/domAnalyzer.js';
+import { detectPaginationSelector, LINK_BARS, NEXT_TEXT } from '../discovery/domAnalyzer.js';
 import {
   assertSafeResolvedUrl,
   fetchPage,
   getSameOriginHeaders,
   type FetchOptions,
 } from '../discovery/fetcher.js';
-import { settleDates } from '../discovery/writtenDates.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import {
   attachCookieHeader,
@@ -27,8 +27,10 @@ import {
   extractToolData,
   type ExtractionOutput,
 } from './contractValidator.js';
+import { gatherPages, isSamePage, judgeEmptyAnswer, judgePage } from './laterPages.js';
 import { isPlainObject, resolvePathAllowingRoot } from './jsonPathMapper.js';
 import {
+  asksBeyondLimit,
   buildJsonRequestHeaders,
   buildToolRequestBody,
   clampMaxPages,
@@ -39,7 +41,8 @@ export interface PaginatedResult {
   data: unknown;
   itemCount: number;
   pagesFetched: number;
-  missedPage?: true;
+  hasMorePages?: boolean;
+  stoppedEarly?: PageStop;
 }
 
 export function mergeCapturedApis(
@@ -69,7 +72,7 @@ export function scorePaginationLink($: CheerioAPI, el: Element): number {
     rel.includes('prev') ||
     cls.includes('prev') ||
     aria.includes('prev') ||
-    /^(?:prev|previous|back)\b/i.test(text)
+    /^(?:prev|previous|back|newer)\b/i.test(text)
   ) {
     return -100;
   }
@@ -82,7 +85,7 @@ export function scorePaginationLink($: CheerioAPI, el: Element): number {
     score += 60;
   }
   if (aria.includes('next')) score += 60;
-  if (/\b(?:next|more)\b|›|»|>/i.test(text)) score += 50;
+  if (/\b(?:next|more|older)\b|›|»|>/i.test(text)) score += 50;
   return score;
 }
 
@@ -115,7 +118,7 @@ export function resolveNextPageUrl(
   }
 
   let bestHref: string | undefined;
-  let bestScore = -1;
+  let bestScore = LINK_BARS.includes(paginationSelector) ? 0 : -1;
 
   for (const link of linkCandidates) {
     const href = $(link).attr('href')?.trim();
@@ -127,6 +130,7 @@ export function resolveNextPageUrl(
     ) {
       continue;
     }
+    if (paginationSelector === 'a[href]' && !NEXT_TEXT.test($(link).text().replace(/\s+/g, ' ').trim())) continue;
     const score = scorePaginationLink($, link);
     if (score < 0) continue;
     if (score > bestScore) {
@@ -190,6 +194,14 @@ export function resolveHeadlessScrollPasses(
   return requestedMaxPages > 1 ? requestedMaxPages : undefined;
 }
 
+function readingOf(data: unknown[]): Pick<PaginatedResult, 'data' | 'itemCount'> {
+  return { data, itemCount: data.length };
+}
+
+function firstPageOf({ data, rawItemCount }: ExtractionOutput): Pick<PaginatedResult, 'data' | 'itemCount'> {
+  return Array.isArray(data) ? readingOf(data) : { data, itemCount: rawItemCount };
+}
+
 export interface RunHtmlPaginationOptions {
   tool: ToolSpec;
   blueprint: SiteBlueprint;
@@ -209,33 +221,40 @@ export interface RunHtmlPaginationOptions {
 export async function runHtmlPagination(
   opts: RunHtmlPaginationOptions,
 ): Promise<PaginatedResult> {
-  const { tool, blueprint, initialUrl, initialCheerio, initialExtraction, params } = opts;
+  const { tool, blueprint, initialUrl, initialExtraction, params } = opts;
   const requestedMaxPages = clampMaxPages(params.maxPages);
+  const limitStop = asksBeyondLimit(params.maxPages) ? 'limit' : undefined;
   const isListLike = tool.kind === 'collection' || tool.kind === 'search';
   const paginationSel = tool.paginationSelector;
 
-  if (!isListLike || requestedMaxPages <= 1 || !paginationSel) {
-    const count = Array.isArray(initialExtraction.data)
-      ? initialExtraction.data.length
-      : initialExtraction.rawItemCount;
+  if (!isListLike || !paginationSel) {
+    const scrolled = (opts.scrollPassesUsed ?? 1) > 1;
     return {
-      data: initialExtraction.data,
-      itemCount: count,
-      pagesFetched: opts.scrollPassesUsed && opts.scrollPassesUsed > 1 ? opts.scrollPassesUsed : 1,
+      ...firstPageOf(initialExtraction),
+      pagesFetched: scrolled ? opts.scrollPassesUsed! : 1,
+      ...(scrolled && limitStop ? { stoppedEarly: limitStop } : {}),
     };
   }
 
   const visitedUrls = new Set<string>([initialUrl]);
-  const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
-  const writtenDates = [...(initialExtraction.writtenDates ?? [])];
+  const pages = gatherPages(initialExtraction, tool);
   let pagesFetched = 1;
-  let missedPage: true | undefined;
-  let current$ = initialCheerio;
+  let hasMorePages: boolean | undefined = true;
+  let stoppedEarly: PageStop | undefined;
+  let current$ = opts.initialCheerio;
   let currentUrl = initialUrl;
 
-  while (pagesFetched < requestedMaxPages) {
+  for (;;) {
     const nextUrl = resolveNextPageUrl(current$, paginationSel, currentUrl);
     if (!nextUrl || visitedUrls.has(nextUrl)) {
+      const other = nextUrl || pagesFetched > 1 ? undefined : detectPaginationSelector(current$);
+      const isOverlooked = other !== undefined && resolveNextPageUrl(current$, other, currentUrl) !== undefined;
+      hasMorePages = isOverlooked ? undefined : false;
+      if (isOverlooked && requestedMaxPages > 1) stoppedEarly = 'failed';
+      break;
+    }
+    if (pagesFetched >= requestedMaxPages) {
+      stoppedEarly = limitStop;
       break;
     }
     try {
@@ -244,7 +263,7 @@ export async function runHtmlPagination(
         lookupImpl: opts.baseFetchOptions.lookupImpl,
       });
     } catch {
-      missedPage = true;
+      stoppedEarly = 'failed';
       break;
     }
     visitedUrls.add(nextUrl);
@@ -271,41 +290,36 @@ export async function runHtmlPagination(
         maxRetries: Math.min(opts.baseFetchOptions.maxRetries ?? 1, 1),
       });
     } catch {
-      missedPage = true;
+      stoppedEarly = 'failed';
       break;
     }
 
     if (!nextFetched.ok || !nextFetched.html || isBotChallengePage(nextFetched.statusCode, nextFetched.html)) {
-      missedPage = true;
+      stoppedEarly = 'failed';
       break;
     }
 
     mergeCapturedApis(opts.allCapturedApis, nextFetched.capturedApis);
     const next$ = cheerio.load(nextFetched.html);
-    const nextExtraction = extractToolData(
-      nextFetched.html,
-      tool,
-      nextFetched.url,
-      {},
-      next$,
-    );
-    if (nextExtraction.items.length > 0) {
-      combinedRawItems.push(...nextExtraction.items);
-      writtenDates.push(...(nextExtraction.writtenDates ?? []));
+    const nextExtraction = extractToolData(nextFetched.html, tool, nextFetched.url, {}, next$);
+    const hasItems = nextExtraction.items.length > 0;
+    stoppedEarly = judgePage(nextUrl, nextFetched, next$, hasItems, current$);
+    if (!stoppedEarly && !hasItems) hasMorePages = false;
+    if (stoppedEarly || !hasItems) break;
+    if (!pages.add(nextExtraction)) {
+      hasMorePages = undefined;
+      stoppedEarly = 'repeated';
+      break;
     }
     pagesFetched++;
+    visitedUrls.add(nextFetched.url);
     current$ = next$;
     currentUrl = nextFetched.url;
   }
 
-  settleDates(writtenDates);
-  const filtered = applyClientFilters(combinedRawItems, tool, params);
-  return {
-    data: filtered,
-    itemCount: filtered.length,
-    pagesFetched,
-    ...(missedPage ? { missedPage } : {}),
-  };
+  const isOnePage = requestedMaxPages === 1;
+  const read = isOnePage ? firstPageOf(initialExtraction) : readingOf(applyClientFilters(pages.items(), tool, params));
+  return { ...read, pagesFetched, hasMorePages, stoppedEarly };
 }
 
 export function parseLinkHeaderNextUrl(
@@ -376,7 +390,7 @@ function readNextCursorFromPayload(
     }
   }
 
-  return { done: true };
+  return cfg.cursorJsonPath || cfg.nextUrlJsonPath ? { done: true } : {};
 }
 
 export interface RunJsonPaginationOptions {
@@ -386,7 +400,7 @@ export interface RunJsonPaginationOptions {
   initialUrl: string;
   initialBody?: string;
   initialPayload: unknown;
-  initialHeaders: Record<string, string>;
+  initialHeaders?: Record<string, string>;
   initialExtraction: ExtractionOutput;
   params: Record<string, unknown>;
   baseFetchOptions: FetchOptions;
@@ -396,174 +410,106 @@ export interface RunJsonPaginationOptions {
   sessionCtx: SessionContext;
 }
 
+type NextRequest = { url: string; body?: string; contentType?: string; isNamed: boolean };
+
+function sentValue({ initialBody, initialUrl, targetUrl }: RunJsonPaginationOptions, name: string): unknown {
+  const body = initialBody ? (JSON.parse(initialBody) as Record<string, unknown>) : {};
+  return (
+    resolvePathAllowingRoot(body.variables, name) ??
+    resolvePathAllowingRoot(body, name) ??
+    new URL(initialUrl).searchParams.get(name) ??
+    new URL(targetUrl).searchParams.get(name)
+  );
+}
+
 export async function runJsonPagination(
   opts: RunJsonPaginationOptions,
 ): Promise<PaginatedResult> {
   const { tool, blueprint, initialExtraction, params } = opts;
   const cfg = tool.jsonPagination;
   const requestedMaxPages = clampMaxPages(params.maxPages);
+  const limitStop = asksBeyondLimit(params.maxPages) ? 'limit' : undefined;
 
-  if (!cfg || requestedMaxPages <= 1 || tool.kind === 'detail') {
-    const count = Array.isArray(initialExtraction.data)
-      ? initialExtraction.data.length
-      : initialExtraction.rawItemCount;
-    return {
-      data: initialExtraction.data,
-      itemCount: count,
-      pagesFetched: 1,
-    };
+  if (!cfg || tool.kind === 'detail') {
+    return { ...firstPageOf(initialExtraction), pagesFetched: 1 };
   }
 
   const isPost = isPostOrGraphqlTool(tool);
   const method: 'GET' | 'POST' = isPost ? 'POST' : 'GET';
-  const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
-  const writtenDates = [...(initialExtraction.writtenDates ?? [])];
+  const pages = gatherPages(initialExtraction, tool);
+  const rowsIn = (payload: unknown): number => {
+    const rows = resolvePathAllowingRoot(payload, tool.itemsJsonPath ?? '$');
+    return Array.isArray(rows) ? rows.length : 0;
+  };
+  const firstRows = rowsIn(opts.initialPayload);
+  let lastRows = firstRows;
   let pagesFetched = 1;
-  let missedPage: true | undefined;
+  let hasMorePages: boolean | undefined;
+  let stoppedEarly: PageStop | undefined;
   let currentPayload = opts.initialPayload;
   let currentHeaders = opts.initialHeaders;
   let currentUrl = opts.initialUrl;
-  let lastPageCount = initialExtraction.rawItemCount;
 
-  const visitedRequests = new Set<string>([
-    `${method} ${opts.initialUrl} ${opts.initialBody ?? ''}`,
-  ]);
-  const visitedCursors = new Set<string>();
-  const initialCursorParam = params[cfg.paramName];
-  if (
-    cfg.mode === 'cursor' &&
-    initialCursorParam !== undefined &&
-    initialCursorParam !== null &&
-    String(initialCursorParam).trim() !== ''
-  ) {
-    visitedCursors.add(String(initialCursorParam).trim());
-  }
+  const visitedRequests = new Set<string>([`${method} ${opts.initialUrl} ${opts.initialBody ?? ''}`]);
+  const sent = sentValue(opts, cfg.paramName);
+  const isNumbered = /^\d+$/.test(String(sent));
+  let position = isNumbered ? Number(sent) : 0;
 
-  const initialUrlObj = (() => {
-    try {
-      return new URL(opts.initialUrl);
-    } catch {
-      return undefined;
+  const requestWith = (value: string | number, isNamed: boolean): NextRequest => {
+    if (isPost) {
+      const { body, contentType } = buildToolRequestBody(tool, { ...params, [cfg.paramName]: value });
+      return { url: opts.targetUrl, body, contentType, isNamed };
     }
-  })();
+    const url = new URL(currentUrl);
+    url.searchParams.set(cfg.paramName, String(value));
+    return { url: url.toString(), isNamed };
+  };
 
-  let currentPageNum = (() => {
-    const raw = params[cfg.paramName] ?? initialUrlObj?.searchParams.get(cfg.paramName);
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1;
-  })();
-
-  let currentOffset = (() => {
-    const raw = params[cfg.paramName] ?? initialUrlObj?.searchParams.get(cfg.paramName);
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
-  })();
-
-  const defaultPageSize = cfg.pageSize ?? (initialExtraction.rawItemCount > 0 ? initialExtraction.rawItemCount : 20);
-
-  while (pagesFetched < requestedMaxPages) {
-    let nextUrl: string | undefined;
-    let nextBody: string | undefined;
-    let nextContentType: string | undefined;
-
-    if (cfg.nextUrlJsonPath) {
-      const rawNextUrl = resolvePathAllowingRoot(currentPayload, cfg.nextUrlJsonPath);
-      if (typeof rawNextUrl === 'string' && rawNextUrl.trim().length > 0) {
-        try {
-          nextUrl = new URL(rawNextUrl.trim(), currentUrl).toString();
-        } catch {
-          nextUrl = undefined;
-        }
-      }
+  const findNext = (): NextRequest | 'end' | undefined => {
+    const address = cfg.nextUrlJsonPath ? resolvePathAllowingRoot(currentPayload, cfg.nextUrlJsonPath) : undefined;
+    if (address === null || address === '') return 'end';
+    if (typeof address === 'string' && URL.canParse(address.trim(), currentUrl)) {
+      return { url: new URL(address.trim(), currentUrl).toString(), isNamed: true };
     }
-
-    if (!nextUrl && cfg.mode === 'link_header') {
-      nextUrl = parseLinkHeaderNextUrl(currentHeaders.link, currentUrl);
-    } else if (!nextUrl && cfg.mode === 'cursor') {
-      const cursorInfo = readNextCursorFromPayload(currentPayload, tool);
-      if (cursorInfo.done || !cursorInfo.cursor) {
-        break;
-      }
-      if (visitedCursors.has(cursorInfo.cursor)) {
-        break;
-      }
-      visitedCursors.add(cursorInfo.cursor);
-
-      if (isPost) {
-        const built = buildToolRequestBody(tool, {
-          ...params,
-          [cfg.paramName]: cursorInfo.cursor,
-        });
-        nextUrl = opts.targetUrl;
-        nextBody = built.body;
-        nextContentType = built.contentType;
-      } else {
-        try {
-          const u = new URL(currentUrl);
-          u.searchParams.set(cfg.paramName, cursorInfo.cursor);
-          nextUrl = u.toString();
-        } catch {
-          break;
-        }
-      }
-    } else if (!nextUrl && cfg.mode === 'page') {
-      if (lastPageCount === 0) break;
-      currentPageNum += 1;
-      if (isPost) {
-        const built = buildToolRequestBody(tool, {
-          ...params,
-          [cfg.paramName]: currentPageNum,
-        });
-        nextUrl = opts.targetUrl;
-        nextBody = built.body;
-        nextContentType = built.contentType;
-      } else {
-        try {
-          const u = new URL(currentUrl);
-          u.searchParams.set(cfg.paramName, String(currentPageNum));
-          nextUrl = u.toString();
-        } catch {
-          break;
-        }
-      }
-    } else if (!nextUrl && cfg.mode === 'offset') {
-      if (lastPageCount === 0) break;
-      const step = cfg.pageSize ?? (lastPageCount > 0 ? lastPageCount : defaultPageSize);
-      currentOffset += step;
-      if (isPost) {
-        const built = buildToolRequestBody(tool, {
-          ...params,
-          [cfg.paramName]: currentOffset,
-        });
-        nextUrl = opts.targetUrl;
-        nextBody = built.body;
-        nextContentType = built.contentType;
-      } else {
-        try {
-          const u = new URL(currentUrl);
-          u.searchParams.set(cfg.paramName, String(currentOffset));
-          nextUrl = u.toString();
-        } catch {
-          break;
-        }
-      }
+    if (cfg.mode === 'link_header') {
+      if (!currentHeaders) return undefined;
+      const url = parseLinkHeaderNextUrl(currentHeaders.link, currentUrl);
+      return url ? { url, isNamed: true } : 'end';
     }
+    if (cfg.mode === 'cursor') {
+      const { cursor, done } = readNextCursorFromPayload(currentPayload, tool);
+      if (cursor) return requestWith(cursor, true);
+      return done || pagesFetched > 1 ? 'end' : undefined;
+    }
+    const isShorter = pagesFetched > 1 && cfg.pageSize !== undefined && lastRows < Math.min(cfg.pageSize, firstRows);
+    if (lastRows === 0 || isShorter) return 'end';
+    position += cfg.mode === 'page' ? 1 : lastRows;
+    return requestWith(position, false);
+  };
 
-    if (!nextUrl) break;
-
-    const requestKey = `${method} ${nextUrl} ${nextBody ?? ''}`;
-    if (visitedRequests.has(requestKey)) {
+  for (;;) {
+    const next = findNext();
+    if (next === 'end') {
+      hasMorePages = false;
+      break;
+    }
+    const requestKey = `${method} ${next?.url} ${next?.body ?? ''}`;
+    const isNew = next !== undefined && !visitedRequests.has(requestKey);
+    hasMorePages = (isNew && next.isNamed) || undefined;
+    const isEnough = pagesFetched >= requestedMaxPages;
+    if (isEnough || !isNew) {
+      stoppedEarly = isEnough ? limitStop : 'failed';
       break;
     }
     visitedRequests.add(requestKey);
-
+    const { url: nextUrl, body: nextBody, contentType: nextContentType } = next;
     try {
       await assertSafeResolvedUrl(nextUrl, {
         allowLocalhost: opts.allowLocalhost,
         lookupImpl: opts.baseFetchOptions.lookupImpl,
       });
     } catch {
-      missedPage = true;
+      stoppedEarly = 'failed';
       break;
     }
 
@@ -593,13 +539,14 @@ export async function runJsonPagination(
         maxRetries: Math.min(opts.baseFetchOptions.maxRetries ?? 1, 1),
       });
     } catch {
-      missedPage = true;
+      stoppedEarly = 'failed';
       break;
     }
 
     if (!nextFetched.ok) {
-      const isPastTheEnd = nextFetched.statusCode === 404 && (cfg.mode === 'page' || cfg.mode === 'offset');
-      if (!isPastTheEnd) missedPage = true;
+      const isPastTheEnd = nextFetched.statusCode === 404 && !next.isNamed;
+      if (isPastTheEnd) hasMorePages = false;
+      else stoppedEarly = 'failed';
       break;
     }
 
@@ -607,36 +554,33 @@ export async function runJsonPagination(
     try {
       nextPayload = JSON.parse(nextFetched.html) as unknown;
     } catch {
-      missedPage = true;
+      stoppedEarly = judgePage(nextUrl, nextFetched, cheerio.load(nextFetched.html));
       break;
     }
 
     const nextExtraction = extractJsonToolData(nextPayload, tool, nextFetched.url, {});
     if (nextExtraction.items.length === 0) {
+      stoppedEarly = judgeEmptyAnswer(nextPayload, tool);
+      if (!stoppedEarly) hasMorePages = false;
+      break;
+    }
+    const mayBeFirstPage = cfg.mode === 'page' && !isNumbered && position === 1 && !next.isNamed;
+    if (mayBeFirstPage && isSamePage(initialExtraction.items, nextExtraction.items)) continue;
+    if (!pages.add(nextExtraction)) {
+      hasMorePages = undefined;
+      stoppedEarly = 'repeated';
       break;
     }
 
-    combinedRawItems.push(...nextExtraction.items);
-    writtenDates.push(...(nextExtraction.writtenDates ?? []));
-    lastPageCount = nextExtraction.items.length;
+    lastRows = rowsIn(nextPayload);
     pagesFetched++;
     currentPayload = nextPayload;
     currentHeaders = nextFetched.headers;
     currentUrl = nextFetched.url;
-
-    if (cfg.pageSize && nextExtraction.items.length < cfg.pageSize) {
-      break;
-    }
   }
 
-  settleDates(writtenDates);
-  const filterParams =
-    cfg.mode === 'offset' ? { ...params, offset: undefined } : params;
-  const filtered = applyClientFilters(combinedRawItems, tool, filterParams);
-  return {
-    data: filtered,
-    itemCount: filtered.length,
-    pagesFetched,
-    ...(missedPage ? { missedPage } : {}),
-  };
+  const filterParams = cfg.mode === 'offset' ? { ...params, offset: undefined } : params;
+  const isOnePage = requestedMaxPages === 1;
+  const read = isOnePage ? firstPageOf(initialExtraction) : readingOf(applyClientFilters(pages.items(), tool, filterParams));
+  return { ...read, pagesFetched, hasMorePages, stoppedEarly };
 }

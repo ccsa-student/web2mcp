@@ -413,6 +413,8 @@ async function runSiteTool(
       ...(result.sourceMode ? { sourceMode: result.sourceMode } : {}),
       itemCount: result.itemCount,
       ...(result.pagesFetched !== undefined ? { pagesFetched: result.pagesFetched } : {}),
+      ...(result.hasMorePages !== undefined ? { hasMorePages: result.hasMorePages } : {}),
+      ...(result.stoppedEarly ? { stoppedEarly: result.stoppedEarly } : {}),
       ...(result.capturedApis && result.capturedApis.length > 0
         ? { capturedApis: result.capturedApis }
         : {}),

@@ -1125,9 +1125,10 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   Small sample (&lt; 8)
                 </span>
               )}
-              {result && result.pagesFetched && result.pagesFetched > 1 && (
+              {result?.pagesFetched && (result.pagesFetched > 1 || result.hasMorePages) && (
                 <span className="font-mono text-[10px] text-[#2458B3]">
-                  {result.pagesFetched} pages fetched
+                  {result.pagesFetched} {result.pagesFetched === 1 ? 'page' : 'pages'} fetched
+                  {result.hasMorePages ? ' · the site has more' : ''}
                 </span>
               )}
             </div>

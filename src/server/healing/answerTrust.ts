@@ -1,7 +1,16 @@
-import type { AnswerTrust, Certainty, ExecutionResult, ToolSpec } from '../../shared/types.js';
+import type { AnswerTrust, Certainty, ExecutionResult, PageStop, ToolSpec } from '../../shared/types.js';
+import { MOST_PAGES } from './toolUrlBuilder.js';
 
 export const TRUST_NOTE =
   'The answer\'s "trust" says when the data was read from the site, whether it came from the cache, and how certain it is (high, medium or low) with reasons.';
+
+const STOP_REASONS: Record<PageStop, string> = {
+  limit: `One run reads at most ${MOST_PAGES} pages, and there may be more.`,
+  failed: 'A later page could not be found or read, so the list may be incomplete.',
+  login: 'The site asked for a login in place of a later page, so the list may be incomplete.',
+  maintenance: 'The site showed a maintenance notice in place of a later page, so the list may be incomplete.',
+  repeated: 'A later page only repeated items already read, so reading stopped there and the list may be incomplete.',
+};
 
 export function filtersQueryHere(tool: ToolSpec, params: Record<string, unknown>): boolean {
   return (
@@ -34,7 +43,7 @@ export function describeTrust(
       [result.emptyList, 'medium', 'The search found nothing, but no item could be read from the full list either, so this may not mean that nothing matches.'],
       [result.uncheckedList, 'medium', 'The search found nothing, and the full list could not be read to check this.'],
       [result.unreadPage, 'medium', 'No item could be read from the answer, so this may not mean that nothing matches.'],
-      [result.missedPage, 'medium', 'A later page could not be read, so the list may be incomplete.'],
+      [result.stoppedEarly, 'medium', result.stoppedEarly && STOP_REASONS[result.stoppedEarly]],
       [ok && firstPageOnly, 'medium', 'Only the first page was read, because further pages are not read from an archived copy.'],
       [hasRows && validation.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
       [hasRows && validation.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
