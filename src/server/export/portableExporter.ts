@@ -303,6 +303,8 @@ function buildExportReadme(
     '',
     'Requests go out directly. Proxies set in web2mcp are not part of this export. With Node 24 or newer, `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` send them through one proxy.',
     '',
+    'Every answer to a request the site replied to has `trust`: when the data was read from the site, and how certain it is (`high`, `medium` or `low`) with the reasons. This server has no cache.',
+    '',
     'HTTP mode exposes:',
     '- `GET http://127.0.0.1:4321/health`',
     '- `POST/GET http://127.0.0.1:4321/mcp` (Streamable HTTP MCP transport)',
@@ -2686,6 +2688,54 @@ function isActionCall({ sourceMode, kind, urlTemplate, params = [] }, url) {
   );
 }
 
+function isUsualCall(tool, params) {
+  return Object.entries(params).every(([name, value]) => {
+    const param = (tool.params || []).find((each) => each.name === name);
+    if (!param) {
+      const isSent = tool.isGraphql || typeof tool.requestBodyTemplate?.query === 'string' || name === tool.jsonPagination?.paramName;
+      const isInput = name !== 'limit' && name !== 'maxPages' && (['url', 'query', 'q', 'search'].includes(name) || PAGINATION_AND_SORT_PARAMS.has(name));
+      return !isSent && !isInput;
+    }
+    const usual = param.in === 'url' ? tool.urlTemplate : param.defaultValue ?? '';
+    return name === 'limit' || name === 'maxPages' || param.in === 'filter' || String(value ?? '') === String(usual);
+  });
+}
+
+function describeQuietChange(tool, items) {
+  if (tool.kind === 'detail' || tool.kind === 'structured') return undefined;
+  const issues = [];
+  for (const { name, valueType, required, multiple, transform, fingerprint } of tool.fields) {
+    const samples = fingerprint.sampleValues;
+    const isCompared = required && !multiple && transform !== 'join_text' && ['text', 'url'].includes(valueType);
+    if (!isCompared || samples.length < 5 || new Set(samples).size < 5) continue;
+    const values = items.map((item) => String(item[name] ?? '').trim()).filter(Boolean);
+    if (values.length >= 5 && new Set(values).size === 1) {
+      issues.push(\`"\${name}" is "\${values[0]}" for every item, but used to differ\`);
+    }
+  }
+  return issues.length > 0 ? \`This may be wrong: \${issues.join('; ')}\` : undefined;
+}
+
+function trustOf(answer, check) {
+  const hasRows = answer.ok && answer.itemCount > 0;
+  const doubts = [
+    [!answer.ok, 'low', 'The run did not succeed, so the data may be missing or incomplete.'],
+    [answer.warning, 'low', 'Some values may be wrong. The warning says which.'],
+    [answer.healed, 'medium', 'The page had changed and the tool repaired itself during this run.'],
+    [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
+    [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
+    [answer.ok && answer.uncheckedEmpty, 'medium', 'The search found nothing, and an exported server does not check this against the full list.'],
+    [answer.ok && answer.unreadPage, 'medium', 'No item could be read from the answer, so this may not mean that nothing matches.'],
+    [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
+  ].filter(([applies]) => applies);
+  return {
+    readAt: answer.readAt,
+    fromCache: false,
+    certainty: doubts.some(([, level]) => level === 'low') ? 'low' : doubts.length > 0 ? 'medium' : 'high',
+    reasons: doubts.length > 0 ? doubts.map(([, , reason]) => reason) : ['The checks passed.'],
+  };
+}
+
 async function executeTool(toolIndex, params = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
@@ -2718,23 +2768,33 @@ async function executeTool(toolIndex, params = {}) {
         }
       : {},
   );
-  const finish = (result) => ({
-    ok: false,
-    toolName: tool.name,
-    url: fetched.url,
-    statusCode: fetched.statusCode,
-    healed: false,
-    ...result,
-    durationMs: Date.now() - startedAt,
-  });
+  const firstPageOnly =
+    Number(params.maxPages) > 1 &&
+    (tool.kind === 'collection' || tool.kind === 'search') &&
+    Boolean(tool.paginationSelector || tool.jsonPagination);
+  let check;
+  let uncheckedEmpty = false;
+  let unreadPage = false;
+  const finish = (result) => {
+    const answer = {
+      ok: false,
+      toolName: tool.name,
+      url: fetched.url,
+      statusCode: fetched.statusCode,
+      healed: false,
+      ...result,
+      durationMs: Date.now() - startedAt,
+    };
+    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, uncheckedEmpty, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
+  };
   if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
 
   const payload = isJson ? parseJsonBody(fetched.body) : undefined;
   const $ = isJson ? undefined : cheerio.load(fetched.body);
-  const read = (current) =>
+  const read = (current, values = params) =>
     isJson
-      ? extractJsonToolData(payload, current, fetched.url, params)
-      : extractHtmlToolData($, current, fetched.url, params);
+      ? extractJsonToolData(payload, current, fetched.url, values)
+      : extractHtmlToolData($, current, fetched.url, values);
   let extraction = read(tool);
   if (!isJson && extraction.items.length === 0 && isLoginPage($, targetUrl, fetched.url)) {
     return finish({ error: 'The site asked for a login, so nothing was read' });
@@ -2765,8 +2825,28 @@ async function executeTool(toolIndex, params = {}) {
     extraction = read(repair.tool);
     ok = true;
   }
+  const current = repair?.tool ?? tool;
+  const warning =
+    ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
+  if (ok) check = validateItems(current, extraction.items);
+  uncheckedEmpty =
+    !isJson &&
+    tool.kind === 'search' &&
+    extraction.items.length === 0 &&
+    tool.params.some((param) => (param.name === 'query' || param.name === 'q') && param.in === 'query') &&
+    String(params.query ?? params.q ?? '').trim() !== '';
+  unreadPage =
+    extraction.items.length === 0 &&
+    (isJson
+      ? JSON.stringify(resolveJsonPath(payload, current.itemsJsonPath)) !== '[]'
+      : tool.kind === 'search' &&
+        tool.params.some(
+          (param) =>
+            param.in === 'filter' && !['limit', 'offset', 'maxPages'].includes(param.name) && String(params[param.name] ?? '').trim() !== '',
+        ));
   return finish({
     ok,
+    ...(warning ? { warning } : {}),
     sourceMode: isJson ? 'json_api' : 'html',
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     ...(repair ? { healed: true, healTier: repair.tier, diffs: computeDiffs(tool, repair.tool) } : {}),
@@ -2798,7 +2878,8 @@ function createMcpInstance() {
     server.registerTool(
       tool.name,
       {
-        description: tool.description || \`Tool \${tool.name} for \${blueprint.name}\`,
+        description: (tool.description || \`Tool \${tool.name} for \${blueprint.name}\`).replace(/([^.!?])$/, '$1.') +
+          ' The answer\\'s "trust" says when the data was read from the site and how certain it is (high, medium or low) with reasons.',
         inputSchema: buildZodInputShape(tool.params || []),
       },
       async (rawArgs) => {
@@ -3076,7 +3157,7 @@ export function buildPortableExportBundle(
   const sanitizedBlueprint: SiteBlueprint = {
     ...hideHeaders(blueprint, {
       ...blueprint,
-      tools: tools.filter((tool) => !leftOut.includes(tool)),
+      tools: tools.filter((tool) => !leftOut.includes(tool)).map((tool) => ({ ...tool, needsLook: undefined })),
       tree: undefined,
       published: undefined,
       scripts: undefined,

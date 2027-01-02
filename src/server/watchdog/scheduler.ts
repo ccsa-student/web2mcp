@@ -26,11 +26,12 @@ export interface CheckOptions {
 interface LastCheck {
   toolName: string;
   branchId?: string;
-  failure?: 'transient' | 'auth_expired' | 'other';
+  failure?: 'transient' | 'auth_expired' | 'doubtful' | 'other';
   error?: string;
   outages?: number;
   resumeAt?: number;
   verifiedAt?: string;
+  marked?: boolean;
 }
 
 interface ExampleSearch {
@@ -287,6 +288,9 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const resumed = new Map<string, LastCheck>();
     let grownChecksLeft = full ? Infinity : GROWN_CHECKS_PER_ROUND;
 
+    const isMarked = ({ needsLook, fallbackToolName }: ToolSpec) =>
+      Boolean(needsLook ?? currentSite.tools.find(({ name }) => name === fallbackToolName)?.needsLook);
+
     for (const queued of queue) {
       const tool = checkableTools(currentSite).find((other) => keyOf(other) === keyOf(queued));
       if (!tool) continue;
@@ -394,6 +398,9 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
             check.failure = isTransientFailure(result) ? 'transient' : 'other';
           }
           check.error = result.error;
+        } else if (result.warning) {
+          check.failure = 'doubtful';
+          check.error = result.warning;
         }
         toolResults.push({
           toolName: tool.name,
@@ -401,6 +408,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           healed: result.healed,
           itemCount: result.itemCount,
           ...(result.error ? { error: result.error } : {}),
+          ...(result.warning ? { warning: result.warning } : {}),
           ...(result.healEvent ? { healEventId: result.healEvent.id } : {}),
         });
       } catch (err) {
@@ -420,7 +428,9 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       lastChecks.set(keyOf(tool), check);
       if (lastCheck?.resumeAt !== undefined) resumed.set(keyOf(tool), check);
       currentSite = (await options.store.getSite(currentSite.id)) ?? currentSite;
-      check.verifiedAt = currentSite.tools.find((other) => keyOf(other) === keyOf(tool))?.lastVerifiedAt;
+      const checked = currentSite.tools.find((other) => keyOf(other) === keyOf(tool));
+      check.verifiedAt = checked?.lastVerifiedAt;
+      check.marked = checked && isMarked(checked);
     }
 
     for (const [key, check] of resumed) {
@@ -430,7 +440,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const current = new Map(checkableTools(currentSite).map((tool) => [keyOf(tool), tool]));
     for (const [key, check] of lastChecks) {
       const tool = current.get(key);
-      if (!tool || tool.lastVerifiedAt !== check.verifiedAt) lastChecks.delete(key);
+      if (!tool || tool.lastVerifiedAt !== check.verifiedAt || (check.marked && !isMarked(tool))) lastChecks.delete(key);
     }
     const failures = [...lastChecks.values()].filter((check) => check.failure);
     const anyAuthExpired = failures.some((check) => check.failure === 'auth_expired');
@@ -445,9 +455,12 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     let status: SiteStatus;
     if (total === 0) {
       status = previousStatus;
-    } else if (failures.some((check) => check.failure !== 'transient')) {
+    } else if (failures.some((check) => check.failure !== 'transient' && check.failure !== 'doubtful')) {
       status = passed > 0 ? 'degraded' : 'broken';
-    } else if (homeOutages >= 2 || failures.some((check) => check.branchId && check.outages! >= 2)) {
+    } else if (
+      homeOutages >= 2 ||
+      failures.some((check) => check.failure === 'doubtful' || (check.branchId && check.outages! >= 2))
+    ) {
       status = 'degraded';
     } else if (failures.length > 0 && toolResults.some((t) => !t.ok)) {
       status = previousStatus;

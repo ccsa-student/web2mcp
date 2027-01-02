@@ -56,9 +56,9 @@ const PRICE = /(?:[$€£¥]|\b(?:USD|EUR|GBP)\b)\s?\d|\d[\d.,]*\s?(?:[$€£¥]
 
 const plain = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
-const squash = (value: unknown): string =>
+export const squash = (value: unknown): string =>
   plain(value).replace(/\s+/g, ' ').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase();
-const isUrl = (value: unknown): boolean => /^https?:\/\/\S+$/.test(plain(value));
+export const isUrl = (value: unknown): boolean => /^https?:\/\/\S+$/.test(plain(value));
 
 const KIND: Record<FieldKind, (value: unknown) => boolean> = {
   text: (value) => !isUrl(value) && squash(value).length >= 2,
@@ -68,7 +68,7 @@ const KIND: Record<FieldKind, (value: unknown) => boolean> = {
   number: (value) => !isUrl(value) && /\d/.test(plain(value)),
 };
 
-function linkId(link: unknown): string {
+export function linkId(link: unknown): string {
   try {
     const url = new URL(plain(link));
     return url.origin + url.pathname.replace(/\/$/, '') + url.search;

@@ -20,6 +20,7 @@ import {
 } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { UnsafeUrlError } from '../src/server/discovery/fetcher.js';
+import { TRUST_NOTE } from '../src/server/healing/answerTrust.js';
 import { writePortableExportToDir } from '../src/server/export/portableExporter.js';
 import { createSiteGrower, type SiteGrower } from '../src/server/growth/siteGrower.js';
 import {
@@ -421,7 +422,7 @@ describe('Agent growth over MCP', () => {
     await sync();
     const { tools } = await client.listTools();
     expect(tools.filter(({ name }) => name === 'explore_page').map(({ description }) => description)).toEqual([
-      own.description,
+      `${own.description}. ${TRUST_NOTE}`,
     ]);
     expect((await call(client, 'explore_page')).answer).toMatchObject({ ok: true, toolName: 'explore_page' });
   });
@@ -1446,7 +1447,7 @@ describe('Agent growth over MCP', () => {
     }));
     await sync();
     const edited = (await client.listTools()).tools.find(({ name }) => name === 'list_cat')!;
-    expect(edited.description).toBe('Edited');
+    expect(edited.description).toBe(`Edited. ${TRUST_NOTE}`);
     expect(Object.keys(edited.inputSchema.properties!)).toContain('letter');
     expect(listChanged).toHaveBeenCalledTimes(2);
 

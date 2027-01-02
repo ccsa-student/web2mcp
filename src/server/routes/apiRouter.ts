@@ -130,6 +130,7 @@ const invokeBodySchema = z.object({
   skipCache: z.boolean().optional(),
   dryRun: z.boolean().optional(),
   disableLlm: z.boolean().optional(),
+  acceptChange: z.boolean().optional(),
   allowLocalhost: z.boolean().optional(),
 });
 
@@ -218,7 +219,7 @@ export function asyncHandler(
 
 function hasSameRecipe(...tools: ToolSpec[]): boolean {
   const [before, after] = tools.map((tool) =>
-    JSON.parse(JSON.stringify({ ...tool, cacheTtlSeconds: undefined, effect: undefined, editedByUser: undefined })),
+    JSON.parse(JSON.stringify({ ...tool, cacheTtlSeconds: undefined, effect: undefined, editedByUser: undefined, needsLook: undefined })),
   );
   return isDeepStrictEqual(before, after);
 }
@@ -338,6 +339,7 @@ async function handleToolInvocation(
   let dryRun = false;
   let disableLlm = false;
   let skipCache = false;
+  let acceptChange = false;
   let allowLocalhostOverride: boolean | undefined;
 
   if (options.fromV1Alias) {
@@ -365,6 +367,7 @@ async function handleToolInvocation(
     dryRun = parsed.data.dryRun === true;
     disableLlm = parsed.data.disableLlm === true;
     skipCache = parsed.data.skipCache === true;
+    acceptChange = parsed.data.acceptChange === true;
     if (parsed.data.skipHealing === true) {
       autoHeal = false;
     } else if (parsed.data.autoHeal !== undefined) {
@@ -394,6 +397,7 @@ async function handleToolInvocation(
       dryRun,
       disableLlm,
       skipCache,
+      acceptChange,
       allowLocalhost: effectiveAllowLocalhost,
     });
 

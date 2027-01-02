@@ -23,6 +23,7 @@ import {
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import { executeActionTool } from './actionExecutor.js';
+import { describeTrust, filtersQueryHere } from './answerTrust.js';
 import {
   attachCookieHeader,
   buildAuthExpiredResult,
@@ -37,6 +38,8 @@ import {
 import { extractToolData, validateExtraction } from './contractValidator.js';
 import { describeProposal, healToolOnHtml, healToolOnJson, toolExists } from './healOrchestrator.js';
 import { executeJsonApiTool } from './jsonApiExecutor.js';
+import { htmlReader } from './quietChange.js';
+import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import {
   mergeCapturedApis,
   resolveHeadlessScrollPasses,
@@ -83,6 +86,7 @@ export interface ExecuteToolOptions {
   disableLlm?: boolean;
   allowLocalhost?: boolean;
   skipCache?: boolean;
+  acceptChange?: boolean;
   responseCache?: ToolResponseCache;
   llmConfig?: LlmProviderConfig;
   fetchOptions?: Partial<FetchOptions>;
@@ -130,6 +134,7 @@ async function tryDomFallback(
       disableLlm: options.disableLlm,
       allowLocalhost,
       skipCache: true,
+      acceptChange: options.acceptChange,
       responseCache: options.responseCache,
       llmConfig: options.disableLlm ? undefined : options.llmConfig,
       fetchOptions: options.fetchOptions,
@@ -142,7 +147,7 @@ async function tryDomFallback(
     return undefined;
   }
 
-  if (persistStore && !fallbackResult.healed) {
+  if (persistStore && !fallbackResult.healed && !fallbackResult.warning) {
     await persistStore.updateSiteStatus(options.blueprint.id, {
       status: 'healthy',
       lastCheckedAt: now,
@@ -252,12 +257,30 @@ async function refuseWithoutYes(
   };
 }
 
+export function usesBrowser(blueprint: SiteBlueprint, tool: ToolSpec, isSameOriginTarget: boolean): boolean {
+  const isHydrationOnlyTool =
+    tool.fields.length > 0 &&
+    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
+  if (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)) return false;
+  return Boolean(tool.useHeadless ?? blueprint.useHeadless);
+}
+
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
-  return executeToolInternal(options, true);
+  let listRun: ExecutionResult | undefined;
+  const result = await executeToolInternal({ ...options, onListRun: (run) => (listRun = run) }, true);
+  const tool = options.blueprint.tools.find(({ name }) => name === options.toolName);
+  if (!tool || effectOf(tool) === 'changes') return result;
+  const saved = options.store ? (await options.store.getSite(options.blueprint.id))?.tools : options.blueprint.tools;
+  const isMarked = (name: string) => {
+    const id = options.blueprint.tools.find((t) => t.name === name)?.id;
+    return Boolean(saved?.find((t) => t.id === id)?.needsLook);
+  };
+  const list = listRun && { result: listRun, marked: isMarked(listRun.toolName) };
+  return { ...result, trust: describeTrust(result, { marked: isMarked(tool.name), list }) };
 }
 
 async function executeToolInternal(
-  options: ExecuteToolOptions,
+  options: ExecuteToolOptions & { onListRun?: (run: ExecutionResult) => void },
   allowFallback: boolean,
 ): Promise<ExecutionResult> {
   const startedAt = Date.now();
@@ -334,6 +357,7 @@ async function executeToolInternal(
           },
           false,
         );
+        options.onListRun?.(collectionRes);
         const collectionItems = Array.isArray(collectionRes.data)
           ? (collectionRes.data.filter(
               (entry): entry is Record<string, unknown> =>
@@ -397,7 +421,7 @@ async function executeToolInternal(
   const cacheTtlSeconds = tool.cacheTtlSeconds ?? 0;
   const canWriteCache =
     cacheTtlSeconds > 0 && !options.dryRun && !options.approval && tool.kind !== 'action';
-  const canReadCache = canWriteCache && !options.skipCache;
+  const canReadCache = canWriteCache && !options.skipCache && !options.acceptChange;
   const cacheKey = canWriteCache
     ? buildResponseCacheKey({
         siteId: blueprint.id,
@@ -454,7 +478,9 @@ async function executeToolInternal(
       defaultMaxRetries,
       autoHeal,
       healPolicy: effectiveHealPolicy,
+      acceptChange: options.acceptChange,
       responseCache: activeCache,
+      store,
       persistStore,
       fetchOptions,
       llmConfig: effectiveLlmConfig,
@@ -491,14 +517,7 @@ async function executeToolInternal(
   } catch {
     isSameOriginTarget = false;
   }
-  const isHydrationOnlyTool =
-    tool.fields.length > 0 &&
-    tool.fields.every((f) => f.strategy === 'hydration' || f.strategy === 'opengraph');
-  const useHeadless =
-    fetchOptions?.useHeadless ??
-    (isHydrationOnlyTool || (tool.kind === 'detail' && !isSameOriginTarget)
-      ? false
-      : (tool.useHeadless ?? blueprint.useHeadless));
+  const useHeadless = fetchOptions?.useHeadless ?? usesBrowser(blueprint, tool, isSameOriginTarget);
   const scrollPasses = resolveHeadlessScrollPasses(tool, params, useHeadless);
   const sessionCookie = await buildSameOriginSessionCookie(
     options.sessionVault,
@@ -725,10 +744,14 @@ async function executeToolInternal(
     tool.params.some((p) => (p.name === 'query' || p.name === 'q') && p.in === 'query') &&
     typeof (params.query ?? params.q) === 'string' &&
     String(params.query ?? params.q).trim().length > 0;
+  let emptyList: true | undefined;
+  let uncheckedList: true | undefined;
   if (hasQueryParamSearch && (!validation.valid || extraction.rawItemCount === 0)) {
     try {
       const listFetch = await fetchPage(pageUrlOf(blueprint, tool), baseFetchOptions);
-      if (listFetch.ok && listFetch.html.length > 0) {
+      if (!listFetch.ok || listFetch.html.length === 0) {
+        uncheckedList = true;
+      } else {
         const $list = cheerio.load(listFetch.html);
         const listTool: ToolSpec = {
           ...tool,
@@ -738,6 +761,7 @@ async function executeToolInternal(
         };
         const listExtraction = extractToolData(listFetch.html, listTool, listFetch.url, params, $list);
         const listItems = Array.isArray(listExtraction.data) ? listExtraction.data : [];
+        if (listExtraction.rawItemCount === 0) emptyList = true;
         if (listExtraction.rawItemCount > 0 && listItems.length > 0) {
           return {
             ok: true,
@@ -759,11 +783,12 @@ async function executeToolInternal(
             },
             durationMs: Date.now() - startedAt,
             executedAt: now,
+            filteredFromList: true,
           };
         }
       }
     } catch {
-      void 0;
+      uncheckedList = true;
     }
   }
 
@@ -774,7 +799,8 @@ async function executeToolInternal(
       persistStore &&
       !options.approval &&
       blueprint.status !== 'healthy' &&
-      blueprint.status !== 'healed'
+      blueprint.status !== 'healed' &&
+      !blueprint.tools.some(({ needsLook }) => needsLook)
     ) {
       await persistStore.updateSiteStatus(blueprint.id, {
         status: 'healthy',
@@ -782,12 +808,38 @@ async function executeToolInternal(
         lastError: undefined,
       });
     }
-    const paginated = await runHtmlPagination({
-      tool,
+    const watched = await watchQuietChanges({
       blueprint,
+      tool,
+      params: effectiveParams,
+      validation,
+      reader: htmlReader($, fetched.html, fetched.url),
+      store,
+      persistStore: options.approval ? undefined : persistStore,
+      mayRepair: autoHeal,
+      healPolicy: effectiveHealPolicy,
+      acceptChange: options.acceptChange,
+      heal: (quietRepair, triggerReason) =>
+        healToolOnHtml({
+          blueprint,
+          tool,
+          html: fetched.html,
+          url: fetched.url,
+          triggerReason,
+          store: persistStore,
+          beforeData: extraction.data,
+          healPolicy: effectiveHealPolicy,
+          quietRepair,
+        }),
+    });
+    const paginated = await runHtmlPagination({
+      tool: watched.tool,
+      blueprint: watched.blueprint,
       initialUrl: fetched.url,
       initialCheerio: $,
-      initialExtraction: extraction,
+      initialExtraction: watched.healed
+        ? extractToolData(fetched.html, watched.tool, fetched.url, params, $)
+        : extraction,
       params: options.approval ? { ...params, maxPages: 1 } : params,
       baseFetchOptions,
       overrideHeaders: fetchOptions?.headers,
@@ -804,17 +856,24 @@ async function executeToolInternal(
       url: fetched.url,
       sourceMode: 'html',
       statusCode: fetched.statusCode,
-      blueprintVersion: blueprint.version,
+      blueprintVersion: watched.blueprint.version,
       data: paginated.data,
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
+      ...(paginated.missedPage ? { missedPage: true as const } : {}),
+      ...(emptyList && paginated.itemCount === 0 ? { emptyList } : {}),
+      ...(uncheckedList && paginated.itemCount === 0 ? { uncheckedList } : {}),
+      ...(extraction.rawItemCount === 0 && paginated.itemCount === 0 && filtersQueryHere(tool, params)
+        ? { unreadPage: true as const }
+        : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
-      healed: false,
-      validation,
+      ...describeWatch(watched),
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
-    if (canWriteCache) {
+    if (watched.healed) {
+      activeCache.invalidateSite(blueprint.id);
+    } else if (canWriteCache) {
       activeCache.set(cacheKey, successResult, cacheTtlSeconds);
     }
     return successResult;
@@ -922,6 +981,7 @@ async function executeToolInternal(
       data: paginated.data,
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
+      ...(paginated.missedPage ? { missedPage: true as const } : {}),
       ...(allCapturedApis.length > 0 ? { capturedApis: allCapturedApis } : {}),
       healed: true,
       healEvent: healOutcome.healEvent,
@@ -962,6 +1022,7 @@ export async function checkSiteHealth(
   let healedAny = false;
   let anyFailed = false;
   let allTransient = true;
+  let anyDoubtful = false;
 
   const readingTools = currentBlueprint.tools.filter((tool) => effectOf(tool) === 'reads');
   for (const tool of readingTools) {
@@ -992,6 +1053,7 @@ export async function checkSiteHealth(
       }
     }
 
+    if (res.warning) anyDoubtful = true;
     if (!res.ok) {
       anyFailed = true;
       if (res.errorKind !== 'transient_http') {
@@ -1005,6 +1067,7 @@ export async function checkSiteHealth(
       healed: res.healed,
       itemCount: res.itemCount,
       ...(res.error ? { error: res.error } : {}),
+      ...(res.warning ? { warning: res.warning } : {}),
       ...(res.healEvent ? { healEventId: res.healEvent.id } : {}),
     });
   }
@@ -1017,12 +1080,16 @@ export async function checkSiteHealth(
         ? allTransient
           ? 'degraded'
           : 'broken'
-        : healedAny
-          ? 'healed'
-          : 'healthy';
+        : anyDoubtful
+          ? 'degraded'
+          : healedAny
+            ? 'healed'
+            : 'healthy';
 
   if (options.store) {
-    const firstErr = toolResults.find((t) => !t.ok)?.error;
+    const doubtful = toolResults.find(({ warning }) => warning);
+    const firstErr =
+      toolResults.find((t) => !t.ok)?.error ?? (doubtful && `${doubtful.toolName}: ${doubtful.warning}`);
     await options.store.updateSiteStatus(currentBlueprint.id, {
       status,
       lastCheckedAt: checkedAt,

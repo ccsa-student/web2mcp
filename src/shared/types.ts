@@ -131,6 +131,16 @@ export interface ToolSpec {
   branchId?: string;
   useHeadless?: boolean;
   editedByUser?: true;
+  needsLook?: string;
+}
+
+export interface ToolReference {
+  recipe: string;
+  learnedAt: string;
+  count: number;
+  leftOut?: number;
+  places?: string[];
+  rows: Record<string, string>[];
 }
 
 export type BranchState =
@@ -389,6 +399,15 @@ export type ExecutionErrorKind =
   | 'bot_blocked'
   | 'needs_approval';
 
+export type Certainty = 'high' | 'medium' | 'low';
+
+export interface AnswerTrust {
+  readAt: string;
+  fromCache: boolean;
+  certainty: Certainty;
+  reasons: string[];
+}
+
 export interface ExecutionResult<T = unknown> {
   ok: boolean;
   siteId: string;
@@ -408,7 +427,14 @@ export interface ExecutionResult<T = unknown> {
   pendingHealEvent?: HealEvent;
   cached?: boolean;
   cacheAgeMs?: number;
+  missedPage?: true;
+  filteredFromList?: true;
+  emptyList?: true;
+  uncheckedList?: true;
+  unreadPage?: true;
+  trust?: AnswerTrust;
   validation: ValidationResult;
+  warning?: string;
   note?: string;
   error?: string;
   errorKind?: ExecutionErrorKind;
@@ -423,6 +449,7 @@ export interface ToolHealthSummary {
   healed: boolean;
   itemCount: number;
   error?: string;
+  warning?: string;
   healEventId?: string;
 }
 

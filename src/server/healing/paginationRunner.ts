@@ -18,6 +18,7 @@ import type { SessionVault } from '../store/sessionVault.js';
 import {
   attachCookieHeader,
   buildSameOriginSessionCookie,
+  isBotChallengePage,
   type SessionContext,
 } from './authGuard.js';
 import {
@@ -38,6 +39,7 @@ export interface PaginatedResult {
   data: unknown;
   itemCount: number;
   pagesFetched: number;
+  missedPage?: true;
 }
 
 export function mergeCapturedApis(
@@ -227,6 +229,7 @@ export async function runHtmlPagination(
   const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
   const writtenDates = [...(initialExtraction.writtenDates ?? [])];
   let pagesFetched = 1;
+  let missedPage: true | undefined;
   let current$ = initialCheerio;
   let currentUrl = initialUrl;
 
@@ -241,6 +244,7 @@ export async function runHtmlPagination(
         lookupImpl: opts.baseFetchOptions.lookupImpl,
       });
     } catch {
+      missedPage = true;
       break;
     }
     visitedUrls.add(nextUrl);
@@ -267,10 +271,12 @@ export async function runHtmlPagination(
         maxRetries: Math.min(opts.baseFetchOptions.maxRetries ?? 1, 1),
       });
     } catch {
+      missedPage = true;
       break;
     }
 
-    if (!nextFetched.ok || !nextFetched.html) {
+    if (!nextFetched.ok || !nextFetched.html || isBotChallengePage(nextFetched.statusCode, nextFetched.html)) {
+      missedPage = true;
       break;
     }
 
@@ -298,6 +304,7 @@ export async function runHtmlPagination(
     data: filtered,
     itemCount: filtered.length,
     pagesFetched,
+    ...(missedPage ? { missedPage } : {}),
   };
 }
 
@@ -412,6 +419,7 @@ export async function runJsonPagination(
   const combinedRawItems: Record<string, unknown>[] = [...initialExtraction.items];
   const writtenDates = [...(initialExtraction.writtenDates ?? [])];
   let pagesFetched = 1;
+  let missedPage: true | undefined;
   let currentPayload = opts.initialPayload;
   let currentHeaders = opts.initialHeaders;
   let currentUrl = opts.initialUrl;
@@ -555,6 +563,7 @@ export async function runJsonPagination(
         lookupImpl: opts.baseFetchOptions.lookupImpl,
       });
     } catch {
+      missedPage = true;
       break;
     }
 
@@ -584,10 +593,13 @@ export async function runJsonPagination(
         maxRetries: Math.min(opts.baseFetchOptions.maxRetries ?? 1, 1),
       });
     } catch {
+      missedPage = true;
       break;
     }
 
     if (!nextFetched.ok) {
+      const isPastTheEnd = nextFetched.statusCode === 404 && (cfg.mode === 'page' || cfg.mode === 'offset');
+      if (!isPastTheEnd) missedPage = true;
       break;
     }
 
@@ -595,6 +607,7 @@ export async function runJsonPagination(
     try {
       nextPayload = JSON.parse(nextFetched.html) as unknown;
     } catch {
+      missedPage = true;
       break;
     }
 
@@ -624,5 +637,6 @@ export async function runJsonPagination(
     data: filtered,
     itemCount: filtered.length,
     pagesFetched,
+    ...(missedPage ? { missedPage } : {}),
   };
 }

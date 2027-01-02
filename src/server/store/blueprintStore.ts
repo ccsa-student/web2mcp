@@ -15,6 +15,7 @@ import type {
   PublicWebhookConfig,
   RevisionSource,
   SiteBlueprint,
+  ToolReference,
   ToolSpec,
   WebhookConfig,
 } from '../../shared/types.js';
@@ -105,6 +106,9 @@ export interface BlueprintStore {
     siteId: string,
     patch: Partial<Pick<SiteBlueprint, 'status' | 'lastCheckedAt' | 'lastHealedAt' | 'lastError'>>,
   ): Promise<SiteBlueprint | undefined>;
+  markTool(siteId: string, toolId: string, needsLook: string | undefined): Promise<void>;
+  getReference(siteId: string, toolId: string): Promise<ToolReference | undefined>;
+  saveReference(siteId: string, toolId: string, reference: ToolReference): Promise<void>;
   deleteSite(siteId: string): Promise<boolean>;
   listRevisions(siteId: string): Promise<BlueprintRevision[]>;
   getRevision(siteId: string, version: number): Promise<BlueprintRevision | undefined>;
@@ -349,6 +353,14 @@ export function createBlueprintStore(
     const safeId = siteId.replace(/[^a-zA-Z0-9_-]/g, '_');
     return path.join(revisionsDir, `${safeId}.json`);
   }
+
+  function referenceFileFor(siteId: string): string {
+    const safeId = siteId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    return path.join(resolvedDir, 'references', `${safeId}.json`);
+  }
+
+  const readReferences = (siteId: string): Promise<Record<string, ToolReference>> =>
+    readJsonFile(referenceFileFor(siteId), {});
 
   async function encryptBlueprintHeaders(blueprint: SiteBlueprint): Promise<SiteBlueprint> {
     const cloned = deepClone(blueprint);
@@ -710,6 +722,32 @@ export function createBlueprintStore(
       });
     },
 
+    async markTool(siteId, toolId, needsLook) {
+      await withLock('sites', async () => {
+        const sites = await readSitesRaw();
+        const site = sites.find(({ id }) => id === siteId);
+        const tool = site?.tools.find(({ id }) => id === toolId);
+        if (!site || !tool) return;
+        tool.needsLook = needsLook;
+        const marked = site.tools.find((each) => each.needsLook);
+        site.status = marked ? 'degraded' : 'healthy';
+        site.lastError = marked && `${marked.name}: ${marked.needsLook}`;
+        site.lastCheckedAt = new Date().toISOString();
+        site.updatedAt = site.lastCheckedAt;
+        await writeSitesEncrypted(sites);
+      });
+    },
+
+    async getReference(siteId, toolId) {
+      return (await readReferences(siteId))[toolId];
+    },
+
+    async saveReference(siteId, toolId, reference) {
+      await withLock(`ref:${siteId}`, async () => {
+        await atomicWriteJson(referenceFileFor(siteId), { ...(await readReferences(siteId)), [toolId]: reference });
+      });
+    },
+
     async deleteSite(siteId: string): Promise<boolean> {
       return withLock('sites', async () => {
         const sites = await readSitesRaw();
@@ -718,13 +756,8 @@ export function createBlueprintStore(
         const [removed] = sites.splice(idx, 1);
         await writeSitesEncrypted(sites);
 
-        const revPath = revisionFileFor(removed.id);
-        try {
-          if (fs.existsSync(revPath)) {
-            await fsp.unlink(revPath);
-          }
-        } catch {
-          void 0;
+        for (const file of [revisionFileFor(removed.id), referenceFileFor(removed.id)]) {
+          await fsp.rm(file, { force: true }).catch(() => undefined);
         }
         return true;
       });

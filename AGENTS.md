@@ -12,9 +12,9 @@
   - `requests/` — Asking first: a tool that changes a site waits for the user's yes and is sent once
 - `src/cli/` — CLI binary (`serve`, `discover`, `mcp`, `export`, `login`, `serve-mcp`, `check`, `invoke`, `doctor`, `list`, `status`, `install`)
 - `src/web/` — React + Vite + Tailwind Studio UI (Command Palette `Ctrl+K`, Map tab with agent growth and Suggested APIs, Requests tab, Settings for proxies, robots.txt and answering in the AI app, Visual Field Picker with Parent/Child/Undo nudge, Export Standalone MCP `.zip`, Code Mode Playground runner, Heal Policy & pending proposal approval with before/after sample diffing, per-tool Cache TTL & Bypass Cache, live SSE `/api/events` updates)
-- `scripts/` — Live benchmark harness (`eval-live.ts`), the code of the 70-site benchmark (`benchmark.ts`, `benchmark-grade.ts`, `benchmark-page.ts`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
-- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, asking first, list discovery, list fields, benchmark grading and page reading, UI E2E, zero-comments guard)
-- `benchmark/` — What 70 live sites should give, and how to run and judge the benchmark
+- `scripts/` — Live benchmark harness (`eval-live.ts`), the code of the 70-site benchmark (`benchmark.ts`, `benchmark-grade.ts`, `benchmark-page.ts`), the offline repair benchmark (`benchmark-repair*.ts`), unified dev launcher (`dev-all.ts`), and three local proxies to try rotation with (`demo-proxies.ts`)
+- `tests/` — Vitest suite (unit, HTTP/MCP protocol, headless SPA, V3 pillars, Pillar 3 UX, QoL + Code Mode, Healing Trust & Guardrails, Drift Lab, page tree and growth, published files, session recording, script search, proxies, asking first, list discovery, list fields, benchmark grading and page reading, repair grading, UI E2E, zero-comments guard)
+- `benchmark/` — What 70 live sites should give, how to run and judge the benchmark, and how good repairs are today (`repair-results.txt`)
 - `docs/` — Specs and plans that past features were built from (not kept up to date; the map is)
 - `desktop/` — Electron app around the built server and Studio, released by `.github/workflows/release-desktop.yml` once `test.yml` next to it passes
 - `map/` — ICM System Map (nouns, verbs, and change-impact index)
@@ -29,6 +29,7 @@
 | Browse object (noun) cards | [map/objects/CONTEXT.md](map/objects/CONTEXT.md) |
 | Trace end-to-end flows (verb cards) | [map/processes/CONTEXT.md](map/processes/CONTEXT.md) |
 | Measure whether a discovery change helps on live sites | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
+| Measure whether a healing change helps | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
 | Map conventions, universes, and verification commands | [map/CONTEXT.md](map/CONTEXT.md) |
 
 ## Hard Invariants
@@ -48,6 +49,7 @@
 - Run the 70-site benchmark, or one category or site of it: `npm.cmd run benchmark -- --only "company blogs" --json-out data/benchmark.json`
 - Check zero-comments guard: `npx.cmd vitest run tests/no-comments.test.ts`
 - Verify map links: `python -I map/_tools/links.py .`
+- Measure repairs on changed pages, offline: `npm.cmd run benchmark:repair` (add `-- --record` to save the numbers)
 
 ## Publishing to npm (owner only, not done yet)
 

@@ -32,6 +32,7 @@ import {
   runTier3JsonLlmHealer,
 } from './jsonHealer.js';
 import { deepClone } from './jsonPathMapper.js';
+import type { QuietRepair } from './quietChange.js';
 import { mergeCapturedApis, preserveOrHealPagination } from './paginationRunner.js';
 import { hasCustomUrlOverride, isPatternTool } from './toolUrlBuilder.js';
 import { saveRepair } from './saveRepair.js';
@@ -51,6 +52,7 @@ export interface HealToolDirectOptions {
   isFilteredSearch?: boolean;
   beforeData?: unknown;
   healPolicy?: HealPolicy;
+  quietRepair?: QuietRepair;
 }
 
 export interface HealToolDirectResult {
@@ -84,6 +86,7 @@ export interface HealJsonToolDirectOptions {
   isFilteredSearch?: boolean;
   beforeData?: unknown;
   healPolicy?: HealPolicy;
+  quietRepair?: QuietRepair;
 }
 
 export interface HealJsonToolDirectResult extends HealToolDirectResult {
@@ -279,10 +282,12 @@ export async function healToolOnHtml(
     return true;
   };
 
-  const tier1 = runTier1Fallback($, html, tool, url, structured);
-  const t1Won = evaluateHtmlCandidate(1, tier1);
+  const { quietRepair } = options;
+  const t1Won = quietRepair
+    ? evaluateHtmlCandidate(2, quietRepair)
+    : evaluateHtmlCandidate(1, runTier1Fallback($, html, tool, url, structured));
 
-  if (!t1Won) {
+  if (!t1Won && !quietRepair) {
     const tier2 = runTier2Synthesizer($, html, tool, url);
     const t2Won = evaluateHtmlCandidate(2, tier2);
 
@@ -543,6 +548,8 @@ export async function healToolOnJson(
       tier25.rediscoveredPayload,
       tier25.rediscoveredUrl ?? tier25.repairedTool?.urlTemplate ?? url,
     );
+  } else if (options.quietRepair) {
+    evaluateJsonCandidate(2, options.quietRepair, options.jsonPayload, url);
   } else {
     const tier1 = runTier1JsonFallback(options.jsonPayload, tool, url);
     const t1Won = evaluateJsonCandidate(1, tier1, options.jsonPayload, url);

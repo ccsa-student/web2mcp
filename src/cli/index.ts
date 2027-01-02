@@ -4,6 +4,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createApp, createDefaultToolExecutor } from '../server/app.js';
+import { runArchived } from '../server/archive/archivedRun.js';
+import { isCalendarDate } from '../server/archive/waybackArchive.js';
 import { discoverSite } from '../server/discovery/discoverSite.js';
 import { closeHeadlessBrowser, headersForSameHost, resolveSafeUrl } from '../server/discovery/fetcher.js';
 import type { PublishedFindings } from '../server/discovery/publishedSources.js';
@@ -59,7 +61,7 @@ const COMMAND_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   status: new Set(['--data-dir']),
   install: new Set(['--data-dir', '--client', '--mode', '--config-path', '--base-url']),
   check: new Set(['--data-dir']),
-  invoke: new Set(['--data-dir']),
+  invoke: new Set(['--data-dir', '--at']),
 };
 
 function waitForEnter(promptText: string): Promise<void> {
@@ -749,6 +751,17 @@ async function main(): Promise<void> {
         console.error(`Error: site "${slug}" not found.`);
         process.exit(1);
       }
+      if (cmdArgs.some((arg) => arg === '--at' || arg.startsWith('--at='))) {
+        const date = getFlagValue(cmdArgs, '--at');
+        if (!date || !isCalendarDate(date)) refuse('--at needs a date like 2025-03-01.');
+        const result = await runArchived(site, toolName, params, date, {
+          sessionVault: createSessionVault(store.dataDir),
+          baseUrl: process.env.WEB2MCP_ARCHIVE_URL?.trim() || undefined,
+        });
+        console.log(JSON.stringify(result, null, 2));
+        if (!result.ok) process.exitCode = 2;
+        return;
+      }
       const autoHeal = !hasFlag(cmdArgs, '--no-heal');
       const dryRun = hasFlag(cmdArgs, '--dry-run');
       const executor = createDefaultToolExecutor(store);
@@ -766,6 +779,7 @@ async function main(): Promise<void> {
       const result = await executor(site, toolName, params, {
         autoHeal,
         dryRun,
+        acceptChange: hasFlag(cmdArgs, '--accept'),
         allowLocalhost: site.allowLocalhost,
       });
       console.log(JSON.stringify({ ...result, exits: undefined }, null, 2));

@@ -15,6 +15,7 @@ import type {
   ToolParam,
 } from '../../shared/types.js';
 import type { UrlCheck } from '../discovery/fetcher.js';
+import { TRUST_NOTE } from '../healing/answerTrust.js';
 import { respectedRules, respectingRobots, urlCheckFor } from '../growth/robotsPolicy.js';
 import type { SiteGrower } from '../growth/siteGrower.js';
 import type { RequestDesk } from '../requests/requestDesk.js';
@@ -37,6 +38,7 @@ export type McpToolExecutor = (
     dryRun?: boolean;
     disableLlm?: boolean;
     skipCache?: boolean;
+    acceptChange?: boolean;
     checkUrl?: UrlCheck;
     approval?: Approval;
   },
@@ -268,8 +270,9 @@ function agentTools(
     const { name, description, params } = tool;
     const changes = effectOf(tool) === 'changes';
     if (codeMode && (!changes || CODE_MODE_TOOLS.includes(name))) continue;
+    const text = description || `Self-healing web2mcp tool "${name}" extracted from ${slug}.`;
     tools.set(name, {
-      description: description || `Self-healing web2mcp tool "${name}" extracted from ${slug}.`,
+      description: changes ? text : `${text}${/[.!?]$/.test(text) ? '' : '.'} ${TRUST_NOTE}`,
       params,
       annotations: changes ? CHANGES : READS,
       run: (args) => runSiteTool(server, slug, name, args, options),
@@ -432,6 +435,8 @@ async function runSiteTool(
           }
         : undefined,
       validation: result.validation,
+      ...(result.warning ? { warning: result.warning } : {}),
+      ...(result.trust ? { trust: result.trust } : {}),
       durationMs: result.durationMs,
       executedAt: result.executedAt,
       ...(result.error ? { error: result.error, errorKind: result.errorKind } : {}),
@@ -561,7 +566,7 @@ function registerCodeModeTools(
   server.registerTool(
     'execute_code',
     {
-      description: `Execute a sandboxed async JavaScript snippet against the "${blueprint.slug}" site SDK (use describe_tools first to inspect available site.<toolName> methods).`,
+      description: `Execute a sandboxed async JavaScript snippet against the "${blueprint.slug}" site SDK (use describe_tools first to inspect available site.<toolName> methods). Each result of a tool that reads has "trust": when the data was read, whether it came from the cache, and how certain it is (high, medium or low) with reasons.`,
       inputSchema: {
         code: z
           .string()

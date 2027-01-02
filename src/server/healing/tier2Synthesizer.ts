@@ -134,7 +134,7 @@ function computeTagCompatibility(candTag: string, preferredTags: string[]): numb
   return 0.25;
 }
 
-function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string {
+export function buildContainerGroupSelector($: CheerioAPI, elements: Element[]): string {
   const first = elements[0];
   const tag = getElementTag(first);
 
@@ -649,7 +649,7 @@ function matchFieldsToScopes(
   return { matchedFields, avgScore };
 }
 
-function computeDiffs(before: ToolSpec, after: ToolSpec): SelectorDiff[] {
+export function computeDiffs(before: ToolSpec, after: ToolSpec): SelectorDiff[] {
   const diffs: SelectorDiff[] = [];
   if ((before.containerSelector ?? '') !== (after.containerSelector ?? '')) {
     diffs.push({

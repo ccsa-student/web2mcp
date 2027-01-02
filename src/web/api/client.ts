@@ -144,6 +144,7 @@ export interface InvokeToolPayload {
   autoHeal?: boolean;
   dryRun?: boolean;
   disableLlm?: boolean;
+  acceptChange?: boolean;
 }
 
 export interface CodeModeExecutePayload {
@@ -682,6 +683,7 @@ export const api = {
           autoHeal: payload.autoHeal ?? (payload.skipHealing !== undefined ? !payload.skipHealing : true),
           dryRun: payload.dryRun,
           ...(payload.disableLlm !== undefined ? { disableLlm: payload.disableLlm } : {}),
+          ...(payload.acceptChange ? { acceptChange: true } : {}),
         }),
       },
     );

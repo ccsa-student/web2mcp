@@ -148,7 +148,7 @@ export function isExplicitMaintenanceJson(payloadOrText: unknown): boolean {
   return false;
 }
 
-function hasEmptyArrayAtItemsPath(
+export function hasEmptyArrayAtItemsPath(
   payloadOrText: unknown,
   itemsJsonPath: string | undefined,
 ): boolean {
@@ -338,7 +338,7 @@ function normalizeIsoDateString(raw: string): string | undefined {
   return `${year}-${mm}-${dd}`;
 }
 
-function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unknown {
+export function applyTransform(raw: string, field: FieldRecipe, baseUrl: string): unknown {
   const trimmed = raw.replace(/\s+/g, ' ').trim();
   if (!trimmed) return undefined;
 
