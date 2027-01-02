@@ -30,6 +30,7 @@ import {
   installMcpClientConfig,
   type InstallMode,
   type McpClientName,
+  buildPrintConfig,
 } from './clientInstaller.js';
 import { formatDoctorReport, runDoctorChecks } from './doctor.js';
 import {
@@ -88,6 +89,10 @@ function deriveSlugFromUrl(rawUrl: string): string {
 }
 
 function normalizeUrlForLookup(rawUrl: string): string {
+  return urlHref(rawUrl).replaceAll('%24', '$').replaceAll('%60', '`');
+}
+
+function urlHref(rawUrl: string): string {
   try {
     return new URL(rawUrl).toString();
   } catch {
@@ -391,7 +396,7 @@ async function main(): Promise<void> {
       let normalizedUrl: string;
 
       if (blueprint) {
-        normalizedUrl = normalizeUrlForLookup(blueprint.url);
+        normalizedUrl = urlHref(blueprint.url);
       } else {
         let parsedUrl: URL;
         try {
@@ -402,8 +407,10 @@ async function main(): Promise<void> {
         }
         normalizedUrl = parsedUrl.toString();
         blueprint = slugFlag ? await store.getSite(slugFlag) : undefined;
-        blueprint ??= (await store.listSites()).find((s) => normalizeUrlForLookup(s.url) === normalizedUrl);
+        const wanted = normalizeUrlForLookup(target);
+        blueprint ??= (await store.listSites()).find((s) => normalizeUrlForLookup(s.url) === wanted);
         if (!slugFlag) blueprint ??= await store.getSite(deriveSlugFromUrl(normalizedUrl));
+        if (blueprint && normalizeUrlForLookup(blueprint.url) === wanted) normalizedUrl = urlHref(blueprint.url);
       }
 
       const derivedSlug = deriveSlugFromUrl(normalizedUrl);
@@ -428,29 +435,12 @@ async function main(): Promise<void> {
         if (allowLocalhost) extraFlags.push('--allow-localhost');
         if (codeModeFlag || blueprint.mcpCodeMode) extraFlags.push('--code-mode');
         if (dataDir) extraFlags.push('--data-dir', dataDir);
-        const npxArgs = ['web2mcp', 'mcp', normalizedUrl, ...extraFlags];
-        const localArgs = [distCliPath, 'mcp', normalizedUrl, ...extraFlags];
         console.log(
           JSON.stringify(
             {
               slug: blueprint.slug,
               url: normalizedUrl,
-              npx: {
-                mcpServers: {
-                  [serverKey]: {
-                    command: 'npx',
-                    args: npxArgs,
-                  },
-                },
-              },
-              local: {
-                mcpServers: {
-                  [serverKey]: {
-                    command: 'node',
-                    args: localArgs,
-                  },
-                },
-              },
+              ...buildPrintConfig(serverKey, distCliPath, ['mcp', normalizedUrl, ...extraFlags]),
             },
             null,
             2,

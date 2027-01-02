@@ -12,6 +12,7 @@ import {
 } from '../src/server/discovery/fetcher.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { NPM_PACKAGE_PUBLISHED } from '../src/shared/npmPackage.js';
 import { openVisibleBrowser } from '../src/server/discovery/visibleBrowser.js';
 import { requestMessage } from '../src/shared/requests.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
@@ -308,7 +309,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
       await page.getByRole('button', { name: 'Antigravity', exact: true }).click();
       await page.getByText('/mcp/lab-shop').first().waitFor({ state: 'visible', timeout: 10000 });
-      await page.getByText(/Instant CLI:.*npx web2mcp mcp/).first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText(NPM_PACKAGE_PUBLISHED ? /Instant CLI:.*npx -y unlatch mcp/ : /Instant CLI:.*index\.js.* mcp /).first().waitFor({ state: 'visible', timeout: 10000 });
 
       await page.evaluate(() => {
         document.querySelector('main')?.scrollTo(0, 0);

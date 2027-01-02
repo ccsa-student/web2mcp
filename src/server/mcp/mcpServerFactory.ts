@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z, type ZodTypeAny } from 'zod';
+import { npxCommand } from '../../shared/commands.js';
 import { effectOf, isFinished, REQUEST_LIMITS, requestMessage } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type {
@@ -128,15 +129,13 @@ export function buildMcpClientConfigs(
   const resolvedDataDir = dataDir ? path.resolve(dataDir) : path.join(projectRoot, 'data');
   const codeModeArgs = codeModeEnabled ? ['--code-mode'] : [];
 
-  const stdioCommand = fs.existsSync(distCliPath)
-    ? {
-        command: 'node',
-        args: [distCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir, ...codeModeArgs],
-      }
-    : {
-        command: 'npx',
-        args: ['tsx', srcCliPath, 'serve-mcp', slug, '--data-dir', resolvedDataDir, ...codeModeArgs],
-      };
+  const cli = fs.existsSync(distCliPath)
+    ? { command: 'node', args: [distCliPath] }
+    : { command: 'npx', args: ['tsx', srcCliPath] };
+  const stdioCommand = {
+    command: cli.command,
+    args: [...cli.args, 'serve-mcp', slug, '--data-dir', resolvedDataDir, ...codeModeArgs],
+  };
 
   const authHeaders = options?.authEnabled
     ? {
@@ -147,9 +146,9 @@ export function buildMcpClientConfigs(
     : {};
 
   const instantCommand = options?.siteUrl
-    ? {
-        command: 'npx',
-        args: ['web2mcp', 'mcp', options.siteUrl, ...codeModeArgs],
+    ? npxCommand(['mcp', options.siteUrl, ...codeModeArgs]) ?? {
+        command: cli.command,
+        args: [...cli.args, 'mcp', options.siteUrl, '--data-dir', resolvedDataDir, ...codeModeArgs],
       }
     : undefined;
 

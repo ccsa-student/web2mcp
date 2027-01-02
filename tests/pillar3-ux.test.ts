@@ -16,6 +16,7 @@ import { clearPickerSnapshotCache } from '../src/server/discovery/visualPicker.j
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { NPM_PACKAGE_PUBLISHED } from '../src/shared/npmPackage.js';
 import type {
   PickerSelectorPreviewResponse,
   PickerSnapshotResponse,
@@ -211,18 +212,12 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     const printed = JSON.parse(stdout) as {
       slug: string;
       url: string;
-      npx: { mcpServers: Record<string, { command: string; args: string[] }> };
+      npx?: { mcpServers: Record<string, { command: string; args: string[] }> };
       local: { mcpServers: Record<string, { command: string; args: string[] }> };
     };
     expect(printed.url).toBe(targetUrl);
     const serverKey = `web2mcp-${printed.slug}`;
-    expect(printed.npx.mcpServers[serverKey]).toBeDefined();
-    expect(printed.npx.mcpServers[serverKey].command).toBe('npx');
-    expect(printed.npx.mcpServers[serverKey].args.slice(0, 3)).toEqual([
-      'web2mcp',
-      'mcp',
-      targetUrl,
-    ]);
+    expect(printed.npx === undefined).toBe(!NPM_PACKAGE_PUBLISHED);
     expect(printed.local.mcpServers[serverKey]).toBeDefined();
     expect(printed.local.mcpServers[serverKey].command).toBe('node');
     expect(printed.local.mcpServers[serverKey].args[0].replace(/\\/g, '/')).toContain(

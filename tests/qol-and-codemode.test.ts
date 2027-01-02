@@ -26,6 +26,7 @@ import {
   generateCodeModeSdkTypes,
 } from '../src/server/mcp/codeModeSandbox.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
+import { NPM_PACKAGE_PUBLISHED } from '../src/shared/npmPackage.js';
 import { buildZipBytes } from '../src/web/utils/zipBuilder.js';
 
 const execFileAsync = promisify(execFile);
@@ -552,10 +553,12 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       });
 
       const claudeConfigPath = path.join(tmpRoot, 'claude_desktop_config.json');
+      const otherToken = 'ghp_other-server-secret-do-not-print-5511';
       const initialConfig = {
         theme: 'dark',
         mcpServers: {
           'existing-server': { command: 'node', args: ['existing.js'] },
+          'other-github': { command: 'node', args: ['gh.js'], env: { GITHUB_TOKEN: otherToken } },
         },
       };
       const initialRaw = `${JSON.stringify(initialConfig, null, 2)}\n`;
@@ -573,6 +576,11 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
         cliDataDir,
       ]);
       expect(dryRunRes.exitCode).toBe(0);
+      expect(dryRunRes.stdout).not.toContain(otherToken);
+      expect(dryRunRes.stderr).not.toContain(otherToken);
+      const dryRunFull = JSON.parse(dryRunRes.stdout) as { mergedConfig: { mcpServers: Record<string, unknown> } };
+      expect(Object.keys(dryRunFull.mergedConfig)).toEqual(['mcpServers']);
+      expect(Object.keys(dryRunFull.mergedConfig.mcpServers)).toEqual(['web2mcp-cli-shop']);
       const dryRunJson = JSON.parse(dryRunRes.stdout) as { dryRun: boolean; backedUp: boolean };
       expect(dryRunJson.dryRun).toBe(true);
       expect(dryRunJson.backedUp).toBe(false);
@@ -591,6 +599,10 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
         cliDataDir,
       ]);
       expect(realInstallRes.exitCode).toBe(0);
+      expect(realInstallRes.stdout).not.toContain(otherToken);
+      expect(realInstallRes.stderr).not.toContain(otherToken);
+      const realFull = JSON.parse(realInstallRes.stdout) as { mergedConfig: { mcpServers: Record<string, unknown> } };
+      expect(Object.keys(realFull.mergedConfig.mcpServers)).toEqual(['web2mcp-cli-shop']);
       const realInstallJson = JSON.parse(realInstallRes.stdout) as {
         dryRun: boolean;
         backedUp: boolean;
@@ -608,11 +620,32 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
         mcpServers: Record<string, { command?: string; args?: string[] }>;
       };
       expect(mergedDisk.theme).toBe('dark');
+      expect(mergedDisk.mcpServers['other-github']).toEqual(initialConfig.mcpServers['other-github']);
       expect(mergedDisk.mcpServers['existing-server']).toEqual({
         command: 'node',
         args: ['existing.js'],
       });
       expect(mergedDisk.mcpServers['web2mcp-cli-shop']?.args).toContain('--code-mode');
+
+      const brokenConfigPath = path.join(tmpRoot, 'broken-claude-config.json');
+      await fsp.writeFile(brokenConfigPath, '{"mcpServers":{"other-github":{"env":{"GITHUB_TOKEN": ghp_SECRET123456}}}}', 'utf8');
+      const brokenRes = await runCli([
+        'install',
+        'cli-shop',
+        '--client',
+        'claude',
+        '--dry-run',
+        '--config-path',
+        brokenConfigPath,
+        '--data-dir',
+        cliDataDir,
+      ]);
+      expect(brokenRes.exitCode).toBe(1);
+      expect(brokenRes.stderr).toContain('broken-claude-config.json');
+      expect(brokenRes.stdout).not.toContain('ghp_');
+      expect(brokenRes.stderr).not.toContain('ghp_');
+      expect(await fsp.readFile(brokenConfigPath, 'utf8')).toContain('ghp_SECRET123456');
+      expect(fs.existsSync(`${brokenConfigPath}.bak`)).toBe(false);
 
       const cursorConfigPath = path.join(tmpRoot, 'cursor-mcp.json');
       const httpCodeRes = await runCli([
@@ -653,7 +686,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       const instantCodeJson = JSON.parse(instantCodeRes.stdout) as {
         entry: { command: string; args: string[] };
       };
-      expect(instantCodeJson.entry.command).toBe('npx');
+      expect(instantCodeJson.entry.command).toBe(NPM_PACKAGE_PUBLISHED ? 'npx' : 'node');
       expect(instantCodeJson.entry.args).toContain('mcp');
       expect(instantCodeJson.entry.args).toContain('--code-mode');
     }, 45000);
@@ -711,12 +744,12 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       const mcpSlugJson = JSON.parse(mcpSlugRes.stdout) as {
         slug: string;
         url: string;
-        npx: { mcpServers: Record<string, { command: string; args: string[] }> };
+        npx?: { mcpServers: Record<string, { command: string; args: string[] }> };
         local: { mcpServers: Record<string, { command: string; args: string[] }> };
       };
       expect(mcpSlugJson.slug).toBe('cleanup-shop');
       expect(mcpSlugJson.url).toBe(`${baseUrl}/lab/shop`);
-      expect(mcpSlugJson.npx.mcpServers['web2mcp-cleanup-shop']?.command).toBe('npx');
+      expect(mcpSlugJson.npx === undefined).toBe(!NPM_PACKAGE_PUBLISHED);
       expect(mcpSlugJson.local.mcpServers['web2mcp-cleanup-shop']?.command).toBe('node');
     }, 60000);
   });

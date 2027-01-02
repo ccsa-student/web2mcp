@@ -24,14 +24,22 @@ Open `http://127.0.0.1:4321` for the Studio UI. Your tools are served at:
 - **REST Tool Invocation:** `http://127.0.0.1:4321/api/v1/<slug>/<toolName>`
 - **Built-in Drift Lab:** `http://127.0.0.1:4321/lab/shop`, `/lab/jobs`, and `/lab/spa`
 
-### Install Globally (`npm` / `npx`)
+### Install from Source
 
-Install from npm (or run without installing via `npx`) and launch the Studio UI straight into your browser:
+web2mcp is not on npm yet. The npm package named `web2mcp` belongs to someone else and is not this project, so do not install or run it. Get web2mcp from its source repository instead, then open the Studio UI straight in your browser:
 
 ```bash
-npm install -g web2mcp
+git clone https://github.com/ccsa-student/web2mcp.git
+cd web2mcp
+npm install
+npm run build
+npm link
 web2mcp serve --open
 ```
+
+`npm link` makes the `web2mcp` command work in every folder.
+
+If you installed or linked `web2mcp` before, run `npm uninstall -g web2mcp` first; otherwise `npm link` stops with "file already exists".
 
 When no `--data-dir` or `WEB2MCP_DATA_DIR` is set, blueprints and encrypted sessions are stored in your OS user-data directory (`%APPDATA%\web2mcp` on Windows, `~/Library/Application Support/web2mcp` on macOS, or `~/.local/share/web2mcp` on Linux). `playwright-core` is listed as an optional dependency so headless SPA features work automatically using your installed Edge or Chrome browser.
 
@@ -58,7 +66,7 @@ web2mcp install books --client claude
 web2mcp install books --client cursor
 ```
 
-Run `npm link` once after `npm run build` to enable the `web2mcp` command globally, or use `npm run cli -- <command>` without linking.
+The `web2mcp` command comes from `npm link` (see [Install from Source](#install-from-source)). Without it, use `npm run cli -- <command>` inside the repository.
 
 > **Windows PowerShell note:** If script execution policy blocks `npm` or `npx`, use `npm.cmd` and `npx.cmd` instead.
 
@@ -161,7 +169,7 @@ Webhooks, AI calls and exported servers always connect directly. A proxy looks u
 
 ### Connect Anywhere
 - Serve tools over **Streamable HTTP** (`/mcp/:slug`), **stdio**, or the one-command `mcp <url>` CLI.
-- Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox. Tools that change the site are offered as normal tools beside it, because code cannot call them.
+- Toggle optional sandboxed **MCP Code Mode** (`describe_tools` + `execute_code`) per site or with `--code-mode` so agents can chain multiple tool calls in one turn inside an isolated JS sandbox. Each script runs in its own process, so one that never ends or uses more than 512 MB of memory is stopped while the app keeps running. Tools that change the site are offered as normal tools beside it, because code cannot call them.
 - Export any site as a standalone portable Node.js MCP package (with optional Dockerfile) from the CLI or as a one-click `.zip` in Studio UI. It contains the live tools, with placeholders for saved headers that you fill in through a `.env` file (Node 20.12 or newer), but no map, proxies or sessions. Tools that change the site are left out, because nobody could be asked; the exported README lists them.
 - Exposes every tool as a clean **REST endpoint** (`POST /api/v1/:slug/:toolName`) with an auto-generated **OpenAPI 3.1** spec. A tool that changes the site answers `202` with a request and a `statusUrl` to check it.
 

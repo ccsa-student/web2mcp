@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { npxCommand } from '../shared/commands.js';
 
 export type McpClientName = 'claude' | 'cursor' | 'antigravity';
 
@@ -45,6 +46,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function resolveProjectRoot(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   return path.resolve(currentDir, '..', '..');
+}
+
+function localCli(): { command: string; args: string[] } {
+  const distCliPath = path.join(resolveProjectRoot(), 'dist', 'cli', 'index.js');
+  return fs.existsSync(distCliPath)
+    ? { command: 'node', args: [distCliPath] }
+    : { command: 'npx', args: ['tsx', path.join(resolveProjectRoot(), 'src', 'cli', 'index.ts')] };
 }
 
 export function resolveDefaultClientConfigPath(
@@ -99,40 +107,31 @@ function buildServerEntry(opts: {
   authEnabled?: boolean;
 }): Record<string, unknown> {
   if (opts.mode === 'stdio') {
-    const projectRoot = resolveProjectRoot();
-    const distCliPath = path.join(projectRoot, 'dist', 'cli', 'index.js');
-    const srcCliPath = path.join(projectRoot, 'src', 'cli', 'index.ts');
+    const cli = localCli();
     const resolvedDataDir = opts.dataDir ? path.resolve(opts.dataDir) : undefined;
-    const args: string[] = fs.existsSync(distCliPath)
-      ? [distCliPath, 'serve-mcp', opts.slug]
-      : ['tsx', srcCliPath, 'serve-mcp', opts.slug];
+    const args = [...cli.args, 'serve-mcp', opts.slug];
     if (resolvedDataDir) {
       args.push('--data-dir', resolvedDataDir);
     }
     if (opts.codeMode) {
       args.push('--code-mode');
     }
-    return {
-      command: fs.existsSync(distCliPath) ? 'node' : 'npx',
-      args,
-    };
+    return { command: cli.command, args };
   }
 
   if (opts.mode === 'instant') {
     if (!opts.siteUrl || opts.siteUrl.trim().length === 0) {
       throw new Error('siteUrl is required when installing in "instant" mode.');
     }
-    const args = ['web2mcp', 'mcp', opts.siteUrl.trim(), '--slug', opts.slug];
+    const args = ['mcp', opts.siteUrl.trim(), '--slug', opts.slug];
     if (opts.dataDir) {
       args.push('--data-dir', path.resolve(opts.dataDir));
     }
     if (opts.codeMode) {
       args.push('--code-mode');
     }
-    return {
-      command: 'npx',
-      args,
-    };
+    const cli = localCli();
+    return npxCommand(args) ?? { command: cli.command, args: [...cli.args, ...args] };
   }
 
   const cleanBase = (opts.baseUrl ?? 'http://127.0.0.1:4321').replace(/\/+$/, '');
@@ -157,6 +156,15 @@ function buildServerEntry(opts: {
   return {
     url: streamableHttpUrl,
     ...authHeaders,
+  };
+}
+
+export function buildPrintConfig(serverKey: string, distCliPath: string, cliArgs: string[]) {
+  const servers = (entry: { command: string; args: string[] }) => ({ mcpServers: { [serverKey]: entry } });
+  const npx = npxCommand(cliArgs);
+  return {
+    ...(npx ? { npx: servers(npx) } : {}),
+    local: servers({ command: 'node', args: [distCliPath, ...cliArgs] }),
   };
 }
 
@@ -217,7 +225,12 @@ export async function installMcpClientConfig(
     fileExisted = true;
     const cleaned = existingContent.replace(/^\uFEFF/, '').trim();
     if (cleaned.length > 0) {
-      const parsed: unknown = JSON.parse(cleaned);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(cleaned);
+      } catch {
+        throw new Error(`Existing config at "${configPath}" is not valid JSON.`);
+      }
       if (!isPlainObject(parsed)) {
         throw new Error(`Existing config at "${configPath}" must be a JSON object.`);
       }
@@ -245,13 +258,15 @@ export async function installMcpClientConfig(
     authEnabled: opts.authEnabled,
   });
 
-  const mergedConfig: { mcpServers: Record<string, unknown>; [key: string]: unknown } = {
+  const fileConfig: Record<string, unknown> = {
     ...existingConfig,
     mcpServers: {
       ...existingServers,
       [serverKey]: entry,
     },
   };
+
+  const mergedConfig = { mcpServers: { [serverKey]: entry } };
 
   if (dryRun) {
     return {
@@ -275,7 +290,7 @@ export async function installMcpClientConfig(
     backedUp = true;
   }
 
-  await atomicWriteFile(configPath, `${JSON.stringify(mergedConfig, null, 2)}\n`);
+  await atomicWriteFile(configPath, `${JSON.stringify(fileConfig, null, 2)}\n`);
 
   return {
     dryRun: false,
