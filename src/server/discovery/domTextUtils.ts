@@ -487,7 +487,8 @@ export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): strin
     return parts.join('');
   };
   const shown = read(false);
-  const text = /\p{L}/u.test(shown) && !$target.find('[aria-hidden="true"]').text().trim() ? shown : read(true);
+  const spokenFigures = /\d/.test($target.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
+  const text = /\p{L}/u.test(shown) && !$target.find('[aria-hidden="true"]').text().trim() && !(spokenFigures && !/\d/.test(shown)) ? shown : read(true);
   return withoutLabel(text, $target.children().first().text());
 }
 
@@ -676,7 +677,7 @@ export function chooseFieldName(
   }
 
   for (const tok of tokens) {
-    if (tok !== tag && !GENERIC_FIELD_STOPWORDS.has(tok) && /^(?!.*-).*[aeiouy]/.test(tok) && tok.length >= 3) {
+    if (tok !== tag && !GENERIC_FIELD_STOPWORDS.has(tok) && !tok.includes('-') && (/[aeiouy]/.test(tok) || tok.length <= 4) && tok.length >= 3) {
       const res = tryName(tok);
       if (res) return res;
     }

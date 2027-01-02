@@ -1008,7 +1008,8 @@ function readableText($el) {
   $copy.find(BLOCK_TAGS).before(' ').after(' ');
   const $shown = $copy.clone();
   $shown.find('*').filter((_, el) => isAside(el)).replaceWith(' ');
-  const isPlain = /\\p{L}/u.test($shown.text()) && !$shown.find('[aria-hidden="true"]').text().trim();
+  const spokenFigures = /\\d/.test($copy.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
+  const isPlain = /\\p{L}/u.test($shown.text()) && !$shown.find('[aria-hidden="true"]').text().trim() && !(spokenFigures && !/\\d/.test($shown.text()));
   return (isPlain ? $shown : $copy).text();
 }
 

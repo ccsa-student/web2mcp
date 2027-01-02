@@ -5,10 +5,12 @@ import { GENERIC_FIELD_STOPWORDS, KNOWN_FIELD_PATTERNS, toSnakeCase } from './do
 
 const MOST = 0.8;
 const LONGEST_LABEL = 32;
+const LONG_TEXT = 35;
 const FIGURE_RE = /^[#~+]?\d[\d\s.,]*(?:k|m|b|bn)?\+?$/i;
 const YEAR_OR_VERSION_RE = /^(?:(?:19|20)\d{2}|\d+(?:\.\d+){2,})$/;
 const MADE_BY_TOOLS_RE = /^(?:data-)?(?:svelte|astro|css|jsx|sc|emotion|tss|jss|ng|v)-/i;
 const LABEL_CLASS_RE = /(?:^|[\s_-])label(?:$|[\s_-])/i;
+const SCORE_RE = /\b(?:out of|of)\s+\d|\d\s*stars?\b|\brated\b/i;
 const MADE_BY_RE = /^(?:.*\b(?:asked|created|opened|posted|published|started|submitted|written) )?by$/i;
 const LINKING_WORDS = new Set('a an and as at for from in is of on since the to was with'.split(' '));
 const DEED_WORDS = new Set('add click close copied copy download edit expand go hide learn more open permalink read search see select share show toggle view visit'.split(' '));
@@ -92,13 +94,15 @@ export function namesFromPage($: CheerioAPI, els: Element[], isOutside: (el: Ele
     return words || ($before.find('a, img').length > 0 ? '' : textOf($before[0]));
   };
   const isLabel = (el?: Element) => el !== undefined && (['label', 'dt'].includes(getElementTag(el)) || LABEL_CLASS_RE.test(el.attribs.class ?? ''));
-  const label = (el: Element) => {
+  const isUnit = (el?: Element) => el !== undefined && !el.attribs.class && /^\p{L}{1,6}$/u.test(textOf(el));
+  const label = (el: Element, text: string) => {
     const before = getElementTag(el) === 'dd' ? $(el).prevAll('dt')[0] : $(el).prev()[0];
     const after = $(el).next()[0];
     const words = wordsBefore(el);
     if (/[:：]$|\bby$/i.test(words)) return words;
     if (isLabel(before)) return textOf(before);
-    if (hasFigures && isLabel(after)) return textOf(after);
+    if (hasFigures && (isLabel(after) || isUnit(after))) return textOf(after);
+    if (text.length >= LONG_TEXT) return undefined;
     const lead = el.children.find(textOf);
     return (lead?.type === 'text' ? /^(\p{L}[^:：]*)[:：](?!\/\/)/u : /^(\p{L}[^:：]*)[:：]$/u).exec(textOf(lead))?.[1];
   };
@@ -108,7 +112,7 @@ export function namesFromPage($: CheerioAPI, els: Element[], isOutside: (el: Ele
     const link = $(el).closest('a, button')[0] as Element | undefined;
     if (link && !isOutside(link) && !hasFigures) return undefined;
     const said = spoken ?? title ?? (hasFigures ? $(el).find('svg[aria-label]').attr('aria-label') : undefined);
-    return said?.replace(hasFigures ? text : '', '');
+    return said && !SCORE_RE.test(said) ? said.replace(hasFigures ? text : '', '') : undefined;
   };
   const isVaried = new Set(texts).size > 1;
   return {

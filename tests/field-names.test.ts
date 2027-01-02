@@ -65,6 +65,14 @@ describe('the name of a field', () => {
     ['a short class that ends in capitals', (n) => `<span class="bidUSD">${n}2 left</span>`, { price: '22 left' }],
     ['the field word in a framework class', (n) => `<span class="css-k3x9ab-Price">${n}2 left</span>`, { price: '22 left' }],
     ['"by" in its class', (_, word) => `<span class="created-by">${word} jones</span>`, { author: 'tokio jones' }],
+    ['a score read aloud', (n) => `<span class="rating" aria-label="${n}.5 out of 5 stars">${n}.5</span>`, { rating: '2.5' }],
+    ['a score in its title', (n) => `<span class="rating" title="${n}.5 out of 5 stars">${n}.5</span>`, { rating: '2.5' }],
+    ['a rating that says "Rated"', (n) => `<div class="rating" aria-label="Rated ${n}.5 out of 5">${n}.5</div>`, { rating: '2.5' }],
+    ['a score on the element around it', (n) => `<div aria-label="${n}.3 out of 5 stars"><span class="rating-value">${n}.3</span></div>`, { rating: '2.3' }],
+    ['a star count read aloud', (n) => `<span class="star-rating" aria-label="${n}.5 stars">${n}.5</span>`, { rating: '2.5' }],
+    ['a unit beside a number', (n) => `<span>${[3, 1, 4, 2, 5, 3, 6, 2][n - 1]}</span> <abbr>bds</abbr> <span>${[3, 1, 4, 2, 5, 3, 6, 2][n - 1]},200</span> <abbr>sqft</abbr>`, { bds: '1', sqft: '1,200' }],
+    ['a unit from its class', (n) => `<span class="sqft">${n}0 m2</span>`, { sqft: '20 m2' }],
+    ['a short unit from its class', (n) => `<span class="mpg">${n}0 mpg</span>`, { mpg: '20 mpg' }],
   ])('comes from %s', (_, part, rest) => {
     expect(withPart(part)).toMatchObject(rest);
   });
@@ -79,6 +87,13 @@ describe('the name of a field', () => {
     ['a badge beside it', (n) => `<b>New</b> <span>beta ${n}${n}</span>`],
   ])('is never %s', (_, part) => {
     expect(Object.keys(withPart(part))).toEqual(['field_1']);
+  });
+
+  it('keeps the name of a long text that starts with the same word in every item', () => {
+    const notes: Row = (n, word) =>
+      `<p class="description"><b>Summary:</b> ${word} is a lamp that has been made by hand in ${n} small workshops since the old days.</p>`;
+
+    expect(Object.keys(withPart(notes))).toEqual(['description']);
   });
 
   it('tells two dates of an item apart by the words before them', () => {
