@@ -1129,17 +1129,55 @@ function isAside(el) {
   return isControl(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
 }
 
-function isCurrentPrice(text, $old) {
+function isAlikePrice(price, old) {
+  const unitsIn = (text) => text.toLowerCase().split(/[\\d\\s.,:]+/);
+  const unit = unitsIn(old).join('');
+  const sign = /\\p{Sc}/u.exec(old)?.[0];
+  const isAlike = sign ? price.includes(sign) : unitsIn(price).join('') === unit || (/^\\p{L}{2,4}$/u.test(unit) && unitsIn(price).includes(unit));
+  return /\\d/.test(price) && isAlike;
+}
+
+const isCrossedOut = (node) => /^(?:del|s|strike)$/.test(node.name);
+const textBeside = (node) => (isCrossedOut(node) ? '' : node.children ? node.children.map(textBeside).join('') : node.type === 'text' ? node.data : '');
+const textOfAll = (node) => (node.children ? node.children.map(textOfAll).join('') : node.type === 'text' ? node.data : '');
+
+function firstCrossedIn(node) {
+  for (const child of node.children ?? []) {
+    const found = isCrossedOut(child) ? child : firstCrossedIn(child);
+    if (found) return found;
+  }
+}
+
+function oldPriceHolder(crossed) {
+  const old = textOfAll(crossed);
+  for (let node = crossed; /\\d/.test(old) && node.parent?.type === 'tag'; node = node.parent) {
+    if (node.parent.children.some((each) => each !== node && isAlikePrice(textBeside(each), old))) return node;
+    if (/\\d/.test(textBeside(node.parent))) break;
+  }
+  return crossed;
+}
+
+function isOldPriceLabel(el) {
+  const crossed = firstCrossedIn(el);
+  return crossed !== undefined && oldPriceHolder(crossed) === el;
+}
+
+function isCurrentPrice(text, $el, $old) {
   const old = $old.text();
   const lead = $old[0]?.prev;
-  const unitsIn = (price) => price.toLowerCase().split(/[\\d\\s.,:]+/);
-  const unit = unitsIn(old).join('');
+  const unit = old.toLowerCase().replace(/[\\d\\s.,:]+/g, '');
   const before = lead?.type === 'text' ? lead.data.trim().toLowerCase() : '';
   const followsOwnCurrency = before.endsWith(unit) && /\\d\\s*$/.test(before.slice(0, before.length - unit.length));
-  if (!/\\d/.test(old) || (/[\\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return false;
-  const sign = /\\p{Sc}/u.exec(old)?.[0];
-  const isAlike = sign ? text.includes(sign) : unitsIn(text).join('') === unit || (/^\\p{L}{2,4}$/u.test(unit) && unitsIn(text).includes(unit));
-  return /\\d/.test(text) && isAlike && text.length <= 60;
+  const held = $old[0] && oldPriceHolder($old[0]);
+  const isLabelled = held !== $old[0] && $el.find('*').toArray().includes(held);
+  if (!/\\d/.test(old) || (!isLabelled && /[\\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return false;
+  return isAlikePrice(text, old) && text.length <= 60;
+}
+
+function withoutLabel(text, label) {
+  const [whole, lead] = [text, label].map((part) => part.replace(/\\s+/g, ' ').trim());
+  const rest = whole.slice(lead.length).trim();
+  return lead.length <= 40 && lead.endsWith(':') && whole.startsWith(lead) && rest ? rest : whole;
 }
 
 function readableText($el) {
@@ -1162,10 +1200,12 @@ function readableText($el) {
     return $kept.text();
   };
   const $old = $el.find('del, s, strike').first();
-  const label = $old[0]?.prev?.type === 'text' ? $old[0].prev.data.replace(/\\s+/g, ' ').trim() : '';
-  const beside = $old.length > 0 ? without((el) => isAside(el) || /^(?:del|s|strike)$/.test(el.name)).replace(/\\s+/g, ' ').trim() : '';
-  const price = label.endsWith(':') && beside.startsWith(label) ? beside.slice(label.length).trim() : beside;
-  if (isCurrentPrice(price, $old)) return price;
+  if ($old.length > 0) {
+    const lead = $old[0].prev;
+    const label = lead?.type === 'text' && lead.data.trim() ? lead.data : $el.children().first().text();
+    const price = withoutLabel(without((el) => isAside(el) || isCrossedOut(el) || isOldPriceLabel(el)), label);
+    if (isCurrentPrice(price, $el, $old)) return price;
+  }
   const shown = without(isAside);
   const spokenFigures = /\\d/.test($copy.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
   const needsSpoken = $copy.find('[aria-hidden="true"]').text().trim() !== '' || (spokenFigures && !/\\d/.test(shown));
@@ -1426,10 +1466,7 @@ function extractCssValues($scope, selector, attribute, multiple, isDate) {
     const $el = $matches.eq(i);
     const source = attribute ?? (isDate && $el.is('time[datetime]') ? 'datetime' : undefined);
     const val = source ? $el.attr(source) || '' : readableText($el);
-    const whole = val.replace(/\\s+/g, ' ').trim();
-    const lead = source ? '' : $el.children().first().text().replace(/\\s+/g, ' ').trim();
-    const rest = whole.slice(lead.length).trim();
-    const cleaned = lead.length <= 40 && lead.endsWith(':') && whole.startsWith(lead) && rest ? rest : whole;
+    const cleaned = withoutLabel(val, source ? '' : $el.children().first().text());
     if (cleaned) results.push(cleaned);
   }
   return results;

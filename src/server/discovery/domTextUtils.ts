@@ -453,6 +453,39 @@ function collectNodeTextWithBreaks(node: AnyNode, parts: string[], isLeftOut?: (
 
 export const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
 
+function isAlikePrice(price: string, old: string): boolean {
+  const unit = unitOf(old);
+  const sign = /\p{Sc}/u.exec(old)?.[0];
+  const isAlike = sign ? price.includes(sign) : unitOf(price) === unit || (/^\p{L}{2,4}$/u.test(unit) && price.toLowerCase().split(/[\d\s.,:]+/).includes(unit));
+  return /\d/.test(price) && isAlike;
+}
+
+const isCrossedOut = (node: AnyNode): boolean => 'name' in node && /^(?:del|s|strike)$/.test(node.name);
+const textBeside = (node: AnyNode): string =>
+  isCrossedOut(node) ? '' : 'children' in node ? node.children.map(textBeside).join('') : node.type === 'text' ? node.data : '';
+const textOfAll = (node: AnyNode): string => ('children' in node ? node.children.map(textOfAll).join('') : node.type === 'text' ? node.data : '');
+const firstCrossedIn = (node: AnyNode): Element | undefined => {
+  for (const child of 'children' in node ? node.children : []) {
+    const found = isCrossedOut(child) ? (child as Element) : firstCrossedIn(child);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+export function oldPriceHolder(crossed: Element): Element {
+  const old = textOfAll(crossed);
+  for (let node = crossed; /\d/.test(old) && node.parent?.type === 'tag'; node = node.parent as Element) {
+    if ((node.parent as Element).children.some((each) => each !== node && isAlikePrice(textBeside(each), old))) return node;
+    if (/\d/.test(textBeside(node.parent as Element))) break;
+  }
+  return crossed;
+}
+
+const isOldPriceLabel = (el: Element): boolean => {
+  const crossed = firstCrossedIn(el);
+  return crossed !== undefined && oldPriceHolder(crossed) === el;
+};
+
 export function currentPrice($: CheerioAPI, $el: Cheerio<AnyNode>): string | undefined {
   const $old = $el.find(CROSSED_OUT).first();
   const old = $old.text();
@@ -460,14 +493,14 @@ export function currentPrice($: CheerioAPI, $el: Cheerio<AnyNode>): string | und
   const unit = unitOf(old);
   const before = lead?.type === 'text' ? lead.data.trim().toLowerCase() : '';
   const followsOwnCurrency = before.endsWith(unit) && /\d\s*$/.test(before.slice(0, before.length - unit.length));
-  if (!/\d/.test(old) || (/[\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return undefined;
+  const held = $old[0] && oldPriceHolder($old[0] as Element);
+  const isLabelled = held !== $old[0] && $el.find('*').toArray().includes(held);
+  if (!/\d/.test(old) || (!isLabelled && /[\p{L}(]$/u.test(before) && !(unit && followsOwnCurrency))) return undefined;
   const parts: string[] = [];
-  for (const node of $el.toArray()) collectNodeTextWithBreaks(node, parts, (el) => isAside(el) || $(el).is(CROSSED_OUT));
+  for (const node of $el.toArray()) collectNodeTextWithBreaks(node, parts, (el) => isAside(el) || isCrossedOut(el) || isOldPriceLabel(el));
   const label = lead?.type === 'text' && lead.data.trim() ? lead.data : $el.children().first().text();
   const text = withoutLabel(parts.join(''), label);
-  const sign = /\p{Sc}/u.exec(old)?.[0];
-  const isAlike = sign ? text.includes(sign) : unitOf(text) === unit || (/^\p{L}{2,4}$/u.test(unit) && text.toLowerCase().split(/[\d\s.,:]+/).includes(unit));
-  return /\d/.test(text) && isAlike && text.length <= LONGEST_PRICE ? text : undefined;
+  return isAlikePrice(text, old) && text.length <= LONGEST_PRICE ? text : undefined;
 }
 
 export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): string {
@@ -608,7 +641,7 @@ export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
       if (c.type !== 'tag') return false;
       const t = getElementTag(c);
       const isNote = SPOKEN_ONLY_RE.test(c.attribs.class ?? '') && $(c).siblings(CROSSED_OUT).length > 0;
-      return !INLINE_TAGS.has(t) && !isNote && $(c).text().trim() !== '';
+      return !INLINE_TAGS.has(t) && !isNote && !isOldPriceLabel(c) && $(c).text().trim() !== '';
     });
   if (childBlockTags.length === 0) {
     return true;

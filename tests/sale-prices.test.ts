@@ -42,6 +42,9 @@ const MARKUPS: [string, Markup][] = [
   ['s before a bare price', bare('s')],
   ['strike before a bare price', bare('strike')],
   ['strike and strong', (now, old) => `<div class="price">${old ? `<strike><span>${old}</span></strike> ` : ''}<strong>${now}</strong></div>`],
+  ['a labelled old price in a span of its own', (now, old) => `<div class="price">${old ? `<span class="rrp">RRP: <s>${old}</s></span> ` : ''}<span class="now">${now}</span></div>`],
+  ['a wrapper around the word before the old price', (now, old) => `<div class="price">${old ? `<div class="y"><span class="x">Was <s>${old}</s></span></div> ` : ''}<span class="now">${now}</span></div>`],
+  ['a wrapper around the old price before a bare price', (now, old) => `<div class="price">${old ? `<span class="x"><em>Was</em> <s>${old}</s></span> ` : ''}${now}</div>`],
 ];
 
 const pageOf = (markup: Markup, isOnSale: (n: number) => boolean) =>

@@ -1,6 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
-import { CROSSED_OUT, currentPrice, isLeafOrTextElement, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
+import { CROSSED_OUT, currentPrice, isLeafOrTextElement, oldPriceHolder, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
 import { matchesValueType } from './fingerprint.js';
 
 const LONGEST_UNIT = 4;
@@ -35,6 +35,8 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
       if (crossed && isPrice(crossed)) {
         const holdsAmount = crossed.parent === el && $(el).find(SHOP_AMOUNT + NOT_CROSSED_OUT).length > 0;
         if (holdsAmount || textOf(crossed) === textOf(el)) return true;
+        const held = oldPriceHolder(crossed);
+        if (held !== crossed && !isOutside(held) && (el === held || $.contains(held, el))) return true;
       }
       if ($(el).is(SHOP_AMOUNT)) return false;
       const part = isSpoken ? el : $(el).closest('ins')[0];
