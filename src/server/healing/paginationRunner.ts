@@ -17,6 +17,7 @@ import type { SessionVault } from '../store/sessionVault.js';
 import {
   attachCookieHeader,
   buildSameOriginSessionCookie,
+  isBotChallengePage,
   type SessionContext,
 } from './authGuard.js';
 import {
@@ -272,7 +273,7 @@ export async function runHtmlPagination(
       break;
     }
 
-    if (!nextFetched.ok || !nextFetched.html) {
+    if (!nextFetched.ok || !nextFetched.html || isBotChallengePage(nextFetched.statusCode, nextFetched.html)) {
       missedPage = true;
       break;
     }

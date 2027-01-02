@@ -134,6 +134,42 @@ describe('Every answer says how fresh and how certain it is', () => {
     expect(result.trust!.reasons).toContain('A later page could not be read, so the list may be incomplete.');
   });
 
+  it('does not count a bot check served for a later page', async () => {
+    const challenge = '<title>Just a moment...</title><div id="cf-challenge-running"></div><script src="/cdn-cgi/challenge-platform/x.js"></script>';
+    const result = await run(
+      list({ paginationSelector: 'a.next' }),
+      (url) => (url.includes('page=2') ? page(challenge) : page(`${ITEMS}<a class="next" href="/lamps?page=2">Next</a>`)),
+      { maxPages: 3 },
+    );
+    expect(result).toMatchObject({ ok: true, itemCount: 2, pagesFetched: 1, missedPage: true });
+    expect(result.trust!.reasons).toEqual(['A later page could not be read, so the list may be incomplete.']);
+  });
+
+  it('says that a filtered search read only the first page of the list', async () => {
+    const asked: string[] = [];
+    const search = list({
+      kind: 'search',
+      urlTemplate: 'https://shop.example/search?query={query}',
+      paginationSelector: 'a.next',
+      params: [{ name: 'query', type: 'string', description: '', required: false, in: 'query' }],
+    });
+    const result = await run(
+      search,
+      (url) => {
+        asked.push(url);
+        return url.includes('/search')
+          ? page('')
+          : page('<div class="item"><h3>Red Desk Lamp</h3></div><a class="next" href="/lamps?page=2">Next</a>');
+      },
+      { query: 'red', maxPages: 5 },
+    );
+    expect(asked).toEqual(['https://shop.example/search?query=red', PAGE]);
+    expect(result.trust).toMatchObject({
+      certainty: 'medium',
+      reasons: ["The site's search gave nothing usable, so only the first page of the list was read and filtered."],
+    });
+  });
+
   it('names an unchecked earlier warning', async () => {
     const result = await run(list({ needsLook: 'This may be wrong: x' }));
     expect(result.trust).toMatchObject({
