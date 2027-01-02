@@ -85,6 +85,16 @@ describe('the name of a field', () => {
     ['its class, not a Bootstrap badge before a text', (n, word) => `<span class="label label-info">In stock</span><p class="description">${word} is a lamp made by hand in ${n} small workshops since the old days.</p>`, { description: 'tokio is a lamp made by hand in 2 small workshops since the old days.' }],
     ['its class, not a plain label class before it', (n) => `<span class="label">New</span><span class="version">v${n}49.1</span>`, { version: 'v249.1' }],
     ['a label class before a value without a class of its own', (n) => `<span class="field-label">Mileage</span><span>${n}49 beta</span>`, { mileage: '249 beta' }],
+    [
+      'label classes under figures whose classes share their first words',
+      (n) =>
+        ['likes', 'points', 'downloads']
+          .map((label, i) => `<div><div class="packages-score-value -has-value"><span class="packages-score-value-number">${n}${i}0</span></div><div class="packages-score-label">${label}</div></div>`)
+          .join(''),
+      { likes: '200', points: '210', downloads: '220' },
+    ],
+    ['a label class that shares its first word with the class of the number', (n) => `<div class="stat-number">${n}49</div><div class="stat-label">Forks</div>`, { forks: '249' }],
+    ['a label class that shares its first word with the class of the text', (_, word) => `<span class="spec-label">Fuel</span><span class="spec-value">${word} diesel</span>`, { fuel: 'tokio diesel' }],
   ])('comes from %s', (_, part, rest) => {
     expect(withPart(part)).toMatchObject(rest);
   });

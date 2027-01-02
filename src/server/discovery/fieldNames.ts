@@ -15,6 +15,7 @@ const UNIT_RE = /^(?:\p{L}{1,6}|\p{Sc})$/u;
 const CURRENCY_RE = /^(?:\p{Sc}|usd|eur|gbp|jpy|chf|cad|aud|nzd|sek|nok|dkk|pln|inr|cny|brl|kr|zł)$/iu;
 const SCORE_RE = /\b(?:out of|of)\s+\d|\d\s*stars?\b|\brated\b/i;
 const MADE_BY_RE = /^(?:.*\b(?:asked|created|opened|posted|published|started|submitted|written) )?by$/i;
+const AMOUNT_WORDS = new Set(['amount', 'count', 'figure', 'has', 'num', 'number']);
 const LINKING_WORDS = new Set('a an and as at for from in is of on since the to was with'.split(' '));
 const DEED_WORDS = new Set('add click close copied copy download edit expand go hide learn more open permalink read search see select share show toggle view visit'.split(' '));
 const THING_WORDS = new Set('badge box button card cell content field icon image img info item label link list row text tooltip value'.split(' '));
@@ -96,13 +97,19 @@ export function namesFromPage($: CheerioAPI, els: Element[], isOutside: (el: Ele
     const words = el.prev?.type === 'text' ? textOf(el.prev as AnyNode) : '';
     return words || ($before.find('a, img').length > 0 ? '' : textOf($before[0]));
   };
-  const namesItself = (el: Element) =>
-    withoutMadeUpWords(el, getElementClasses(el).flatMap(splitIdentifierTokens)).some((token) => token.length >= 3 && !GENERIC_FIELD_STOPWORDS.has(token));
-  const hasOwnName = new Set(els.flatMap((el) => (isSole.get(el)!.some(namesItself) ? isSole.get(el)! : [])));
+  const classWords = (el: Element) => withoutMadeUpWords(el, getElementClasses(el).flatMap(splitIdentifierTokens));
+  const around = new Map(els.flatMap((el) => isSole.get(el)!.map((each) => [each, isSole.get(el)!] as const)));
+  const saysMore = (value: Element, than: Element) => {
+    const known = new Set(classWords(than));
+    return around
+      .get(value)!
+      .flatMap(classWords)
+      .some((word) => word.length >= 3 && !known.has(word) && !AMOUNT_WORDS.has(word) && !GENERIC_FIELD_STOPWORDS.has(word));
+  };
   const isLabel = (value: Element, el?: Element) => {
     if (!el) return false;
     const named = el.attribs.class ?? '';
-    return ['label', 'dt'].includes(getElementTag(el)) || (!hasOwnName.has(value) && LABEL_CLASS_RE.test(named) && !BADGE_LABEL_RE.test(named));
+    return ['label', 'dt'].includes(getElementTag(el)) || (LABEL_CLASS_RE.test(named) && !BADGE_LABEL_RE.test(named) && !saysMore(value, el));
   };
   const unitAfter = (el: Element) => {
     const $after = $(el).next();
