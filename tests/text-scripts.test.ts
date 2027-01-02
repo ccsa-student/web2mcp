@@ -69,6 +69,43 @@ describe('names in any script', () => {
   });
 
   it.each([
+    ['a date written with 年月日', (i: number) => `2024年5月${i + 10}日`, CITIES.concat(CITIES).map((city, i) => `${city}に第${i + 1}号の店を開きました。`)],
+    ['a dotted date', (i: number) => `2024.05.${i + 10}`, NAMES.japanese.map((name) => `${name}の販売を始めました。`)],
+    ['a Russian date', (i: number) => `${i + 10}.05.2024`, NAMES.russian.map((name) => `Открыта запись: ${name}.`)],
+  ])('title a table by the sentence, not by %s', (_, date, texts) => {
+    const rows = texts.map((text, i) => [date(i), text]);
+    expect(itemsOf(table(['日付', '内容'], rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(texts);
+  });
+
+  it.each([
+    ['a price in roubles', ['Молоко', 'Хлеб', 'Сыр', 'Мёд', 'Чай', 'Соль'], (i: number) => `${i + 1} 125,50 ₽`, false],
+    ['a price in yen', ['カット', 'カラー', 'パーマ', 'セット', '眉', '爪'], (i: number) => `${i + 4},500円（税込）`, false],
+    ['a date', ['木の机', '鉄の鍋', '白い皿', '赤い布', '黒い箱', '椅子'], (i: number) => `2024年5月${i + 10}日`, true],
+    ['an Arabic date', NAMES.arabic, (i: number) => `${i + 10} مايو 2024`, true],
+  ])('title a table by a short unlinked name, not by %s', (_, names, figure, figureFirst) => {
+    const rows = names.map((name, i) => (figureFirst ? [figure(i), name] : [name, figure(i)]));
+    expect(itemsOf(table(['一', '二'], rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(names);
+  });
+
+  it('title a table by the question, not by a category that repeats', () => {
+    const questions = ['Как оформить заказ на сайте?', 'Как вернуть товар обратно?', 'Где мой заказ сейчас?', 'Можно ли изменить адрес?', 'Как оплатить покупку картой?'];
+    const rows = ['Заказ', 'Возврат', 'Заказ', 'Доставка', 'Оплата'].map((category, i) => [category, questions[i]]);
+    expect(itemsOf(table(['Тема', 'Вопрос'], rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(questions);
+  });
+
+  it('title a table by its numbers, not by a word that repeats', () => {
+    const ids = [1, 2, 3, 4, 5].map((i) => `CVE-2024-100${i}`);
+    const rows = ids.map((id, i) => [id, i % 2 ? 'High' : 'Low']);
+    expect(itemsOf(table(['Код', 'Уровень'], rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(ids);
+  });
+
+  it('title a table by a linked number, not by the words beside it', () => {
+    const ids = [1, 2, 3, 4, 5].map((i) => `CVE-2024-100${i}`);
+    const rows = ids.map((id, i) => [`<a href="/c/${i}">${id}</a>`, ['Acme', 'Globex', 'Initech', 'Umbrella', 'Hooli'][i]]);
+    expect(itemsOf(table(['番号', '会社'], rows), 'tbody tr', extractTableFields).map((item) => item.title)).toEqual(ids);
+  });
+
+  it.each([
     ['詳細', false],
     ['詳細', true],
     ['詳細を見る', false],

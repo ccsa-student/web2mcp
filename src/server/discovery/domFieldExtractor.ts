@@ -66,6 +66,11 @@ export function extractTableFields($: CheerioAPI, rows: Element[]): FieldRecipe[
 
 const SENTENCE_RE = /[。！？؟।]|[\p{L}\p{M}]{3}[.!?]$/u;
 
+function isFigure(value: string): boolean {
+  const digits = value.match(/\p{N}/gu)?.length ?? 0;
+  return digits > 0 && digits >= (value.match(/\p{L}/gu)?.length ?? 0);
+}
+
 function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
   const firstRow =
     rows.find((row) => {
@@ -116,6 +121,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     primaryLinkVals: string[];
     avgLinkTextLen: number;
     avgTextLen: number;
+    isSentences: boolean;
   }
 
   const columns: TableColumnCandidate[] = [];
@@ -165,7 +171,8 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
         ? primaryLinkTextLens.reduce((s, n) => s + n, 0) / primaryLinkTextLens.length
         : 0;
     const sentences = values.filter((v) => hasNonLatinLetter(v) && SENTENCE_RE.test(v)).length;
-    const avgTextLen = sentences * 2 > values.length ? 0 : values.reduce((s, v) => s + readingLength(v), 0) / values.length;
+    const isSentences = sentences * 2 > values.length;
+    const avgTextLen = values.reduce((s, v) => s + readingLength(v), 0) / values.length;
 
     columns.push({
       colIdx,
@@ -183,6 +190,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
       primaryLinkVals,
       avgLinkTextLen,
       avgTextLen,
+      isSentences,
     });
   }
 
@@ -199,7 +207,15 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
 
   const titleTokenCols = nonRankTextCols.filter((c) => c.hasTitleToken);
   const candidates = titleTokenCols.length > 0 ? titleTokenCols : nonRankTextCols;
-  const varied = candidates.filter((c) => new Set(c.values).size > 1);
+  const hasDescriptiveLink = (c: TableColumnCandidate) =>
+    c.primaryLinkVals.length / rows.length >= 0.6 && c.avgLinkTextLen >= 6;
+  const isFigures = (c: TableColumnCandidate) => c.values.filter(isFigure).length * 2 > c.values.length;
+  const words = candidates.filter((c) => !isFigures(c));
+  const distinctShare = (c: TableColumnCandidate) => new Set(c.values).size / c.values.length;
+  const figuresGiveWay = words.some((c) => distinctShare(c) >= 0.8);
+  const varied = candidates.filter(
+    (c) => new Set(c.values).size > 1 && (!figuresGiveWay || !isFigures(c) || hasDescriptiveLink(c)),
+  );
   const titlePool = varied.length > 0 ? varied : candidates;
   let bestTitleScore = -1;
   for (const col of titlePool) {
@@ -209,11 +225,10 @@ function extractColumnFields($: CheerioAPI, rows: Element[]): FieldRecipe[] {
     if (hasNonTitleExplicitHeader && titleTokenCols.length === 0) {
       continue;
     }
-    const hasDescriptiveLink =
-      col.primaryLinkVals.length / rows.length >= 0.6 && col.avgLinkTextLen >= 6;
+    const givesWay = col.isSentences && words.some((c) => !c.isSentences && distinctShare(c) > 0.8);
     const score =
-      (hasDescriptiveLink ? 1000 + col.avgLinkTextLen * 2 : 0) +
-      col.avgTextLen +
+      (hasDescriptiveLink(col) ? 1000 + col.avgLinkTextLen * 2 : 0) +
+      (givesWay ? 0 : col.avgTextLen) +
       (col.hasTitleToken ? 50 : 0);
     if (score > bestTitleScore) {
       bestTitleScore = score;
