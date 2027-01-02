@@ -671,6 +671,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         existed = index >= 0;
         if (tool.branchId && stored?.branchId !== tool.branchId) return null;
         const label = stored && effectOf(stored) === 'changes' ? 'changes' : undefined;
+        const names = tool.fields.map((field) => field.name);
+        const repeated = names.find((name, i) => names.indexOf(name) < i);
+        if (repeated && !isDeepStrictEqual(names, stored?.fields.map((field) => field.name))) {
+          throw new StoreHttpError(400, `Two fields are named "${repeated}". Give each field a name of its own.`);
+        }
         const isUntouched = stored && !stored.editedByUser && hasSameRecipe(stored, tool);
         tool = { ...tool, effect: tool.effect ?? label, editedByUser: isUntouched ? undefined : true };
         tools[existed ? index : tools.length] = tool;

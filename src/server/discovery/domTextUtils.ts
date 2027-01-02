@@ -8,6 +8,7 @@ import {
 } from '../healing/selectorUtils.js';
 import { findPart } from '../healing/tableGrid.js';
 import { asciiName } from './textScripts.js';
+import { pluralizeEntity } from './wordForms.js';
 
 export const SKIP_ANCESTOR_TAGS = new Set([
   'nav',
@@ -72,12 +73,12 @@ export const KNOWN_FIELD_PATTERNS: Array<{ name: string; tokens: string[] }> = [
   { name: 'stock', tokens: ['stock', 'availability', 'status', 'inventory', 'badge'] },
   { name: 'sku', tokens: ['sku', 'code', 'id', 'isbn', 'ref'] },
   { name: 'date', tokens: ['date', 'time', 'published', 'updated', 'posted', 'created'] },
-  { name: 'author', tokens: ['author', 'byline', 'seller', 'brand', 'vendor', 'publisher', 'writer'] },
+  { name: 'author', tokens: ['author', 'by', 'byline', 'seller', 'brand', 'vendor', 'publisher', 'writer'] },
   { name: 'role', tokens: ['role', 'position', 'jobtitle', 'designation'] },
   { name: 'location', tokens: ['location', 'city', 'country', 'address', 'region', 'remote'] },
 ];
 
-const GENERIC_FIELD_STOPWORDS = new Set([
+export const GENERIC_FIELD_STOPWORDS = new Set([
   'div',
   'span',
   'card',
@@ -234,6 +235,12 @@ const GENERIC_FIELD_STOPWORDS = new Set([
   'even',
   'blog',
   'news',
+  ...[
+    'shrink grow tabular nums antialiased leading tracking loose tight snug relaxed medium semibold extrabold thin italic uppercase lowercase capitalize',
+    'wide narrow basis gap ring outline static fixed absolute relative sticky nowrap ellipsis clamp mono sans serif font util utility utils testid cid',
+    'red green blue yellow orange purple pink indigo teal cyan sky amber lime emerald fuchsia violet grey',
+    'svelte vue react angular astro css jsx styled emotion chakra mui antd tailwind bootstrap vuetify webflow framer elementor',
+  ].flatMap((line) => line.split(' ')),
 ]);
 
 export function isRankValueSeries(values: string[]): boolean {
@@ -244,29 +251,6 @@ export function isRankValueSeries(values: string[]): boolean {
 
 export function toSnakeCase(raw: string): string {
   return asciiName(raw, '_');
-}
-
-export function toSingularEntity(entity: string): string {
-  if (entity.endsWith('ies') && entity.length > 4) {
-    return `${entity.slice(0, -3)}y`;
-  }
-  if (entity.endsWith('ses') && entity.length > 4) {
-    return entity.slice(0, -2);
-  }
-  if (entity.endsWith('s') && entity.length > 2) {
-    return entity.slice(0, -1);
-  }
-  return entity || 'item';
-}
-
-export function pluralizeEntity(token: string): string {
-  const lower = token.toLowerCase();
-  if (lower === 'bias') return 'biases';
-  if (lower.endsWith('s')) return lower;
-  if (lower.length >= 2 && lower.endsWith('y') && !/[aeiou]y$/.test(lower)) {
-    return `${lower.slice(0, -1)}ies`;
-  }
-  return `${lower}s`;
 }
 
 export function isBoilerplateHeadingText(raw: string): boolean {
@@ -417,8 +401,32 @@ const BLOCK_TEXT_BREAK_TAGS = new Set([
 ]);
 
 const SKIP_TEXT_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+const COPY_HELPER_RE = /(?:^|\s)(?:tooltip-?(?:text|content|inner)|(?:\S*-)?cop(?:y|ied)-(?:feedback|button|btn|message|tooltip))(?:\s|$)/i;
+const SPOKEN_ONLY_RE = /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\s|$)/i;
+const CALL_TO_ACT_RE =
+  /^[^\p{L}\p{N}]*(?:add|collapse|copied|copy|download|edit|expand|hide|learn|load|more|read|save|see|share|show|view)(?:\s+(?:all|cart|clipboard|code|copied|copy|details|here|info|it|less|link|more|now|page|post|share|the|this|to))*[^\p{L}\p{N}]*$/iu;
 
-function collectNodeTextWithBreaks(node: AnyNode, parts: string[]): void {
+export function isCopyHelper({ name, attribs }: Element): boolean {
+  return name === 'clipboard-copy' || attribs.role === 'tooltip' || COPY_HELPER_RE.test(attribs.class ?? '');
+}
+
+function wordsIn(node: AnyNode): string {
+  if (node.type === 'text') return node.data;
+  return 'children' in node ? node.children.map(wordsIn).join(' ') : '';
+}
+
+function isActionButton(el: Element): boolean {
+  const { name, attribs, prev, next } = el;
+  if (name !== 'button') return false;
+  const words = wordsIn(el);
+  const isInSentence =
+    prev?.type === 'text' && next?.type === 'text' && /\p{L}\s*$/u.test(prev.data) && /^\s*[\p{L}.,;:!?)]/u.test(next.data);
+  return !isInSentence && CALL_TO_ACT_RE.test(/[\p{L}\p{N}]/u.test(words) ? words : attribs['aria-label'] ?? attribs.title ?? '');
+}
+
+const isAside = (el: Element) => isActionButton(el) || isCopyHelper(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
+
+function collectNodeTextWithBreaks(node: AnyNode, parts: string[], withAsides = true): void {
   if (node.type === 'text') {
     const data = (node as unknown as { data?: string }).data ?? '';
     if (data) parts.push(data);
@@ -432,7 +440,8 @@ function collectNodeTextWithBreaks(node: AnyNode, parts: string[]): void {
   if (isBlock) parts.push(' ');
   const children = el.children ?? [];
   for (const child of children) {
-    collectNodeTextWithBreaks(child, parts);
+    if (withAsides || child.type !== 'tag' || !isAside(child)) collectNodeTextWithBreaks(child, parts, withAsides);
+    else parts.push(' ');
   }
   if (isBlock) parts.push(' ');
 }
@@ -469,12 +478,17 @@ export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): strin
     });
     $target = $clone;
   }
-  const parts: string[] = [];
-  for (let i = 0; i < $target.length; i++) {
-    collectNodeTextWithBreaks($target[i], parts);
-    parts.push(' ');
-  }
-  return withoutLabel(parts.join(''), $target.children().first().text());
+  const read = (withAsides: boolean) => {
+    const parts: string[] = [];
+    for (let i = 0; i < $target.length; i++) {
+      collectNodeTextWithBreaks($target[i], parts, withAsides);
+      parts.push(' ');
+    }
+    return parts.join('');
+  };
+  const shown = read(false);
+  const text = /\p{L}/u.test(shown) && !$target.find('[aria-hidden="true"]').text().trim() ? shown : read(true);
+  return withoutLabel(text, $target.children().first().text());
 }
 
 export function isBrittleSelector(selector: string): boolean {
@@ -595,12 +609,19 @@ export function isLeafOrTextElement($: CheerioAPI, el: Element): boolean {
   return false;
 }
 
+export function freeName(name: string, taken: Set<string>): string {
+  let free = name;
+  for (let n = 2; taken.has(free); n++) free = `${name}_${n}`;
+  return free;
+}
+
 export function chooseFieldName(
   tokens: string[],
   valueType: ValueType,
   tag: string,
   usedNames: Set<string>,
   explicitHint?: string,
+  lastHint?: string,
 ): string {
   const tryName = (candidate: string): string | undefined => {
     const clean = toSnakeCase(candidate);
@@ -617,7 +638,10 @@ export function chooseFieldName(
     if (res) return res;
   }
 
-  const fitting = KNOWN_FIELD_PATTERNS.filter((pattern) => tokens.some((tok) => pattern.tokens.includes(tok)));
+  const isByline = tokens.includes('by') && valueType !== 'date';
+  const fitting = KNOWN_FIELD_PATTERNS.filter(
+    (pattern) => !(isByline && pattern.name === 'date') && tokens.some((tok) => pattern.tokens.includes(tok)),
+  );
   const isHeading = /^h[1-5]$/.test(tag);
   const telling = fitting.filter((pattern) => pattern.name !== 'title');
   const byWeight = isHeading || telling.length === 0 ? fitting : telling;
@@ -652,15 +676,16 @@ export function chooseFieldName(
   }
 
   for (const tok of tokens) {
-    if (!GENERIC_FIELD_STOPWORDS.has(tok) && tok.length >= 3) {
+    if (tok !== tag && !GENERIC_FIELD_STOPWORDS.has(tok) && /^(?!.*-).*[aeiouy]/.test(tok) && tok.length >= 3) {
       const res = tryName(tok);
       if (res) return res;
     }
   }
 
+  const known = toSnakeCase(explicitHint ?? '') || lastHint || (valueType === 'date' || valueType === 'price' ? valueType : '');
   let idx = 1;
   while (usedNames.has(`field_${idx}`)) idx++;
-  const fallback = `field_${idx}`;
+  const fallback = known ? freeName(known, usedNames) : `field_${idx}`;
   usedNames.add(fallback);
   return fallback;
 }

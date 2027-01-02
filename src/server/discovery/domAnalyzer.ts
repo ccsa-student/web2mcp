@@ -20,9 +20,10 @@ import {
   extractListFields,
   extractTableFields,
 } from './domFieldExtractor.js';
-import { dropUnshown, toSingularEntity } from './domTextUtils.js';
+import { dropUnshown } from './domTextUtils.js';
 import { buildSemanticFingerprint } from './fingerprint.js';
 import { withNearbyFields } from './nearbyFields.js';
+import { toSingularEntity } from './wordForms.js';
 import { itemRows } from '../healing/tableGrid.js';
 import type { ExtractedStructuredData } from './structuredExtractor.js';
 

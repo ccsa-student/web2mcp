@@ -31,6 +31,7 @@ import {
 import {
   isWeakDeterministicDiscovery,
   mergeLlmDiscoveryTools,
+  nameFieldsFromProposal,
   proposeDiscoveryWithLlm,
   shouldUpgradeWithLlmProposal,
 } from './llmDiscovery.js';
@@ -329,8 +330,10 @@ async function discover(options: DiscoverSiteOptions): Promise<SiteBlueprint> {
         fetchImpl: options.llmFetchImpl,
       });
 
-      if (llmProposal && shouldUpgradeWithLlmProposal(tools, llmProposal, explicitAiAssist)) {
-        tools = mergeLlmDiscoveryTools(tools, llmProposal);
+      if (llmProposal) {
+        tools = shouldUpgradeWithLlmProposal(tools, llmProposal, explicitAiAssist)
+          ? mergeLlmDiscoveryTools(tools, llmProposal)
+          : nameFieldsFromProposal(tools, llmProposal);
       }
     }
   }

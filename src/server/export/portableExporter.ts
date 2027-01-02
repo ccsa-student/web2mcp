@@ -969,6 +969,29 @@ const BLOCK_TAGS =
 const JOIN_TEXT_NOISE_RE =
   /^(?:cookie|cookies|we use cookies|subscribe|sign up|all rights reserved|privacy policy|terms of service|share this|follow us)\\b/i;
 
+const COPY_HELPER_RE = /(?:^|\\s)(?:tooltip-?(?:text|content|inner)|(?:\\S*-)?cop(?:y|ied)-(?:feedback|button|btn|message|tooltip))(?:\\s|$)/i;
+const SPOKEN_ONLY_RE = /(?:^|\\s)(?:sr-only|visually-?hidden|screen-reader(?:-text|-only)?)(?:\\s|$)/i;
+const CALL_TO_ACT_RE =
+  /^[^\\p{L}\\p{N}]*(?:add|collapse|copied|copy|download|edit|expand|hide|learn|load|more|read|save|see|share|show|view)(?:\\s+(?:all|cart|clipboard|code|copied|copy|details|here|info|it|less|link|more|now|page|post|share|the|this|to))*[^\\p{L}\\p{N}]*$/iu;
+
+function wordsIn(node) {
+  return node.type === 'text' ? node.data : (node.children ?? []).map(wordsIn).join(' ');
+}
+
+function isActionButton(el) {
+  const { name, attribs, prev, next } = el;
+  if (name !== 'button') return false;
+  const words = wordsIn(el);
+  const isInSentence =
+    prev?.type === 'text' && next?.type === 'text' && /\\p{L}\\s*$/u.test(prev.data) && /^\\s*[\\p{L}.,;:!?)]/u.test(next.data);
+  return !isInSentence && CALL_TO_ACT_RE.test(/[\\p{L}\\p{N}]/u.test(words) ? words : attribs['aria-label'] ?? attribs.title ?? '');
+}
+
+function isAside(el) {
+  const named = el.attribs.class ?? '';
+  return isActionButton(el) || el.name === 'clipboard-copy' || el.attribs.role === 'tooltip' || COPY_HELPER_RE.test(named) || SPOKEN_ONLY_RE.test(named);
+}
+
 function readableText($el) {
   const $copy = $el.clone();
   $copy.find('script, style, noscript, template').remove();
@@ -983,7 +1006,10 @@ function readableText($el) {
     $options.not(shown).remove();
   });
   $copy.find(BLOCK_TAGS).before(' ').after(' ');
-  return $copy.text();
+  const $shown = $copy.clone();
+  $shown.find('*').filter((_, el) => isAside(el)).replaceWith(' ');
+  const isPlain = /\\p{L}/u.test($shown.text()) && !$shown.find('[aria-hidden="true"]').text().trim();
+  return (isPlain ? $shown : $copy).text();
 }
 
 function joinTextParts(parts) {

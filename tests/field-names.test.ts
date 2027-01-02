@@ -1,0 +1,225 @@
+import * as cheerio from 'cheerio';
+import type { Element } from 'domhandler';
+import { describe, expect, it } from 'vitest';
+import { analyzeDomForTools, buildDetailTool } from '../src/server/discovery/domAnalyzer.js';
+import { discoverSite } from '../src/server/discovery/discoverSite.js';
+import { extractStructuredData } from '../src/server/discovery/structuredExtractor.js';
+import { toSingularEntity } from '../src/server/discovery/wordForms.js';
+import { extractListFields, extractTableFields } from '../src/server/discovery/domFieldExtractor.js';
+import { extractToolData } from '../src/server/healing/contractValidator.js';
+import type { ToolSpec } from '../src/shared/types.js';
+
+const PAGE = 'https://shop.example/things';
+const WORDS = ['serde', 'tokio', 'rand', 'clap', 'hyper', 'regex', 'quote', 'bytes'];
+
+type Item = Record<string, unknown>;
+type Row = (n: number, word: string) => string;
+
+const page = (body: string) => `<!doctype html><html><head><title>Things</title></head><body><main>${body}</main></body></html>`;
+const rowsOf = (row: Row) => WORDS.map((word, i) => row(i + 1, word)).join('');
+
+const toolWith = (fields: ToolSpec['fields'], containerSelector: string): ToolSpec => ({
+  id: 'tool',
+  name: 'list_items',
+  description: 'items',
+  kind: 'collection',
+  method: 'GET',
+  urlTemplate: PAGE,
+  containerSelector,
+  minItems: 1,
+  params: [],
+  fields,
+});
+
+function secondOf(row: Row): Item {
+  const html = page(`<ul>${rowsOf((n, word) => `<li>${row(n, word)}</li>`)}</ul>`);
+  const $ = cheerio.load(html);
+  const fields = extractListFields($, $('li').toArray() as Element[]);
+  return extractToolData(html, toolWith(fields, 'li'), PAGE, {}).items[1];
+}
+
+const titled = (n: number, word: string) => `<h3><a href="/p/${n}">Thing ${word}</a></h3>`;
+const withPart = (part: Row) => {
+  const { title, url, ...rest } = secondOf((n, word) => titled(n, word) + part(n, word));
+  expect([title, url]).toEqual(['Thing tokio', 'https://shop.example/p/2']);
+  return rest;
+};
+
+describe('the name of a field', () => {
+  it.each<[string, Row, Item]>([
+    ['a label before it', (n) => `<div><span>Heating:</span> <span>Type ${n} boiler</span></div>`, { heating: 'Type 2 boiler' }],
+    ['the term of its definition, whole', (n) => `<dl><dt>Living area</dt><dd>${n}0 sqm</dd></dl>`, { living_area: '20 sqm' }],
+    ['a label at its start', (n) => `<div class="downloads"><span class="svelte-a8b9c"><b>All-Time:</b> ${n}23,456</span></div>`, { all_time: '223,456' }],
+    ['a label under a number', (n) => `<div><div><span>${n}34</span></div><div class="score-label">likes</div></div>`, { likes: '234' }],
+    ['its title attribute', (n) => `<div class="x1"><span title="Last updated">${n} days ago</span></div>`, { last_updated: '2 days ago' }],
+    ['its aria-label', (n) => `<div class="tabular-nums" aria-label="Total downloads">${n}45 222</div>`, { total_downloads: '245 222' }],
+    ['an aria-label that repeats the number', (n) => `<a href="/c/${n}" aria-label="${n}5 comments">${n}5</a>`, { comments: '25' }],
+    ['the icon beside a number', (n) => `<a href="/s/${n}"><svg aria-label="star"></svg> ${n},${n}01</a>`, { star: '2,201' }],
+    ['its itemprop', (n) => `<span class="q" itemprop="jobLocation">Town ${n}</span>`, { job_location: 'Town 2' }],
+    ['the last word of its test id', (n, word) => `<a data-testid="created-at-author" href="/u/${n}">${word}</a>`, { author: 'tokio' }],
+    ['its test id as a whole', (n) => `<span data-testid="team-size">${n} people here</span>`, { team_size: '2 people here' }],
+    ['"by" in the text before it', (n, word) => `<p>opened by <a href="/u/${n}">${word}</a></p>`, { author: 'tokio' }],
+    ['"Sold by" in the text before it', (n, word) => `<p>Sold by <a href="/s/${n}">${word}</a></p>`, { sold_by: 'tokio' }],
+    ['its class when the first label names only a piece of it', (n) => `<p class="price"><del><span class="sr-only">Original price was:</span> $${n}5</del> <ins>$${n}2</ins></p>`, { price: 'Original price was: $25 $22' }],
+    ['a class that ends in capitals', (n) => `<span class="productSKU">AB-${n}2</span>`, { sku: 'AB-22' }],
+    ['a short class that ends in capitals', (n) => `<span class="bidUSD">${n}2 left</span>`, { price: '22 left' }],
+    ['the field word in a framework class', (n) => `<span class="css-k3x9ab-Price">${n}2 left</span>`, { price: '22 left' }],
+    ['"by" in its class', (_, word) => `<span class="created-by">${word} jones</span>`, { author: 'tokio jones' }],
+  ])('comes from %s', (_, part, rest) => {
+    expect(withPart(part)).toMatchObject(rest);
+  });
+
+  it.each<[string, Row]>([
+    ['a utility class', (n) => `<span class="shrink-0 tabular-nums">${n}.0.${n} beta</span>`],
+    ['a framework class', (n) => `<span class="svelte-qzkwta">beta ${n}${n}</span>`],
+    ['a class that is a hash', (n) => `<span class="bQhXkTap">beta ${n}${n}</span>`],
+    ['the name of a custom element', (n) => `<app-chip>beta ${n}${n}</app-chip>`],
+    ['what a link asks the reader to do', (n) => `<a href="/q/${n}" title="Read the story">beta ${n}${n}</a>`],
+    ['a tooltip that differs for each item', (n, word) => `<span title="About ${word}">beta ${n}${n}</span>`],
+    ['a badge beside it', (n) => `<b>New</b> <span>beta ${n}${n}</span>`],
+  ])('is never %s', (_, part) => {
+    expect(Object.keys(withPart(part))).toEqual(['field_1']);
+  });
+
+  it('tells two dates of an item apart by the words before them', () => {
+    const dates: Row = (n) =>
+      `<div class="meta">#${n} opened <app-time>May ${n}, 2026</app-time> <b>now</b></div><p>Updated <app-time>Jun ${n}, 2026</app-time></p>`;
+
+    expect(withPart(dates)).toMatchObject({ date: 'May 2, 2026', updated: 'Jun 2, 2026' });
+  });
+
+  it('gets a number where the page gives two fields one name', () => {
+    const sizes: Row = (n) => `<p><span>Size:</span> <span>${n} cm</span></p><p><span>Size:</span> <span>${n} in</span></p>`;
+
+    expect(Object.keys(withPart(sizes)).sort()).toEqual(['size', 'size_2']);
+  });
+
+  it('keeps a number that is part of its label', () => {
+    const numbered: Row = (n, word) =>
+      `<p><span>Address 1:</span> <span>${word} road</span></p><p><span>Address 2:</span> <span>${word} town</span></p><p><span>PM 2.5:</span> <span>${n} beta</span></p><span itemprop="line_3">${word} x</span>`;
+
+    expect(withPart(numbered)).toEqual({ address_1: 'tokio road', address_2: 'tokio town', pm_2_5: '2 beta', line_3: 'tokio x' });
+  });
+
+  it('carries no number when the field of that name was only a wrapper', () => {
+    const wrapped: Row = (n, word) => `<p>Team: <span>Team:</span> <span>${word}</span>, <b>x</b> <a href="/c/${n}">City ${n}</a></p>`;
+
+    expect(Object.keys(withPart(wrapped)).filter((name) => /^team/.test(name))).toEqual(['team']);
+  });
+
+  it('is not given twice when a date is found inside another field', () => {
+    const html = page(
+      `<ul>${rowsOf((n, word) => `<li class="row">${titled(n, word)}<span class="created">${word} jones</span><p class="when">Released on ${n} May 2026</p></li>`)}</ul>`,
+    );
+    const $ = cheerio.load(html);
+    const list = analyzeDomForTools($, PAGE, extractStructuredData($, PAGE)).find((tool) => tool.kind === 'collection')!;
+    const names = list.fields.map((field) => field.name);
+
+    expect(new Set(names).size).toBe(names.length);
+    expect(extractToolData(html, list, PAGE, {}).items[1]).toMatchObject({ when: 'Released on 2 May 2026', date_2: '2026-05-02' });
+  });
+
+  it('comes from the label of a cell in a table without headings', () => {
+    const html = page(
+      `<table><tbody>${rowsOf((n, word) => `<tr><td><a href="/p/${n}">${word} lib</a></td><td data-label="Team size">${n} people</td><td aria-label="Head office">Town ${word}</td></tr>`)}</tbody></table>`,
+    );
+    const $ = cheerio.load(html);
+    const fields = extractTableFields($, $('tr').toArray() as Element[]);
+
+    expect(extractToolData(html, toolWith(fields, 'tr'), PAGE, {}).items[1]).toEqual({
+      title: 'tokio lib',
+      url: 'https://shop.example/p/2',
+      team_size: '2 people',
+      head_office: 'Town tokio',
+    });
+  });
+});
+
+describe('a title', () => {
+  const copy = (word: string) =>
+    `<span class="title-copy"><img src="/copy.svg" alt="copy" title="Copy"><span class="title-copy-feedback"><span class="code">${word}: ^1.7.0</span> copied to clipboard</span></span>`;
+
+  it.each<[string, Row]>([
+    ['a copy helper', (_, word) => copy(word)],
+    ['a button', () => '<button>Copy</button>'],
+    ['a button with a tooltip of its own', () => '<button>Copy<span class="tooltiptext">Copy to clipboard</span></button>'],
+    ['a button that shows only a sign', () => '<button aria-label="Share">&#8599;</button>'],
+    ['a note for screen readers', () => '<span class="sr-only">(opens in a new window)</span>'],
+    ['a tooltip', (_, word) => `<span role="tooltip">More about ${word}</span>`],
+  ])('leaves out the text of %s', (_, extra) => {
+    const { title, url, image, ...rest } = secondOf((n, word) => `<h3><a href="/p/${n}">${word}</a> ${extra(n, word)}</h3>`);
+
+    expect([title, url, rest]).toEqual(['tokio', 'https://shop.example/p/2', {}]);
+  });
+
+  it('of a page leaves it out too', () => {
+    const html = page(`<h1>http 1.7.0${copy('http')}</h1><p>A composable, Future-based API for HTTP requests of every kind.</p>`);
+
+    expect(extractToolData(html, buildDetailTool(cheerio.load(html), PAGE)!, PAGE, {}).items[0].title).toBe('http 1.7.0');
+  });
+
+  it('keeps the text of a button or hidden note that is all there is', () => {
+    expect(secondOf((n, word) => `<h3><button>Open ${word}</button></h3><a href="/p/${n}"></a>`).title).toBe('Open tokio');
+    expect(secondOf((n, word) => `<h3><span class="sr-only">${word} lib</span></h3><a href="/p/${n}"></a>`).title).toBe('tokio lib');
+  });
+
+  it.each<[string, Row, string]>([
+    ['beside a badge', (n, word) => `<span class="badge">${n % 2 ? 'New' : 'Sale'}</span> <button>${word} lamp</button>`, 'Sale tokio lamp'],
+    ['with a label that says what a click does', (n, word) => `Lamp ${n} <button aria-label="Open ${word}">${word}</button>`, 'Lamp 2 tokio'],
+    ['inside a sentence', (n, word) => `Press <button class="term">${word} save</button> to keep your ${n} files`, 'Press tokio save to keep your 2 files'],
+    ['inside a sentence, even if it is a call to act', (n) => `Press <button>Save</button> to keep your ${n} files`, 'Press Save to keep your 2 files'],
+  ])('keeps the text of a button %s', (_, heading, title) => {
+    expect(secondOf((n, word) => `<h3>${heading(n, word)}</h3><a href="/p/${n}"></a>`).title).toBe(title);
+  });
+
+  it('is not a bare count when another text tells the items apart', () => {
+    const items = secondOf((n, word) => `<a class="item-count" href="/r/${n}/stars">${n},${n}01</a><div><p class="x2">${word} tool</p></div>`);
+
+    expect(items.title).toBe('tokio tool');
+    expect(Object.values(items)).toContain('2,201');
+  });
+
+  it('may be a year or a version', () => {
+    expect(secondOf((n) => `<a class="name" href="/v/${n}">3.12.${n}</a><p class="x">Python for computer ${n}</p>`).title).toBe('3.12.2');
+  });
+});
+
+describe('the singular of a tool name', () => {
+  it.each(
+    'releases release, cases case, courses course, houses house, databases database, buses bus, statuses status, biases bias, aliases alias, addresses address, boxes box, matches match, dishes dish, heroes hero, categories category, movies movie, series series, news news, people person, children child, leaves leaf, analyses analysis, caches cache, status status, items item, blog_entries blog_entry'
+      .split(', ')
+      .map((pair) => pair.split(' ')),
+  )('of %s is %s', (plural, singular) => {
+    expect(toSingularEntity(plural)).toBe(singular);
+  });
+});
+
+describe('AI-assisted discovery', () => {
+  const html = page(
+    `<ul class="list">${rowsOf((n, word) => `<li class="thing-row">${titled(n, word)}<span class="x1">${word} town</span><p class="cost">$${n}.50</p></li>`)}</ul>`,
+  );
+  const discover = (fields: unknown[]) =>
+    discoverSite({
+      url: PAGE,
+      fetchImpl: async () => new Response(html, { headers: { 'content-type': 'text/html' } }),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      readPublished: false,
+      skipLinkedDetail: true,
+      aiAssist: true,
+      llmConfig: { enabled: true, provider: 'openai', model: 'test', apiKey: 'test', maxHealAttempts: 1 } as never,
+      llmFetchImpl: async () =>
+        Response.json({ choices: [{ message: { content: JSON.stringify({ entityName: 'things', containerSelector: 'li.thing-row:nth-child(-n+3)', fields }) } }] }),
+    });
+
+  it('names a field the page does not name, and keeps the rest of the list', async () => {
+    const plain = await discover([]);
+    const named = await discover([
+      { name: 'title', selector: 'h3' },
+      { name: 'city', selector: '.x1' },
+    ]);
+    const namesOf = (site: typeof plain) => site.tools.find((tool) => tool.kind === 'collection')!.fields.map((field) => field.name);
+
+    expect(namesOf(plain)).toEqual(['title', 'url', 'field_1', 'price']);
+    expect(namesOf(named)).toEqual(['title', 'url', 'city', 'price']);
+  });
+});

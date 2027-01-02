@@ -27,8 +27,9 @@ import {
   type LlmChatMessage,
 } from '../healing/tier3LlmHealer.js';
 import { detectPaginationSelector } from './domAnalyzer.js';
-import { pluralizeEntity, toSingularEntity, toSnakeCase } from './domTextUtils.js';
+import { toSnakeCase } from './domTextUtils.js';
 import { buildSemanticFingerprint, inferValueType } from './fingerprint.js';
+import { pluralizeEntity, toSingularEntity } from './wordForms.js';
 
 export interface LlmDiscoveryOptions {
   $: CheerioAPI;
@@ -158,6 +159,24 @@ export function shouldUpgradeWithLlmProposal(
   }
 
   return false;
+}
+
+export function nameFieldsFromProposal(tools: ToolSpec[], proposal: LlmDiscoveryProposalResult): ToolSpec[] {
+  return tools.map((tool) => {
+    const taken = new Set(tool.fields.map((field) => field.name));
+    const fields = tool.fields.map((field) => {
+      if (!/^field_\d+$/.test(field.name)) return field;
+      const samples = field.fingerprint.sampleValues;
+      const match = proposal.fields.find(({ name, fingerprint: { sampleValues } }) => {
+        const shared = samples.filter((value) => sampleValues.includes(value)).length;
+        return !taken.has(name) && shared >= 2 && shared === Math.min(samples.length, sampleValues.length);
+      });
+      if (!match) return field;
+      taken.add(match.name);
+      return { ...field, name: match.name, description: match.description };
+    });
+    return { ...tool, fields };
+  });
 }
 
 export function mergeLlmDiscoveryTools(
