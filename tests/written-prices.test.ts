@@ -123,13 +123,13 @@ describe('a written price', () => {
   it.each([
     '12,99€', 'CHF 12.50', 'CHF 12.–', 'CHF 12.-', '12,- €', 'EUR 12,-', '99 kr', 'kr. 1 299,00', '1200円', '1.299,00 €',
     '1 299 Kč', 'R$ 12,50', 'EUR 142', 'ab 12,99 €*', '3,99 €/kg', '12,99 € inkl. MwSt. zzgl. Versand', '12.50 usd',
-    '$145,000 - $170,000', 'Free shipping over $50',
+    '$145,000 - $170,000', 'Free shipping over $50', 'CHF 45', 'SEK 99',
   ])('counts as a price: %s', (text) => {
     expect(inferValueType([text])).toBe('price');
     expect(server.inferValueType([text])).toBe('price');
   });
 
-  it.each(['EUR 42', 'EUR 42-43', '12 Ft', 'CAD 3D', '1.299', 'Geschenkgutschein 10 €', '5 € Gutschein für den nächsten Einkauf im Laden'])(
+  it.each(['EUR 42', 'EUR 42-43', 'TRY 30 DAYS FREE', '12 Ft', 'CAD 3D', '1.299', 'Geschenkgutschein 10 €', '5 € Gutschein für den nächsten Einkauf im Laden'])(
     'does not count as a price: %s',
     (text) => {
       expect(inferValueType([text])).not.toBe('price');
@@ -185,6 +185,23 @@ describe('discovery of prices', () => {
       skipLinkedDetail: true,
     });
     expect(site.tools.find((each) => each.name === 'list_items')!.containerSelector).toBe('.a');
+  });
+
+  it.each(['CHF', 'EUR'])('keeps a tool found on whole %s prices from 100 working below 100', async (code) => {
+    const written = (amounts: number[]) => amounts.map((amount) => `${code} ${amount}`);
+    const { site, found } = await discover(written([120, 150, 180, 210]));
+    expect(pricesOf(found)).toEqual(['price']);
+    const { body } = await discover(written([45, 30, 60, 75]));
+    const saved = { ...site, useHeadless: false, healPolicy: 'off' as const };
+    const app = await executeTool({ blueprint: saved, toolName: found.name, fetchOptions: fetching(body) });
+    const copy = loadExport(saved, async () => ({ ok: true, statusCode: 200, url: PAGE, body }));
+    const exported = await copy.executeTool(saved.tools.findIndex((each) => each.name === found.name));
+    expect(app).toMatchObject({ ok: true, healed: false });
+    expect(app.warning).toBeUndefined();
+    expect((app.data as any[]).map(added)).toEqual([[45, code], [30, code], [60, code], [75, code]]);
+    expect(exported).toMatchObject({ ok: true, healed: false });
+    expect(exported.warning).toBeUndefined();
+    expect(exported.data).toEqual(app.data);
   });
 
   it('keeps the name of a price with a sign for the field that had it', async () => {
@@ -413,9 +430,27 @@ describe('tools with prices', () => {
     expect(exported.data).toEqual(app.data);
   });
 
+  it('repairs a price whose new values are below 100 with the code first', async () => {
+    const cost = field('price', {
+      selector: '.old-price',
+      valueType: 'price',
+      required: true,
+      fingerprint: { ...field('price', {}).fingerprint, valueType: 'price', sampleValues: ['EUR 120', 'EUR 150', 'EUR 180'] },
+    });
+    const body = listOf([45, 30, 60, 75].map((amount, index) => itemOf(`<span class="x9">EUR ${amount}</span>`, index)));
+    const site = siteWith([shop([name, cost])], { useHeadless: false, healPolicy: 'auto' });
+    const app = await executeTool({ blueprint: site, toolName: 'read', fetchOptions: fetching(body) });
+    const exported = await loadExport(site, async () => ({ ok: true, statusCode: 200, url: PAGE, body })).executeTool(0);
+    expect(app).toMatchObject({ ok: true, healed: true });
+    expect((app.data as unknown[])[0]).toEqual({ name: 'Lamp 0', price: 'EUR 45', price_amount: 45, price_currency: 'EUR' });
+    expect(exported).toMatchObject({ ok: true, healed: true });
+    expect(exported.data).toEqual(app.data);
+  });
+
   it.each<[string, string, boolean]>([
     ['a note', 'Ships 12 Mar', true],
     ['a price', '15 kr', false],
+    ['a whole price with the code first', 'EUR 45', false],
   ])('warns when every price is %s, if that is a note', async (_, shown, warns) => {
     const names = ['Oak Lamp', 'Pine Desk', 'Wool Rug', 'Clay Pot', 'Cork Mat', 'Iron Hook'];
     const title = field('name', {

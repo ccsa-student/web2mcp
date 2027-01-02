@@ -19,7 +19,7 @@ import {
   type DnsLookupFn,
   type UrlCheck,
 } from './fetcher.js';
-import { getRegexHintForType, inferValueType, matchesValueType } from './fingerprint.js';
+import { getRegexHintForType, inferValueType, looksLikePrice, matchesValueType } from './fingerprint.js';
 import { filterSafeRequestHeaders } from './headlessBrowser.js';
 import { isDataName } from './privateNames.js';
 import { resolveJsonPath } from './structuredExtractor.js';
@@ -668,7 +668,7 @@ function inferJsonFieldValueType(leaf: LeafFieldSummary): ValueType {
   }
 
   const priceMatchRatio =
-    allStrings.filter((v) => matchesValueType(v, 'price')).length / Math.max(1, allStrings.length);
+    allStrings.filter(looksLikePrice).length / Math.max(1, allStrings.length);
   if (priceMatchRatio >= 0.7) {
     return 'price';
   }

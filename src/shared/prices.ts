@@ -35,7 +35,8 @@ const numberAs = (name: string, sign: string) =>
 const PRICE = `(?:(?<before>${MARK})\\s*${numberAs('behind', 'a')}(?:\\s*(?<also>${MARK}))?|${numberAs('ahead', 'b')}\\s*(?<after>${MARK}))(?![\\p{L}\\p{N}])`;
 
 export const PRICE_START_RE = new RegExp(`^${LEAD}${PRICE}`, 'u');
-export const PRICE_TEXT_RE = new RegExp(`^${LEAD}(?!(?:${CODE})\\s*\\d{1,2}(?!\\p{N}|[.,'’\\s]\\p{N}|${DASH}))${PRICE}[^]{0,30}$`, 'u');
+export const PRICE_FIELD_RE = new RegExp(`^${LEAD}${PRICE}[^]{0,30}$`, 'u');
+export const PRICE_TEXT_RE = new RegExp(`^${LEAD}(?!(?:EUR|TRY)\\s*\\d{1,2}(?!\\p{N}|[.,'’\\s]\\p{N}|${DASH}))${PRICE}[^]{0,30}$`, 'u');
 const THOUSANDS = "k|mil[al]?|tsd|tausend|t[iy]s|tusend?|tusind|duizend|bin|thousands?|grand|la(?:kh|c)s?|lpa|l(?!['’-])|t(?!-)";
 const MILLIONS = 'm|mm|[mbt]n|trn|m[dn]?kr|md[rs]?|mi[ao]?|milio\\p{L}*|(?:m|b|tr)il(?:l[ioó]|j|h[ãõ]|y[ao])\\p{L}*|b|bi|ml[nd]|bln|bio\\.|mrd|cr(?:ores?|s)?';
 export const MULTIPLE_RE = new RegExp(`^\\s*(?:(?:${THOUSANDS}|${MILLIONS})(?!\\p{L})|[千천万萬億亿만억])`, 'iu');

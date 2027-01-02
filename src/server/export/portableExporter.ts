@@ -1,7 +1,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { findApiTool } from '../../shared/capturedApis.js';
-import { CURRENCIES, HOME_CURRENCIES, PRICE_START_RE, PRICE_TEXT_RE, MULTIPLE_RE, OTHER_CODE_RE, DECIMALS_RE } from '../../shared/prices.js';
+import { CURRENCIES, HOME_CURRENCIES, PRICE_START_RE, PRICE_FIELD_RE, PRICE_TEXT_RE, MULTIPLE_RE, OTHER_CODE_RE, DECIMALS_RE } from '../../shared/prices.js';
 import { effectOf } from '../../shared/requests.js';
 import { liveTools } from '../../shared/siteTree.js';
 import type { ExportedFile, PortableExportBundle, SiteBlueprint, ToolSpec } from '../../shared/types.js';
@@ -402,6 +402,7 @@ const CURRENCY_RE = /^(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|\\$|€|£|¥)$/i;
 const CURRENCIES = ${JSON.stringify(CURRENCIES)};
 const HOME_CURRENCIES = ${JSON.stringify(HOME_CURRENCIES)};
 const PRICE_START_RE = ${PRICE_START_RE};
+const PRICE_FIELD_RE = ${PRICE_FIELD_RE};
 const PRICE_TEXT_RE = ${PRICE_TEXT_RE};
 const MULTIPLE_RE = ${MULTIPLE_RE};
 const OTHER_CODE_RE = ${OTHER_CODE_RE};
@@ -781,12 +782,16 @@ function resolveJsonPath(source, pathExpr) {
   return curr;
 }
 
+function looksLikePrice(value) {
+  return PRICE_RE.test(value) || /[£$€¥₹]\\s*\\d+(?:[.,]\\d+)?/.test(value) || PRICE_TEXT_RE.test(value);
+}
+
 function matchesValueType(rawValue, valueType) {
   const value = String(rawValue || '').trim();
   if (!value) return false;
   switch (valueType) {
     case 'price':
-      return PRICE_RE.test(value) || /[£$€¥₹]\\s*\\d+(?:[.,]\\d+)?/.test(value) || PRICE_TEXT_RE.test(value);
+      return PRICE_RE.test(value) || /[£$€¥₹]\\s*\\d+(?:[.,]\\d+)?/.test(value) || PRICE_FIELD_RE.test(value);
     case 'currency':
       return CURRENCY_RE.test(value);
     case 'email':
@@ -2021,7 +2026,7 @@ function hasEvidence({ valueType, fingerprint }, tokens, known, values) {
   const synonyms = new Set(expandSynonyms(known));
   if (tokens.some((token) => token.length >= 2 && synonyms.has(token.toLowerCase()))) return true;
   if (sampleOverlap(values, fingerprint.sampleValues) >= 0.3) return true;
-  const symbols = { price: [STRICT_PRICE_SYMBOL_RE, PRICE_TEXT_RE], currency: [STRICT_CURRENCY_SYMBOL_RE] }[valueType] ?? [];
+  const symbols = { price: [STRICT_PRICE_SYMBOL_RE, PRICE_FIELD_RE], currency: [STRICT_CURRENCY_SYMBOL_RE] }[valueType] ?? [];
   return values.filter((value) => symbols.some((symbol) => symbol.test(value.trim()))).length / values.length >= 0.6;
 }
 
@@ -2030,7 +2035,8 @@ function inferValueType(values, attribute, tag) {
   if (attribute === 'href') return 'url';
   if (tag === 'time' || attribute === 'datetime') return 'date';
   const shares = { email: 0.8, price: 0.7, date: 0.7, boolean: 0.85, currency: 0.85, number: 0.8, url: 0.85 };
-  const fits = ([type, share]) => values.filter((value) => matchesValueType(value, type)).length / values.length >= share;
+  const fits = ([type, share]) =>
+    values.filter((value) => (type === 'price' ? looksLikePrice(value.trim()) : matchesValueType(value, type))).length / values.length >= share;
   return Object.entries(shares).find(fits)?.[0] ?? 'text';
 }
 

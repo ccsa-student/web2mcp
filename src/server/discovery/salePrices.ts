@@ -2,7 +2,7 @@ import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
 import type { FieldRecipe } from '../../shared/types.js';
 import { CROSSED_OUT, currentPrice, extractReadableText, isAlikePrice, isLeafOrTextElement, oldPriceHolder, SPOKEN_ONLY_RE, unitOf } from './domTextUtils.js';
-import { matchesValueType } from './fingerprint.js';
+import { looksLikePrice } from './fingerprint.js';
 
 const LONGEST_UNIT = 4;
 const SAVING_RE = /^\s*[-−+]|^[^\p{N}]*\b(?:sav(?:e|ed|ing|ings)|discount)\b|^[^\p{L}]*\p{N}[^\p{L}]*(?:off|saved)\W*$/iu;
@@ -31,7 +31,7 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
     const named = $(crossed).closest('[class*="price" i]')[0] as Element | undefined;
     const isNamed = named !== undefined && !isOutside(named);
     if (!text) return isNamed;
-    return /\d/.test(text) && unitOf(text).length <= LONGEST_UNIT && (isNamed || matchesValueType(text, 'price'));
+    return /\d/.test(text) && unitOf(text).length <= LONGEST_UNIT && (isNamed || looksLikePrice(text));
   };
   const isOld = (el: Element) => $(el).is(CROSSED_OUT) && isPrice(el);
 
