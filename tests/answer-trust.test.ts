@@ -178,6 +178,91 @@ describe('Every answer says how fresh and how certain it is', () => {
     });
   });
 
+  const lookUp = async (
+    healPolicy: 'auto' | 'propose',
+    rest: Partial<ToolSpec> = {},
+    names = ['Oak Lamp', 'Pine Desk'],
+  ) => {
+    const moved = (name: string, backup: string, extra: Partial<FieldRecipe> = {}) =>
+      field(name, { selector: `.old-${name}`, fallbackSelectors: [backup], required: true, ...extra });
+    const products = list({
+      name: 'list_products',
+      containerSelector: '.old',
+      containerFallbackSelectors: ['.card'],
+      fields: [moved('title', 'h3'), moved('url', 'a', { valueType: 'url', attribute: 'href' })],
+      ...rest,
+    });
+    const detail = list({
+      id: 'tool_2',
+      kind: 'detail',
+      urlTemplate: 'https://shop.example/item/1',
+      containerSelector: undefined,
+      fields: [field('h1', { required: true })],
+      sourceCollectionTool: 'list_products',
+    });
+    const cards = names
+      .map((name, index) => `<div class="card"><h3>${name}</h3><a href="/item/${index + 1}">View</a></div>`)
+      .join('');
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-trust-'));
+    directories.push(directory);
+    const store = createBlueprintStore(directory);
+    const site = { ...siteWith([products, detail]), healPolicy };
+    await store.saveSite(site);
+    return executeTool({
+      blueprint: site,
+      store,
+      toolName: 'read',
+      params: { query: 'oak lamp' },
+      fetchOptions: optionsFor((url) => page(url.includes('/item/') ? '<h1>Oak Lamp</h1>' : cards)),
+      responseCache: createToolResponseCache(),
+    });
+  };
+
+  const fromList = (reason: string) => `From list_products, used to find the item: ${reason}`;
+
+  it('carries a repair of the list into an item found by query', async () => {
+    const result = await lookUp('auto');
+    expect(result.ok).toBe(true);
+    expect(result.trust).toMatchObject({
+      certainty: 'medium',
+      reasons: [fromList('The page had changed and the tool repaired itself during this run.')],
+    });
+  });
+
+  it('carries a repair that waits for approval into a lookup that found nothing', async () => {
+    const result = await lookUp('propose', { needsLook: 'This may be wrong: x' });
+    expect(result).toMatchObject({ ok: false, errorKind: 'not_found' });
+    expect(result.trust!.certainty).toBe('low');
+    expect(result.trust!.reasons).toEqual(
+      expect.arrayContaining([
+        fromList('An earlier run of this tool looked wrong, and nobody has checked it since.'),
+        fromList('A repair of this tool is waiting for your approval.'),
+      ]),
+    );
+  });
+
+  it('points at the list for a warning the item does not carry', async () => {
+    const title = field('title', { selector: 'h3', required: true });
+    const result = await lookUp(
+      'auto',
+      {
+        containerSelector: '.card',
+        fields: [
+          { ...title, fingerprint: { ...title.fingerprint, sampleValues: ['Oak Lamp', 'Pine Desk', 'Wool Rug', 'Clay Pot', 'Cork Mat'] } },
+          field('url', { selector: 'a', valueType: 'url', attribute: 'href', required: true }),
+        ],
+        baselineSampleCount: 8,
+      },
+      Array<string>(8).fill('Oak Lamp'),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.warning).toBeUndefined();
+    expect(result.trust).toMatchObject({
+      certainty: 'low',
+      reasons: [fromList('Some values may be wrong. Run list_products to see which.')],
+    });
+  });
+
   const good = {
     ok: true,
     itemCount: 1,

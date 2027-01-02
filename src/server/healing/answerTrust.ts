@@ -5,11 +5,16 @@ export const TRUST_NOTE =
 
 export function describeTrust(
   result: ExecutionResult,
-  { marked = false, archivedOn, firstPageOnly = false }: { marked?: boolean; archivedOn?: string; firstPageOnly?: boolean } = {},
+  {
+    marked = false,
+    archivedOn,
+    firstPageOnly = false,
+    list,
+  }: { marked?: boolean; archivedOn?: string; firstPageOnly?: boolean; list?: { result: ExecutionResult; marked?: boolean } } = {},
 ): AnswerTrust {
   const { ok, warning, validation, itemCount } = result;
   const hasRows = ok && itemCount > 0;
-  const doubts = (
+  const own = (
     [
       [!ok, 'low', 'The run did not succeed, so the data may be missing or incomplete.'],
       [warning, 'low', 'Some values may be wrong. The warning says which.'],
@@ -26,10 +31,21 @@ export function describeTrust(
       [archivedOn, 'medium', 'This is a saved copy from the Internet Archive, not the live page.'],
     ] as [unknown, Certainty, string][]
   ).filter(([applies]) => applies);
+  const doubts = list ? [...own, ...listDoubts(list.result, list.marked)] : own;
   return {
     readAt: archivedOn ?? result.executedAt,
     fromCache: result.cached === true,
     certainty: doubts.some(([, level]) => level === 'low') ? 'low' : doubts.length > 0 ? 'medium' : 'high',
     reasons: doubts.length > 0 ? doubts.map(([, , reason]) => reason) : ['The checks passed.'],
   };
+}
+
+function listDoubts(result: ExecutionResult, marked?: boolean): [unknown, Certainty, string][] {
+  const { certainty, reasons } = describeTrust(result, { marked });
+  if (certainty === 'high') return [];
+  return reasons.map((reason) => [
+    true,
+    certainty,
+    `From ${result.toolName}, used to find the item: ${reason.replace('The warning says which.', `Run ${result.toolName} to see which.`)}`,
+  ]);
 }

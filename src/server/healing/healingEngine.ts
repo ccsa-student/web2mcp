@@ -266,17 +266,21 @@ export function usesBrowser(blueprint: SiteBlueprint, tool: ToolSpec, isSameOrig
 }
 
 export async function executeTool(options: ExecuteToolOptions): Promise<ExecutionResult> {
-  const result = await executeToolInternal(options, true);
+  let listRun: ExecutionResult | undefined;
+  const result = await executeToolInternal({ ...options, onListRun: (run) => (listRun = run) }, true);
   const tool = options.blueprint.tools.find(({ name }) => name === options.toolName);
   if (!tool || effectOf(tool) === 'changes') return result;
-  const stored = options.store
-    ? (await options.store.getSite(options.blueprint.id))?.tools.find(({ id }) => id === tool.id)
-    : tool;
-  return { ...result, trust: describeTrust(result, { marked: Boolean(stored?.needsLook) }) };
+  const saved = options.store ? (await options.store.getSite(options.blueprint.id))?.tools : options.blueprint.tools;
+  const isMarked = (name: string) => {
+    const id = options.blueprint.tools.find((t) => t.name === name)?.id;
+    return Boolean(saved?.find((t) => t.id === id)?.needsLook);
+  };
+  const list = listRun && { result: listRun, marked: isMarked(listRun.toolName) };
+  return { ...result, trust: describeTrust(result, { marked: isMarked(tool.name), list }) };
 }
 
 async function executeToolInternal(
-  options: ExecuteToolOptions,
+  options: ExecuteToolOptions & { onListRun?: (run: ExecutionResult) => void },
   allowFallback: boolean,
 ): Promise<ExecutionResult> {
   const startedAt = Date.now();
@@ -353,6 +357,7 @@ async function executeToolInternal(
           },
           false,
         );
+        options.onListRun?.(collectionRes);
         const collectionItems = Array.isArray(collectionRes.data)
           ? (collectionRes.data.filter(
               (entry): entry is Record<string, unknown> =>
