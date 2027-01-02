@@ -80,6 +80,7 @@ const isList = ({ kind }: ToolSpec): boolean => kind !== 'detail';
 const isCompared = ({ valueType, multiple, transform }: FieldRecipe): boolean =>
   !multiple && transform !== 'join_text' && valueType !== 'boolean' && valueType !== 'currency';
 const isTelling = (text: string): boolean => text.length > 1 && !/^\d{1,3}$/.test(text);
+const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
 
 export function recipeOf(tool: ToolSpec): string {
   const { containerSelector, itemsJsonPath, requestBodyTemplate, params, fields } = tool;
@@ -294,7 +295,6 @@ function amountOf(text: string): number {
 
 function isAmount({ valueType }: FieldRecipe, known: string, value = known): boolean {
   if (valueType === 'date' || valueType === 'url' || valueType === 'image') return false;
-  const unitOf = (text: string): string => text.toLowerCase().replace(/[\d\s.,:]+/g, '');
   const [unit, other] = [unitOf(known), unitOf(value)];
   return /\d/.test(known) && /\d/.test(value) && (valueType !== 'text' || unit.includes(other) || other.includes(unit));
 }
@@ -310,6 +310,7 @@ function lostValues(
   pairs: [Row, Record<string, string>][],
   { places }: ToolReference,
 ): LostValue[] {
+  const showsAmounts = pairs.some(([row, before]) => isAmount(field, before[field.name] ?? '', row.values[field.name] ?? ''));
   return pairs.flatMap(([row, before]) => {
     const known = before[field.name];
     const value = row.values[field.name];
@@ -318,6 +319,8 @@ function lostValues(
     if (field.valueType === 'text' && value && stillHolds(value, known)) return [];
     const hasAmounts = isAmount(field, known, value);
     if (hasAmounts && value && amountOf(value) <= amountOf(known)) return [];
+    const isNote = Boolean(value) && !/\d/.test(value) && isAmount(field, known) && unitOf(known).length <= 5;
+    if (isNote && showsAmounts) return [];
 
     const all = row.spots(field);
     const isNew = ({ place }: Spot): boolean => (places ? !places.includes(place) : !hasAmounts && field.valueType === 'text');

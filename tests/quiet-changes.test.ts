@@ -108,6 +108,11 @@ async function openShop(html = shop(), rest: Partial<SiteBlueprint> = {}, kind?:
   return opened({ ...found, ...rest }, kind);
 }
 
+const soldOut = (every: number): Look => ({
+  price: (amount, at) =>
+    at % every ? `<span class="price">${usd(amount)}</span>` : `<span class="price">Sold out</span><s class="last">${usd(amount)}</s>`,
+});
+
 const milder = (share: number): Look => ({
   price: (amount, at) =>
     at % 5 < 2
@@ -152,6 +157,7 @@ describe('ordinary change raises no alarm', () => {
       shop({ price: priced(1.1, '<i class="before">OLD</i>') }),
     ],
     ['sold-out items', shop(), shop({ price: (amount, at) => (at % 3 ? `<span class="price">${usd(amount)}</span>` : '<span class="stock">Sold out</span>') })],
+    ['every third item sold out, the old price kept beside the note', shop(), shop(soldOut(3))],
     ['only three items today, and some adverts', shop(), shop({ items: [1, 2, 3], extra: '<div class="advert"><p>Buy now</p></div>'.repeat(4) })],
     ['three items today, and new adverts built like them', shop(), shop({ items: [1, 2, 3], extra: adverts(3) })],
     ['twelve items today, and new adverts built like them', shop(), shop({ items: ALL.slice(0, 12), extra: adverts(2) })],
@@ -260,6 +266,7 @@ describe('a quiet change that the page explains is repaired', () => {
       { price: (amount, at) => `<span class="${at % 2 ? 'amount' : 'price'}">${usd(amount)}</span>` },
     ],
     ['another text in the place of the title', retitled],
+    ['a button in the place of every price', { price: (amount) => `<span class="price">Add to cart</span><b class="now">${usd(amount)}</b>` }],
   ])('%s', async (_, look) => {
     const { run, site } = await openShop();
     const { data } = await run(shop());
