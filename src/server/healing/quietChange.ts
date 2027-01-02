@@ -150,7 +150,7 @@ export function htmlReader($: CheerioAPI, html: string, url: string): PageReader
       : [undefined, ...new Set([field.attribute, field.valueType === 'date' ? 'datetime' : undefined].filter(Boolean))];
     const elements = $(root).find('*').toArray() as Element[];
     return elements.flatMap((el) => {
-      if (isPage && ($(el).closest(PAGE_FRAME).length > 0 || !el.children.some((child) => child.type === 'text' && squash(child.data)))) {
+      if (isPage && ($(el).closest(`${PAGE_FRAME}, a, li`).length > 0 || !el.children.some((child) => child.type === 'text' && squash(child.data)))) {
         return [];
       }
       return attributes.flatMap((attribute) => {
@@ -323,11 +323,12 @@ function lostValues(
     const isNew = ({ place }: Spot): boolean => (places ? !places.includes(place) : !hasAmounts && field.valueType === 'text');
     const others = tool.fields.filter((other) => other !== field && row.values[other.name] === known);
     const isSwapped = Boolean(value) && others.some((other) => before[other.name] === value);
+    const isHeld = hasAmounts && others.some((other) => before[other.name] === known);
     const spots = all.filter((spot) => spot.text === known && (isSwapped || isNew(spot)));
     if (hasAmounts && !value && all.some((spot) => isNew(spot) && isAmount(field, known, spot.text) && amountOf(spot.text) < amountOf(known))) {
       return [];
     }
-    if (spots.length === 0 || (!isList(tool) && spots.length > 1)) return [];
+    if (isHeld || spots.length === 0 || (!isList(tool) && spots.length > 1)) return [];
     return [{ row, known, spots }];
   });
 }

@@ -133,6 +133,7 @@ async function tryDomFallback(
       disableLlm: options.disableLlm,
       allowLocalhost,
       skipCache: true,
+      acceptChange: options.acceptChange,
       responseCache: options.responseCache,
       llmConfig: options.disableLlm ? undefined : options.llmConfig,
       fetchOptions: options.fetchOptions,

@@ -59,6 +59,7 @@ let origin = '';
 const dirs: string[] = [];
 const server = http.createServer((req, res) => {
   const isJson = page.startsWith('{');
+  if (req.url === '/api') res.statusCode = 403;
   res.setHeader('content-type', isJson ? 'application/json' : 'text/html');
   res.end(req.url === '/robots.txt' ? '' : page);
 });
@@ -101,11 +102,38 @@ async function opened(blueprint: SiteBlueprint, kind = 'collection'): Promise<Sh
   };
 }
 
-async function openShop(html = shop(), rest: Partial<SiteBlueprint> = {}): Promise<Shop> {
+async function openShop(html = shop(), rest: Partial<SiteBlueprint> = {}, kind?: string): Promise<Shop> {
   page = html;
   const found = await discoverSite({ url: `${origin}/`, name: 'Shop', allowLocalhost: true, useHeadless: false, readPublished: false });
-  return opened({ ...found, ...rest });
+  return opened({ ...found, ...rest }, kind);
 }
+
+const milder = (share: number): Look => ({
+  price: (amount, at) =>
+    at % 5 < 2
+      ? `<span class="price">${usd(amount * share)}</span><s class="was">${usd(amount)}</s><small class="low">${usd(amount * 0.7)}</small>`
+      : `<span class="price">${usd(amount)}</span>`,
+});
+
+const POSTS = [
+  'Harbour bridge opens after nine years', 'Council votes on new tram line', 'Old mill becomes a library',
+  'Rain breaks the summer record', 'School wins robotics prize', 'Market hall gets a new roof', 'Ferry timetable changes in May',
+];
+const newsPage = (main: string) => `<!doctype html><html><head><title>News</title></head><body><main>${main}</main></body></html>`;
+const earlier = (newest: number, entry: (at: number) => string) => [1, 2, 3, 4, 5].map((day) => `<li class="post">${entry(newest + day)}</li>`).join('');
+const linked = (at: number) => `<a href="/a/${at}">${POSTS[at] ?? 'An older story'}</a>`;
+const frontPage = (newest: number) =>
+  newsPage(
+    `<article class="hero"><h1>${linked(newest)}</h1><p class="lead">${'Lead text about '.repeat(5)}${POSTS[newest]}</p></article><section><h2>Earlier</h2><ul>${earlier(newest, linked)}</ul></section>`,
+  );
+const latestArticle = (newest: number) =>
+  newsPage(
+    `<article><h1>${POSTS[newest]}</h1><p class="by">By Ann Lee</p><div class="body"><p>${'Text of the day. '.repeat(20)}</p></div></article><p class="prev">Yesterday: ${linked(newest + 1)}</p>`,
+  );
+const dealOfTheDay = (newest: number) =>
+  newsPage(
+    `<section class="deal"><h1>${POSTS[newest]}</h1><span class="price">$${20 + newest}.00</span><p>${'A fine thing for the home. '.repeat(4)}</p></section><section><h2>Earlier deals</h2><ul>${earlier(newest, (at) => POSTS[at] ?? 'An older deal')}</ul></section>`,
+  );
 
 describe('ordinary change raises no alarm', () => {
   it.each<[string, string, string]>([
@@ -146,6 +174,7 @@ describe('ordinary change raises no alarm', () => {
       shop(),
     ],
     ['longer titles', shop(), shop({ title: (name) => `${name} 2027` })],
+    ['a sale that gets milder, beside the lowest price', shop(milder(0.7)), shop(milder(0.85))],
   ])('%s', async (_, before, after) => {
     const { run, site } = await openShop(before);
     await run(before);
@@ -153,6 +182,22 @@ describe('ordinary change raises no alarm', () => {
     expect(result).toMatchObject({ ok: true, healed: false, validation: { issues: [] } });
     expect(result).not.toHaveProperty('warning');
     expect(await site()).toMatchObject({ status: 'healthy', version: 1 });
+  });
+
+  const discovered = (html: string) => openShop(html, {}, 'detail');
+  const written = () => opened(siteWith({ kind: 'detail', fields: [recipe('title', { selector: 'h1' })] }), 'detail');
+  it.each<[string, (newest: number) => string, (html: string) => Promise<Shop>]>([
+    ['a new post on a front page, the earlier one now in the linked list', frontPage, discovered],
+    ['a new latest article, with a link to the one before', latestArticle, discovered],
+    ['a new deal of the day, the one before among the earlier deals', dealOfTheDay, written],
+  ])('%s', async (_, pageOf, open) => {
+    const { run, site } = await open(pageOf(1));
+    await run(pageOf(1));
+    const result = await run(pageOf(0));
+    expect(result).toMatchObject({ ok: true, healed: false, validation: { issues: [] } });
+    expect(result).not.toHaveProperty('warning');
+    expect(JSON.stringify(result.data)).toContain(POSTS[0]);
+    expect((await site()).status).toBe('healthy');
   });
 
   it('fewer items, and others than before in the sponsored boxes that were always there', async () => {
@@ -437,6 +482,20 @@ describe('other kinds of tools', () => {
     expect(await run(answer((rating) => ({ score: rating })))).toMatchObject({ healed: true, data });
   });
 
+  it('a JSON tool answered by its page can be told that the page is right', async () => {
+    const { run, site, store, tool } = await openShop();
+    const json: ToolSpec = { ...tool, id: 'tool_json', name: 'read_json', sourceMode: 'json_api', urlTemplate: `${origin}/api`, params: [], fallbackToolName: tool.name };
+    await store.mutateSite((await site()).id, (latest) => ({ ...latest, tools: [...latest.tools, json] }), { source: 'manual' });
+    await run(shop());
+    const ask = async (options: Partial<ExecuteToolOptions> = {}) => {
+      page = swapped;
+      return executeTool({ blueprint: await site(), toolName: json.name, store, allowLocalhost: true, disableLlm: true, ...options });
+    };
+    expect(await ask()).toMatchObject({ fallbackUsed: true, warning: SWAP });
+    expect(await ask({ acceptChange: true })).not.toHaveProperty('warning');
+    expect(await ask()).not.toHaveProperty('warning');
+  });
+
   it('a detail page whose title became another text is only named', async () => {
     const detail = (heading: string, rest = '') => `<main><h1>${heading}</h1>${rest}<p class="text">${'A lamp of oak. '.repeat(6)}</p></main>`;
     const { run } = await opened(siteWith({ kind: 'detail', fields: [recipe('title', { selector: 'h1' })] }), 'detail');
@@ -452,6 +511,25 @@ describe('other kinds of tools', () => {
 });
 
 describe('where a warning shows', () => {
+  it('no longer in a check of other tools, after the user said that it is right', async () => {
+    const { run, site, store, tool } = await openShop();
+    const other: ToolSpec = { ...tool, id: 'tool_other', name: 'other', branchId: 'branch_1' };
+    await store.mutateSite((await site()).id, (latest) => ({ ...latest, tools: [tool, other] }), { source: 'manual' });
+    await run(shop());
+    page = shop();
+    await executeTool({ blueprint: await site(), toolName: other.name, store, allowLocalhost: true });
+    page = swapped;
+    const executeToolFn = createDefaultToolExecutor(store, true);
+    const watchdog = createWatchdogScheduler({ store, executeToolFn, pauseMs: 0 });
+    expect((await watchdog.checkSite(await site(), { full: true })).status).toBe('degraded');
+    for (const { name } of [tool, other]) {
+      await executeTool({ blueprint: await site(), toolName: name, store, allowLocalhost: true, acceptChange: true });
+    }
+    const current = await site();
+    const onlyOther = { ...current, tools: current.tools.filter(({ id }) => id === other.id) };
+    expect((await watchdog.checkSite(onlyOther, { full: true })).status).toBe('healthy');
+  });
+
   it('in a health check, which calls the site degraded and not broken', async () => {
     const { run, site, store, tool } = await openShop();
     await run(shop());

@@ -29,6 +29,7 @@ interface LastCheck {
   outages?: number;
   resumeAt?: number;
   verifiedAt?: string;
+  marked?: boolean;
 }
 
 interface ExampleSearch {
@@ -272,6 +273,9 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const resumed = new Map<string, LastCheck>();
     let grownChecksLeft = full ? Infinity : GROWN_CHECKS_PER_ROUND;
 
+    const isMarked = ({ needsLook, fallbackToolName }: ToolSpec) =>
+      Boolean(needsLook ?? currentSite.tools.find(({ name }) => name === fallbackToolName)?.needsLook);
+
     for (const queued of queue) {
       const tool = checkableTools(currentSite).find((other) => keyOf(other) === keyOf(queued));
       if (!tool) continue;
@@ -408,7 +412,9 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       lastChecks.set(keyOf(tool), check);
       if (lastCheck?.resumeAt !== undefined) resumed.set(keyOf(tool), check);
       currentSite = (await options.store.getSite(currentSite.id)) ?? currentSite;
-      check.verifiedAt = currentSite.tools.find((other) => keyOf(other) === keyOf(tool))?.lastVerifiedAt;
+      const checked = currentSite.tools.find((other) => keyOf(other) === keyOf(tool));
+      check.verifiedAt = checked?.lastVerifiedAt;
+      check.marked = checked && isMarked(checked);
     }
 
     for (const [key, check] of resumed) {
@@ -418,7 +424,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
     const current = new Map(checkableTools(currentSite).map((tool) => [keyOf(tool), tool]));
     for (const [key, check] of lastChecks) {
       const tool = current.get(key);
-      if (!tool || tool.lastVerifiedAt !== check.verifiedAt) lastChecks.delete(key);
+      if (!tool || tool.lastVerifiedAt !== check.verifiedAt || (check.marked && !isMarked(tool))) lastChecks.delete(key);
     }
     const failures = [...lastChecks.values()].filter((check) => check.failure);
     const anyAuthExpired = failures.some((check) => check.failure === 'auth_expired');
