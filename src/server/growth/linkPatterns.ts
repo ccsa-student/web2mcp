@@ -29,6 +29,8 @@ const LONG_HEX = /^(?=.*\d)[\da-f]{12,}$/i;
 const SHORT_CODE = /^(?!v\d+$|[a-z]\d+[a-z]$)(?=.*[a-z])(?=(?:[a-z]*\d){2})[a-z\d]{4,12}$/i;
 const ITEM_KEY = /^(?!(page|variant|utm|campaign|session)[-_]id$)(.*[-_])?id$/i;
 const ADDRESS = /^\/|:\/\//;
+const CAPITAL_CODE = /^(?=.*\d)(?=.*[A-Z])[A-Z\d]{5,12}$/;
+const PAGE_NAME = /^page-\d+$/i;
 const DATE = /^(19|20)\d\d([-_]\d\d?){0,2}$/;
 const DATE_PART = /^\d\d?$/;
 const DATE_PAGE_NAME = /^archive$/i;
@@ -63,7 +65,7 @@ function addressOf(raw: string): Address {
   const segments = url.pathname.split('/').filter(Boolean);
   const last = segments.at(-1) ?? '';
   const depth = segments.length;
-  if (/^page-\d+(\.html)?$/i.test(last)) segments.pop();
+  if (PAGE_NAME.test(last.replace(/\.html$/i, ''))) segments.pop();
   else if (/^\d+$/.test(last) && segments.at(-2) === 'page') segments.splice(-2);
   const allKeys = [...new Set(url.searchParams.keys())];
   const keys = allKeys.filter(
@@ -230,7 +232,8 @@ function plainName(text: string): string {
 }
 
 function isRecordId(text: string): boolean {
-  return ID.test(text) || LONG_HEX.test(text) || SHORT_CODE.test(text);
+  if (PAGE_NAME.test(text)) return false;
+  return [ID, LONG_HEX, SHORT_CODE, CAPITAL_CODE].some((form) => form.test(text));
 }
 
 function partsOf(value: string): string[] {
@@ -275,20 +278,27 @@ function cancelsRecord(segments: string[], ids: boolean[], at: number, hasItem: 
   return besideId && ACTION_NOUN.test(segments[at]);
 }
 
+function isShortName(name: string): boolean {
+  return name.split(/[-_.]/).filter(Boolean).length === 2;
+}
+
 function namesAction(url: string, { phrase, start, opening }: ActionMatcher): boolean {
   const { pathname, hash, searchParams } = new URL(url);
   const parts = (pathname + hash).split('/');
   const segments = parts.map(plainName);
   const ids = parts.map((part) => isRecordId(bareName(part)));
   const hasItem = [...searchParams].some(([key, value]) => ITEM_KEY.test(plainName(key)) && isRecordId(value));
-  const isAction = (name: string, beforeId = false) =>
+  const isAction = (name: string, beforeId = false, afterId = false) =>
     isPhrase(name, phrase) ||
     ((beforeId || !PAGE_TITLE.test(name)) &&
-      (opening.test(name) || ((beforeId || hasItem) && ACTION_ON_ITEM.test(name) && !NOUN_PHRASE.test(name))));
+      (opening.test(name) ||
+        ((beforeId || hasItem || (afterId && isShortName(name))) &&
+          ACTION_ON_ITEM.test(name) &&
+          !NOUN_PHRASE.test(name))));
   return (
     segments.some(
       (name, at) =>
-        isAction(name, ids[at + 1]) ||
+        isAction(name, ids[at + 1], ids[at - 1] && !endsDate(segments, at - 1)) ||
         actsOnRecord(segments, ids, at) ||
         cancelsRecord(segments, ids, at, hasItem),
     ) ||

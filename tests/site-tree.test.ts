@@ -172,7 +172,9 @@ describe('link patterns', () => {
       '/supprimer-profil /supprimer-mon-profil /eliminar-perfil /eliminar-mi-perfil /supprimer-adresse /eliminar-direcci%C3%B3n ' +
       '/nachricht-loeschen /foto-loeschen /bild-entfernen /anzeige-loeschen /orders/507f1f77bcf86cd799439011/close ' +
       '/orders/507f1f77bcf86cd799439011/refund /orders/507F1F77BCF86CD799439011/refund /cancel-trip/507f1f77bcf86cd799439011 ' +
-      '/cancel-trip?id=507f1f77bcf86cd799439011 /order/AB12CD/close /orders/AB12CD/refund /orders/ab12cd/refund /storno/AB12'
+      '/cancel-trip?id=507f1f77bcf86cd799439011 /order/AB12CD/close /orders/AB12CD/refund /orders/ab12cd/refund /storno/AB12 ' +
+      '/bookings/5/cancel-trip /bookings/5/cancelTrip /invoices/5/pay-invoice /buchung/5/reise-stornieren /appointments/5/cancel-appointment ' +
+      '/orders/5/cancel-shipment /friends/5/cancel-request /invoices/5/confirm-payment /orders/X7KQPA/cancel-trip /cancel-trip/X7KQPA'
     ).split(' '),
   )('recognises the verb, thing or code in %s', (path) => {
     expect([isActionLink(B + path), isChangingLink(B + path)]).toEqual([true, true]);
@@ -182,7 +184,10 @@ describe('link patterns', () => {
     (
       '/hilfe/wie-konto-loeschen /reise-stornieren /zimmer-buchen /hilfe/wie-konto-loeschen?page=2 /products/buy-me-a-coffee-mug ' +
       '/pay-monthly /approve-request /purchase-orders/507f1f77bcf86cd799439011 /docs/v2/publish /api/v10/archive /api/v100/refund ' +
-      '/guides/i18n/publish /cancel-culture/mp3 /orders/pending/refund /storno/web2 /profil /perfil /adresse /foto /desconexion-digital'
+      '/guides/i18n/publish /cancel-culture/mp3 /orders/pending/refund /storno/web2 /profil /perfil /adresse /foto /desconexion-digital ' +
+      '/questions/123/disable-button-on-click /blog/12345/buy-nothing-day-tips /blog/2024/cancel-culture /blog/2024/05/cancel-culture ' +
+      '/blog/2024/05/12/cancel-culture /items/5/purchase-orders /items/5/hide-and-seek /orders/ABCDEF/cancel-culture ' +
+      '/products/remove-before-flight/page-2 /blog/cancel-culture/page-2 /blog/cancel-culture/page-2.html /blog/page-2/cancel-culture'
     ).split(' '),
   )('finds no action in the longer name or word of %s', (path) => {
     expect(isActionLink(B + path)).toBe(false);
