@@ -6,13 +6,15 @@ import { AUTH_PATH_RE } from './authGuard.js';
 import { isLikelyEmptyOrMaintenancePage } from './contractValidator.js';
 import { NOT_RESULTS, savedTitles, titleFieldOf } from './knownItem.js';
 
-const LEAD = '(?:(?:404|error|erreur|fehler|errore|erro|http|status|oops|oups|whoops|uh|oh|no|sorry|were|we are|unfortunately|leider|désolé|lo sentimos|ops|ошибка) )*';
+const APOLOGY =
+  'sorry|were|we are|im|i am|we apologi[sz]e|unfortunately|es tut uns leid|entschuldigung|leider|(?:nous sommes )?désolée?s?|malheureusement|lo sentimos|lo siento|perdón|disculpa|lamentamos|desculpe|siamo spiacenti|spiacenti|ci dispiace|purtroppo|helaas|excuses|извините|простите|к сожалению|申し訳ございません';
+const LEAD = `(?:(?:404|error|erreur|fehler|errore|erro|http|status|oops|oups|whoops|uh|oh|no|ops|ошибка|but|aber|mais|pero|mas|ma|maar|но|${APOLOGY}) )*`;
 const ARTICLE =
   '(?:(?:the|this|that|your|requested|die|der|das|diese[rs]?|gewünschte[rs]?|angeforderte[rs]?|gesuchte[rs]?|la|le|el|il|a|o|cette|cet?|est[ae]|quest[ao]|de|het|deze|dit|запрашиваем(?:ая|ый)|данная|эта|этот|такой) )*';
 const NOUN =
-  'l?(?:page|product|item|article|post|listing|ad|job|offer|event|recipe|document|file|content|url|link|seite|produkt|artikel|beitrag|angebot|anzeige|stelle|inhalt|produit|contenu|p[aá]gina|produc?to|prodotto|artículo|artigo|articolo|annonce|an[uú]ncio|annuncio|offre|oferta|offerta|contenido|conteúdo|advertentie|vacature|position|vacancy|страница|товар|статья|объявление)';
+  'l?(?:page|product|item|article|post|listing|ad|job|offer|event|recipe|document|file|content|url|link|seite|produkt|artikel|beitrag|angebot|anzeige|stelle|inhalt|produit|contenu|p[aá]gina|produc?to|prodotto|artículo|artigo|articolo|annonce|an[uú]ncio|annuncio|offre|oferta|offerta|contenido|conteúdo|advertentie|vacature|position|vacancy|страница|страницы|товар|статья|объявление)';
 const MISSING = [
-  '(?:(?:was|is|were) )?not found(?: on this (?:server|site|website))?|(?:cannot|can not|cant|could not|couldnt) be found|(?:does not|doesnt|no longer) exists?(?: anymore)?|(?:is )?no longer (?:available|active|online|listed)|(?:has been|was) (?:removed|deleted)',
+  '(?:(?:was|is|were) )?not found(?: on this (?:server|site|website))?|(?:cannot|can not|cant|could not|couldnt) be found|(?:does not|doesnt|no longer) exists?(?: anymore)?|(?:does not|doesnt) (?:seem|appear) to exist|(?:is )?no longer (?:available|active|online|listed)|(?:has been|was) (?:removed|deleted)',
   '(?:(?:wurde|konnte) )?(?:leider )?nicht (?:mehr )?gefunden(?: werden)?|existiert (?:leider )?nicht(?: mehr)?|(?:ist )?(?:leider )?nicht mehr (?:verfügbar|vorhanden|online)|gibt es (?:leider )?nicht(?: mehr)?',
   '(?:est )?introuvable|(?:na pas été |non )trouvée?|nexiste (?:pas|plus)|nest plus (?:disponible|en ligne)',
   '(?:no|não) (?:fue |ha sido |foi )?encontrad[oa]|(?:ya )?no existe|não existe(?: mais)?|ya no está disponible|não está mais disponível',
@@ -28,6 +30,7 @@ export const MISSING_PAGE_RES = [
   new RegExp(`^${LEAD}${ARTICLE}${NOUN} (?:(?:(?:is|are) )?(?:unavailable|not available|isnt available)|has (?:ended|expired))$`),
   new RegExp(`^${LEAD}(?:${ARTICLE}${NOUN} (?:\\S+ ){0,7}(?<!(?:that|which) ))?(?:${MISSING})(?: 404| error)*$`),
   new RegExp(`^${LEAD}(?:${SEEKING})(?: \\S+){0,8}$`),
+  new RegExp(`^${LEAD}${ARTICLE}page (?:\\S+ ){0,6}(?<!(?:that|which) )(?:isnt|is not) here$`),
   /^(?:(?:404|error|抱歉|很抱歉|对不起|對不起|申し訳ありません|죄송합니다) )*(?:(?:\S+ ){0,2}\S{0,12}(?:页面|頁面|网页|網頁|商品|产品|產品|文章|内容|職位|职位|ページ|記事|求人|페이지|상품|게시물|게시글)\S{0,3} ?)?(?:見つかりません(?:でした)?|存在しません|不存在|找不到|未找到|已下架|찾을 수 없습니다|존재하지 않습니다|존재하지 않는 (?:페이지|상품)입니다)(?:\S{0,6}(?:页面|頁面|网页|網頁|商品|产品|產品|文章|内容))?$/,
 ];
 export const SEARCH_PAGE = /^(?:search|find|results?|suche|suchergebnisse?|recherche|buscar|busqueda|búsqueda|busca|cerca|ricerca|zoeken|szukaj|поиск)$/;

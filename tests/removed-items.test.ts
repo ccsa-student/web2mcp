@@ -58,15 +58,21 @@ describe('A page that says the item is missing', () => {
     '404', 'Product not found', 'Oops! That page can’t be found.', "Sorry, we couldn't find the page you're looking for",
     'The page you are looking for does not exist', 'This job is no longer available', 'Die gewünschte Seite konnte nicht gefunden werden', 'Page introuvable',
     'Página no encontrada', 'No se encontró la página', 'Esta página não existe mais', 'Deze pagina bestaat niet meer', 'Страница не найдена', 'お探しのページは見つかりませんでした', '找不到页面', '您访问的页面不存在', '该商品已下架', '페이지를 찾을 수 없습니다', 'This position is no longer available', 'This vacancy has been removed', 'Oups ! Page non trouvée',
+    "We're sorry, but the page you requested could not be found", 'Sorry, but the page you were looking for could not be found', 'We apologize, but this product is no longer available',
+    'Es tut uns leid, die Seite wurde nicht gefunden', 'Entschuldigung, aber diese Seite existiert nicht', 'Désolé, mais cette page est introuvable', 'Nous sommes désolés, la page est introuvable', 'Lo sentimos, pero la página no existe', 'Lamentamos, mas a página não foi encontrada',
+    'Siamo spiacenti, la pagina non è stata trovata', 'Ci dispiace, ma la pagina non esiste', 'Helaas, deze pagina bestaat niet', 'Sorry, maar deze pagina bestaat niet', 'К сожалению, страница не найдена', 'Извините, такой страницы не существует', '申し訳ございません。お探しのページは見つかりませんでした',
+    "This page doesn't seem to exist.", 'This page does not appear to exist', "Oops! The page you're looking for isn't here.",
   ])('%s', (text) => expect(saysMissing(text)).toBe(true));
   it.each([
     'Peugeot 404', '404 Error Mug', 'How to fix "page not found" errors', 'Not Found: a novel', '找不到工作的年轻人怎么办', 'The job that no longer exists', '完美的人不存在',
+    'Sorry, but we are open', 'The reason this page is here', 'The product you want is here', 'The job you love is not here to save you', 'Help is not here',
     'Unavailable', 'Currently unavailable', 'Not available', 'Peugeot 410', '410', 'Why the product is not available in Europe', 'The offer has ended the strike',
   ])('but not %s', (text) => expect(saysMissing(text)).toBe(false));
   it.each([
     ['in its heading', '/p/oak-lamp', page('Shop', 'Product not found'), TITLE, 'Product not found'],
     ['in its title only', '/p/oak-lamp', page('Page not found | Shop', 'Oops!'), TITLE, 'Page not found'],
     ['beside the price of another item', '/p/12', page('Product not found | Shop', 'Product not found', '<b class="price">$5</b>'), FULL, 'Product not found'],
+    ['after an apology', '/p/oak-lamp', page('Shop', 'We’re sorry, but the page you requested could not be found'), TITLE, 'We’re sorry, but the page you requested could not be found'],
     ['below a logo', '/p/oak-lamp', LOGO('<h2>Product not found</h2>'), NAMED, 'Product not found'],
     ['where the tool reads its title', '/p/oak-lamp', LOGO('<div class="t">Product not found</div>'), [field('title', '.t')], 'Product not found'],
     ['in the main heading below a side one', '/p/oak-lamp', LOGO('').replace('<main>', '<h2>Menu</h2><main><h2>Product not found</h2>'), NAMED, 'Product not found'],
