@@ -380,10 +380,11 @@ No Studio or CLI text changes.
 - Read whole, as today: a crossed-out amount without a second one in its currency (`$20 Sold out until 2027`), one that follows a word or a bracket (`Now $15 (was $20)`, `cut from $20 to $15`), texts of more than 60 characters, and a title with a crossed-out version (`Thing 7 v1 v2`).
 - Words beside the price stay with it where the price has no element of its own: `From $10`, `$10 incl. VAT`. Only a label with a colon before the crossed-out price goes: `RRP: <s>$20</s> $15` is `$15`.
 - Sold-out items, sales and the end of a sale raise no quiet warning. Stored tools keep their fields and selectors until the site is refreshed.
+## WooCommerce parts named by their markup
+The price block draws the price of a simple item and the current price of a sale item under `wc-block-components-product-price__value`, so that class is the selector. A spoken label beside a crossed-out price is no field. An amount inside an element with the class `price` is selected through it, so that a saving badge before the price is never read as the price.
 ## Left out on purpose
 - Old prices told apart only by class, without `del`, `s` or `strike`: `regular-price` beside `sale-price`, Tailwind's `line-through`, Magento's `special-price`, BigCommerce's `price--rrp`.
 - `<s>20,00 €</s> <span>10,00 €</span>` with no class on the `span`: right, but called `field_1`, as today (see the item on prices of other countries).
-- WooCommerce's block that the browser draws (`wc-block-components-product-price`) when the first items are not on sale: sale items give "Previous price:" as `price`, as today.
 - `old_price` is offered only if at least 40% of the items are on sale, one of the five sampled items among them. In a table the column gives the price to pay, without a second field.
 - Outside WooCommerce: a tool made before a sale, when `<s>` with the same class and tag then comes before the price, without a box around both.
 - WooCommerce add-ons that print `<span class="amount">Free!</span>`: the word is in `amount`.

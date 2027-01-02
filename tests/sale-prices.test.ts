@@ -29,9 +29,17 @@ const TAX = '<small class="woocommerce-price-suffix">incl. VAT</small>';
 const dawn: Markup = (now, old = '') =>
   `<div class="price"><div class="price__container"><div class="price__regular">${hidden('Regular price')}<span class="price-item price-item--regular">${now}</span></div><div class="price__sale">${hidden('Regular price')}<span><s class="price-item price-item--regular">${old}</s></span>${hidden('Sale price')}<span class="price-item price-item--sale price-item--last">${now}</span></div></div></div>`;
 
+const block: Markup = (now, old) =>
+  `<div class="price wc-block-components-product-price">${
+    old
+      ? `${spoken('Previous price:')}<del class="wc-block-components-product-price__regular">${old}</del>${spoken('Discounted price:')}<ins class="wc-block-components-product-price__value is-discounted">${now}</ins>`
+      : `<span class="wc-block-components-product-price__value">${now}</span>`
+  }</div>`;
+
 const MARKUPS: [string, Markup][] = [
   ['WooCommerce without notes for screen readers', wooOld],
   ['WooCommerce with notes for screen readers', wooNew],
+  ['the price block of WooCommerce', block],
   ['the product grid of WooCommerce', (now, old) => `<div class="wc-block-grid__product-price">${wooNew(now, old).replaceAll('span class="price"', 'div class="price"').replace(/span>$/, 'div>')}</div>`],
   ['WooCommerce with a tax note', withSuffix(wooOld, TAX)],
   ['WooCommerce with notes for screen readers and a tax note', withSuffix(wooNew, TAX)],
@@ -219,6 +227,26 @@ describe('another list', () => {
     const oldIf = (n: number) => (some('old_price') && isOnSale(n) ? { old_price: usd(oldOf(n)) } : {});
     const topIf = (n: number) => (some('amount') && isRange(n) ? { amount: topOf(n) } : {});
     expect(items).toEqual(ALL.map((n) => ({ price: usd(nowOf(n)), ...oldIf(n), ...topIf(n) })));
+  });
+
+  describe.each<[string, (saving: string) => string]>([
+    ['that says Save', (saving) => `Save ${saving}`],
+    ['that says off', (saving) => `${saving} off`],
+    ['in other words', (saving) => `You keep ${saving}`],
+  ])('has a badge with a WooCommerce amount before the price box, %s', (_, words) => {
+    const badged: Markup = (now, old) => `${old ? `<span class="badge">${words(wooAmount('$4.00'))}</span>` : ''}${wooOld(now, old)}`;
+
+    it.each<[string, (n: number) => boolean]>([
+      ['every item', () => true],
+      ['every second item, the first one too,', (n) => n % 2 === 0],
+      ['every second item, but not the first,', (n) => n % 2 === 1],
+      ['only the last item', (n) => n === ALL.length - 1],
+    ])('and the price is the one to pay, with %s on sale', (_sale, isOnSale) => {
+      const some = pageOf(badged, isOnSale);
+      const now = ALL.map((n) => usd(nowOf(n)));
+      expect(read(some).map(({ price }) => price)).toEqual(now);
+      expect(read(some, fieldsOf(pageOf(badged, () => false))).map(({ price }) => price)).toEqual(now);
+    });
   });
 
   it('has both prices of an item under one class, without a box around them', () => {

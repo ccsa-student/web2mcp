@@ -31,7 +31,7 @@ import {
 } from './domTextUtils.js';
 import { areCounts, namesFromPage, type PageNames, withoutMadeUpWords } from './fieldNames.js';
 import { buildSemanticFingerprint, inferValueType, matchesValueType } from './fingerprint.js';
-import { findPriceToPay, PAYABLE_ONLY, readSalePrices, SHOP_AMOUNT, UPPER_AMOUNT } from './salePrices.js';
+import { findPriceToPay, PAYABLE_ONLY, readSalePrices, SHOP_AMOUNT, shopSelectorOf } from './salePrices.js';
 import {
   extractStructuredData,
   type ExtractedStructuredData,
@@ -542,9 +542,8 @@ export function extractListFields($: CheerioAPI, containers: Element[]): FieldRe
 
     const tag = getElementTag(el);
     const { root, reach } = rootOf.get(el) as ItemRoot;
-    const plain = isOld ? tag : $(el).is(UPPER_AMOUNT) ? UPPER_AMOUNT : SHOP_AMOUNT;
-    const isFirst = $(root).find(isOld ? tag : plain + PAYABLE_ONLY)[0] === el;
-    const ownSelector = el === root ? '' : isFirst ? plain : buildCleanSelector($, el, root);
+    const plain = isOld ? ($(root).find(tag)[0] === el ? tag : undefined) : shopSelectorOf($, el, root);
+    const ownSelector = el === root ? '' : (plain ?? buildCleanSelector($, el, root));
     if (!ownSelector && el !== root) continue;
     const narrow = notCrossedOut(plainest((reach + ownSelector).trim(), el), el);
     const isNew = !usedSelectors.has(`${narrow}|text`) && tag !== 'img';

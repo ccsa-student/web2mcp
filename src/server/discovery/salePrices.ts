@@ -9,8 +9,18 @@ const SAVING_RE = /^\s*[-−+]|^[^\p{N}]*\b(?:sav(?:e|ed|ing|ings)|discount)\b|^
 
 export const PAYABLE_ONLY = ':not(del *, s *, strike *, .onsale *)';
 export const SHOP_AMOUNT = 'span.woocommerce-Price-amount';
-export const UPPER_AMOUNT = `${SHOP_AMOUNT} ~ ${SHOP_AMOUNT}`;
+const UPPER_AMOUNT = `${SHOP_AMOUNT} ~ ${SHOP_AMOUNT}`;
+const SHOP_VALUE = '.wc-block-components-product-price__value';
+const BOXED_AMOUNT = `.price ${SHOP_AMOUNT}`;
 const SHOP_PRICE = `${SHOP_AMOUNT}, del:has(${SHOP_AMOUNT}), ins:has(${SHOP_AMOUNT})`;
+
+export function shopSelectorOf($: CheerioAPI, el: Element, root: Element): string | undefined {
+  const isBoxed = $(el).closest('.price').length > 0;
+  if (!isBoxed && $(el).is(SHOP_AMOUNT) && $(root).find(BOXED_AMOUNT).length > 0) return undefined;
+  const amount = $(el).is(UPPER_AMOUNT) ? UPPER_AMOUNT : SHOP_AMOUNT;
+  const plain = $(el).is(SHOP_VALUE) ? SHOP_VALUE : isBoxed ? `.price ${amount}` : amount;
+  return $(root).find(plain + PAYABLE_ONLY)[0] === el ? plain : undefined;
+}
 
 export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolean) {
   if ($(`${CROSSED_OUT}, ${SHOP_AMOUNT}`).length === 0) return { isOld: () => false, isRepeated: () => false };
@@ -32,6 +42,7 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
       if ($above.closest(SHOP_AMOUNT).length > 0 || isPrice($above.closest(CROSSED_OUT)[0] as Element | undefined)) return true;
       const isSpoken = SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
       if ((isSpoken || !/[\p{L}\p{N}]/u.test(textOf(el))) && $(el).siblings(SHOP_PRICE).length > 0) return true;
+      if (isSpoken && $(el).siblings(CROSSED_OUT).toArray().some(isPrice)) return true;
       if (isOld(el)) return false;
       const crossed = $(el).find(CROSSED_OUT)[0] as Element | undefined;
       if (crossed && isPrice(crossed)) {
@@ -40,7 +51,7 @@ export function readSalePrices($: CheerioAPI, isOutside: (el: Element) => boolea
         const held = oldPriceHolder(crossed);
         if (held !== crossed && !isOutside(held) && (el === held || $.contains(held, el))) return true;
       }
-      if ($(el).is(SHOP_AMOUNT)) return false;
+      if ($(el).is(`${SHOP_AMOUNT}, ${SHOP_VALUE}`)) return false;
       const part = isSpoken ? el : $(el).closest('ins')[0];
       const box = part?.parent as Element | undefined;
       return box !== undefined && !isOutside(box) && isLeafOrTextElement($, box) && currentPrice($, $(box)) !== undefined;
@@ -56,7 +67,9 @@ export function findPriceToPay(
 ): FieldRecipe | undefined {
   const shown = fields.filter((field) => !field.attribute);
   for (const container of containers) {
-    const amount = $(container).find(SHOP_AMOUNT + PAYABLE_ONLY).toArray().find((el) => !SAVING_RE.test($(el).parent().text().trim()));
+    const boxed = $(container).find(BOXED_AMOUNT + PAYABLE_ONLY);
+    const amounts = boxed.length > 0 ? boxed : $(container).find(SHOP_AMOUNT + PAYABLE_ONLY);
+    const amount = amounts.toArray().find((el) => !SAVING_RE.test($(el).parent().text().trim()));
     if (amount) return shown.find((field) => first(container, field.selector) === amount);
   }
   const old = shown.find((field) => field.name === 'old_price');
