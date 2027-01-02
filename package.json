@@ -35,6 +35,7 @@
     "cli": "tsx src/cli/index.ts",
     "eval:live": "tsx scripts/eval-live.ts",
     "benchmark": "tsx scripts/benchmark.ts",
+    "benchmark:repair": "tsx scripts/benchmark-repair.ts",
     "demo:proxies": "tsx scripts/demo-proxies.ts",
     "prepack": "npm run build",
     "desktop:install": "npm --prefix desktop install",

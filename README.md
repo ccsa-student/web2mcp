@@ -238,9 +238,12 @@ npm run dev:all
 npm run typecheck
 npm test
 npm run eval:live -- --max-sites 6
+npm run benchmark:repair
 ```
 
 You can also run the backend (`npm run dev`) and Vite frontend (`npm run dev:web`) separately.
+
+`npm run benchmark:repair` shows how well self-healing works. It runs tools made from an old page on a changed version of the same page and counts the changes that were missed, repaired rightly or repaired wrongly. It runs offline in a few seconds. The latest numbers are in [benchmark/repair-results.txt](benchmark/repair-results.txt), and [benchmark/CONTEXT.md](benchmark/CONTEXT.md) explains them.
 
 ### Good to Know
 - **Optional headless browser:** `playwright-core` is an optional dependency. When installed alongside Microsoft Edge or Chromium, web2mcp enables SPA rendering, Tier 2.5 rediscovery, and action macros automatically; otherwise it falls back gracefully to static HTTP.

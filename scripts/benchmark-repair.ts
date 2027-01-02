@@ -1,0 +1,32 @@
+import fsp from 'node:fs/promises';
+import { describeTotals, type PagePair, type RepairGrade } from './benchmark-repair-grade.js';
+import { madePairs } from './benchmark-repair-pages.js';
+import { runPair } from './benchmark-repair-run.js';
+
+const RECORD = new URL('../benchmark/repair-results.txt', import.meta.url);
+
+const describe = ({ page, change }: PagePair, { outcome, reason }: RepairGrade): string =>
+  `[${outcome}] ${page} | ${change}${reason ? ` | ${reason}` : ''}`;
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const only = args.includes('--only') ? args[args.indexOf('--only') + 1]?.toLowerCase() : undefined;
+  const record = args.includes('--record');
+  if (record && only) throw new Error('--record needs every page pair, so leave out --only');
+
+  const pairs = madePairs().filter(({ page, change }) => !only || `${page} ${change}`.toLowerCase().includes(only));
+  const grades: RepairGrade[] = [];
+  for (const pair of pairs) grades.push(await runPair(pair));
+
+  const report = `${pairs.map((pair, at) => describe(pair, grades[at])).join('\n')}\n\n${describeTotals(grades)}`;
+  console.log(report);
+  if (record) await fsp.writeFile(RECORD, `${report}\n`, 'utf8');
+}
+
+main().then(
+  () => process.exit(),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  },
+);
