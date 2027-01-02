@@ -10,6 +10,9 @@ const FIGURE_RE = /^[#~+]?\d[\d\s.,]*(?:k|m|b|bn)?\+?$/i;
 const YEAR_OR_VERSION_RE = /^(?:(?:19|20)\d{2}|\d+(?:\.\d+){2,})$/;
 const MADE_BY_TOOLS_RE = /^(?:data-)?(?:svelte|astro|css|jsx|sc|emotion|tss|jss|ng|v)-/i;
 const LABEL_CLASS_RE = /(?:^|[\s_-])label(?:$|[\s_-])/i;
+const BADGE_LABEL_RE = /(?:^|\s)Label--|^(?=.*(?:^|\s)label(?:\s|$)).*(?:^|\s)label-/i;
+const UNIT_RE = /^(?:\p{L}{1,6}|\p{Sc})$/u;
+const CURRENCY_RE = /^(?:\p{Sc}|usd|eur|gbp|jpy|chf|cad|aud|nzd|sek|nok|dkk|pln|inr|cny|brl|kr|zł)$/iu;
 const SCORE_RE = /\b(?:out of|of)\s+\d|\d\s*stars?\b|\brated\b/i;
 const MADE_BY_RE = /^(?:.*\b(?:asked|created|opened|posted|published|started|submitted|written) )?by$/i;
 const LINKING_WORDS = new Set('a an and as at for from in is of on since the to was with'.split(' '));
@@ -93,15 +96,28 @@ export function namesFromPage($: CheerioAPI, els: Element[], isOutside: (el: Ele
     const words = el.prev?.type === 'text' ? textOf(el.prev as AnyNode) : '';
     return words || ($before.find('a, img').length > 0 ? '' : textOf($before[0]));
   };
-  const isLabel = (el?: Element) => el !== undefined && (['label', 'dt'].includes(getElementTag(el)) || LABEL_CLASS_RE.test(el.attribs.class ?? ''));
-  const isUnit = (el?: Element) => el !== undefined && !el.attribs.class && /^\p{L}{1,6}$/u.test(textOf(el));
+  const namesItself = (el: Element) =>
+    withoutMadeUpWords(el, getElementClasses(el).flatMap(splitIdentifierTokens)).some((token) => token.length >= 3 && !GENERIC_FIELD_STOPWORDS.has(token));
+  const hasOwnName = new Set(els.flatMap((el) => (isSole.get(el)!.some(namesItself) ? isSole.get(el)! : [])));
+  const isLabel = (value: Element, el?: Element) => {
+    if (!el) return false;
+    const named = el.attribs.class ?? '';
+    return ['label', 'dt'].includes(getElementTag(el)) || (!hasOwnName.has(value) && LABEL_CLASS_RE.test(named) && !BADGE_LABEL_RE.test(named));
+  };
+  const unitAfter = (el: Element) => {
+    const $after = $(el).next();
+    const unit = textOf($after[0]);
+    const isPressed = $after.closest('a, button').length > 0 || $after.find('a, button').length > 0;
+    if (!UNIT_RE.test(unit) || $after.attr('class') || isPressed) return undefined;
+    return CURRENCY_RE.test(unit) ? 'price' : unit;
+  };
   const label = (el: Element, text: string) => {
     const before = getElementTag(el) === 'dd' ? $(el).prevAll('dt')[0] : $(el).prev()[0];
     const after = $(el).next()[0];
     const words = wordsBefore(el);
     if (/[:：]$|\bby$/i.test(words)) return words;
-    if (isLabel(before)) return textOf(before);
-    if (hasFigures && (isLabel(after) || isUnit(after))) return textOf(after);
+    if (isLabel(el, before)) return textOf(before);
+    if (hasFigures && isLabel(el, after)) return textOf(after);
     if (text.length >= LONG_TEXT) return undefined;
     const lead = el.children.find(textOf);
     return (lead?.type === 'text' ? /^(\p{L}[^:：]*)[:：](?!\/\/)/u : /^(\p{L}[^:：]*)[:：]$/u).exec(textOf(lead))?.[1];
@@ -117,6 +133,8 @@ export function namesFromPage($: CheerioAPI, els: Element[], isOutside: (el: Ele
   const isVaried = new Set(texts).size > 1;
   return {
     told: agreed(label) ?? agreed(saying) ?? agreed((el) => el.attribs['data-testid'], asPartName),
-    beside: isVaried ? agreed((el) => (el.prev?.type === 'text' ? textOf(el.prev as AnyNode) : '')) : undefined,
+    beside:
+      (isVaried ? agreed((el) => (el.prev?.type === 'text' ? textOf(el.prev as AnyNode) : '')) : undefined) ??
+      (hasFigures ? agreed(unitAfter) : undefined),
   };
 }

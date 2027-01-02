@@ -135,6 +135,7 @@ describe('An exported server reads pages as the app does', () => {
     ['a badge beside a title that is a button', '<h3><b>Sale</b> <button>Lamp</button></h3>', field('h3', {}), 'Sale Lamp'],
     ['a button word inside a sentence', '<p>Press <button>Save</button> to keep <button>Lamp</button>, 2 files <button aria-label="Share">+</button></p>', field('p', {}), 'Press Save to keep Lamp, 2 files'],
     ['a figure read aloud after its label', '<p>Rating <span class="sr-only">4.5 of 5</span></p>', field('p', {}), 'Rating 4.5 of 5'],
+    ['a figure read aloud without the button beside it', '<p>Lamp <span class="sr-only">4.5 of 5</span><button>Copy</button><i role="tooltip">A lamp</i></p>', field('p', {}), 'Lamp 4.5 of 5'],
     ['what is read aloud beside what is drawn', '<b><i class="sr-only">5 dollars</i> <i aria-hidden="true">5 usd</i></b>', field('b', {}), '5 dollars 5 usd'],
     ['text that is no date', '<time>Soon</time>', field('time', { valueType: 'date', transform: 'date' }), 'Soon'],
     ['an email link', '<a href="mailto:a@b.co?subject=x">Mail</a>', field('a', { attribute: 'href', valueType: 'email' }), 'a@b.co'],

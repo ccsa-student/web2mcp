@@ -73,6 +73,18 @@ describe('the name of a field', () => {
     ['a unit beside a number', (n) => `<span>${[3, 1, 4, 2, 5, 3, 6, 2][n - 1]}</span> <abbr>bds</abbr> <span>${[3, 1, 4, 2, 5, 3, 6, 2][n - 1]},200</span> <abbr>sqft</abbr>`, { bds: '1', sqft: '1,200' }],
     ['a unit from its class', (n) => `<span class="sqft">${n}0 m2</span>`, { sqft: '20 m2' }],
     ['a short unit from its class', (n) => `<span class="mpg">${n}0 mpg</span>`, { mpg: '20 mpg' }],
+    ['its class, not the currency after it', (n) => `<span class="product-price">${n}49.99</span><small>EUR</small>`, { price: '249.99' }],
+    ['a currency after a number', (n) => `<span>${n}49</span> <small>EUR</small>`, { price: '249' }],
+    ['a currency sign after a number', (n) => `<span>${n}49</span> <i>\u20ac</i>`, { price: '249' }],
+    ['its class, not the link after it', (n) => `<div class="price">${n}49.00</div><a href="/o/${n}">Order</a>`, { price: '249.00' }],
+    ['its class, not a link to the basket', (n) => `<span class="price">${n}49.00</span> <a href="/cart/${n}">Basket</a>`, { price: '249.00' }],
+    ['its class, not the button after it', (n) => `<span class="likes">${n}49</span> <button>Reply</button>`, { likes: '249' }],
+    ['its class, not the word after it', (n) => `<span class="rating">${n}.5</span> <span>stars</span>`, { rating: '2.5' }],
+    ['its class, not the currency of a salary', (n) => `<span class="salary">${n}49,000</span> <span>USD</span>`, { salary: '249,000' }],
+    ['its class, not a Bootstrap badge before a price', (n) => `<span class="label label-success">New</span> <span class="price">$${n}49.00</span>`, { price: '$249.00' }],
+    ['its class, not a Bootstrap badge before a text', (n, word) => `<span class="label label-info">In stock</span><p class="description">${word} is a lamp made by hand in ${n} small workshops since the old days.</p>`, { description: 'tokio is a lamp made by hand in 2 small workshops since the old days.' }],
+    ['its class, not a plain label class before it', (n) => `<span class="label">New</span><span class="version">v${n}49.1</span>`, { version: 'v249.1' }],
+    ['a label class before a value without a class of its own', (n) => `<span class="field-label">Mileage</span><span>${n}49 beta</span>`, { mileage: '249 beta' }],
   ])('comes from %s', (_, part, rest) => {
     expect(withPart(part)).toMatchObject(rest);
   });
@@ -85,6 +97,8 @@ describe('the name of a field', () => {
     ['what a link asks the reader to do', (n) => `<a href="/q/${n}" title="Read the story">beta ${n}${n}</a>`],
     ['a tooltip that differs for each item', (n, word) => `<span title="About ${word}">beta ${n}${n}</span>`],
     ['a badge beside it', (n) => `<b>New</b> <span>beta ${n}${n}</span>`],
+    ['a styling word', (n) => `<span class="text-muted-foreground inline-flex items-center gap-1 whitespace-nowrap">beta ${n}${n}</span>`],
+    ['a button after a number', (n) => `<span>${n}49</span> <button><b>Reply</b></button>`],
   ])('is never %s', (_, part) => {
     expect(Object.keys(withPart(part))).toEqual(['field_1']);
   });
@@ -171,6 +185,12 @@ describe('a title', () => {
     const html = page(`<h1>http 1.7.0${copy('http')}</h1><p>A composable, Future-based API for HTTP requests of every kind.</p>`);
 
     expect(extractToolData(html, buildDetailTool(cheerio.load(html), PAGE)!, PAGE, {}).items[0].title).toBe('http 1.7.0');
+  });
+
+  it('keeps a figure read aloud without the button beside it', () => {
+    const heading: Row = (n, word) => `<h3>${word} <span class="sr-only">${n} stars</span><button>Copy</button></h3><a href="/p/${n}"></a>`;
+
+    expect(secondOf(heading).title).toBe('tokio 2 stars');
   });
 
   it('keeps the text of a button or hidden note that is all there is', () => {

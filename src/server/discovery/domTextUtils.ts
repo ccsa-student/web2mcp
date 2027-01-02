@@ -239,6 +239,7 @@ export const GENERIC_FIELD_STOPWORDS = new Set([
     'shrink grow tabular nums antialiased leading tracking loose tight snug relaxed medium semibold extrabold thin italic uppercase lowercase capitalize',
     'wide narrow basis gap ring outline static fixed absolute relative sticky nowrap ellipsis clamp mono sans serif font util utility utils testid cid',
     'red green blue yellow orange purple pink indigo teal cyan sky amber lime emerald fuchsia violet grey',
+    'whitespace justify between underline break foreground pretty decoration backdrop blur inset divide hyphens colors aspect rose txt ltr rtl',
     'svelte vue react angular astro css jsx styled emotion chakra mui antd tailwind bootstrap vuetify webflow framer elementor',
   ].flatMap((line) => line.split(' ')),
 ]);
@@ -424,9 +425,10 @@ function isActionButton(el: Element): boolean {
   return !isInSentence && CALL_TO_ACT_RE.test(/[\p{L}\p{N}]/u.test(words) ? words : attribs['aria-label'] ?? attribs.title ?? '');
 }
 
-const isAside = (el: Element) => isActionButton(el) || isCopyHelper(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
+const isControl = (el: Element) => isActionButton(el) || isCopyHelper(el);
+const isAside = (el: Element) => isControl(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
 
-function collectNodeTextWithBreaks(node: AnyNode, parts: string[], withAsides = true): void {
+function collectNodeTextWithBreaks(node: AnyNode, parts: string[], isLeftOut?: (el: Element) => boolean): void {
   if (node.type === 'text') {
     const data = (node as unknown as { data?: string }).data ?? '';
     if (data) parts.push(data);
@@ -440,7 +442,7 @@ function collectNodeTextWithBreaks(node: AnyNode, parts: string[], withAsides = 
   if (isBlock) parts.push(' ');
   const children = el.children ?? [];
   for (const child of children) {
-    if (withAsides || child.type !== 'tag' || !isAside(child)) collectNodeTextWithBreaks(child, parts, withAsides);
+    if (child.type !== 'tag' || !isLeftOut?.(child)) collectNodeTextWithBreaks(child, parts, isLeftOut);
     else parts.push(' ');
   }
   if (isBlock) parts.push(' ');
@@ -478,17 +480,20 @@ export function extractReadableText($: CheerioAPI, $el: Cheerio<AnyNode>): strin
     });
     $target = $clone;
   }
-  const read = (withAsides: boolean) => {
+  const read = (isLeftOut?: (el: Element) => boolean) => {
     const parts: string[] = [];
     for (let i = 0; i < $target.length; i++) {
-      collectNodeTextWithBreaks($target[i], parts, withAsides);
+      collectNodeTextWithBreaks($target[i], parts, isLeftOut);
       parts.push(' ');
     }
     return parts.join('');
   };
-  const shown = read(false);
+  const shown = read(isAside);
   const spokenFigures = /\d/.test($target.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
-  const text = /\p{L}/u.test(shown) && !$target.find('[aria-hidden="true"]').text().trim() && !(spokenFigures && !/\d/.test(shown)) ? shown : read(true);
+  const needsSpoken = $target.find('[aria-hidden="true"]').text().trim() !== '' || (spokenFigures && !/\d/.test(shown));
+  const hasWords = (text: string) => /\p{L}/u.test(text);
+  const quiet = hasWords(shown) && !needsSpoken ? shown : read(isControl);
+  const text = hasWords(quiet) ? quiet : read();
   return withoutLabel(text, $target.children().first().text());
 }
 

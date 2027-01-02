@@ -987,9 +987,12 @@ function isActionButton(el) {
   return !isInSentence && CALL_TO_ACT_RE.test(/[\\p{L}\\p{N}]/u.test(words) ? words : attribs['aria-label'] ?? attribs.title ?? '');
 }
 
+function isControl(el) {
+  return isActionButton(el) || el.name === 'clipboard-copy' || el.attribs.role === 'tooltip' || COPY_HELPER_RE.test(el.attribs.class ?? '');
+}
+
 function isAside(el) {
-  const named = el.attribs.class ?? '';
-  return isActionButton(el) || el.name === 'clipboard-copy' || el.attribs.role === 'tooltip' || COPY_HELPER_RE.test(named) || SPOKEN_ONLY_RE.test(named);
+  return isControl(el) || SPOKEN_ONLY_RE.test(el.attribs.class ?? '');
 }
 
 function readableText($el) {
@@ -1006,11 +1009,17 @@ function readableText($el) {
     $options.not(shown).remove();
   });
   $copy.find(BLOCK_TAGS).before(' ').after(' ');
-  const $shown = $copy.clone();
-  $shown.find('*').filter((_, el) => isAside(el)).replaceWith(' ');
+  const without = (isLeftOut) => {
+    const $kept = $copy.clone();
+    $kept.find('*').filter((_, el) => isLeftOut(el)).replaceWith(' ');
+    return $kept.text();
+  };
+  const shown = without(isAside);
   const spokenFigures = /\\d/.test($copy.find('[class]').filter((_, el) => SPOKEN_ONLY_RE.test(el.attribs.class ?? '')).text());
-  const isPlain = /\\p{L}/u.test($shown.text()) && !$shown.find('[aria-hidden="true"]').text().trim() && !(spokenFigures && !/\\d/.test($shown.text()));
-  return (isPlain ? $shown : $copy).text();
+  const needsSpoken = $copy.find('[aria-hidden="true"]').text().trim() !== '' || (spokenFigures && !/\\d/.test(shown));
+  const hasWords = (text) => /\\p{L}/u.test(text);
+  const quiet = hasWords(shown) && !needsSpoken ? shown : without(isControl);
+  return hasWords(quiet) ? quiet : $copy.text();
 }
 
 function joinTextParts(parts) {
