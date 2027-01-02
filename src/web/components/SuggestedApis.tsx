@@ -210,7 +210,7 @@ const ApiRow: React.FC<SuggestedApisProps & { api: CapturedApiEndpoint; source: 
           )}
           {source !== 'published' && <FieldNames api={api} />}
           {api.methodGuessed && <p>The script does not show clearly how this is called. It will be tried as a read (GET).</p>}
-          {source === 'recorded' && !tool && <p>Kept until web2mcp restarts</p>}
+          {source === 'recorded' && !tool && <p>Kept until unlatch restarts</p>}
           {api.requestBody && <QueryText body={api.requestBody} />}
         </div>
         <form

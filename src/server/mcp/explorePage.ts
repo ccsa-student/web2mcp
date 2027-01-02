@@ -17,7 +17,7 @@ export const EXPLORE_PAGE = {
 };
 
 const NOTES: Partial<Record<BranchState, string>> = {
-  pending: 'The user must approve this branch in web2mcp Studio before its tools can be called.',
+  pending: 'The user must approve this branch in unlatch Studio before its tools can be called.',
   live: 'These tools can be called now.',
   duplicate: 'This page has the same content as the branch in duplicateOf.',
   empty: 'No tool could be built for this page.',
@@ -62,7 +62,7 @@ export function describeBranch(
 ) {
   const { id, pattern, state, duplicateOf, error, sampleItems } = branch;
   if (!branch.enabled) {
-    return { branch: pattern, state, note: 'The user switched this branch off in web2mcp Studio.' };
+    return { branch: pattern, state, note: 'The user switched this branch off in unlatch Studio.' };
   }
   const tree = site.tree!;
   return {

@@ -1,6 +1,6 @@
 # Objects — Noun Clusters
 
-Object cards describe the durable types, stores, and runtime surfaces of `web2mcp`. Open one cluster index, then only the card you need.
+Object cards describe the durable types, stores, and runtime surfaces of `unlatch`. Open one cluster index, then only the card you need.
 
 ## Clusters
 

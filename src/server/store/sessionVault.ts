@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
+import { FORMER_NAME } from '../../shared/formerName.js';
 import type { SessionStatus } from '../../shared/types.js';
 import { resolveDefaultDataDir } from './dataDir.js';
 
@@ -252,7 +253,7 @@ export function createSessionVault(
   }
 
   async function resolveMasterSecret(): Promise<string> {
-    const envSecret = process.env.WEB2MCP_SESSION_SECRET?.trim();
+    const envSecret = process.env.UNLATCH_SESSION_SECRET?.trim();
     if (envSecret && envSecret.length > 0) {
       return envSecret;
     }
@@ -340,12 +341,18 @@ export function createSessionVault(
       const ciphertext = Buffer.from(envelope.ciphertext, 'base64');
       const key = deriveKey(masterSecret, salt);
 
-      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-      decipher.setAAD(Buffer.from(`web2mcp:session:v1:${safeId}`, 'utf8'));
-      decipher.setAuthTag(tag);
-      const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
-        'utf8',
-      );
+      const decrypt = (name: string) => {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAAD(Buffer.from(`${name}:session:v1:${safeId}`, 'utf8'));
+        decipher.setAuthTag(tag);
+        return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+      };
+      let plaintext: string;
+      try {
+        plaintext = decrypt('unlatch');
+      } catch {
+        plaintext = decrypt(FORMER_NAME);
+      }
       const parsed = JSON.parse(plaintext) as DecryptedSessionPayload;
       if (!parsed || !parsed.storageState) {
         return undefined;
@@ -383,7 +390,7 @@ export function createSessionVault(
         updatedAt,
       };
       const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-      cipher.setAAD(Buffer.from(`web2mcp:session:v1:${safeId}`, 'utf8'));
+      cipher.setAAD(Buffer.from(`unlatch:session:v1:${safeId}`, 'utf8'));
       const ciphertext = Buffer.concat([
         cipher.update(JSON.stringify(payload), 'utf8'),
         cipher.final(),

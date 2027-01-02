@@ -119,27 +119,27 @@ export function assertSafeBindConfig(
   if (isLoopbackHost(host)) {
     return;
   }
-  const hasToken = typeof env.WEB2MCP_API_TOKEN === 'string' && env.WEB2MCP_API_TOKEN.trim().length > 0;
-  const allowUnauthenticated = env.WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE === 'true';
+  const hasToken = typeof env.UNLATCH_API_TOKEN === 'string' && env.UNLATCH_API_TOKEN.trim().length > 0;
+  const allowUnauthenticated = env.UNLATCH_ALLOW_UNAUTHENTICATED_REMOTE === 'true';
   if (!hasToken && !allowUnauthenticated) {
     throw new Error(
-      `Refusing to bind web2mcp to non-loopback host "${host}" without authentication. ` +
-        'Set WEB2MCP_API_TOKEN to protect /api and /mcp routes, or explicitly set WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true to override.',
+      `Refusing to bind unlatch to non-loopback host "${host}" without authentication. ` +
+        'Set UNLATCH_API_TOKEN to protect /api and /mcp routes, or explicitly set UNLATCH_ALLOW_UNAUTHENTICATED_REMOTE=true to override.',
     );
   }
 }
 
 export function createSecurityBundle(options: SecurityMiddlewareOptions = {}): SecurityBundle {
-  const rawToken = options.apiToken !== undefined ? options.apiToken : process.env.WEB2MCP_API_TOKEN;
+  const rawToken = options.apiToken !== undefined ? options.apiToken : process.env.UNLATCH_API_TOKEN;
   const apiToken = typeof rawToken === 'string' ? rawToken.trim() : '';
   const authRequired = apiToken.length > 0;
 
-  const envOrigins = parseCommaList(process.env.WEB2MCP_ALLOWED_ORIGINS);
+  const envOrigins = parseCommaList(process.env.UNLATCH_ALLOWED_ORIGINS);
   const configuredOrigins = options.allowedOrigins ?? envOrigins;
   const customAllowedOrigins = new Set(configuredOrigins.map((origin) => origin.trim().toLowerCase()).filter(Boolean));
   const corsPolicy: CorsPolicy = customAllowedOrigins.size > 0 ? 'custom' : 'loopback';
 
-  const envHosts = parseCommaList(process.env.WEB2MCP_ALLOWED_HOSTS);
+  const envHosts = parseCommaList(process.env.UNLATCH_ALLOWED_HOSTS);
   const configuredHosts = options.allowedHosts ?? envHosts;
   const customAllowedHosts = new Set(configuredHosts.map(normalizeHostname).filter(Boolean));
 

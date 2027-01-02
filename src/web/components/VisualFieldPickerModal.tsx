@@ -41,7 +41,7 @@ type PickerMode = 'container' | 'field';
 type AttributePreset = 'text' | 'href' | 'src' | 'alt' | 'content' | 'custom';
 
 interface PickerSelectMessage {
-  type: 'web2mcp:picker-select';
+  type: 'unlatch:picker-select';
   mode?: PickerMode;
   selector?: string;
   relativeSelector?: string;
@@ -248,7 +248,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
     if (!win) return;
     win.postMessage(
       {
-        type: 'web2mcp:picker-config',
+        type: 'unlatch:picker-config',
         mode,
         containerSelector: containerSelector.trim() || undefined,
         highlightSelectors,
@@ -260,7 +260,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
   const handleNudge = useCallback((direction: 'parent' | 'child' | 'undo') => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
-    win.postMessage({ type: 'web2mcp:picker-nudge', direction }, '*');
+    win.postMessage({ type: 'unlatch:picker-nudge', direction }, '*');
   }, []);
 
   const loadSnapshot = useCallback(
@@ -370,7 +370,7 @@ export const VisualFieldPickerModal: React.FC<VisualFieldPickerModalProps> = ({
       const iframeWin = iframeRef.current?.contentWindow;
       if (!iframeWin || event.source !== iframeWin) return;
       const data = event.data as PickerSelectMessage | null | undefined;
-      if (!data || typeof data !== 'object' || data.type !== 'web2mcp:picker-select') return;
+      if (!data || typeof data !== 'object' || data.type !== 'unlatch:picker-select') return;
 
       if (typeof data.canExpandParent === 'boolean') {
         setCanExpandParent(data.canExpandParent);

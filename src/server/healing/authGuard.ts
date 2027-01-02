@@ -9,7 +9,7 @@ import type {
   SessionVault,
 } from '../store/sessionVault.js';
 
-export const AUTH_EXPIRED_ERROR = 'Session expired — re-authenticate via web2mcp login';
+export const AUTH_EXPIRED_ERROR = 'Session expired — re-authenticate via unlatch login';
 export const BOT_BLOCKED_ERROR =
   'Blocked by anti-bot challenge — manual access or browser session required';
 

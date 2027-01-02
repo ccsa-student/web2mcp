@@ -123,14 +123,17 @@ async function startBackend(): Promise<RunningBackend> {
     path.join(bundleRoot, 'server', 'store', 'dataDir.js'),
   ).href;
   const webDistDir = path.join(bundleRoot, 'web');
+  const envLoaderUrl = pathToFileURL(path.join(bundleRoot, 'server', 'store', 'envLoader.js')).href;
+  const { adoptFormerEnv } = (await import(envLoaderUrl)) as { adoptFormerEnv: () => void };
+  adoptFormerEnv();
   const dataDirModule = (await import(dataDirModuleUrl)) as DataDirModule;
   const resolveUnifiedDataDir =
     dataDirModule.resolveDefaultDataDir ?? dataDirModule.getDefaultDataDir;
   const dataDir = resolveUnifiedDataDir
     ? resolveUnifiedDataDir()
-    : process.env.WEB2MCP_DATA_DIR?.trim()
-      ? path.resolve(process.env.WEB2MCP_DATA_DIR.trim())
-      : path.join(app.getPath('appData'), 'web2mcp');
+    : process.env.UNLATCH_DATA_DIR?.trim()
+      ? path.resolve(process.env.UNLATCH_DATA_DIR.trim())
+      : path.join(app.getPath('appData'), 'unlatch');
   await fs.promises.mkdir(dataDir, { recursive: true });
 
   const serverModule = (await import(appModuleUrl)) as ServerAppModule;
@@ -140,7 +143,7 @@ async function startBackend(): Promise<RunningBackend> {
   const preferredPort = Number.parseInt(process.env.PORT ?? '4321', 10) || 4321;
 
   const placeholderUrl = `http://${host}:${preferredPort}`;
-  const web2mcpApp = serverModule.createApp({
+  const unlatchApp = serverModule.createApp({
     store,
     baseUrl: placeholderUrl,
     bindHost: host,
@@ -149,12 +152,12 @@ async function startBackend(): Promise<RunningBackend> {
     onRequestWaiting: notifyWaiting,
   });
 
-  const server = http.createServer(web2mcpApp.app);
+  const server = http.createServer(unlatchApp.app);
   const port = await listenOnPreferredPort(server, preferredPort, host);
-  await web2mcpApp.watchdog.start();
+  await unlatchApp.watchdog.start();
   if (port !== preferredPort) {
     console.warn(
-      `Port ${preferredPort} is in use; web2mcp started on http://${host}:${port}. Update HTTP MCP clients to use http://${host}:${port}/mcp/<slug>.`,
+      `Port ${preferredPort} is in use; unlatch started on http://${host}:${port}. Update HTTP MCP clients to use http://${host}:${port}/mcp/<slug>.`,
     );
   }
 
@@ -165,11 +168,11 @@ async function startBackend(): Promise<RunningBackend> {
     dataDir,
     async close() {
       server.close();
-      const closed = web2mcpApp
+      const closed = unlatchApp
         .close()
         .catch(() => undefined)
         .then(() => new Promise<void>((resolve) => server.close(() => resolve())));
-      await Promise.race([closed, web2mcpApp.requests.idle().then(() => delay(5000))]);
+      await Promise.race([closed, unlatchApp.requests.idle().then(() => delay(5000))]);
     },
   };
 }
@@ -218,7 +221,7 @@ function createMainWindow(url: string, portLabel?: string): BrowserWindow {
     minWidth: 900,
     minHeight: 640,
     backgroundColor: '#FFFFFF',
-    title: portLabel ? `web2mcp Studio (:${portLabel})` : 'web2mcp Studio',
+    title: portLabel ? `unlatch Studio (:${portLabel})` : 'unlatch Studio',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -266,11 +269,11 @@ function createMainWindow(url: string, portLabel?: string): BrowserWindow {
 function createSystemTray(running: RunningBackend): Tray {
   const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
   const systemTray = new Tray(icon);
-  systemTray.setToolTip(`web2mcp Studio (${running.url})`);
+  systemTray.setToolTip(`unlatch Studio (${running.url})`);
 
   const menu = Menu.buildFromTemplate([
     {
-      label: 'Open web2mcp Studio',
+      label: 'Open unlatch Studio',
       click: () => showWindow(),
     },
     {
@@ -298,7 +301,7 @@ function createSystemTray(running: RunningBackend): Tray {
     },
     { type: 'separator' },
     {
-      label: 'Quit web2mcp',
+      label: 'Quit unlatch',
       click: () => {
         isQuitting = true;
         app.quit();
@@ -349,7 +352,7 @@ function configureAutoUpdater(): void {
     void showMessageDialog({
       type: 'info',
       title: 'Update Available',
-      message: `web2mcp v${info.version} is available.`,
+      message: `unlatch v${info.version} is available.`,
       detail: 'Would you like to download it now?',
       buttons: ['Download Update', 'Later'],
       defaultId: 0,
@@ -370,7 +373,7 @@ function configureAutoUpdater(): void {
     void showMessageDialog({
       type: 'info',
       title: "You're up to date",
-      message: `web2mcp v${app.getVersion()} is the latest version.`,
+      message: `unlatch v${app.getVersion()} is the latest version.`,
     });
   });
 
@@ -378,8 +381,8 @@ function configureAutoUpdater(): void {
     void showMessageDialog({
       type: 'info',
       title: 'Update Ready',
-      message: `web2mcp v${info.version} is ready to install.`,
-      detail: 'Restart web2mcp now to apply the update?',
+      message: `unlatch v${info.version} is ready to install.`,
+      detail: 'Restart unlatch now to apply the update?',
       buttons: ['Restart & Install', 'Later'],
       defaultId: 0,
       cancelId: 1,
@@ -461,7 +464,7 @@ if (!gotSingleInstanceLock) {
   process.on('SIGINT', handleSignal);
   process.on('SIGTERM', handleSignal);
 
-  if (process.platform === 'win32') app.setAppUserModelId('com.ccsa.web2mcp');
+  if (process.platform === 'win32') app.setAppUserModelId('com.ccsa.unlatch');
 
   void app
     .whenReady()
@@ -475,7 +478,7 @@ if (!gotSingleInstanceLock) {
       configureAutoUpdater();
     })
     .catch((err) => {
-      console.error('Failed to launch web2mcp desktop:', err);
+      console.error('Failed to launch unlatch desktop:', err);
       isQuitting = true;
       void cleanupBackend().finally(() => {
         app.exit(1);

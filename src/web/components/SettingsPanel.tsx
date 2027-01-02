@@ -627,8 +627,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   <span className="text-xs font-medium text-[#1C1D1F]">
                     Also let me answer in my AI app
                     <span className="mt-0.5 block text-[10px] font-normal text-[#707781]">
-                      Works with apps that support questions and run web2mcp locally. No picture is shown there, and
-                      web2mcp cannot tell whether you or the app answered.
+                      Works with apps that support questions and run unlatch locally. No picture is shown there, and
+                      unlatch cannot tell whether you or the app answered.
                     </span>
                   </span>
                 </label>
@@ -719,7 +719,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       setWebhookUrl(e.target.value);
                       if (webhookTestResult) setWebhookTestResult(null);
                     }}
-                    placeholder="https://hooks.example.com/web2mcp"
+                    placeholder="https://hooks.example.com/unlatch"
                     className="w-full rounded-md border border-[#CAD0D9] bg-[#FAFAFB] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-amber-500 focus:outline-none"
                   />
                 </div>
@@ -952,7 +952,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
             {!runtime?.security?.authRequired && (
               <p className="mt-3 rounded border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">
-                Set <span className="font-mono font-medium">WEB2MCP_API_TOKEN</span> before exposing this server beyond localhost.
+                Set <span className="font-mono font-medium">UNLATCH_API_TOKEN</span> before exposing this server beyond localhost.
               </p>
             )}
 
@@ -1040,7 +1040,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <p className="mt-3 text-[11px] leading-relaxed text-[#707781]">
                 Install <span className="font-mono text-[#1C1D1F]">playwright-core</span> and a
                 Chromium browser (Edge or Chrome), or set{' '}
-                <span className="font-mono text-[#1C1D1F]">WEB2MCP_BROWSER_PATH</span> to enable JS
+                <span className="font-mono text-[#1C1D1F]">UNLATCH_BROWSER_PATH</span> to enable JS
                 SPA rendering and XHR API capture.
               </p>
             )}

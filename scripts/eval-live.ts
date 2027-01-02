@@ -338,7 +338,7 @@ async function main(): Promise<void> {
     results,
   };
 
-  console.log('\n=== web2mcp Live Evaluation Summary ===');
+  console.log('\n=== unlatch Live Evaluation Summary ===');
   console.log(
     `Sites: ${total} | Discovery OK: ${discoveryPassed}/${total} | Execution OK: ${executionPassed}/${total}`,
   );

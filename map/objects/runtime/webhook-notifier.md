@@ -11,7 +11,7 @@ description: SSRF-guarded HMAC-SHA256 drift alert webhook dispatcher for Watchdo
 
 # WebhookNotifier
 
-The **Drift Alert Webhook** dispatcher (code: `sendDriftWebhook`, payload `DriftWebhookPayload`) sends signed JSON alerts (`healed`, `failure`, `auth_expired`, `test`) from the Watchdog scheduler and Settings test endpoint with DNS-resolved SSRF protection and `X-Web2MCP-Signature: sha256=<hmac>`.
+The **Drift Alert Webhook** dispatcher (code: `sendDriftWebhook`, payload `DriftWebhookPayload`) sends signed JSON alerts (`healed`, `failure`, `auth_expired`, `test`) from the Watchdog scheduler and Settings test endpoint with DNS-resolved SSRF protection and `X-Unlatch-Signature: sha256=<hmac>`.
 
 ## Why this shape
 
@@ -21,7 +21,7 @@ User-configured webhook URLs are a classic SSRF vector. Validating every target 
 
 - Event types (`DriftWebhookEventType`): `'healed' | 'failure' | 'auth_expired' | 'test'`
 - Config (`WebhookConfig` / `PublicWebhookConfig`): `enabled`, `url?`, `secret?` (masked as `hasSecret` + `secretMasked`), `notifyOnHeal`, `notifyOnFailure`, `notifyOnAuthExpired`
-- Delivery: `POST` JSON, `X-Web2MCP-Signature: sha256=<hex>` when `secret` is set, 5s timeout, manual redirect rejection
+- Delivery: `POST` JSON, `X-Unlatch-Signature: sha256=<hex>` when `secret` is set, 5s timeout, manual redirect rejection
 
 Citations: `src/shared/types.ts:499-511`, `src/server/watchdog/webhookNotifier.ts:5-120`, `src/server/watchdog/scheduler.ts:532-583`
 

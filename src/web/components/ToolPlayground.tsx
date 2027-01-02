@@ -896,7 +896,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
     );
   const instantCliCommand = commandLine(
     effectiveMcp.instantCommand ??
-      npxCommand(['mcp', site.url]) ?? { command: 'web2mcp', args: ['mcp', site.url] },
+      npxCommand(['mcp', site.url]) ?? { command: 'unlatch', args: ['mcp', site.url] },
   );
   const openApiUrl = `${window.location.origin}/api/sites/${encodeURIComponent(site.slug)}/openapi.json`;
   const activeToolHasCache = Boolean(activeTool && (activeTool.cacheTtlSeconds ?? 0) > 0);
@@ -1432,7 +1432,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-[#92400E]">
                     Session expired — re-authenticate via{' '}
-                    <code className="font-mono">web2mcp login {site.slug}</code>
+                    <code className="font-mono">unlatch login {site.slug}</code>
                   </div>
                   <p className="mt-0.5 text-[11px] text-[#92400E]/85">
                     Your blueprint was preserved untouched. Refresh cookies in your encrypted local
@@ -1440,7 +1440,7 @@ export const ToolPlayground: React.FC<ToolPlaygroundProps> = ({
                   </p>
                 </div>
               </div>
-              <CopyButton text={`web2mcp login ${site.slug}`} label="Copy login command" size="xs" />
+              <CopyButton text={`unlatch login ${site.slug}`} label="Copy login command" size="xs" />
             </div>
           )}
 

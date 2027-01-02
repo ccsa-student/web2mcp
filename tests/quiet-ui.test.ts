@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { createApp, createDefaultToolExecutor, type Web2McpApp } from '../src/server/app.js';
+import { createApp, createDefaultToolExecutor, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { getHeadlessEnvironmentStatus } from '../src/server/discovery/fetcher.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
@@ -18,7 +18,7 @@ const shop = (price: (at: number) => string) =>
 const everyDay = shop((at) => `<span class="price">$${20 + at}.00</span>`);
 const swapped = shop((at) => `<span class="price">$${40 + at}.00</span><b class="now">$${20 + at}.00</b>`);
 
-let studio: Web2McpApp;
+let studio: UnlatchApp;
 let server: http.Server;
 let baseUrl: string;
 let browser: Browser;
@@ -27,7 +27,7 @@ let html = everyDay;
 let dir: string;
 
 beforeAll(async () => {
-  dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-quiet-ui-'));
+  dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-quiet-ui-'));
   server = http.createServer((req, res) => {
     if (!req.url?.startsWith('/shop')) return studio.app(req, res);
     res.setHeader('content-type', 'text/html');

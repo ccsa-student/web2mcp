@@ -1,5 +1,5 @@
-appId: com.ccsa.web2mcp
-productName: web2mcp
+appId: com.ccsa.unlatch
+productName: unlatch
 directories:
   output: release
 files:

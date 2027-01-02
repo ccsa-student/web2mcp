@@ -470,7 +470,7 @@ describe('tools with prices', () => {
     const pageOf = (costOf: (index: number) => string) =>
       `<main><h1>Shop</h1><div class="grid">${names.map((label, index) => `<div class="item"><h3>${label}</h3><p>${costOf(index)}</p></div>`).join('')}</div><p>${'Open every day. '.repeat(6)}</p></main>`;
     const body = pageOf(() => shown);
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-prices-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-prices-'));
     const store = createBlueprintStore(dir);
     const saved = await store.saveSite(site);
     const run = (html: string) =>

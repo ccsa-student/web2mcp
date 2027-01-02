@@ -896,7 +896,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
   router.post('/sites/:slug/recording', growthHandler(deps, async (req, res) => {
     if (!isLoopbackHost(req.socket.remoteAddress?.replace(/^::ffff:/, ''))) {
-      throw new GrowthError(409, 'Open Studio on the computer that runs web2mcp');
+      throw new GrowthError(409, 'Open Studio on the computer that runs unlatch');
     }
     const parsed = startRecordingBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -1475,7 +1475,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       {
         event: 'test',
         timestamp: new Date().toISOString(),
-        message: 'web2mcp drift webhook test ping',
+        message: 'unlatch drift webhook test ping',
       },
       {
         allowLocalhost: deps.webhookAllowLocalhost,

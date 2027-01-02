@@ -6,8 +6,7 @@
   "author": "Constantin Ahrens",
   "type": "module",
   "bin": {
-    "unlatch": "./dist/cli/index.js",
-    "web2mcp": "./dist/cli/index.js"
+    "unlatch": "./dist/cli/index.js"
   },
   "files": [
     "dist/cli",

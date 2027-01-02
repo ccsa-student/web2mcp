@@ -21,7 +21,7 @@ Headless browsers are expensive and unnecessary when an underlying JSON API is p
 
 - Observed response: `url`, `method` (`GET` | `POST`), `statusCode`, `contentType`, `itemCountHint`, `sampleKeys`, `itemsJsonPath`, `queryParams`, `sampleItems` (capped to 3 compact items)
 - POST / GraphQL capture: `requestBody` (sanitized 16KB cap), `requestHeaders` (strict allowlist), `isGraphql`, `graphqlOperationName`, `graphqlVariables`
-- Suggestion: `source` (`published` | `recorded` | `script`), `params`, `leftOut` (names of headers and secrets a recorded call also sent, at most 10; never values). A recorded endpoint holds no answer values, only the place (`itemsJsonPath`), field paths (`sampleKeys`) and next-page paths (`pagePaths`) that the row shows and a tool made from it may keep; it is kept in the memory of the session recorder until web2mcp stops: never in `site.capturedApis` or on disk. Its identity is `method` + `url` + `graphqlOperationName`
+- Suggestion: `source` (`published` | `recorded` | `script`), `params`, `leftOut` (names of headers and secrets a recorded call also sent, at most 10; never values). A recorded endpoint holds no answer values, only the place (`itemsJsonPath`), field paths (`sampleKeys`) and next-page paths (`pagePaths`) that the row shows and a tool made from it may keep; it is kept in the memory of the session recorder until unlatch stops: never in `site.capturedApis` or on disk. Its identity is `method` + `url` + `graphqlOperationName`
 - Script suggestion: `methodGuessed` when the script does not show the method, so it is tried as GET. `dismissed` marks a published or script suggestion the user does not want
 - Direct HTTP probe: `directHttpVerified?: boolean`, `directHttpStatus?: number`, `directHttpReason?: string`
 

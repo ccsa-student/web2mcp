@@ -24,7 +24,7 @@ Separating `AppSettings` from `PublicAppSettings` guarantees that raw LLM API ke
 - Public projection (`PublicLlmProviderConfig`): replaces `apiKey` with `hasApiKey`, `apiKeyMasked?`, `apiKeyFromEnv?`
 - Runtime knobs: `watchdogIntervalSeconds` (5–86400), `watchdogEnabled`, `allowLocalhost` (default `false`), `defaultTimeoutMs` (1000–120000), `maxRetries` (0–5), `updatedAt`
 - `respectRobots` (off by default), **Respect robots.txt**. When on: agents cannot explore branches that robots.txt disallows; an agent's tool call may not lead a tool to a disallowed address other than its own default one; discovery skips disallowed item pages, sitemaps and API descriptions; rules older than 24 hours are read again before an agent explores; rules that were never read are read once at the first tool call of an agent, and if that fails, agents are refused for an hour (`readRules`, `src/server/growth/siteGrower.ts:548`); and a robots.txt that is too long to read whole (over 1,000 rules or 500 KB) closes the site to agents, their tool calls included. Not affected: growth, Playground runs and REST calls by the user, health checks, and a tool whose own address is disallowed, because the user added it (`src/server/growth/robotsPolicy.ts:10-68`)
-- `answerInAiApp` (off by default), **Also let me answer in my AI app**: a waiting request is also asked in the AI app, if web2mcp runs over stdio and the app supports questions ([action-request.md](action-request.md))
+- `answerInAiApp` (off by default), **Also let me answer in my AI app**: a waiting request is also asked in the AI app, if unlatch runs over stdio and the app supports questions ([action-request.md](action-request.md))
 - `proxies` ([proxy-pool.md](proxy-pool.md)): not in `PublicAppSettings`; read and written only through `/api/proxies`
 
 Citations: `src/shared/types.ts:473-567`, `src/shared/schemas.ts:389-472`, `src/server/store/blueprintStore.ts:188`, `src/server/watchdog/webhookNotifier.ts:35`
@@ -33,8 +33,8 @@ Citations: `src/shared/types.ts:473-567`, `src/shared/schemas.ts:389-472`, `src/
 
 - **owns:** `LlmProviderConfig`, `WebhookConfig`, `ProxySettings`
 - **owned-by:** [blueprint-store.md](blueprint-store.md) (`data/settings.json`)
-- **joins:** `loadDotEnv` (`src/server/store/envLoader.ts:29`) and `resolveEffectiveLlmConfig` (`src/server/healing/tier3LlmHealer.ts:73`) for env-key fallback
-- **looks-like-but-is-not:** [security-bundle.md](security-bundle.md) — CORS, Host guard, and `WEB2MCP_API_TOKEN` come from process env / `createApp` options, not `settings.json`.
+- **joins:** `loadDotEnv` (`src/server/store/envLoader.ts:37`) and `resolveEffectiveLlmConfig` (`src/server/healing/tier3LlmHealer.ts:73`) for env-key fallback
+- **looks-like-but-is-not:** [security-bundle.md](security-bundle.md) — CORS, Host guard, and `UNLATCH_API_TOKEN` come from process env / `createApp` options, not `settings.json`.
 
 ## If you change this
 

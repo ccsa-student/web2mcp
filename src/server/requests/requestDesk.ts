@@ -168,7 +168,7 @@ export function createRequestDesk({
     if (ofSite.filter(({ state }) => state === 'waiting').length >= REQUEST_LIMITS.waitingPerSite) {
       throw new RequestError(
         429,
-        `${REQUEST_LIMITS.waitingPerSite} requests for ${site.name} are waiting for the user's answer in web2mcp`,
+        `${REQUEST_LIMITS.waitingPerSite} requests for ${site.name} are waiting for the user's answer in unlatch`,
       );
     }
     return shown(
@@ -215,7 +215,7 @@ export function createRequestDesk({
   function send(request: StoredRequest): void {
     const saved = run(request)
       .then((outcome) => files.finish(request.id, outcome))
-      .catch((err) => console.error(`[web2mcp] could not save the result of request ${request.id}:`, err));
+      .catch((err) => console.error(`[unlatch] could not save the result of request ${request.id}:`, err));
     const tooLong = new Promise<void>((resolve) => setTimeout(resolve, REQUEST_LIMITS.sendingMs).unref());
     const sending = Promise.race([saved, tooLong]).finally(() => sends.delete(sending));
     sends.add(sending);
@@ -273,7 +273,7 @@ export function createRequestDesk({
           try {
             onChange(shown(request));
           } catch (err) {
-            console.error(`[web2mcp] could not announce request ${request.id}:`, err);
+            console.error(`[unlatch] could not announce request ${request.id}:`, err);
           }
         }
       };

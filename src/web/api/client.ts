@@ -29,7 +29,7 @@ import type {
 } from '../../shared/types';
 import { npxCommand } from '../../shared/commands';
 
-export const API_TOKEN_STORAGE_KEY = 'web2mcp_api_token';
+export const API_TOKEN_STORAGE_KEY = 'unlatch_api_token';
 
 export interface SecurityStatus {
   authRequired: boolean;
@@ -341,10 +341,10 @@ export function buildDefaultMcpConfigs(
   const codeFlag = mode === 'code';
   const streamableHttpUrl = `${cleanBase}/mcp/${slug}${codeFlag ? '?mode=code' : ''}`;
   const stdioArgs = codeFlag ? ['serve-mcp', slug, '--code-mode'] : ['serve-mcp', slug];
-  const stdioCommand = `web2mcp ${stdioArgs.join(' ')}`;
+  const stdioCommand = `unlatch ${stdioArgs.join(' ')}`;
   const instantArgs = siteUrl ? ['mcp', siteUrl, ...(codeFlag ? ['--code-mode'] : [])] : undefined;
   const instantCommand = instantArgs
-    ? npxCommand(instantArgs) ?? { command: 'web2mcp', args: instantArgs }
+    ? npxCommand(instantArgs) ?? { command: 'unlatch', args: instantArgs }
     : undefined;
   return {
     streamableHttpUrl,
@@ -352,19 +352,19 @@ export function buildDefaultMcpConfigs(
     instantCommand,
     claudeDesktop: {
       mcpServers: {
-        [`web2mcp-${slug}`]: npxCommand(stdioArgs) ?? { command: 'web2mcp', args: stdioArgs },
+        [`unlatch-${slug}`]: npxCommand(stdioArgs) ?? { command: 'unlatch', args: stdioArgs },
       },
     },
     cursor: {
       mcpServers: {
-        [`web2mcp-${slug}`]: {
+        [`unlatch-${slug}`]: {
           url: streamableHttpUrl,
         },
       },
     },
     antigravity: {
       mcpServers: {
-        [`web2mcp-${slug}`]: {
+        [`unlatch-${slug}`]: {
           serverUrl: streamableHttpUrl,
         },
       },

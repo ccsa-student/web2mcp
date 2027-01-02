@@ -289,7 +289,7 @@ export const ProxySettings: React.FC<{
 
       <p className="text-[11px] text-[#707781]">
         Only a broken proxy is skipped, never a site&apos;s refusal. If no proxy works, nothing is sent.
-        States are this Studio&apos;s own: agents that started their own web2mcp server keep separate ones.
+        States are this Studio&apos;s own: agents that started their own unlatch server keep separate ones.
       </p>
     </section>
   );

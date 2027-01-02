@@ -11,7 +11,7 @@ import type {
   SiteBlueprint,
   ToolSpec,
 } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { promoteCapturedApiToTool } from '../src/server/discovery/apiPromoter.js';
 import {
   closeHeadlessBrowser,
@@ -242,9 +242,9 @@ function buildSpaActionBlueprint(baseUrl: string, selector: string, fallbacks: s
   };
 }
 
-describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
+describe('unlatch V3 Pillars 1 & 2 End-to-End Verification', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
@@ -253,7 +253,7 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
   const receivedWebhooks: ReceivedWebhook[] = [];
 
   beforeAll(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-v3-pillars-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-v3-pillars-'));
     const store = createBlueprintStore(tmpDir);
     webApp = createApp({
       store,
@@ -592,7 +592,7 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
 
   describe('3. Encrypted Session Vault, RFC 6265 Cookie Scoping, & auth_expired Handling', () => {
     it('encrypts storageState with AES-256-GCM on disk, enforces RFC 6265 scoping, runs /lab/auth tools, and returns auth_expired without mutating blueprints', async () => {
-      const vaultDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-vault-test-'));
+      const vaultDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-vault-test-'));
       try {
         const vault = createSessionVault(vaultDir);
         const authBp = buildAuthBlueprint(baseUrl);
@@ -1025,7 +1025,7 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
       expect(directSend.ok).toBe(true);
       expect(receivedWebhooks.length).toBe(1);
       const expectedSig = `sha256=${crypto.createHmac('sha256', secret).update(receivedWebhooks[0].rawBody).digest('hex')}`;
-      expect(receivedWebhooks[0].headers['x-web2mcp-signature']).toBe(expectedSig);
+      expect(receivedWebhooks[0].headers['x-unlatch-signature']).toBe(expectedSig);
 
       const putSettingsRes = await fetch(`${baseUrl}/api/settings`, {
         method: 'PUT',
@@ -1078,7 +1078,7 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
       expect(receivedWebhooks.length).toBe(1);
       expect(receivedWebhooks[0].body.event).toBe('test');
       const pingSig = `sha256=${crypto.createHmac('sha256', secret).update(receivedWebhooks[0].rawBody).digest('hex')}`;
-      expect(receivedWebhooks[0].headers['x-web2mcp-signature']).toBe(pingSig);
+      expect(receivedWebhooks[0].headers['x-unlatch-signature']).toBe(pingSig);
 
       const authBp = buildAuthBlueprint(baseUrl);
       const authExpiredSlug = `wh-auth-${crypto.randomUUID().slice(0, 6)}`;
@@ -1110,7 +1110,7 @@ describe('web2mcp V3 Pillars 1 & 2 End-to-End Verification', () => {
       const failureHook = receivedWebhooks.find((w) => w.body.event === 'failure');
       expect(failureHook).toBeDefined();
       const failureSig = `sha256=${crypto.createHmac('sha256', secret).update(failureHook!.rawBody).digest('hex')}`;
-      expect(failureHook!.headers['x-web2mcp-signature']).toBe(failureSig);
+      expect(failureHook!.headers['x-unlatch-signature']).toBe(failureSig);
 
       webApp.setLabVersion('shop', 'v1');
       await fetch(`${baseUrl}/api/settings`, {

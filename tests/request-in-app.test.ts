@@ -126,7 +126,7 @@ describe('The question in the AI app', () => {
   }
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-requests-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-requests-'));
     store = createBlueprintStore(dataDir);
     await store.updateSettings({ answerInAiApp: true });
     await store.saveSite(shop);

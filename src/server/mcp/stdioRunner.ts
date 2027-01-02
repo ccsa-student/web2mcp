@@ -110,7 +110,7 @@ export async function runStdioMcp(
   await server.connect(transport);
   const effectiveCodeMode = codeMode ?? Boolean(blueprint.mcpCodeMode);
   console.error(
-    `[web2mcp] stdio MCP server ready for "${blueprint.slug}" (${effectiveCodeMode ? 'code mode: describe_tools + execute_code' : `${liveTools(blueprint).length} tool(s)`})`,
+    `[unlatch] stdio MCP server ready for "${blueprint.slug}" (${effectiveCodeMode ? 'code mode: describe_tools + execute_code' : `${liveTools(blueprint).length} tool(s)`})`,
   );
 
   const syncTools = async () => {
@@ -118,7 +118,7 @@ export async function runStdioMcp(
       const site = await store.getSite(blueprint.slug);
       if (site) syncSiteTools(server, site, serverOptions);
     } catch (err) {
-      console.error(`[web2mcp] could not reload "${blueprint.slug}":`, err);
+      console.error(`[unlatch] could not reload "${blueprint.slug}":`, err);
     }
   };
   const syncTimer = setInterval(() => void syncTools(), syncIntervalMs).unref();

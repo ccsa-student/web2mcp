@@ -99,7 +99,7 @@ describe('Multi-Tier Self-Healing Engine', () => {
   });
 
   beforeEach(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-heal-test-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-heal-test-'));
     store = createBlueprintStore(tmpDir);
     currentShopVersion = 'v1';
     currentJobsVersion = 'v1';

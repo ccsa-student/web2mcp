@@ -11,32 +11,32 @@ import { getDefaultDataDir } from '../src/server/store/dataDir.js';
 const execFileAsync = promisify(execFile);
 
 describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
-  it('resolves OS user-data directories and respects WEB2MCP_DATA_DIR override', () => {
+  it('resolves OS user-data directories and respects UNLATCH_DATA_DIR override', () => {
     const winWithAppData = getDefaultDataDir(
       { APPDATA: 'C:\\Users\\alice\\AppData\\Roaming' },
       'win32',
       'C:\\Users\\alice',
     );
-    expect(winWithAppData).toBe(path.join('C:\\Users\\alice\\AppData\\Roaming', 'web2mcp'));
+    expect(winWithAppData).toBe(path.join('C:\\Users\\alice\\AppData\\Roaming', 'unlatch'));
 
     const winFallback = getDefaultDataDir({}, 'win32', 'C:\\Users\\bob');
-    expect(winFallback).toBe(path.join('C:\\Users\\bob', 'AppData', 'Roaming', 'web2mcp'));
+    expect(winFallback).toBe(path.join('C:\\Users\\bob', 'AppData', 'Roaming', 'unlatch'));
 
     const macDir = getDefaultDataDir({}, 'darwin', '/Users/carol');
-    expect(macDir).toBe(path.join('/Users/carol', 'Library', 'Application Support', 'web2mcp'));
+    expect(macDir).toBe(path.join('/Users/carol', 'Library', 'Application Support', 'unlatch'));
 
     const linuxWithXdg = getDefaultDataDir(
       { XDG_DATA_HOME: '/custom/share' },
       'linux',
       '/home/dave',
     );
-    expect(linuxWithXdg).toBe(path.join('/custom/share', 'web2mcp'));
+    expect(linuxWithXdg).toBe(path.join('/custom/share', 'unlatch'));
 
     const linuxFallback = getDefaultDataDir({}, 'linux', '/home/dave');
-    expect(linuxFallback).toBe(path.join('/home/dave', '.local', 'share', 'web2mcp'));
+    expect(linuxFallback).toBe(path.join('/home/dave', '.local', 'share', 'unlatch'));
 
     const overrideDir = getDefaultDataDir(
-      { WEB2MCP_DATA_DIR: './custom-data-dir' },
+      { UNLATCH_DATA_DIR: './custom-data-dir' },
       'win32',
       'C:\\Users\\alice',
     );
@@ -71,7 +71,7 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     }
   }, 30000);
 
-  it('documents --open and OS user-data dir in web2mcp serve --help', async () => {
+  it('documents --open and OS user-data dir in unlatch serve --help', async () => {
     const cliPath = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');
     expect(fs.existsSync(cliPath)).toBe(true);
 
@@ -80,7 +80,7 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     expect(stdout).toContain('OS user-data dir');
   });
 
-  it('says in web2mcp invoke --help where to answer and what the exit codes mean', async () => {
+  it('says in unlatch invoke --help where to answer and what the exit codes mean', async () => {
     const cliPath = path.resolve(process.cwd(), 'dist', 'cli', 'index.js');
     const { stdout } = await execFileAsync(process.execPath, [cliPath, 'invoke', '--help']);
     expect(stdout).toContain('in Studio under Requests');
@@ -96,7 +96,7 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
       optionalDependencies?: Record<string, string>;
     };
 
-    expect(pkg.bin?.web2mcp).toBe('./dist/cli/index.js');
+    expect(pkg.bin?.unlatch).toBe('./dist/cli/index.js');
     expect(pkg.files).toEqual(
       expect.arrayContaining(['dist/cli', 'dist/server', 'dist/shared', 'dist/web', 'README.md', 'AGENTS.md']),
     );
@@ -107,7 +107,7 @@ describe('Packaging, OS Data Dir, and Desktop App Setup', () => {
     expect(firstLine).toBe('#!/usr/bin/env node');
   });
 
-  it('puts the credits of web2mcp into an exported server, and into its image', () => {
+  it('puts the credits of unlatch into an exported server, and into its image', () => {
     const now = new Date().toISOString();
     const { files } = buildPortableExportBundle({
       id: 'site',

@@ -109,7 +109,7 @@ describe('AI apps', () => {
   };
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-requests-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-requests-'));
     store = createBlueprintStore(dataDir);
     await store.saveSite(siteWith(placeOrder));
     clock = Date.now();
@@ -154,7 +154,7 @@ describe('AI apps', () => {
         ok: true,
         request: expect.stringMatching(/^\d{6}$/),
         state: 'waiting',
-        message: `Nothing has been sent. The user must open web2mcp and answer request ${request} there. Call check_request for the result.`,
+        message: `Nothing has been sent. The user must open unlatch and answer request ${request} there. Call check_request for the result.`,
       },
     });
     expect(await order(client)).toEqual(asked);

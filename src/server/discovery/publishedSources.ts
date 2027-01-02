@@ -74,7 +74,7 @@ export function parseRobots(text: string, isCut = false): Robots {
       const agent = value.split('/')[0].trim().toLowerCase();
       if (!namingAgents) agents = new Set();
       namingAgents = true;
-      if (agent === 'web2mcp' || agent === '*') {
+      if (agent === 'unlatch' || agent === '*') {
         agents.add(agent);
         groups.set(agent, groups.get(agent) ?? new Map());
       }
@@ -92,7 +92,7 @@ export function parseRobots(text: string, isCut = false): Robots {
       }
     }
   }
-  const rules = [...(groups.get('web2mcp') ?? groups.get('*') ?? new Map()).values()];
+  const rules = [...(groups.get('unlatch') ?? groups.get('*') ?? new Map()).values()];
   const rulesCut = isCut || rules.length > LIMITS.rules;
   return { rules: rules.slice(0, LIMITS.rules), sitemaps, ...(rulesCut ? { rulesCut } : {}) };
 }

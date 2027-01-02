@@ -149,7 +149,7 @@ describe('running a tool on an archived copy', () => {
       expect(headers['x-site']).toBeUndefined();
       expect(headers.cookie).toBeUndefined();
       expect(headers.authorization).toBeUndefined();
-      expect(headers['user-agent']).toMatch(/^web2mcp\//);
+      expect(headers['user-agent']).toMatch(/^unlatch\//);
     }
   });
 
@@ -207,12 +207,12 @@ describe('running a tool on an archived copy', () => {
   });
 
   it('runs from the command line and changes nothing saved', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-archive-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-archive-'));
     await createBlueprintStore(dir).saveSite(site());
     const saved = await fs.readFile(path.join(dir, 'sites.json'), 'utf8');
     const cli = (...args: string[]) =>
       execFileAsync(process.execPath, [path.resolve('dist/cli/index.js'), 'invoke', ...args], {
-        env: { ...process.env, WEB2MCP_ARCHIVE_URL: baseUrl },
+        env: { ...process.env, UNLATCH_ARCHIVE_URL: baseUrl },
       });
 
     const { stdout } = await cli('shop', 'list', '--at', '2025-03-01', '--data-dir', dir);
@@ -235,7 +235,7 @@ describe('running a tool on an archived copy', () => {
       truthBefore: made.truthBefore,
       truthAfter: made.truthBefore,
     };
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-pairs-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-pairs-'));
     const file = path.join(dir, 'pairs.json');
     await fs.writeFile(file, JSON.stringify([entry]));
     archivedHtml = made.before;

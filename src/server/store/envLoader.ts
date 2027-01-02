@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { FORMER_NAME } from '../../shared/formerName.js';
 
 export interface LoadDotEnvResult {
   loaded: number;
@@ -26,7 +27,20 @@ function parseEnvValue(raw: string): string {
   return trimmed.replace(/\s+#.*$/, '').trim();
 }
 
+export function adoptFormerEnv(env: NodeJS.ProcessEnv = process.env): void {
+  const prefix = `${FORMER_NAME.toUpperCase()}_`;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.startsWith(prefix)) env[`UNLATCH_${key.slice(prefix.length)}`] ??= value;
+  }
+}
+
 export function loadDotEnv(envPath?: string): LoadDotEnvResult {
+  const result = readDotEnv(envPath);
+  adoptFormerEnv();
+  return result;
+}
+
+function readDotEnv(envPath?: string): LoadDotEnvResult {
   const resolvedPath = envPath
     ? path.resolve(envPath)
     : path.resolve(process.cwd(), '.env');

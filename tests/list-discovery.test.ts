@@ -665,7 +665,7 @@ describe('a page as the browser hands it over', () => {
 
 describe('a site added in the Studio', () => {
   const askedWith = async (renderJs?: boolean) => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-studio-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-studio-'));
     const asked: { useHeadless?: boolean; compareWithBrowser?: boolean }[] = [];
     const { app } = createApp({
       store: createBlueprintStore(dir),

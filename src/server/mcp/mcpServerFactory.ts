@@ -124,7 +124,7 @@ export function buildMcpClientConfigs(
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const codeModeEnabled = Boolean(options?.codeMode);
   const streamableHttpUrl = `${cleanBase}/mcp/${encodeURIComponent(slug)}${codeModeEnabled ? '?mode=code' : ''}`;
-  const serverKey = `web2mcp-${slug}`;
+  const serverKey = `unlatch-${slug}`;
 
   const projectRoot = resolveProjectRoot();
   const distCliPath = path.join(projectRoot, 'dist', 'cli', 'index.js');
@@ -143,7 +143,7 @@ export function buildMcpClientConfigs(
   const authHeaders = options?.authEnabled
     ? {
         headers: {
-          Authorization: 'Bearer <YOUR_WEB2MCP_API_TOKEN>',
+          Authorization: 'Bearer <YOUR_UNLATCH_API_TOKEN>',
         },
       }
     : {};
@@ -271,7 +271,7 @@ function agentTools(
     const { name, description, params } = tool;
     const changes = effectOf(tool) === 'changes';
     if (codeMode && (!changes || CODE_MODE_TOOLS.includes(name))) continue;
-    const text = description || `Self-healing web2mcp tool "${name}" extracted from ${slug}.`;
+    const text = description || `Self-healing unlatch tool "${name}" extracted from ${slug}.`;
     tools.set(name, {
       description: changes ? text : `${text}${/[.!?]$/.test(text) ? '' : '.'} ${TRUST_NOTE}`,
       params,
@@ -637,7 +637,7 @@ export function createSiteMcpServer(
   const blueprint = hideHeaders(site, site);
   const server = new McpServer(
     {
-      name: `web2mcp-${blueprint.slug}`,
+      name: `unlatch-${blueprint.slug}`,
       version: `${blueprint.version}.0.0`,
     },
     {

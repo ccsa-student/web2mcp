@@ -22,7 +22,7 @@ import { buildToolRequestUrl, hasFilledAddress } from '../src/server/healing/too
 import { revisionSourceSchema, siteBlueprintSchema, studioEventTypeSchema } from '../src/shared/schemas.js';
 import { findBranch, liveTools, TREE_LIMITS } from '../src/shared/siteTree.js';
 import type { SiteBlueprint, SiteBranch, ToolSpec } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
 import {
   addLinks,
@@ -540,7 +540,7 @@ describe('site tree', () => {
 
   it('keeps switched-off tools out of MCP and Code Mode', async () => {
     const shop = switchedOffSite();
-    const store = createBlueprintStore(await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-tree-mcp-')));
+    const store = createBlueprintStore(await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-tree-mcp-')));
     await store.saveSite(shop);
     const executeToolFn: McpToolExecutor = async () => {
       throw new Error('unused');
@@ -603,12 +603,12 @@ describe('site tree', () => {
 
 describe('switched-off tools over HTTP', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
   beforeAll(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-tree-api-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-tree-api-'));
     const store = createBlueprintStore(tmpDir);
     await store.saveSite(switchedOffSite());
     webApp = createApp({
@@ -733,7 +733,7 @@ describe('atomic site updates', () => {
   let dataDir: string;
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-tree-store-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-tree-store-'));
     await createBlueprintStore(dataDir).saveSite(site({ headers: { authorization: 'Bearer secret' } }));
   });
 

@@ -1,5 +1,5 @@
 # API Paths in Scripts: Spec and Plan
-A website's own JavaScript usually names API addresses that the pages web2mcp opened never called. With this feature the user presses **Search scripts** on the Map tab. web2mcp reads the site's scripts as text, without running them, and lists the API addresses it finds, best first. Nothing found is called during the search. The first call happens when the user presses **Add as tool**, and only as a read (GET). Anything else is counted as "not used" and never called.
+A website's own JavaScript usually names API addresses that the pages unlatch opened never called. With this feature the user presses **Search scripts** on the Map tab. unlatch reads the site's scripts as text, without running them, and lists the API addresses it finds, best first. Nothing found is called during the search. The first call happens when the user presses **Add as tool**, and only as a read (GET). Anything else is counted as "not used" and never called.
 
 It builds on plan 1 (`source`, `params`, the suggested list, tools with parameters) and plan 2 (`apiPatterns.ts`, the login cookie when adding, only reading calls become tools).
 
@@ -20,7 +20,7 @@ A throwaway prototype was run on published bundles from npm:
 
 | Bundle | Size | Time | LinkFinder-style pattern | Prototype |
 |---|---|---|---|---|
-| web2mcp Studio | 0.4 MB | 0.07 s | 31, no templates | 31, all real; 3 of its calls missed |
+| unlatch Studio | 0.4 MB | 0.07 s | 31, no templates | 31, all real; 3 of its calls missed |
 | n8n editor app | 4.8 MB | 0.3 s | 970 | 363 read or write addresses, mostly without the site's `/rest` prefix |
 | mermaid, swagger-ui, n8n vendor (no API of their own) | 9.4 MB | 0.9 s | 544 | 0 |
 | Verdaccio web app | 1 MB | 0.15 s | 138 | **0: a miss.** Its calls go through its own helper, without a method or an `api` part |
@@ -31,7 +31,7 @@ Against the TypeScript parser the scanner read 233,443 of 233,444 strings correc
 **When it runs.** Only when a user presses Search scripts. Not at mapping: it costs up to 45 requests and its results are guesses. Agents have no way to start it.
 
 **What is requested**
-1. Pages: Home and the example page of the first 4 live branches, loaded as when growing (same login, headers, browser setting and 500 ms pause). A page opened in the browser makes its usual calls, as at discovery; web2mcp adds none.
+1. Pages: Home and the example page of the first 4 live branches, loaded as when growing (same login, headers, browser setting and 500 ms pause). A page opened in the browser makes its usual calls, as at discovery; unlatch adds none.
 2. Script files, one at a time, no retry, **without login or saved headers**: `<script src>`, `<link rel="modulepreload">` and `<link rel="preload" as="script">`, then files named in scripts already read (`"./chunk-a1.js"`; only strings starting `./`, `../`, `/` or `http` and ending `.js` or `.mjs`). With the browser, scripts added while the page runs are in the rendered page too.
 3. Inline scripts are read from the page. `type="application/json"` and other data types are skipped.
 

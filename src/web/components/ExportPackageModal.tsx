@@ -105,7 +105,7 @@ export const ExportPackageModal: React.FC<ExportPackageModalProps> = ({
     [sortedFiles, activePath],
   );
 
-  const cliCommand = `web2mcp export ${site.slug} --out ./${site.slug}-mcp${includeDocker ? '' : ' --no-docker'}`;
+  const cliCommand = `unlatch export ${site.slug} --out ./${site.slug}-mcp${includeDocker ? '' : ' --no-docker'}`;
 
   const handleDownloadFile = () => {
     if (!activeFile) return;
@@ -121,7 +121,7 @@ export const ExportPackageModal: React.FC<ExportPackageModalProps> = ({
 
   const handleDownloadZip = () => {
     if (!bundle) return;
-    const filename = `web2mcp-${bundle.slug}.zip`;
+    const filename = `unlatch-${bundle.slug}.zip`;
     const blob = buildZipBlob(bundle.files);
     triggerBlobDownload(filename, blob);
     onToast('success', `Downloaded ${filename}`, `${bundle.files.length} files packed in zip.`);

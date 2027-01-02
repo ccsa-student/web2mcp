@@ -1,10 +1,10 @@
-# web2mcp — Agent Entry Point
+# unlatch — Agent Entry Point
 
-`web2mcp` turns any website into a self-healing **MCP server** (Streamable HTTP & stdio), **REST API** (`/api/v1/:slug/:toolName`), and **OpenAPI 3.1** spec, with a tree of pages per site that users and agents can grow, a built-in Drift Lab and a Studio UI.
+`unlatch` turns any website into a self-healing **MCP server** (Streamable HTTP & stdio), **REST API** (`/api/v1/:slug/:toolName`), and **OpenAPI 3.1** spec, with a tree of pages per site that users and agents can grow, a built-in Drift Lab and a Studio UI.
 
 ## Where Everything Lives
 
-- `src/shared/` — Shared TypeScript types (`types.ts`), Zod schemas (`schemas.ts`), and small rules that server and Studio share (`siteTree.ts`, `robots.ts`, `capturedApis.ts`, `headerNames.ts`, `requests.ts`, `prices.ts`, `commands.ts`, `npmPackage.ts`)
+- `src/shared/` — Shared TypeScript types (`types.ts`), Zod schemas (`schemas.ts`), and small rules that server and Studio share (`siteTree.ts`, `robots.ts`, `capturedApis.ts`, `headerNames.ts`, `requests.ts`, `prices.ts`, `commands.ts`, `npmPackage.ts`, `formerName.ts`)
 - `src/server/` — Express app, discovery/ranking, Visual Field Picker, standalone portable exporter, multi-tier DOM/JSON healing (`healPolicy` auto/propose/off, before/after samples, response cache), live SSE `StudioEventBus`, MCP (Standard + optional Code Mode sandbox), OpenAPI, store, security, watchdog, Drift Lab
   - `growth/` — Page tree: grouping links, exploring a branch, proposals, refreshing a stored site, robots.txt policy
   - `discovery/` — also the three sources of suggested APIs: published files, recorded sessions, scripts
@@ -54,10 +54,10 @@
 
 ## Publishing to npm (owner only, not done yet)
 
-The package is `unlatch`; the command stays `web2mcp` (`unlatch` is a second name for it, so that `npx unlatch` works). While `NPM_PACKAGE_PUBLISHED` in `src/shared/npmPackage.ts` is `false`, nothing shows an npx command. First publish:
+The package and its command are both called `unlatch`. While `NPM_PACKAGE_PUBLISHED` in `src/shared/npmPackage.ts` is `false`, nothing shows an npx command. First publish:
 
 1. `npm login`
 2. `npm view unlatch` must answer "not found" (E404). If someone else has the name, stop: choose another one in `package.json`, the lock file, `bin` and `NPM_PACKAGE_NAME`.
-3. Set `NPM_PACKAGE_PUBLISHED` to `true`. In README.md, replace the whole "Install from Source" section with an "Install from npm" section holding `npm install -g unlatch`, `web2mcp serve --open` and, to run without installing, `npx -y unlatch mcp <url>`; change the link to it under "Instant MCP CLI" too. Do not push yet.
+3. Set `NPM_PACKAGE_PUBLISHED` to `true`. In README.md, replace the whole "Install from Source" section with an "Install from npm" section holding `npm install -g unlatch`, `unlatch serve --open` and, to run without installing, `npx -y unlatch mcp <url>`; change the link to it under "Instant MCP CLI" too. Do not push yet.
 4. `npm publish` (it builds first).
 5. If it worked, push. If it failed, undo step 3.

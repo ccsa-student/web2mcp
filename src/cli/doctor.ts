@@ -44,7 +44,7 @@ const LLM_ENV_KEYS = [
   'GEMINI_API_KEY',
   'OPENAI_API_KEY',
   'ANTHROPIC_API_KEY',
-  'WEB2MCP_LLM_API_KEY',
+  'UNLATCH_LLM_API_KEY',
 ] as const;
 
 function hasNonEmptyEnv(env: NodeJS.ProcessEnv, key: string): boolean {
@@ -243,8 +243,8 @@ async function checkLlmReadiness(
 }
 
 function checkSecurityFlags(env: NodeJS.ProcessEnv): DoctorCheck {
-  const apiTokenSet = hasNonEmptyEnv(env, 'WEB2MCP_API_TOKEN');
-  const sessionSecretSet = hasNonEmptyEnv(env, 'WEB2MCP_SESSION_SECRET');
+  const apiTokenSet = hasNonEmptyEnv(env, 'UNLATCH_API_TOKEN');
+  const sessionSecretSet = hasNonEmptyEnv(env, 'UNLATCH_SESSION_SECRET');
   const details = { apiTokenSet, sessionSecretSet };
 
   if (apiTokenSet && sessionSecretSet) {
@@ -252,14 +252,14 @@ function checkSecurityFlags(env: NodeJS.ProcessEnv): DoctorCheck {
       id: 'security-env',
       name: 'Security env flags',
       status: 'ok',
-      summary: 'WEB2MCP_API_TOKEN and WEB2MCP_SESSION_SECRET are configured',
+      summary: 'UNLATCH_API_TOKEN and UNLATCH_SESSION_SECRET are configured',
       details,
     };
   }
 
   const unset: string[] = [];
-  if (!apiTokenSet) unset.push('WEB2MCP_API_TOKEN');
-  if (!sessionSecretSet) unset.push('WEB2MCP_SESSION_SECRET');
+  if (!apiTokenSet) unset.push('UNLATCH_API_TOKEN');
+  if (!sessionSecretSet) unset.push('UNLATCH_SESSION_SECRET');
 
   return {
     id: 'security-env',
@@ -413,7 +413,7 @@ export async function runDoctorChecks(
 
 export function formatDoctorReport(report: DoctorReport): string {
   const lines: string[] = [
-    `web2mcp doctor (${report.checkedAt})`,
+    `unlatch doctor (${report.checkedAt})`,
     `Data dir: ${report.dataDir}`,
     `Port: ${report.port}`,
     '',

@@ -854,9 +854,9 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
                   Authenticate via CLI:
                 </span>
                 <code className="rounded border border-[#E4E7EC] bg-[#FAFAFB] px-2 py-0.5 font-mono text-[11px] text-emerald-700 [overflow-wrap:anywhere]">
-                  web2mcp login {site.slug}
+                  unlatch login {site.slug}
                 </code>
-                <CopyButton text={`web2mcp login ${site.slug}`} label="Copy CLI" size="xs" />
+                <CopyButton text={`unlatch login ${site.slug}`} label="Copy CLI" size="xs" />
               </div>
             )}
           </div>
@@ -1584,7 +1584,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       <ConfirmDialog
         open={toolToTrust !== null}
         title="Run without asking?"
-        description={`web2mcp will run "${toolToTrust?.name}" without asking you, including in scheduled checks.`}
+        description={`unlatch will run "${toolToTrust?.name}" without asking you, including in scheduled checks.`}
         confirmLabel="Set to Reads"
         onConfirm={() => toolToTrust && void saveEffect(toolToTrust, 'reads')}
         onCancel={() => setToolToTrust(null)}
@@ -1604,7 +1604,7 @@ export const BlueprintInspector: React.FC<BlueprintInspectorProps> = ({
       <ConfirmDialog
         open={confirmClearSession}
         title="Clear Saved Session"
-        description={`Remove stored authentication cookies and origins for "${site.name}" (/${site.slug})? You can re-authenticate anytime with web2mcp login ${site.slug}.`}
+        description={`Remove stored authentication cookies and origins for "${site.name}" (/${site.slug})? You can re-authenticate anytime with unlatch login ${site.slug}.`}
         confirmLabel="Clear Session"
         danger
         busy={clearingSession}

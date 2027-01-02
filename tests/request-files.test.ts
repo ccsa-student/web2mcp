@@ -36,7 +36,7 @@ describe('request files', () => {
   const stateOf = async (id: string) => (await b.get(id))?.state;
 
   beforeEach(async () => {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-requests-'));
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-requests-'));
     clock = Date.now();
     a = createRequestFiles(dir, () => clock);
     b = createRequestFiles(dir, () => clock);

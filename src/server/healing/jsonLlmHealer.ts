@@ -100,7 +100,7 @@ function buildJsonRepairPrompt(tool: ToolSpec, compactJsonSample: string): strin
   };
 
   return [
-    'You are a JSON API schema repair engine for web2mcp.',
+    'You are a JSON API schema repair engine for unlatch.',
     'Given a broken JSON extraction recipe and a compact live JSON response sample, propose the new dot-notation itemsJsonPath and relative field jsonPath values.',
     'Rules:',
     '- Return STRICT JSON only (no prose outside JSON).',

@@ -398,10 +398,10 @@ export async function runActionTool(
       const stopIfUnseen = () => {
         if (question !== undefined) {
           const asked = question.replace(/\s+/g, ' ').slice(0, 200);
-          throw new Error(`The page asked "${asked}" and web2mcp answered no.`);
+          throw new Error(`The page asked "${asked}" and unlatch answered no.`);
         }
         if (opts.approval && session.hasOpenedWindow()) {
-          throw new Error('The answer opened in a new window, which web2mcp cannot read.');
+          throw new Error('The answer opened in a new window, which unlatch cannot read.');
         }
       };
 

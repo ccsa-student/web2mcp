@@ -110,7 +110,7 @@ function resolveDistCliPath(): string {
 function resolveExplicitDataDir(args: string[]): string | undefined {
   const fromFlag = getFlagValue(args, '--data-dir');
   if (fromFlag) return path.resolve(fromFlag);
-  const fromEnv = process.env.WEB2MCP_DATA_DIR;
+  const fromEnv = process.env.UNLATCH_DATA_DIR;
   if (fromEnv && fromEnv.trim().length > 0) return path.resolve(fromEnv.trim());
   return undefined;
 }
@@ -130,7 +130,7 @@ function refuseOtherPage({ slug, url }: SiteBlueprint, asked: string, read: stri
     refuse(`"${slug}" is saved for ${url}. Add --slug <name> to save this page as a site of its own.`);
   }
   if (isRedirectedToAuthUrl(url, read)) {
-    refuse(`${url} redirected to a login page. "${slug}" was not changed. Run "web2mcp login ${slug}" and try again.`);
+    refuse(`${url} redirected to a login page. "${slug}" was not changed. Run "unlatch login ${slug}" and try again.`);
   }
   if (!headersForSameHost(url, read, {})) {
     refuse(`${url} redirected to ${new URL(read).host}. "${slug}" was not changed.`);
@@ -153,11 +153,11 @@ async function discoverAndSave(
   for (const key of new Set(options.sessionKeys)) {
     storageState = key ? await sessionVault.loadSession(key) : undefined;
     if (storageState) {
-      console.error(`[web2mcp] loaded saved session for "${key}"`);
+      console.error(`[unlatch] loaded saved session for "${key}"`);
       break;
     }
   }
-  console.error(`[web2mcp] discovering ${url}...`);
+  console.error(`[unlatch] discovering ${url}...`);
   const settings = await store.getSettings();
   const name = getFlagValue(args, '--name');
   let links: PageLink[] = [];
@@ -199,10 +199,10 @@ async function discoverAndSave(
     if (!refreshed) throw new Error(`Site "${known.slug}" was deleted while its page was being read.`);
     const earlier = (await store.listRevisions(known.id)).filter(({ version }) => version < refreshed.version).at(-1);
     const rollback = earlier ? ` Studio can roll it back to version ${earlier.version}.` : '';
-    console.error(`[web2mcp] refreshed "${refreshed.slug}" to version ${refreshed.version}.${rollback}`);
-    if (refreshed.url !== known.url) console.error(`[web2mcp]   new address: ${refreshed.url}`);
+    console.error(`[unlatch] refreshed "${refreshed.slug}" to version ${refreshed.version}.${rollback}`);
+    if (refreshed.url !== known.url) console.error(`[unlatch]   new address: ${refreshed.url}`);
     for (const [what, names] of Object.entries(report)) {
-      if (names.length) console.error(`[web2mcp]   ${what}: ${names.join(', ')}`);
+      if (names.length) console.error(`[unlatch]   ${what}: ${names.join(', ')}`);
     }
     return refreshed;
   }
@@ -216,7 +216,7 @@ async function main(): Promise<void> {
 
   if (!rawCommand) {
     if (hasFlag(argv, '--version') || hasFlag(argv, '-v')) {
-      console.log(`web2mcp v${getCliVersion()}`);
+      console.log(`unlatch v${getCliVersion()}`);
       process.exit(0);
     }
     if (hasFlag(argv, '--help') || hasFlag(argv, '-h')) {
@@ -252,7 +252,7 @@ async function main(): Promise<void> {
   }
 
   if (hasFlag(cmdArgs, '--version') || hasFlag(cmdArgs, '-v')) {
-    console.log(`web2mcp v${getCliVersion()}`);
+    console.log(`unlatch v${getCliVersion()}`);
     process.exit(0);
   }
 
@@ -276,7 +276,7 @@ async function main(): Promise<void> {
       });
       await watchdog.start();
       const serverUrl = `http://${host}:${port}`;
-      console.log(`web2mcp server listening at ${serverUrl}`);
+      console.log(`unlatch server listening at ${serverUrl}`);
       if (hasFlag(cmdArgs, '--open')) {
         const openHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
         openBrowserUrl(`http://${openHost}:${port}`);
@@ -423,13 +423,13 @@ async function main(): Promise<void> {
           sessionKeys: [blueprint?.id, slugFlag, derivedSlug],
           reason: `Instant MCP CLI discovery from ${normalizedUrl}`,
         });
-        console.error(`[web2mcp] saved blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
+        console.error(`[unlatch] saved blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
       } else {
-        console.error(`[web2mcp] using cached blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
+        console.error(`[unlatch] using cached blueprint "${blueprint.slug}" (${blueprint.tools.length} tool(s))`);
       }
 
       if (printConfig) {
-        const serverKey = `web2mcp-${blueprint.slug}`;
+        const serverKey = `unlatch-${blueprint.slug}`;
         const distCliPath = resolveDistCliPath();
         const extraFlags: string[] = [];
         if (slugFlag) extraFlags.push('--slug', slugFlag);
@@ -470,7 +470,7 @@ async function main(): Promise<void> {
         console.error(`Error: site "${slug}" not found.`);
         process.exit(1);
       }
-      const outDir = path.resolve(getFlagValue(cmdArgs, '--out') ?? `./web2mcp-export-${site.slug}`);
+      const outDir = path.resolve(getFlagValue(cmdArgs, '--out') ?? `./unlatch-export-${site.slug}`);
       const includeDocker = !hasFlag(cmdArgs, '--no-docker');
       const bundle = await writePortableExportToDir(site, outDir, { includeDocker });
       console.log(
@@ -644,7 +644,7 @@ async function main(): Promise<void> {
         console.log(JSON.stringify(payload, null, 2));
         return;
       }
-      console.log(`web2mcp status (${store.dataDir})`);
+      console.log(`unlatch status (${store.dataDir})`);
       console.log(`  Sites: ${sites.length} (${totalTools} tool(s))`);
       console.log(
         `  By status: healthy=${byStatus.healthy}, healed=${byStatus.healed}, degraded=${byStatus.degraded}, broken=${byStatus.broken}, discovering=${byStatus.discovering}`,
@@ -687,7 +687,7 @@ async function main(): Promise<void> {
         getFlagValue(cmdArgs, '--base-url') ??
         process.env.PUBLIC_BASE_URL ??
         `http://127.0.0.1:${process.env.PORT ?? '4321'}`;
-      const authEnabled = Boolean(process.env.WEB2MCP_API_TOKEN?.trim());
+      const authEnabled = Boolean(process.env.UNLATCH_API_TOKEN?.trim());
       const result = await installMcpClientConfig({
         client: rawClient as McpClientName,
         slug: site.slug,
@@ -756,7 +756,7 @@ async function main(): Promise<void> {
         if (!date || !isCalendarDate(date)) refuse('--at needs a date like 2025-03-01.');
         const result = await runArchived(site, toolName, params, date, {
           sessionVault: createSessionVault(store.dataDir),
-          baseUrl: process.env.WEB2MCP_ARCHIVE_URL?.trim() || undefined,
+          baseUrl: process.env.UNLATCH_ARCHIVE_URL?.trim() || undefined,
         });
         console.log(JSON.stringify(result, null, 2));
         if (!result.ok) process.exitCode = 2;

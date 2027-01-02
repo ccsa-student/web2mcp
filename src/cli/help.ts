@@ -17,21 +17,21 @@ export interface CommandHelpEntry {
 
 const COMMAND_HELP: Record<string, CommandHelpEntry> = {
   serve: {
-    usage: 'web2mcp serve [options]',
+    usage: 'unlatch serve [options]',
     summary: 'Start the Studio UI, REST API, and Streamable HTTP MCP server.',
     options: [
       '--port <number>       HTTP port (default: 4321 or PORT)',
       '--host <address>      Bind address (default: 127.0.0.1 or HOST)',
       '--open                Open the Studio UI in your default browser on start',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp serve --open',
-      'web2mcp serve --port 8080 --data-dir ./my-data',
+      'unlatch serve --open',
+      'unlatch serve --port 8080 --data-dir ./my-data',
     ],
   },
   mcp: {
-    usage: 'web2mcp mcp <url-or-slug> [options]',
+    usage: 'unlatch mcp <url-or-slug> [options]',
     summary: 'Serve a saved site or auto-discover a URL immediately over stdio MCP.',
     options: [
       '--slug <slug>         Override or select the saved site slug',
@@ -42,16 +42,16 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--refresh             Read a saved site again, keep your settings and say what changed',
       '--print-config        Print MCP client JSON config instead of starting stdio',
       '--code-mode           Enable sandboxed MCP Code Mode (describe_tools + execute_code)',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp mcp https://books.toscrape.com/',
-      'web2mcp mcp books --code-mode',
-      'web2mcp mcp books --print-config',
+      'unlatch mcp https://books.toscrape.com/',
+      'unlatch mcp books --code-mode',
+      'unlatch mcp books --print-config',
     ],
   },
   install: {
-    usage: 'web2mcp install <slug> --client <name> [options]',
+    usage: 'unlatch install <slug> --client <name> [options]',
     summary: 'Add a saved site to Claude Desktop, Cursor, or Antigravity MCP config.',
     options: [
       '--client <name>       Target client: claude, cursor, or antigravity (required)',
@@ -60,15 +60,15 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--dry-run             Preview changes without modifying the config file',
       '--config-path <path>  Override the client config file path',
       '--base-url <url>      Server base URL for http mode',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp install books --client claude --dry-run',
-      'web2mcp install books --client cursor --mode http --code-mode',
+      'unlatch install books --client claude --dry-run',
+      'unlatch install books --client cursor --mode http --code-mode',
     ],
   },
   discover: {
-    usage: 'web2mcp discover <url> [options]',
+    usage: 'unlatch discover <url> [options]',
     summary: 'Crawl a website and save its blueprint and discovered tools.',
     options: [
       '--name <name>         Custom display name for the site',
@@ -76,67 +76,67 @@ const COMMAND_HELP: Record<string, CommandHelpEntry> = {
       '--allow-localhost     Allow discovering localhost URLs',
       '--headless            Force headless browser rendering',
       '--ai                  Use configured LLM for AI-assisted discovery',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp discover https://books.toscrape.com/ --slug books',
-      'web2mcp discover http://127.0.0.1:4321/lab/spa --slug spa --allow-localhost --headless',
+      'unlatch discover https://books.toscrape.com/ --slug books',
+      'unlatch discover http://127.0.0.1:4321/lab/spa --slug spa --allow-localhost --headless',
     ],
   },
   list: {
-    usage: 'web2mcp list [options]   (alias: ls)',
+    usage: 'unlatch list [options]   (alias: ls)',
     summary: 'List all saved site blueprints in the current data directory.',
     options: [
       '--json                Output JSON array instead of tab-separated rows',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp list',
-      'web2mcp ls --json',
+      'unlatch list',
+      'unlatch ls --json',
     ],
   },
   status: {
-    usage: 'web2mcp status [slug] [options]',
+    usage: 'unlatch status [slug] [options]',
     summary: 'Show health, versions, tools, and session info for one site or all sites.',
     options: [
       '--json                Output JSON instead of formatted text',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp status',
-      'web2mcp status books --json',
+      'unlatch status',
+      'unlatch status books --json',
     ],
   },
   login: {
-    usage: 'web2mcp login <url-or-slug> [options]',
+    usage: 'unlatch login <url-or-slug> [options]',
     summary: 'Open a browser window to sign in and save encrypted cookies/storage locally.',
     options: [
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp login my-site',
-      'web2mcp login https://example.com/login',
+      'unlatch login my-site',
+      'unlatch login https://example.com/login',
     ],
   },
   export: {
-    usage: 'web2mcp export <slug> [options]',
+    usage: 'unlatch export <slug> [options]',
     summary: 'Export a saved site as a standalone portable Node.js MCP server folder.',
     options: [
-      '--out <dir>           Output directory (default: ./web2mcp-export-<slug>)',
+      '--out <dir>           Output directory (default: ./unlatch-export-<slug>)',
       '--no-docker           Skip generating the Dockerfile',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp export books --out ./books-mcp',
-      'web2mcp export books --no-docker',
+      'unlatch export books --out ./books-mcp',
+      'unlatch export books --no-docker',
     ],
   },
   invoke: {
-    usage: 'web2mcp invoke <slug> <tool> [jsonParams] [options]   (alias: run)',
+    usage: 'unlatch invoke <slug> <tool> [jsonParams] [options]   (alias: run)',
     summary: `Run a single tool directly and print the JSON result.
 
 A tool that changes the site waits up to 45 seconds for your answer, which you give in Studio under Requests.
-Studio (web2mcp serve --open) or the desktop app must be running on the same data folder.
+Studio (unlatch serve --open) or the desktop app must be running on the same data folder.
 Exit codes: 0 accepted, 2 any other state (also still waiting), 1 error.
 For a tool that only reads: 0 success, 2 failed run, 1 error.`,
     options: [
@@ -144,35 +144,35 @@ For a tool that only reads: 0 success, 2 failed run, 1 error.`,
       '--dry-run             Do not persist healed blueprint changes (refused for a tool that changes the site)',
       '--accept              Take what the tool returns now as right, so that a warning about it stops',
       '--at <YYYY-MM-DD>     Read the Internet Archive copy of the page nearest to this date; nothing is saved or repaired',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp invoke books list_items \'{"maxPages":2}\'',
-      'web2mcp invoke books list_items --at 2025-03-01',
-      'web2mcp run books list_items --no-heal --dry-run',
+      'unlatch invoke books list_items \'{"maxPages":2}\'',
+      'unlatch invoke books list_items --at 2025-03-01',
+      'unlatch run books list_items --no-heal --dry-run',
     ],
   },
   check: {
-    usage: 'web2mcp check <slug> [options]',
+    usage: 'unlatch check <slug> [options]',
     summary: 'Run a health check (and healing if enabled) against a saved site.',
     options: [
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp check books',
+      'unlatch check books',
     ],
   },
   doctor: {
-    usage: 'web2mcp doctor [options]',
+    usage: 'unlatch doctor [options]',
     summary: 'Check Node.js, Playwright/browser readiness, data store, and config health.',
     options: [
       '--port <number>       Port to inspect (default: 4321 or PORT)',
       '--json                Output JSON report',
-      '--data-dir <path>     Data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)',
+      '--data-dir <path>     Data directory (default: OS user-data dir or UNLATCH_DATA_DIR)',
     ],
     examples: [
-      'web2mcp doctor',
-      'web2mcp doctor --json',
+      'unlatch doctor',
+      'unlatch doctor --json',
     ],
   },
 };
@@ -201,7 +201,7 @@ export function getCliVersion(): string {
 }
 
 export function printMainHelp(write: (text: string) => void = console.log): void {
-  write(`web2mcp v${getCliVersion()} — turn any website into a self-healing MCP server and REST API
+  write(`unlatch v${getCliVersion()} — turn any website into a self-healing MCP server and REST API
 
 Start & Connect:
   serve                         Start Studio UI, REST API, and Streamable HTTP MCP server
@@ -221,14 +221,14 @@ Test & Diagnostics:
   doctor                        Check runtime, browser, data store, and config health
 
 Global Options:
-  --data-dir <path>             Override data directory (default: OS user-data dir or WEB2MCP_DATA_DIR)
+  --data-dir <path>             Override data directory (default: OS user-data dir or UNLATCH_DATA_DIR)
   -h, --help                    Show help
   -v, --version                 Show version
 
 Aliases:
   ls -> list, run -> invoke, serve-mcp -> mcp
 
-Run "web2mcp <command> --help" for options and examples.`);
+Run "unlatch <command> --help" for options and examples.`);
 }
 
 export function printCommandHelp(

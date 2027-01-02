@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { load } from 'cheerio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PublicAppSettings, ToolSpec } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/fetcher.js';
 import { runTier3JsonLlmHealer } from '../src/server/healing/jsonHealer.js';
@@ -67,20 +67,20 @@ function sendRawHttp(options: {
 
 describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class OpenRouter', () => {
   let tmpDir: string;
-  let openApp: Web2McpApp;
+  let openApp: UnlatchApp;
   let openServer: http.Server;
   let openPort = 0;
   let openBaseUrl = '';
 
   let authTmpDir: string;
-  let authApp: Web2McpApp;
+  let authApp: UnlatchApp;
   let authServer: http.Server;
   let authPort = 0;
   let authBaseUrl = '';
   const secretToken = 'v2-test-bearer-secret-94821';
 
   beforeAll(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-sec-open-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-sec-open-'));
     openApp = createApp({
       store: createBlueprintStore(tmpDir),
       allowLocalhost: true,
@@ -99,7 +99,7 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
       });
     });
 
-    authTmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-sec-auth-'));
+    authTmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-sec-auth-'));
     authApp = createApp({
       store: createBlueprintStore(authTmpDir),
       allowLocalhost: true,
@@ -202,10 +202,10 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
     expect(() => assertSafeBindConfig('localhost', {})).not.toThrow();
     expect(() => assertSafeBindConfig('0.0.0.0', {})).toThrow(/Refusing to bind/);
     expect(() =>
-      assertSafeBindConfig('0.0.0.0', { WEB2MCP_API_TOKEN: 'configured-token' }),
+      assertSafeBindConfig('0.0.0.0', { UNLATCH_API_TOKEN: 'configured-token' }),
     ).not.toThrow();
     expect(() =>
-      assertSafeBindConfig('0.0.0.0', { WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE: 'true' }),
+      assertSafeBindConfig('0.0.0.0', { UNLATCH_ALLOW_UNAUTHENTICATED_REMOTE: 'true' }),
     ).not.toThrow();
   });
 
@@ -273,7 +273,7 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
     expect(mcpConfigRes.status).toBe(200);
     const rawConfigText = await mcpConfigRes.text();
     expect(rawConfigText).not.toContain(secretToken);
-    expect(rawConfigText).toContain('Bearer <YOUR_WEB2MCP_API_TOKEN>');
+    expect(rawConfigText).toContain('Bearer <YOUR_UNLATCH_API_TOKEN>');
 
     const parsedConfig = JSON.parse(rawConfigText) as {
       cursor: { mcpServers: Record<string, { headers?: Record<string, string> }> };
@@ -281,8 +281,8 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
     };
     const cursorServer = Object.values(parsedConfig.cursor.mcpServers)[0];
     const agyServer = Object.values(parsedConfig.antigravity.mcpServers)[0];
-    expect(cursorServer.headers?.Authorization).toBe('Bearer <YOUR_WEB2MCP_API_TOKEN>');
-    expect(agyServer.headers?.Authorization).toBe('Bearer <YOUR_WEB2MCP_API_TOKEN>');
+    expect(cursorServer.headers?.Authorization).toBe('Bearer <YOUR_UNLATCH_API_TOKEN>');
+    expect(agyServer.headers?.Authorization).toBe('Bearer <YOUR_UNLATCH_API_TOKEN>');
 
     const unauthClient = new Client({ name: 'unauth-mcp-client', version: '1.0.0' });
     const unauthTransport = new StreamableHTTPClientTransport(new URL(`${authBaseUrl}/mcp/auth-shop`));
@@ -839,16 +839,16 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
   });
 
   it('loads missing keys via loadDotEnv, strips quotes, skips comments and blanks, and never overwrites existing process.env vars', async () => {
-    const envDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-dotenv-'));
+    const envDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-dotenv-'));
     const envFile = path.join(envDir, '.env');
     const missingFile = path.join(envDir, '.env.absent');
     const keys = [
-      'WEB2MCP_DOTENV_EXISTING',
-      'WEB2MCP_DOTENV_PLAIN',
-      'WEB2MCP_DOTENV_DOUBLE',
-      'WEB2MCP_DOTENV_SINGLE',
-      'WEB2MCP_DOTENV_INLINE',
-      'WEB2MCP_DOTENV_EXPORTED',
+      'UNLATCH_DOTENV_EXISTING',
+      'UNLATCH_DOTENV_PLAIN',
+      'UNLATCH_DOTENV_DOUBLE',
+      'UNLATCH_DOTENV_SINGLE',
+      'UNLATCH_DOTENV_INLINE',
+      'UNLATCH_DOTENV_EXPORTED',
     ];
     const previous = new Map<string, string | undefined>();
     for (const k of keys) {
@@ -856,7 +856,7 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
       delete process.env[k];
     }
 
-    process.env.WEB2MCP_DOTENV_EXISTING = 'keep-existing-value';
+    process.env.UNLATCH_DOTENV_EXISTING = 'keep-existing-value';
 
     try {
       const missingRes = loadDotEnv(missingFile);
@@ -868,12 +868,12 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
           '',
           '# comment line to skip',
           '   # indented comment',
-          'WEB2MCP_DOTENV_EXISTING=should-not-overwrite',
-          'WEB2MCP_DOTENV_PLAIN=plain_value',
-          'WEB2MCP_DOTENV_DOUBLE="double quoted\\nline2"',
-          "WEB2MCP_DOTENV_SINGLE='single quoted value'",
-          'WEB2MCP_DOTENV_INLINE=alpha_val # trailing note',
-          'export WEB2MCP_DOTENV_EXPORTED=exported_value',
+          'UNLATCH_DOTENV_EXISTING=should-not-overwrite',
+          'UNLATCH_DOTENV_PLAIN=plain_value',
+          'UNLATCH_DOTENV_DOUBLE="double quoted\\nline2"',
+          "UNLATCH_DOTENV_SINGLE='single quoted value'",
+          'UNLATCH_DOTENV_INLINE=alpha_val # trailing note',
+          'export UNLATCH_DOTENV_EXPORTED=exported_value',
           '',
         ].join('\n'),
         'utf8',
@@ -883,12 +883,12 @@ describe('V2 Localhost Security (CORS, Host Guard, Bearer Token) & First-Class O
       expect(loadedRes.exists).toBe(true);
       expect(loadedRes.path).toBe(path.resolve(envFile));
       expect(loadedRes.loaded).toBe(5);
-      expect(process.env.WEB2MCP_DOTENV_EXISTING).toBe('keep-existing-value');
-      expect(process.env.WEB2MCP_DOTENV_PLAIN).toBe('plain_value');
-      expect(process.env.WEB2MCP_DOTENV_DOUBLE).toBe('double quoted\nline2');
-      expect(process.env.WEB2MCP_DOTENV_SINGLE).toBe('single quoted value');
-      expect(process.env.WEB2MCP_DOTENV_INLINE).toBe('alpha_val');
-      expect(process.env.WEB2MCP_DOTENV_EXPORTED).toBe('exported_value');
+      expect(process.env.UNLATCH_DOTENV_EXISTING).toBe('keep-existing-value');
+      expect(process.env.UNLATCH_DOTENV_PLAIN).toBe('plain_value');
+      expect(process.env.UNLATCH_DOTENV_DOUBLE).toBe('double quoted\nline2');
+      expect(process.env.UNLATCH_DOTENV_SINGLE).toBe('single quoted value');
+      expect(process.env.UNLATCH_DOTENV_INLINE).toBe('alpha_val');
+      expect(process.env.UNLATCH_DOTENV_EXPORTED).toBe('exported_value');
     } finally {
       for (const k of keys) {
         const prev = previous.get(k);

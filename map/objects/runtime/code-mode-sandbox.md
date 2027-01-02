@@ -47,7 +47,7 @@ Citations: `src/shared/types.ts:619-635`, `src/shared/schemas.ts:531-552`, `src/
 | `/mcp/:slug?mode=code` & `/mcp/:slug?mode=standard` (`src/server/mcp/httpTransport.ts:66`) | overrides per-site `mcpCodeMode` over Streamable HTTP MCP |
 | `site://<slug>/sdk.d.ts` (`src/server/mcp/mcpServerFactory.ts:749`) | MCP resource exposing generated TypeScript SDK declarations |
 | `GET /api/sites/:slug/code-mode/sdk.d.ts` & `POST /api/sites/:slug/code-mode/execute` | REST endpoints backing the Studio Playground Code Mode runner |
-| `web2mcp serve-mcp <slug> --code-mode` / `web2mcp mcp <url> --code-mode` | enables Code Mode over stdio MCP |
+| `unlatch serve-mcp <slug> --code-mode` / `unlatch mcp <url> --code-mode` | enables Code Mode over stdio MCP |
 | `BlueprintInspector.tsx` & `ToolPlayground.tsx` | per-site toggle switch + interactive Code Mode script runner |
 
 ## See

@@ -11,7 +11,7 @@ description: Pure-JS atomic temp-file-rename JSON persistence layer with cross-p
 
 # BlueprintStore
 
-The **Persistence Store** (code: `BlueprintStore`, factory `createBlueprintStore`) is the zero-native-dependency JSON persistence layer under `data/` (overridable via `--data-dir` or `WEB2MCP_DATA_DIR`).
+The **Persistence Store** (code: `BlueprintStore`, factory `createBlueprintStore`) is the zero-native-dependency JSON persistence layer under `data/` (overridable via `--data-dir` or `UNLATCH_DATA_DIR`).
 
 ## Why this shape
 
@@ -19,11 +19,11 @@ Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-proce
 
 ## Shape
 
-- Files under `dataDir` (chosen by `resolveDefaultDataDir`, `src/server/store/dataDir.ts:4`): `sites.json`, `revisions/<siteId>.json`, `heal-events.json` (capped at `MAX_HEAL_EVENTS = 500`), `references/<siteId>.json` ([tool-reference.md](../healing/tool-reference.md), lock `ref:<siteId>`, deleted with the site, never exported), `settings.json`, `.locks/<key>.lock`
+- Files under `dataDir` (chosen by `resolveDefaultDataDir`, `src/server/store/dataDir.ts:12`): `sites.json`, `revisions/<siteId>.json`, `heal-events.json` (capped at `MAX_HEAL_EVENTS = 500`), `references/<siteId>.json` ([tool-reference.md](../healing/tool-reference.md), lock `ref:<siteId>`, deleted with the site, never exported), `settings.json`, `.locks/<key>.lock`
 - Not written by the store: `requests/` in the same folder belongs to `requestFiles.ts` ([action-request.md](action-request.md)), which finds it through `store.dataDir`
 - Key methods: `listSites`, `getSite`, `saveSite`, `updateSiteToolAtomic`, `mutateSite` (change the latest stored site under a lock), `updateSiteStatus`, `markTool` (sets `needsLook` and the site status), `getReference`, `saveReference`, `acceptDoubt`, `deleteSite`, `listRevisions`, `getRevision`, `rollbackSite`, `appendHealEvent`, `listHealEvents`, `getSettings`, `getPublicSettings`, `updateSettings`, `updateProxies`
 - Encrypted on disk (`src/server/store/secretCrypto.ts:34`): saved site headers, LLM key, webhook secret, proxy user names and passwords
-- Default export singleton: `blueprintStore` (bound to `./data`); `createApp` and CLI create stores from `WEB2MCP_DATA_DIR` / `--data-dir`
+- Default export singleton: `blueprintStore` (bound to `./data`); `createApp` and CLI create stores from `UNLATCH_DATA_DIR` / `--data-dir`
 
 Citations: `src/server/store/blueprintStore.ts:38-140`, `src/server/store/blueprintStore.ts:222-253`, `src/server/store/blueprintStore.ts:279-352`, `src/server/store/blueprintStore.ts:599-709`
 
@@ -43,7 +43,7 @@ Citations: `src/server/store/blueprintStore.ts:38-140`, `src/server/store/bluepr
 
 | Surface | Role |
 |---|---|
-| `src/server/index.ts:16` / `src/cli/index.ts:262` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
+| `src/server/index.ts:16` / `src/cli/index.ts:262` | instantiates with `UNLATCH_DATA_DIR` / `--data-dir` |
 | `healingEngine.ts` | writes atomic tool heals & heal events (omitted in `dryRun` or custom `url` override) |
 | `siteGrower.ts` | writes branches through `mutateSite` |
 | `apiRouter.ts` / `mcpServerFactory.ts` / `scheduler.ts` | reads & writes sites, revisions, events, settings |

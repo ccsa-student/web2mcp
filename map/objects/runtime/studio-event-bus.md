@@ -28,7 +28,7 @@ Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:637-657`,
 ## Connected to
 
 - **owns:** active SSE `Response` client set and shared heartbeat timer
-- **owned-by:** `Web2McpApp` (`src/server/app.ts:150`)
+- **owned-by:** `UnlatchApp` (`src/server/app.ts:150`)
 - **joins:** [security-bundle.md](security-bundle.md) (`GET /api/events` inherits `/api` Bearer auth, CORS, and `Host` guard), [heal-event.md](../healing/heal-event.md) (`heal_event` & `pending_heal` notifications)
 - **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:463`) — `McpNotificationHub` pushes JSON-RPC `notifications/resources/updated` to MCP clients; `StudioEventBus` pushes `StudioEvent` SSE frames to Studio UI and HTTP subscribers.
 

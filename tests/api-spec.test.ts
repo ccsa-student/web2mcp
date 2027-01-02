@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { promoteCapturedApiToTool } from '../src/server/discovery/apiPromoter.js';
 import { isWriteLike } from '../src/server/discovery/apiPatterns.js';
 import { parseApiSpec } from '../src/server/discovery/apiSpec.js';
@@ -499,7 +499,7 @@ describe('published APIs of a site', () => {
   let home: SiteBlueprint;
   let store: BlueprintStore;
   let dataDir: string;
-  let app: Web2McpApp;
+  let app: UnlatchApp;
   let base: string;
   let close: () => Promise<void>;
 
@@ -527,7 +527,7 @@ describe('published APIs of a site', () => {
       const offset = Number(query.get('offset') ?? 0);
       return reply(PETS.slice(offset, offset + Number(query.get('limit') ?? 9)));
     });
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-spec-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-spec-'));
     store = createBlueprintStore(dataDir);
     await store.saveSite(home);
     app = createApp({ store, allowLocalhost: true });

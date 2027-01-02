@@ -1,6 +1,6 @@
 # System Map — Contract & Walk Guide
 
-This folder is the ICM System Map for `web2mcp`. It indexes nouns (`objects/`), verbs (`processes/`), and change impacts (`effects/`).
+This folder is the ICM System Map for `unlatch`. It indexes nouns (`objects/`), verbs (`processes/`), and change impacts (`effects/`).
 
 ## How to Walk
 

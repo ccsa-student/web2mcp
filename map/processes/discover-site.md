@@ -15,7 +15,7 @@ Fetches a target URL (upgrading automatically to headless Playwright + Edge for 
 
 ## Input → Movement → Output
 
-Input: a validated `url` (plus optional `name`, `slug`, `headers`, `allowLocalhost`, `useHeadless`) from `POST /api/sites/discover` or `web2mcp discover`.
+Input: a validated `url` (plus optional `name`, `slug`, `headers`, `allowLocalhost`, `useHeadless`) from `POST /api/sites/discover` or `unlatch discover`.
 Movement: `discoverSite` fetches static HTML, detects empty SPA shells, weak collections or loading placeholders and re-fetches via Playwright + Edge when ready, runs `extractStructuredData` and `analyzeDomForTools` (including linked detail-page discovery), probes captured XHR JSON endpoints over plain HTTP, and auto-promotes the best verified GET JSON endpoint linked to the primary DOM tool via `fallbackToolName`.
 Output: a saved v1 `SiteBlueprint` and initial `discovery` `BlueprintRevision` in `BlueprintStore`.
 
@@ -34,7 +34,7 @@ Comparing static HTTP and headless passes (keeping whichever scores higher, coun
 6. Probe captured GET/POST/GraphQL JSON endpoints via `probeCapturedApiDirectHttp` (`src/server/discovery/apiPromoter.ts:396`), rank candidates with `scoreCapturedApiForPromotion` and gate non-primary endpoints with `isNonPrimaryApiCandidate` (`src/server/discovery/apiPromoter.ts:212-218`), detect JSON pagination (`detectJsonPagination`, `src/server/discovery/apiPromoter.ts:904`), and auto-promote the best verified primary endpoint via `promoteCapturedApiToTool` (`src/server/discovery/apiPromoter.ts:1147`), linking `fallbackToolName` to the primary DOM collection tool.
 7. Meanwhile read robots.txt, the sitemap and an API description (`readPublished`, `src/server/discovery/discoverSite.ts:271`; see [suggest-apis.md](suggest-apis.md)). With `respectRobots` on, linked item pages that robots.txt disallows are not opened (`src/server/discovery/discoverSite.ts:344`).
 8. Group the links of the page into branches (`createTree`, `src/server/discovery/discoverSite.ts:600`). Only Home has tools; other branches wait for [grow-site.md](grow-site.md), which calls `discoverSite` again for each example page.
-9. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:560`). If it replaces a stored site (same id, same slug, or `replaces`, which `web2mcp mcp <slug> --slug <new> --refresh` passes for the copy it makes), tools that were Changes there stay Changes. On the command line, `discover` and `mcp --refresh` share `discoverAndSave` (`src/cli/index.ts:140-210`): a `--slug` that is already stored updates that site in place if the address, or the one it redirects to, is that site's. Otherwise the command stops and stores nothing. It also stops (`refuseOtherPage`, `src/cli/index.ts:127`) when the stored page redirects to a login page, to another host or from https to http, and when an address without `--slug` only shares its host with a stored site.
+9. Persist the v1 `SiteBlueprint` and `discovery` `BlueprintRevision` via `store.saveSite` (`src/server/store/blueprintStore.ts:560`). If it replaces a stored site (same id, same slug, or `replaces`, which `unlatch mcp <slug> --slug <new> --refresh` passes for the copy it makes), tools that were Changes there stay Changes. On the command line, `discover` and `mcp --refresh` share `discoverAndSave` (`src/cli/index.ts:140-210`): a `--slug` that is already stored updates that site in place if the address, or the one it redirects to, is that site's. Otherwise the command stops and stores nothing. It also stops (`refuseOtherPage`, `src/cli/index.ts:127`) when the stored page redirects to a login page, to another host or from https to http, and when an address without `--slug` only shares its host with a stored site.
 10. Updating a stored site, with or without `--slug`, goes through `mutateSite` and `refreshSite` (`src/server/growth/siteRefresh.ts:23`): the findings are laid over the latest stored site, as its next version. Settings, name, description, branches, used or dismissed suggestions and tools that were not found again stay. A tool found again is replaced, but keeps its cache time and the label Changes. Tools the user edited or added in Studio (`editedByUser`) are left alone, and Home tools they renamed or deleted (`removedTools`) are not added again. If a tool of another branch has its name, the new one gets a number. The command then prints which tools were replaced, added or not found again, and the version to roll back to.
 
 ## If you change this
@@ -47,7 +47,7 @@ Comparing static HTTP and headless passes (keeping whichever scores higher, coun
 | Surface | Role |
 |---|---|
 | `POST /api/sites/discover` (`src/server/routes/apiRouter.ts:530`) | HTTP trigger |
-| `web2mcp discover <url>` (`src/cli/index.ts:299`) | CLI trigger |
+| `unlatch discover <url>` (`src/cli/index.ts:299`) | CLI trigger |
 | `siteGrower.ts` | calls it for each explored page, with `skipLinkedDetail` and `checkUrl` |
 | `DiscoverModal.tsx` (`src/web/components/DiscoverModal.tsx`) | Studio UI trigger |
 

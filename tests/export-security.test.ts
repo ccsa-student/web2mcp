@@ -16,7 +16,7 @@ const running: ChildProcess[] = [];
 let outDir = '';
 
 beforeAll(async () => {
-  outDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-export-security-'));
+  outDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-export-security-'));
   await writePortableExportToDir(
     {
       id: 'site',
@@ -95,17 +95,17 @@ describe('An exported server guards its HTTP door as the app does', () => {
   it.each<[string, Record<string, string>, string[]]>([
     ['HOST', { HOST: '0.0.0.0' }, []],
     ['--host', {}, ['--host', '0.0.0.0']],
-    ['a blank token', { HOST: '0.0.0.0', WEB2MCP_API_TOKEN: '  ' }, []],
+    ['a blank token', { HOST: '0.0.0.0', UNLATCH_API_TOKEN: '  ' }, []],
   ])('does not open to the network without a token: %s', async (_, env, args) => {
     const { code, log } = await start(env, args);
     expect(code).toBe(1);
     expect(log).toContain('without a token');
-    expect(log).toContain('WEB2MCP_API_TOKEN');
-    expect(log).toContain('WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE=true');
+    expect(log).toContain('UNLATCH_API_TOKEN');
+    expect(log).toContain('UNLATCH_ALLOW_UNAUTHENTICATED_REMOTE=true');
   });
 
   it('opens to the network with a token, and asks for it', async () => {
-    const { port, code } = await start({ HOST: '0.0.0.0', WEB2MCP_API_TOKEN: 's3cret' });
+    const { port, code } = await start({ HOST: '0.0.0.0', UNLATCH_API_TOKEN: 's3cret' });
     expect(code).toBeNull();
     const auth = { authorization: 'Bearer s3cret' };
     expect((await send(port)).status).toBe(401);
@@ -119,7 +119,7 @@ describe('An exported server guards its HTTP door as the app does', () => {
   });
 
   it('opens to the network without a token only when told to', async () => {
-    const { port, code } = await start({ HOST: '0.0.0.0', WEB2MCP_ALLOW_UNAUTHENTICATED_REMOTE: 'true' });
+    const { port, code } = await start({ HOST: '0.0.0.0', UNLATCH_ALLOW_UNAUTHENTICATED_REMOTE: 'true' });
     expect(code).toBeNull();
     expect((await send(port)).status).toBe(200);
   });
@@ -142,8 +142,8 @@ describe('An exported server guards its HTTP door as the app does', () => {
 
   it('accepts the extra hosts and origins that are set', async () => {
     const { port } = await start({
-      WEB2MCP_ALLOWED_HOSTS: 'My.Lan, other.lan',
-      WEB2MCP_ALLOWED_ORIGINS: 'https://app.example',
+      UNLATCH_ALLOWED_HOSTS: 'My.Lan, other.lan',
+      UNLATCH_ALLOWED_ORIGINS: 'https://app.example',
     });
     expect((await send(port, { host: 'my.lan:4321' })).status).toBe(200);
     expect((await send(port, { host: 'third.lan' })).status).toBe(403);

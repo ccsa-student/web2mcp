@@ -31,13 +31,13 @@ Citations: `src/shared/types.ts:79-83`, `src/shared/types.ts:659-692`, `src/shar
 ## Connected to
 
 - **owns:** `<dataDir>/requests/`
-- **owned-by:** `createApp` (`src/server/app.ts:189`), `runStdioMcp` (`src/server/mcp/stdioRunner.ts:89`) and `web2mcp invoke` (`src/cli/index.ts:770`), each with its own desk on the same folder
+- **owned-by:** `createApp` (`src/server/app.ts:189`), `runStdioMcp` (`src/server/mcp/stdioRunner.ts:89`) and `unlatch invoke` (`src/cli/index.ts:770`), each with its own desk on the same folder
 - **joins:** [tool-spec.md](../blueprint/tool-spec.md) (`effect`), [action-runner.md](action-runner.md) (`approval`), [app-settings.md](app-settings.md) (`answerInAiApp`), [studio-event-bus.md](studio-event-bus.md)
 - **looks-like-but-is-not:** [heal-event.md](../healing/heal-event.md) with `status: 'pending'`, which asks whether to save a repair. Approving one sends nothing to the site.
 
 ## If you change this
 
-- **Hits:** `src/server/healing/healingEngine.ts:231` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:367`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:386`, `src/server/openapi/generator.ts:326`, `src/cli/index.ts:769`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:177`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
+- **Hits:** `src/server/healing/healingEngine.ts:231` (`refuseWithoutYes`), `src/server/mcp/mcpServerFactory.ts:367`, `src/server/mcp/askInApp.ts`, `src/server/routes/apiRouter.ts:386`, `src/server/openapi/generator.ts:326`, `src/cli/index.ts:769`, `src/web/App.tsx`, `src/web/components/RequestCard.tsx`, `src/web/components/RequestsPanel.tsx`, `desktop/src/main.ts:180`, `tests/request-files.test.ts`, `tests/request-desk.test.ts`, `tests/request-mcp.test.ts`, `tests/request-api.test.ts`, `tests/request-in-app.test.ts`, `tests/action-requests.test.ts`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/growth/siteGrower.ts`
 
 ## Surfaces
@@ -47,9 +47,9 @@ Citations: `src/shared/types.ts:79-83`, `src/shared/types.ts:659-692`, `src/shar
 | `RequestsPanel.tsx`, Playground dialog | shows the question and answers it |
 | `/api/requests` (`src/server/requests/requestRouter.ts`) | list, show, `send`, `decline`, clear finished |
 | MCP question (`src/server/mcp/askInApp.ts`) | answers in the AI app; stdio only, off by default, up to 4,000 characters |
-| MCP tool call, `/invoke`, `/api/v1`, `web2mcp invoke` | create a request; none of them can answer it |
+| MCP tool call, `/invoke`, `/api/v1`, `unlatch invoke` | create a request; none of them can answer it |
 | `check_request` (`src/server/mcp/mcpServerFactory.ts:348`) | reads the outcome of a request of the same site |
-| Desktop notification (`desktop/src/main.ts:177`) | says that a request waits |
+| Desktop notification (`desktop/src/main.ts:180`) | says that a request waits |
 
 ## See
 

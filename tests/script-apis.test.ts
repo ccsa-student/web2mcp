@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { addSuggestions } from '../src/server/discovery/apiPatterns.js';
 import { addPublished } from '../src/server/discovery/publishedSources.js';
 import { suggestApis } from '../src/server/discovery/scriptApis.js';
@@ -401,7 +401,7 @@ describe('Searching a site', () => {
   let dataDir: string;
   let store: BlueprintStore;
   let vault: SessionVault;
-  let app: Web2McpApp;
+  let app: UnlatchApp;
   let server: http.Server;
   let base: string;
 
@@ -442,7 +442,7 @@ describe('Searching a site', () => {
 
   beforeEach(async () => {
     [web, cdn] = await Promise.all([startScriptedSite(), startScriptedSite()]);
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-scripts-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-scripts-'));
     store = createBlueprintStore(dataDir);
     vault = createSessionVault(dataDir);
     app = createApp({ store, sessionVault: vault, allowLocalhost: true });

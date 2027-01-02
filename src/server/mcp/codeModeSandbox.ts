@@ -551,16 +551,16 @@ function createBridge({ toolNames, maxToolCalls }) {
 
 async function run(job) {
   const context = vm.createContext(Object.create(null), {
-    name: 'web2mcp-codemode',
+    name: 'unlatch-codemode',
     codeGeneration: { strings: false, wasm: false },
   });
   const serializeResult = new vm.Script(job.bootstrap, {
-    filename: 'web2mcp-sandbox-bootstrap.js',
+    filename: 'unlatch-sandbox-bootstrap.js',
   }).runInContext(context)(createBridge(job));
   process.send({ type: 'started' });
 
   const value = await new vm.Script(job.script, {
-    filename: 'web2mcp-codemode-script.js',
+    filename: 'unlatch-codemode-script.js',
   }).runInContext(context);
 
   let json;

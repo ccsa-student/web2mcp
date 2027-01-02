@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectOf, requestMessage } from '../src/shared/requests.js';
 import type { ActionRequest, ExecutionResult, FieldRecipe, StudioEvent } from '../src/shared/types.js';
-import { createApp, createDefaultToolExecutor, type CreateAppOptions, type Web2McpApp } from '../src/server/app.js';
+import { createApp, createDefaultToolExecutor, type CreateAppOptions, type UnlatchApp } from '../src/server/app.js';
 import { getHeadlessEnvironmentStatus } from '../src/server/discovery/fetcher.js';
 import { closeHeadlessBrowser } from '../src/server/discovery/headlessBrowser.js';
 import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
@@ -22,7 +22,7 @@ describe('requests over HTTP and on the command line', () => {
   let dataDir: string;
   let store: BlueprintStore;
   let shop: OrderSite;
-  let web: Web2McpApp | undefined;
+  let web: UnlatchApp | undefined;
   let server: http.Server;
   let origin: string;
   const execute = vi.fn<McpToolExecutor>();
@@ -66,7 +66,7 @@ describe('requests over HTTP and on the command line', () => {
     otherProcess().propose((await store.getSite('shop'))!, 'place_order', { note }, { origin: 'Claude' });
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-requests-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-requests-'));
     store = createBlueprintStore(dataDir);
     shop = await startOrderSite();
     await saveShop();
@@ -97,7 +97,7 @@ describe('requests over HTTP and on the command line', () => {
       body: { request: { state: 'waiting', origin: from, values: [{ name: 'note', value: 'Ada' }] } },
     });
     const { request, message, statusUrl } = asked.body;
-    expect(message).toBe(`Nothing has been sent. The user must open web2mcp and answer request ${request.id} there.`);
+    expect(message).toBe(`Nothing has been sent. The user must open unlatch and answer request ${request.id} there.`);
     expect(await call('GET', statusUrl)).toEqual({ status: 200, body: { request, message } });
     expect(execute).not.toHaveBeenCalled();
 
@@ -289,7 +289,7 @@ describe('requests over HTTP and on the command line', () => {
           execFile(
             process.execPath,
             ['--import', 'tsx', 'src/cli/index.ts', 'invoke', 'shop', 'place_order', ...args],
-            { env: { ...process.env, WEB2MCP_DATA_DIR: dataDir } },
+            { env: { ...process.env, UNLATCH_DATA_DIR: dataDir } },
             (error, out, err) => resolve({ code: Number(error?.code ?? 0), out, err }),
           ),
         );

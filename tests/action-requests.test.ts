@@ -244,7 +244,7 @@ describe('tools that change a site', () => {
     let store: BlueprintStore;
 
     beforeEach(async () => {
-      dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-requests-'));
+      dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-requests-'));
       store = createBlueprintStore(dataDir);
     });
 
@@ -481,7 +481,7 @@ describe('tools that change a site', () => {
         const { result } = await run({ answer: 'nothing' });
         expect(result).toMatchObject({
           ok: false,
-          error: 'web2mcp did not see the website send anything after the last step.',
+          error: 'unlatch did not see the website send anything after the last step.',
         });
         expect(shop.orders).toEqual([]);
       });
@@ -731,7 +731,7 @@ describe('tools that change a site', () => {
         { answer: 'prompt', asked: 'How many lamps?' },
       ])('reports a question it answered no ($answer)', async ({ answer, asked }) => {
         const { result } = await run({ answer });
-        expect(result).toMatchObject({ ok: false, error: `The page asked "${asked}" and web2mcp answered no.` });
+        expect(result).toMatchObject({ ok: false, error: `The page asked "${asked}" and unlatch answered no.` });
         expect(shop.orders).toEqual([]);
       });
 
@@ -745,7 +745,7 @@ describe('tools that change a site', () => {
         const { result } = await run({ answer });
         expect(result).toMatchObject({
           ok: false,
-          error: 'The answer opened in a new window, which web2mcp cannot read.',
+          error: 'The answer opened in a new window, which unlatch cannot read.',
         });
         expect(shop.orders).toEqual(once);
       });

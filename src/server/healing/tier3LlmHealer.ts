@@ -22,7 +22,7 @@ export const OPENROUTER_PRESET_MODELS = [
   'moonshotai/kimi-k3.2-flash',
 ] as const;
 export const OPENROUTER_REFERER = 'https://github.com/ccsa-student/web2mcp';
-export const OPENROUTER_TITLE = 'web2mcp';
+export const OPENROUTER_TITLE = 'unlatch';
 
 export interface LlmChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -66,7 +66,7 @@ export function resolveEnvApiKeyForProvider(provider: LlmProviderName): string |
     return trimmedProvider;
   }
 
-  const fallback = process.env.WEB2MCP_LLM_API_KEY?.trim();
+  const fallback = process.env.UNLATCH_LLM_API_KEY?.trim();
   return fallback || undefined;
 }
 
@@ -142,7 +142,7 @@ function buildRepairPrompt(tool: ToolSpec, domSkeleton: string): string {
   };
 
   return [
-    'You are a CSS selector repair engine for web2mcp.',
+    'You are a CSS selector repair engine for unlatch.',
     'Given a broken extraction recipe and a compact sanitized HTML DOM skeleton, propose clean CSS selectors that accurately extract the same semantic fields.',
     'Rules:',
     '- Return STRICT JSON only (no prose outside JSON).',

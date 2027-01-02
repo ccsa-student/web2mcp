@@ -31,7 +31,7 @@ import {
 
 declare global {
   interface Window {
-    web2mcpDesktop?: { onOpenRequests(listener: () => void): void };
+    unlatchDesktop?: { onOpenRequests(listener: () => void): void };
   }
 }
 
@@ -118,8 +118,8 @@ export function App() {
       } else if (!silent) {
         setGlobalError(
           err instanceof Error
-            ? `${err.message} — ensure the web2mcp server is running on port 4321.`
-            : 'Could not connect to the web2mcp backend.',
+            ? `${err.message} — ensure the unlatch server is running on port 4321.`
+            : 'Could not connect to the unlatch backend.',
         );
       }
     } finally {
@@ -199,7 +199,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    window.web2mcpDesktop?.onOpenRequests(() => setActiveTab('requests'));
+    window.unlatchDesktop?.onOpenRequests(() => setActiveTab('requests'));
   }, []);
 
   useEffect(() => {
@@ -333,7 +333,7 @@ export function App() {
     e.preventDefault();
     const trimmed = unlockTokenInput.trim();
     if (!trimmed) {
-      setUnlockError('Enter your WEB2MCP_API_TOKEN.');
+      setUnlockError('Enter your UNLATCH_API_TOKEN.');
       return;
     }
     setUnlocking(true);
@@ -355,7 +355,7 @@ export function App() {
       pushToast('success', 'Studio unlocked', 'Bearer token saved for this browser session.');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setUnlockError('Invalid API token. Verify WEB2MCP_API_TOKEN and try again.');
+        setUnlockError('Invalid API token. Verify UNLATCH_API_TOKEN and try again.');
       } else {
         setUnlockError(err instanceof Error ? err.message : 'Unable to validate API token.');
       }
@@ -623,7 +623,7 @@ export function App() {
                 </h2>
                 <p className="mt-0.5 text-xs leading-relaxed text-[#707781] [overflow-wrap:anywhere]">
                   This server requires a Bearer token. Enter{' '}
-                  <span className="font-mono text-[#1C1D1F]">WEB2MCP_API_TOKEN</span> to access
+                  <span className="font-mono text-[#1C1D1F]">UNLATCH_API_TOKEN</span> to access
                   the Studio UI.
                 </p>
               </div>
@@ -648,7 +648,7 @@ export function App() {
                     setUnlockTokenInput(e.target.value);
                     if (unlockError) setUnlockError(null);
                   }}
-                  placeholder="Paste WEB2MCP_API_TOKEN…"
+                  placeholder="Paste UNLATCH_API_TOKEN…"
                   className="w-full rounded border border-[#CAD0D9] bg-[#FFFFFF] px-3 py-2 font-mono text-xs text-[#1C1D1F] placeholder:text-[#949BA5] focus:border-[#386BE5] focus:outline-none focus:ring-2 focus:ring-[#386BE5]/20"
                 />
               </div>

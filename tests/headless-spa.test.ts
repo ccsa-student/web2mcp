@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CapturedApiEndpoint, ExecutionResult } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import {
   closeHeadlessBrowser,
@@ -37,7 +37,7 @@ function parseMcpPayload(result: { content: Array<{ type: string; text?: string 
 
 describe('Real Playwright + Edge Headless SPA Discovery, Self-Healing, MCP & SSRF Guard', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
   let ssrfServer: http.Server;
@@ -48,7 +48,7 @@ describe('Real Playwright + Edge Headless SPA Discovery, Self-Healing, MCP & SSR
     const env = getHeadlessEnvironmentStatus();
     expect(env.ready).toBe(true);
 
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-spa-test-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-spa-test-'));
     const store = createBlueprintStore(tmpDir);
     webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
     server = http.createServer(webApp.app);

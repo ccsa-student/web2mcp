@@ -72,7 +72,7 @@ describe('security-storage: encryption at rest & unified dataDir', () => {
   let tmpDir: string;
 
   beforeEach(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-sec-storage-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-sec-storage-'));
   });
 
   afterEach(async () => {
@@ -93,7 +93,7 @@ describe('security-storage: encryption at rest & unified dataDir', () => {
       },
       webhook: {
         enabled: true,
-        url: 'https://hooks.example.com/web2mcp',
+        url: 'https://hooks.example.com/unlatch',
         secret: plainWebhookSecret,
       },
     });
@@ -266,9 +266,9 @@ describe('security-storage: encryption at rest & unified dataDir', () => {
     });
   });
 
-  it('supports WEB2MCP_MASTER_KEY env override without creating .secret.key', async () => {
+  it('supports UNLATCH_MASTER_KEY env override without creating .secret.key', async () => {
     const cryptoHelper = createSecretCrypto(tmpDir, {
-      WEB2MCP_MASTER_KEY: 'custom-master-passphrase-for-ci',
+      UNLATCH_MASTER_KEY: 'custom-master-passphrase-for-ci',
     });
     const secret = 'sk-env-master-key-test-12345';
     const encrypted = await cryptoHelper.encryptSecret(secret);
@@ -283,7 +283,7 @@ describe('security-storage: encryption at rest & unified dataDir', () => {
     expect(getDefaultDataDir).toBe(resolveDefaultDataDir);
 
     const envOverride = resolveDefaultDataDir(
-      { WEB2MCP_DATA_DIR: tmpDir },
+      { UNLATCH_DATA_DIR: tmpDir },
       'win32',
       'C:\\Users\\alice',
     );
@@ -294,20 +294,20 @@ describe('security-storage: encryption at rest & unified dataDir', () => {
       'win32',
       'C:\\Users\\alice',
     );
-    expect(winDir).toBe(path.join('C:\\Users\\alice\\AppData\\Roaming', 'web2mcp'));
+    expect(winDir).toBe(path.join('C:\\Users\\alice\\AppData\\Roaming', 'unlatch'));
 
     const macDir = resolveDefaultDataDir({}, 'darwin', '/Users/alice');
-    expect(macDir).toBe(path.join('/Users/alice', 'Library', 'Application Support', 'web2mcp'));
+    expect(macDir).toBe(path.join('/Users/alice', 'Library', 'Application Support', 'unlatch'));
 
     const linuxDir = resolveDefaultDataDir(
       { XDG_DATA_HOME: '/home/alice/.data' },
       'linux',
       '/home/alice',
     );
-    expect(linuxDir).toBe(path.join('/home/alice/.data', 'web2mcp'));
+    expect(linuxDir).toBe(path.join('/home/alice/.data', 'unlatch'));
 
-    const prevEnv = process.env.WEB2MCP_DATA_DIR;
-    process.env.WEB2MCP_DATA_DIR = tmpDir;
+    const prevEnv = process.env.UNLATCH_DATA_DIR;
+    process.env.UNLATCH_DATA_DIR = tmpDir;
     try {
       const expected = resolveDefaultDataDir();
       const defaultStore = createBlueprintStore();
@@ -316,9 +316,9 @@ describe('security-storage: encryption at rest & unified dataDir', () => {
       expect(defaultVault.dataDir).toBe(expected);
     } finally {
       if (prevEnv === undefined) {
-        delete process.env.WEB2MCP_DATA_DIR;
+        delete process.env.UNLATCH_DATA_DIR;
       } else {
-        process.env.WEB2MCP_DATA_DIR = prevEnv;
+        process.env.UNLATCH_DATA_DIR = prevEnv;
       }
     }
 

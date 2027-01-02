@@ -314,7 +314,7 @@ export function renderAuthLoginHtml(errorMessage?: string): string {
 <body>
   <main class="auth-login-box">
     <h1>Sign in to Protected Catalog</h1>
-    <p>Demo login gate for web2mcp Session Vault testing.</p>
+    <p>Demo login gate for unlatch Session Vault testing.</p>
     ${errorBlock}
     <form method="POST" action="/lab/auth/login">
       <div class="auth-field">

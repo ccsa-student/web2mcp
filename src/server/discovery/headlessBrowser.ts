@@ -307,7 +307,7 @@ function inferBrowserName(executablePath: string): string {
 
 function getCandidateBrowserPaths(): string[] {
   const candidates: string[] = [];
-  const envPath = process.env.WEB2MCP_BROWSER_PATH?.trim();
+  const envPath = process.env.UNLATCH_BROWSER_PATH?.trim();
   if (envPath) {
     candidates.push(envPath);
   }
@@ -427,7 +427,7 @@ async function getOrLaunchBrowser(): Promise<PlaywrightBrowser> {
 
     const env = detectHeadlessEnvironment();
     const args = ['--disable-gpu', '--disable-dev-shm-usage'];
-    if (process.env.WEB2MCP_HEADLESS_NO_SANDBOX === 'true') {
+    if (process.env.UNLATCH_HEADLESS_NO_SANDBOX === 'true') {
       args.unshift('--no-sandbox');
     }
     const launchOptions: Record<string, unknown> = {
@@ -1245,7 +1245,7 @@ export async function withPooledPlaywrightPage<T>(
       }
       if (ssrfNavigationError) throw ssrfNavigationError;
       if (mustSend && !hasSent) {
-        throw new Error('web2mcp did not see the website send anything after the last step.');
+        throw new Error('unlatch did not see the website send anything after the last step.');
       }
     };
 

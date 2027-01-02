@@ -16,7 +16,7 @@ import {
   createApp,
   createDefaultToolExecutor,
   type CreateAppOptions,
-  type Web2McpApp,
+  type UnlatchApp,
 } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { UnsafeUrlError } from '../src/server/discovery/fetcher.js';
@@ -57,12 +57,12 @@ function parseMcpTextResult(result: { content: Array<{ type: string; text?: stri
 describe('Real MCP Protocol Integration (Streamable HTTP + Stdio CLI)', () => {
   let tmpRoot: string;
   let dataDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
   beforeAll(async () => {
-    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-mcp-test-'));
+    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-mcp-test-'));
     dataDir = path.join(tmpRoot, 'data');
     const store = createBlueprintStore(dataDir);
     webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
@@ -239,7 +239,7 @@ describe('Agent growth over MCP', () => {
   afterAll(() => web.close());
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-explore-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-explore-'));
     store = createBlueprintStore(dataDir);
     await store.saveSite(home);
     const executeToolFn = createDefaultToolExecutor(store);
@@ -779,7 +779,7 @@ describe('Agent growth over MCP', () => {
     });
 
     it('appear in no exported file', async () => {
-      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7x3q', 'X-Plain': 'FAKE-PLAIN-7x3q', 'X-Set': '${WEB2MCP_HEADER_X_PLAIN}' };
+      const saved = { ...headers, 'X-Shop.Key': 'FAKE-OTHER-7x3q', 'X-Plain': 'FAKE-PLAIN-7x3q', 'X-Set': '${UNLATCH_HEADER_X_PLAIN}' };
       await edit(({ tools: [first, ...rest] }) => ({
         headers: saved,
         description: leak,
@@ -802,12 +802,12 @@ describe('Agent growth over MCP', () => {
       expect(JSON.stringify(bundle)).not.toContain('7x3q');
       const file = (name: string) => bundle.files.find(({ path }) => path === name)!.content;
       const variables = {
-        Cookie: 'WEB2MCP_HEADER_COOKIE',
-        'X-Shop-Key': 'WEB2MCP_HEADER_X_SHOP_KEY',
-        'X-Token': 'WEB2MCP_HEADER_X_TOKEN',
-        'X-Shop.Key': 'WEB2MCP_HEADER_X_SHOP_KEY_2',
-        'X-Plain': 'WEB2MCP_HEADER_X_PLAIN_2',
-        'X-Set': 'WEB2MCP_HEADER_X_PLAIN',
+        Cookie: 'UNLATCH_HEADER_COOKIE',
+        'X-Shop-Key': 'UNLATCH_HEADER_X_SHOP_KEY',
+        'X-Token': 'UNLATCH_HEADER_X_TOKEN',
+        'X-Shop.Key': 'UNLATCH_HEADER_X_SHOP_KEY_2',
+        'X-Plain': 'UNLATCH_HEADER_X_PLAIN_2',
+        'X-Set': 'UNLATCH_HEADER_X_PLAIN',
       };
       const exported = JSON.parse(file('blueprint.json'));
       expect(exported.headers).toEqual(
@@ -904,12 +904,12 @@ describe('Agent growth over MCP', () => {
 
     it('are left out or hidden by an exported server', async () => {
       const { received, run } = await exportServer({ Cookie: COOKIE, 'X-Shop': CUSTOM });
-      await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
+      await run({ UNLATCH_HEADER_X_SHOP: CUSTOM });
       expect(received).toHaveLength(1);
       expect(received[0]['x-shop']).toBe(CUSTOM);
       expect(received[0]).not.toHaveProperty('cookie');
 
-      const broken = await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM, WEB2MCP_HEADER_COOKIE: 'sid=FAKE-1-7x3q\nFAKE-2-7x3q' });
+      const broken = await run({ UNLATCH_HEADER_X_SHOP: CUSTOM, UNLATCH_HEADER_COOKIE: 'sid=FAKE-1-7x3q\nFAKE-2-7x3q' });
       expect(broken.isError).toBe(true);
       expect(broken.answer.error).toContain('[hidden header] is an invalid header value');
       expect(broken.text).not.toContain('7x3q');
@@ -932,7 +932,7 @@ describe('Agent growth over MCP', () => {
       );
       const env = Object.fromEntries(
         Object.entries(saved).map(([name, value]) => [
-          `WEB2MCP_HEADER_${name.toUpperCase().replaceAll('-', '_')}`,
+          `UNLATCH_HEADER_${name.toUpperCase().replaceAll('-', '_')}`,
           value,
         ]),
       );
@@ -984,14 +984,14 @@ describe('Agent growth over MCP', () => {
         .replace('HEADER_COOKIE=', 'HEADER_COOKIE=sid=FAKE-FILE-7x3q; theme=dark')
         .replace('HEADER_X_SHOP=', 'HEADER_X_SHOP=FAKE-FILE-7x3q');
       await fsp.writeFile(path.join(outDir, '.env'), filled);
-      await fsp.writeFile(path.join(dataDir, '.env'), 'WEB2MCP_HEADER_X_TOKEN=FAKE-ELSEWHERE-7x3q');
+      await fsp.writeFile(path.join(dataDir, '.env'), 'UNLATCH_HEADER_X_TOKEN=FAKE-ELSEWHERE-7x3q');
 
-      await run({ WEB2MCP_HEADER_X_SHOP: CUSTOM });
+      await run({ UNLATCH_HEADER_X_SHOP: CUSTOM });
       expect(received[0]).toMatchObject({ cookie: 'sid=FAKE-FILE-7x3q; theme=dark', 'x-shop': CUSTOM });
       expect(received[0]).not.toHaveProperty('x-token');
       await vi.waitFor(() => expect(stderr.join('')).toContain('ready'));
-      const unset = stderr.join('').split('\n').filter((line) => line.includes('WEB2MCP_HEADER_'));
-      expect(unset).toEqual([expect.stringContaining('WEB2MCP_HEADER_X_TOKEN is not set')]);
+      const unset = stderr.join('').split('\n').filter((line) => line.includes('UNLATCH_HEADER_'));
+      expect(unset).toEqual([expect.stringContaining('UNLATCH_HEADER_X_TOKEN is not set')]);
       expect(stderr.join('')).not.toContain('7x3q');
       expect(protocolErrors).not.toHaveBeenCalled();
     });
@@ -1319,7 +1319,7 @@ describe('Agent growth over MCP', () => {
     }, 45000);
 
     it.each([
-      ['a login page', '/members', `redirected to a login page. "${SLUG}" was not changed. Run "web2mcp login ${SLUG}"`],
+      ['a login page', '/members', `redirected to a login page. "${SLUG}" was not changed. Run "unlatch login ${SLUG}"`],
       ['another host', '/away', `redirected to localhost:`],
     ])('changes nothing when the page leads to %s', async (_, address, message) => {
       await edit(() => ({ url: web.baseUrl + address, headers: { Cookie: 'sid=FAKE-COOKIE-7x3q' } }));
@@ -1358,11 +1358,11 @@ describe('Agent growth over MCP', () => {
       const added = home.tools.slice(1).map(({ name }) => name).join(', ');
       expect(stderr).toContain(
         [
-          `[web2mcp] refreshed "${SLUG}" to version ${version + 2}. Studio can roll it back to version ${version}.`,
-          `[web2mcp]   new address: ${home.url}`,
-          `[web2mcp]   replaced: ${list.name}`,
-          `[web2mcp]   added: ${added}`,
-          '[web2mcp]   not found again, kept: gone',
+          `[unlatch] refreshed "${SLUG}" to version ${version + 2}. Studio can roll it back to version ${version}.`,
+          `[unlatch]   new address: ${home.url}`,
+          `[unlatch]   replaced: ${list.name}`,
+          `[unlatch]   added: ${added}`,
+          '[unlatch]   not found again, kept: gone',
           '',
         ].join('\n'),
       );
@@ -1389,7 +1389,7 @@ describe('Agent growth over MCP', () => {
 
       const { stderr } = await refresh();
       expect((await load()).tools.find(({ name }) => name === list.name)).toMatchObject({ id: list.id, description: 'Mine' });
-      expect(stderr).toContain(`[web2mcp]   kept as you left them: ${list.name}\n`);
+      expect(stderr).toContain(`[unlatch]   kept as you left them: ${list.name}\n`);
     }, 45000);
 
     it('still replaces tools with only another cache time or label', async () => {
@@ -1398,7 +1398,7 @@ describe('Agent growth over MCP', () => {
 
       const { stderr } = await refresh();
       const names = home.tools.map(({ name }) => name);
-      expect(stderr).toContain(`[web2mcp]   replaced: ${names.join(', ')}\n`);
+      expect(stderr).toContain(`[unlatch]   replaced: ${names.join(', ')}\n`);
       expect((await load()).tools).toEqual(
         names.map((name) => expect.objectContaining({ name, cacheTtlSeconds: 60, effect: 'changes' })),
       );
@@ -1413,7 +1413,7 @@ describe('Agent growth over MCP', () => {
 
       for (let round = 0; round < 2; round++) {
         const { stderr } = await refresh();
-        expect(stderr).toContain(`[web2mcp]   left out, as you renamed or deleted them: ${list.name}, ${other.name}\n`);
+        expect(stderr).toContain(`[unlatch]   left out, as you renamed or deleted them: ${list.name}, ${other.name}\n`);
         expect((await load()).tools.map(({ name }) => name)).toEqual(names);
       }
     }, 45000);

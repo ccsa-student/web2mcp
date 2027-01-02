@@ -52,10 +52,10 @@ Separating transient upstream failures (`5xx`/`429`/timeouts), legitimate zero-m
 | `mcpServerFactory.ts` / `stdioRunner.ts` | MCP tool-call triggers |
 | `requestDesk.ts:192` | runs a changing tool after the yes |
 | `scheduler.ts` (`createWatchdogScheduler`) | periodic background health check trigger |
-| `web2mcp invoke` / `web2mcp check` (`src/cli/index.ts:707-790`) | CLI triggers |
+| `unlatch invoke` / `unlatch check` (`src/cli/index.ts:707-790`) | CLI triggers |
 
 ## See
 
 - Objects: [execution-result.md](../objects/healing/execution-result.md), [heal-event.md](../objects/healing/heal-event.md), [canary-verifier.md](../objects/healing/canary-verifier.md), [pagination-runner.md](../objects/healing/pagination-runner.md), [response-cache.md](../objects/runtime/response-cache.md), [tool-reference.md](../objects/healing/tool-reference.md), [action-runner.md](../objects/runtime/action-runner.md), [action-request.md](../objects/runtime/action-request.md), [session-vault.md](../objects/runtime/session-vault.md), [blueprint-revision.md](../objects/healing/blueprint-revision.md), [tool-spec.md](../objects/blueprint/tool-spec.md)
 - Source: `src/server/healing/healingEngine.ts`
-- An archived copy is read by another path, with no repair and nothing saved: `runArchived` (`src/server/archive/archivedRun.ts`, `web2mcp invoke --at`)
+- An archived copy is read by another path, with no repair and nothing saved: `runArchived` (`src/server/archive/archivedRun.ts`, `unlatch invoke --at`)

@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ExecutionResult, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import {
   closeHeadlessBrowser,
@@ -40,7 +40,7 @@ function parseMcpPayload(result: { content: Array<{ type: string; text?: string 
 
 describe('V2 Direct JSON API Promotion, Multi-Tier JSON Self-Healing & MCP Streamable HTTP', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
@@ -48,7 +48,7 @@ describe('V2 Direct JSON API Promotion, Multi-Tier JSON Self-Healing & MCP Strea
     const env = getHeadlessEnvironmentStatus();
     expect(env.ready).toBe(true);
 
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-json-api-test-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-json-api-test-'));
     const store = createBlueprintStore(tmpDir);
     webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
     server = http.createServer(webApp.app);
@@ -288,7 +288,7 @@ describe('V2 Direct JSON API Promotion, Multi-Tier JSON Self-Healing & MCP Strea
       paths: Record<string, { post?: Record<string, unknown> }>;
     };
     const op = openapiDoc.paths['/api/v1/manual-promote-spa/custom_catalog_json']?.post;
-    expect(op?.['x-web2mcp-source-mode']).toBe('json_api');
+    expect(op?.['x-unlatch-source-mode']).toBe('json_api');
 
     const protectedRes = await fetch(`${baseUrl}/api/sites/manual-promote-spa/tools/from-api`, {
       method: 'POST',

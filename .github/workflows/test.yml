@@ -38,7 +38,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      WEB2MCP_HEADLESS_NO_SANDBOX: ${{ matrix.os == 'ubuntu-latest' }}
+      UNLATCH_HEADLESS_NO_SANDBOX: ${{ matrix.os == 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 

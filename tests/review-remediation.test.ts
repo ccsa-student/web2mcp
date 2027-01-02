@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HealEvent, SiteBlueprint, ToolSpec } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import {
   assertSafeResolvedUrl,
@@ -94,16 +94,16 @@ function makeTitleField(selector: string, jsonPath?: string) {
 
 describe('Code Review Security, Correctness & Reliability Regressions', () => {
   const serversToClose: http.Server[] = [];
-  const appsToClose: Web2McpApp[] = [];
+  const appsToClose: UnlatchApp[] = [];
   const dirsToRemove: string[] = [];
 
   let authBaseUrl = '';
   let openBaseUrl = '';
-  let openApp: Web2McpApp;
+  let openApp: UnlatchApp;
   const apiToken = 'review-remediation-secret-token-7712';
 
   beforeAll(async () => {
-    const authDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-auth-'));
+    const authDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-auth-'));
     dirsToRemove.push(authDir);
     const authApp = createApp({
       store: createBlueprintStore(authDir),
@@ -116,7 +116,7 @@ describe('Code Review Security, Correctness & Reliability Regressions', () => {
     serversToClose.push(authServer);
     authBaseUrl = (await listenServer(authServer)).baseUrl;
 
-    const openDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-open-'));
+    const openDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-open-'));
     dirsToRemove.push(openDir);
     openApp = createApp({
       store: createBlueprintStore(openDir),
@@ -251,7 +251,7 @@ describe('Code Review Security, Correctness & Reliability Regressions', () => {
       path.resolve('src/server/discovery/headlessBrowser.ts'),
       'utf8',
     );
-    expect(headlessSrc).toContain("process.env.WEB2MCP_HEADLESS_NO_SANDBOX === 'true'");
+    expect(headlessSrc).toContain("process.env.UNLATCH_HEADLESS_NO_SANDBOX === 'true'");
     expect(headlessSrc).not.toMatch(/const args\s*=\s*\[[^\]]*--no-sandbox/);
 
     const receivedOriginA: Array<{ path: string; auth?: string }> = [];
@@ -534,7 +534,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
   });
 
   it('clears LLM baseUrl on explicit empty string and on provider switch', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-llm-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-llm-'));
     dirsToRemove.push(dir);
     const store = createBlueprintStore(dir);
 
@@ -631,7 +631,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
   });
 
   it('heals caller-overridden url param ephemerally without overwriting shared blueprint in store', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-ephem-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-ephem-'));
     dirsToRemove.push(dir);
     const store = createBlueprintStore(dir);
 
@@ -701,7 +701,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
   });
 
   it('returns ok: true and itemCount: 0 for empty JSON API filtered/search response without triggering healing', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-empty-json-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-empty-json-'));
     dirsToRemove.push(dir);
     const store = createBlueprintStore(dir);
 
@@ -780,7 +780,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
   });
 
   it('preserves concurrent heals on two different tools of the same site and serializes cross-instance locks', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-concurrent-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-concurrent-'));
     dirsToRemove.push(dir);
     const storeA = createBlueprintStore(dir);
     const storeB = createBlueprintStore(dir);
@@ -864,7 +864,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
   });
 
   it('returns HTTP 500 without crashing Node when an async route encounters a storage error', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-err-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-err-'));
     dirsToRemove.push(dir);
     const realStore = createBlueprintStore(dir);
     const brokenStore: BlueprintStore = {
@@ -893,7 +893,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
   });
 
   it('does not mark site broken on a single transient watchdog outage and marks degraded on >=2 consecutive transient outages', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-wd-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-wd-'));
     dirsToRemove.push(dir);
     const store = createBlueprintStore(dir);
 
@@ -967,7 +967,7 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
 
   it('caps heal-events.json at MAX_HEAL_EVENTS (500)', async () => {
     expect(MAX_HEAL_EVENTS).toBe(500);
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-cap-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-cap-'));
     dirsToRemove.push(dir);
     const store = createBlueprintStore(dir);
 
@@ -1007,21 +1007,21 @@ fetch(${JSON.stringify(`${originBBase}/api/data`)}).then(r => r.json()).then(d =
     expect(stored[stored.length - 1].id).toBe('heal_cap_15');
   });
 
-  it('respects WEB2MCP_DATA_DIR on server startup when createApp() uses the default store', async () => {
-    const customDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-rev-envdir-'));
+  it('respects UNLATCH_DATA_DIR on server startup when createApp() uses the default store', async () => {
+    const customDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-rev-envdir-'));
     dirsToRemove.push(customDir);
-    const prevEnv = process.env.WEB2MCP_DATA_DIR;
-    process.env.WEB2MCP_DATA_DIR = customDir;
-    let envApp: Web2McpApp | undefined;
+    const prevEnv = process.env.UNLATCH_DATA_DIR;
+    process.env.UNLATCH_DATA_DIR = customDir;
+    let envApp: UnlatchApp | undefined;
     try {
       envApp = createApp({ allowLocalhost: true, startWatchdog: false });
       appsToClose.push(envApp);
       expect(path.resolve(envApp.store.dataDir)).toBe(path.resolve(customDir));
     } finally {
       if (prevEnv === undefined) {
-        delete process.env.WEB2MCP_DATA_DIR;
+        delete process.env.UNLATCH_DATA_DIR;
       } else {
-        process.env.WEB2MCP_DATA_DIR = prevEnv;
+        process.env.UNLATCH_DATA_DIR = prevEnv;
       }
     }
   });

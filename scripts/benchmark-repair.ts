@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   if (record && file) throw new Error('--record keeps only the made pairs, so leave out --archive');
   const wanted = (label: string): boolean => !only || label.toLowerCase().includes(only);
   const archived = file
-    ? await archivedPairs(file, { baseUrl: process.env.WEB2MCP_ARCHIVE_URL?.trim() || undefined }, wanted)
+    ? await archivedPairs(file, { baseUrl: process.env.UNLATCH_ARCHIVE_URL?.trim() || undefined }, wanted)
     : [];
 
   const pairs = [...madePairs().filter(({ page, change }) => wanted(`${page} ${change}`)), ...archived];

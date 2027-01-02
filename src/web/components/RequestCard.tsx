@@ -68,7 +68,7 @@ export const RequestCard: React.FC<{
       setProblem(
         err instanceof ApiError
           ? err.message
-          : 'web2mcp did not answer, so your answer may not have arrived. You can answer again: it is never sent twice.',
+          : 'unlatch did not answer, so your answer may not have arrived. You can answer again: it is never sent twice.',
       );
     }
     await onChanged().catch(() => undefined);

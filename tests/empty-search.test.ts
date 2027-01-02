@@ -151,7 +151,7 @@ const typeOf = (text: string) => (text.startsWith('{') ? 'application/json' : 't
 const addressOf = (url: URL) => decodeURIComponent(url.pathname) + url.search;
 
 async function openStore() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-empty-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-empty-'));
   roots.push(root);
   return createBlueprintStore(root);
 }

@@ -19,7 +19,7 @@ vi.mock('../src/shared/npmPackage.js', () => ({
 
 const actual = await vi.importActual<typeof import('../src/shared/npmPackage.js')>('../src/shared/npmPackage.js');
 const url = 'https://shop.example/';
-const dataDir = path.join(os.tmpdir(), 'web2mcp-npm-test');
+const dataDir = path.join(os.tmpdir(), 'unlatch-npm-test');
 const install = () =>
   installMcpClientConfig({
     client: 'cursor',
@@ -32,7 +32,7 @@ const install = () =>
   });
 const configs = () => buildMcpClientConfigs('books', 'http://127.0.0.1:4321', dataDir, { siteUrl: url, codeMode: true });
 const studio = () => buildDefaultMcpConfigs('books', 'http://127.0.0.1:4321', url);
-const printed = () => buildPrintConfig('web2mcp-books', '/app/dist/cli/index.js', ['mcp', url]);
+const printed = () => buildPrintConfig('unlatch-books', '/app/dist/cli/index.js', ['mcp', url]);
 const local = { command: 'node', args: ['/app/dist/cli/index.js', 'mcp', url] };
 
 afterEach(() => {
@@ -46,7 +46,6 @@ describe('while unlatch is not on npm', () => {
     const at = args.indexOf('mcp');
     expect(args.slice(at)).toEqual(['mcp', url, '--slug', 'books', '--data-dir', path.resolve(dataDir)]);
     expect(args[at - 1]).toMatch(/cli[\\/]index\.(js|ts)$/);
-    expect(args).not.toContain('web2mcp');
     expect(args).not.toContain('unlatch');
   });
 
@@ -65,15 +64,15 @@ describe('while unlatch is not on npm', () => {
     });
   });
 
-  it('lets Studio fall back to the linked web2mcp command', () => {
-    expect(studio().instantCommand).toEqual({ command: 'web2mcp', args: ['mcp', url] });
+  it('lets Studio fall back to the linked unlatch command', () => {
+    expect(studio().instantCommand).toEqual({ command: 'unlatch', args: ['mcp', url] });
     expect(studio().claudeDesktop).toEqual({
-      mcpServers: { 'web2mcp-books': { command: 'web2mcp', args: ['serve-mcp', 'books'] } },
+      mcpServers: { 'unlatch-books': { command: 'unlatch', args: ['serve-mcp', 'books'] } },
     });
   });
 
   it('prints only the local client config', () => {
-    expect(printed()).toEqual({ local: { mcpServers: { 'web2mcp-books': local } } });
+    expect(printed()).toEqual({ local: { mcpServers: { 'unlatch-books': local } } });
   });
 });
 
@@ -94,21 +93,21 @@ describe('once unlatch is on npm', () => {
     npm.published = true;
     expect(studio().instantCommand).toEqual(npx());
     expect(studio().claudeDesktop).toEqual({
-      mcpServers: { 'web2mcp-books': { command: 'npx', args: ['-y', 'unlatch', 'serve-mcp', 'books'] } },
+      mcpServers: { 'unlatch-books': { command: 'npx', args: ['-y', 'unlatch', 'serve-mcp', 'books'] } },
     });
   });
 
   it('prints the npx and the local client config', () => {
     npm.published = true;
     expect(printed()).toEqual({
-      npx: { mcpServers: { 'web2mcp-books': npx() } },
-      local: { mcpServers: { 'web2mcp-books': local } },
+      npx: { mcpServers: { 'unlatch-books': npx() } },
+      local: { mcpServers: { 'unlatch-books': local } },
     });
   });
 });
 
 describe('the npm package', () => {
-  it('is called unlatch and has both commands', () => {
+  it('is called unlatch, like its command', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
     const lock = JSON.parse(fs.readFileSync(path.resolve('package-lock.json'), 'utf8'));
     expect(pkg.name).toBe('unlatch');
@@ -116,15 +115,14 @@ describe('the npm package', () => {
     expect(lock.name).toBe('unlatch');
     expect(lock.packages[''].name).toBe('unlatch');
     for (const bin of [pkg.bin, lock.packages[''].bin]) {
-      expect(bin.web2mcp).toBeDefined();
-      expect(bin.unlatch).toBe(bin.web2mcp);
+      expect(Object.keys(bin)).toEqual(['unlatch']);
     }
   });
 
   it.runIf(!actual.NPM_PACKAGE_PUBLISHED)('has a README that installs from source', () => {
     const readme = fs.readFileSync(path.resolve('README.md'), 'utf8');
     expect(readme).not.toMatch(
-      /\bnpx\s+(-y\s+)?(web2mcp|unlatch)\b|\bnpm\s+(install|i)\s+(-g\s+)?(web2mcp|unlatch)\b/,
+      /\bnpx\s+(-y\s+)?unlatch\b|\bnpm\s+(install|i)\s+(-g\s+)?unlatch\b/,
     );
     expect(readme).toContain('git clone https://github.com/ccsa-student/web2mcp.git');
   });
@@ -141,12 +139,12 @@ describe('a command shown to copy', () => {
   });
   it('keeps a shell from expanding what is in a URL', () => {
     const address = 'https://x.example/odata?$top=10&a=$(echo${IFS}INJECTED)&b=`id`';
-    expect(commandLine({ command: 'web2mcp', args: ['mcp', new URL(address).href] })).toBe(
-      'web2mcp mcp "https://x.example/odata?%24top=10&a=%24(echo%24{IFS}INJECTED)&b=%60id%60"',
+    expect(commandLine({ command: 'unlatch', args: ['mcp', new URL(address).href] })).toBe(
+      'unlatch mcp "https://x.example/odata?%24top=10&a=%24(echo%24{IFS}INJECTED)&b=%60id%60"',
     );
   });
   it('still finds the saved site once copied and run', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-copy-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-copy-'));
     try {
       const saved = new URL('http://127.0.0.1:9/odata?$filter=b&q=`id`').href;
       const now = new Date().toISOString();

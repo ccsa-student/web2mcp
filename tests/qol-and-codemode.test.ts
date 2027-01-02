@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createApp,
   createDefaultToolExecutor,
-  type Web2McpApp,
+  type UnlatchApp,
 } from '../src/server/app.js';
 import type { McpToolExecutor } from '../src/server/mcp/mcpServerFactory.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
@@ -73,9 +73,9 @@ async function runCli(args: string[], envOverrides?: Record<string, string>): Pr
   delete env.GEMINI_API_KEY;
   delete env.OPENAI_API_KEY;
   delete env.ANTHROPIC_API_KEY;
-  delete env.WEB2MCP_LLM_API_KEY;
-  delete env.WEB2MCP_API_TOKEN;
-  delete env.WEB2MCP_SESSION_SECRET;
+  delete env.UNLATCH_LLM_API_KEY;
+  delete env.UNLATCH_API_TOKEN;
+  delete env.UNLATCH_SESSION_SECRET;
   if (envOverrides) {
     Object.assign(env, envOverrides);
   }
@@ -105,14 +105,14 @@ function parseMcpToolJson(result: { content: Array<{ type: string; text?: string
 describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
   let tmpRoot: string;
   let dataDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let executeToolFn: McpToolExecutor;
   let server: http.Server;
   let baseUrl = '';
   let browser: PlaywrightBrowser | null = null;
 
   beforeAll(async () => {
-    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-qol-cm-'));
+    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-qol-cm-'));
     dataDir = path.join(tmpRoot, 'data');
     const store = createBlueprintStore(dataDir);
     executeToolFn = createDefaultToolExecutor(store, true);
@@ -489,8 +489,8 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
 
       const doctorRes = await runCli(['doctor', '--json', '--data-dir', cliDataDir, '--port', '0'], {
         OPENROUTER_API_KEY: secretOpenRouter,
-        WEB2MCP_API_TOKEN: secretApiToken,
-        WEB2MCP_SESSION_SECRET: secretSession,
+        UNLATCH_API_TOKEN: secretApiToken,
+        UNLATCH_SESSION_SECRET: secretSession,
       });
       expect(doctorRes.exitCode).toBe(0);
       expect(doctorRes.stdout).not.toContain(secretOpenRouter);
@@ -580,7 +580,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       expect(dryRunRes.stderr).not.toContain(otherToken);
       const dryRunFull = JSON.parse(dryRunRes.stdout) as { mergedConfig: { mcpServers: Record<string, unknown> } };
       expect(Object.keys(dryRunFull.mergedConfig)).toEqual(['mcpServers']);
-      expect(Object.keys(dryRunFull.mergedConfig.mcpServers)).toEqual(['web2mcp-cli-shop']);
+      expect(Object.keys(dryRunFull.mergedConfig.mcpServers)).toEqual(['unlatch-cli-shop']);
       const dryRunJson = JSON.parse(dryRunRes.stdout) as { dryRun: boolean; backedUp: boolean };
       expect(dryRunJson.dryRun).toBe(true);
       expect(dryRunJson.backedUp).toBe(false);
@@ -602,7 +602,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       expect(realInstallRes.stdout).not.toContain(otherToken);
       expect(realInstallRes.stderr).not.toContain(otherToken);
       const realFull = JSON.parse(realInstallRes.stdout) as { mergedConfig: { mcpServers: Record<string, unknown> } };
-      expect(Object.keys(realFull.mergedConfig.mcpServers)).toEqual(['web2mcp-cli-shop']);
+      expect(Object.keys(realFull.mergedConfig.mcpServers)).toEqual(['unlatch-cli-shop']);
       const realInstallJson = JSON.parse(realInstallRes.stdout) as {
         dryRun: boolean;
         backedUp: boolean;
@@ -625,7 +625,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
         command: 'node',
         args: ['existing.js'],
       });
-      expect(mergedDisk.mcpServers['web2mcp-cli-shop']?.args).toContain('--code-mode');
+      expect(mergedDisk.mcpServers['unlatch-cli-shop']?.args).toContain('--code-mode');
 
       const brokenConfigPath = path.join(tmpRoot, 'broken-claude-config.json');
       await fsp.writeFile(brokenConfigPath, '{"mcpServers":{"other-github":{"env":{"GITHUB_TOKEN": ghp_SECRET123456}}}}', 'utf8');
@@ -705,7 +705,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
 
       const versionRes = await runCli(['--version']);
       expect(versionRes.exitCode).toBe(0);
-      expect(versionRes.stdout.trim()).toMatch(/^web2mcp v\d+\.\d+\.\d+/);
+      expect(versionRes.stdout.trim()).toMatch(/^unlatch v\d+\.\d+\.\d+/);
 
       const shortVersionRes = await runCli(['-v']);
       expect(shortVersionRes.exitCode).toBe(0);
@@ -721,12 +721,12 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
 
       const mcpHelpRes = await runCli(['mcp', '--help']);
       expect(mcpHelpRes.exitCode).toBe(0);
-      expect(mcpHelpRes.stdout).toContain('web2mcp mcp <url-or-slug>');
+      expect(mcpHelpRes.stdout).toContain('unlatch mcp <url-or-slug>');
       expect(mcpHelpRes.stdout).toContain('--print-config');
 
       const discoverHelpRes = await runCli(['help', 'discover']);
       expect(discoverHelpRes.exitCode).toBe(0);
-      expect(discoverHelpRes.stdout).toContain('web2mcp discover <url>');
+      expect(discoverHelpRes.stdout).toContain('unlatch discover <url>');
       expect(discoverHelpRes.stdout).toContain('--allow-localhost');
 
       const lsRes = await runCli([`--data-dir=${cliDataDir}`, 'ls', '--json']);
@@ -750,18 +750,18 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
       expect(mcpSlugJson.slug).toBe('cleanup-shop');
       expect(mcpSlugJson.url).toBe(`${baseUrl}/lab/shop`);
       expect(mcpSlugJson.npx === undefined).toBe(!NPM_PACKAGE_PUBLISHED);
-      expect(mcpSlugJson.local.mcpServers['web2mcp-cleanup-shop']?.command).toBe('node');
+      expect(mcpSlugJson.local.mcpServers['unlatch-cleanup-shop']?.command).toBe('node');
     }, 60000);
   });
 
   describe('Visual Picker Nudge Overlay', () => {
-    it('handles web2mcp:picker-nudge (parent/child/undo) and emits canExpandParent, canNarrowChild, and historyDepth', async () => {
+    it('handles unlatch:picker-nudge (parent/child/undo) and emits canExpandParent, canNarrowChild, and historyDepth', async () => {
       webApp.setLabVersion('shop', 'v1');
       const snapshot = await capturePickerSnapshot({
         url: `${baseUrl}/lab/shop`,
         allowLocalhost: true,
       });
-      expect(snapshot.sanitizedHtml).toContain('web2mcp:picker-nudge');
+      expect(snapshot.sanitizedHtml).toContain('unlatch:picker-nudge');
       expect(snapshot.sanitizedHtml).toContain('canExpandParent');
       expect(snapshot.sanitizedHtml).toContain('canNarrowChild');
       expect(snapshot.sanitizedHtml).toContain('historyDepth');
@@ -782,7 +782,7 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
         res.end(`<!doctype html><html><body><iframe id="picker" sandbox="allow-scripts" style="width:1000px;height:700px;"></iframe><script>
           window.__events = [];
           window.addEventListener('message', (e) => {
-            if (e.data && e.data.type === 'web2mcp:picker-select') {
+            if (e.data && e.data.type === 'unlatch:picker-select') {
               window.__events.push(e.data);
             }
           });
@@ -817,19 +817,19 @@ describe('QoL Bundles 1 & 2 + Optional MCP Code Mode', () => {
 
         await page.evaluate(() => {
           const frameEl = document.getElementById('picker') as HTMLIFrameElement;
-          frameEl.contentWindow?.postMessage({ type: 'web2mcp:picker-nudge', direction: 'parent' }, '*');
+          frameEl.contentWindow?.postMessage({ type: 'unlatch:picker-nudge', direction: 'parent' }, '*');
         });
         await page.waitForFunction(() => (window as unknown as { __events: unknown[] }).__events.length >= 2, undefined, { timeout: 5000 });
 
         await page.evaluate(() => {
           const frameEl = document.getElementById('picker') as HTMLIFrameElement;
-          frameEl.contentWindow?.postMessage({ type: 'web2mcp:picker-nudge', direction: 'child' }, '*');
+          frameEl.contentWindow?.postMessage({ type: 'unlatch:picker-nudge', direction: 'child' }, '*');
         });
         await page.waitForFunction(() => (window as unknown as { __events: unknown[] }).__events.length >= 3, undefined, { timeout: 5000 });
 
         await page.evaluate(() => {
           const frameEl = document.getElementById('picker') as HTMLIFrameElement;
-          frameEl.contentWindow?.postMessage({ type: 'web2mcp:picker-nudge', direction: 'undo' }, '*');
+          frameEl.contentWindow?.postMessage({ type: 'unlatch:picker-nudge', direction: 'undo' }, '*');
         });
         await page.waitForFunction(() => (window as unknown as { __events: unknown[] }).__events.length >= 4, undefined, { timeout: 5000 });
 

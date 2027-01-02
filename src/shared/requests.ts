@@ -20,7 +20,7 @@ export function isFinished(state: RequestState): boolean {
 
 export function requestMessage({ id, state, error }: ActionRequest): string {
   const messages: Record<RequestState, string> = {
-    waiting: `Nothing has been sent. The user must open web2mcp and answer request ${id} there.`,
+    waiting: `Nothing has been sent. The user must open unlatch and answer request ${id} there.`,
     sending: 'The user said yes and it is being sent.',
     accepted: 'All steps ran and the site answered. Check what it said.',
     unclear: 'It may or may not have worked. Do not send it again. Ask the user to check the site first.',

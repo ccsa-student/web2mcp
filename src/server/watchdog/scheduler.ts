@@ -551,7 +551,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
           {
             ...basePayload,
             event: 'auth_expired',
-            message: firstError ?? 'Session expired — re-authenticate via web2mcp login',
+            message: firstError ?? 'Session expired — re-authenticate via unlatch login',
             errors,
           },
           webhookOpts,

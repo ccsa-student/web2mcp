@@ -498,7 +498,7 @@ describe('Agents are told how far a list was read', () => {
     });
     expect(script.result).toEqual(expected);
 
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-pages-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-pages-'));
     const store = createBlueprintStore(directory);
     await store.saveSite(site);
     const mcp = createSiteMcpServer(site, { store, executeToolFn });

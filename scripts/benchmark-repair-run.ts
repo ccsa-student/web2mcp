@@ -23,7 +23,7 @@ const serve = (url: string, html: string) =>
 const rowsOf = (data: unknown): Item[] => (Array.isArray(data) ? data : data ? [data as Item] : []);
 
 export async function runPair(pair: PagePair): Promise<RepairGrade> {
-  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-pair-'));
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-pair-'));
   try {
     return await gradePair(pair, createBlueprintStore(dir));
   } finally {

@@ -71,7 +71,7 @@ afterEach(async () => {
 const quick = { retryDelayMs: 1, maxRetries: 0 };
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-proxies-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-proxies-'));
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
@@ -774,7 +774,7 @@ describe('Visits through the pool', () => {
         execFile(
           process.execPath,
           ['--import', 'tsx', '--import', pathToFileURL(names).href, 'src/cli/index.ts', ...args],
-          { env: { ...process.env, WEB2MCP_DATA_DIR: dir } },
+          { env: { ...process.env, UNLATCH_DATA_DIR: dir } },
           (err, stdout, stderr) => resolve({ code: Number(err?.code ?? 0), out: stdout + stderr }),
         ),
       );
@@ -1298,7 +1298,7 @@ describe('Proxies in Studio', () => {
     await call('PUT', '/api/proxies', { enabled: true });
     const { json, text } = await call('GET', `/api/sites/${site.slug}/export-bundle`);
     const readme = json.files.find(({ path: name }: { path: string }) => name === 'README.md').content;
-    expect(readme).toContain('Requests go out directly. Proxies set in web2mcp are not part of this export.');
+    expect(readme).toContain('Requests go out directly. Proxies set in unlatch are not part of this export.');
     expect(text).not.toContain(String(proxy.port));
   });
 });

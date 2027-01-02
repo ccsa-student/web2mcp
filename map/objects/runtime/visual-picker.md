@@ -21,7 +21,7 @@ Rendering arbitrary third-party HTML inside Studio UI would expose the app to XS
 
 - Snapshot (`PickerSnapshotResponse`): `url`, `finalUrl`, `title`, `renderedWithHeadless`, `sanitizedHtml`, `capturedAt`
 - Preview (`PickerSelectorPreviewResponse`): `containerSelector?`, `fieldSelector`, `attribute?`, `matchCount`, `containerCount`, `samples` (up to 8; a `:column(n)` selector is read as on a run), `inferredValueType`
-- Bridge messages: iframe -> parent `web2mcp:picker-select` (including `canExpandParent`, `canNarrowChild`, `historyDepth`), parent -> iframe `web2mcp:picker-config` (`mode`, `containerSelector`, `highlightSelectors`) and `web2mcp:picker-nudge` (`direction: 'parent' | 'child' | 'undo'`, backed by a 25-entry selection history stack + `Alt+ArrowUp` / `Alt+ArrowDown` shortcuts in `VisualFieldPickerModal.tsx`)
+- Bridge messages: iframe -> parent `unlatch:picker-select` (including `canExpandParent`, `canNarrowChild`, `historyDepth`), parent -> iframe `unlatch:picker-config` (`mode`, `containerSelector`, `highlightSelectors`) and `unlatch:picker-nudge` (`direction: 'parent' | 'child' | 'undo'`, backed by a 25-entry selection history stack + `Alt+ArrowUp` / `Alt+ArrowDown` shortcuts in `VisualFieldPickerModal.tsx`)
 - Cache: `MAX_CACHE_ENTRIES = 10`, `CACHE_TTL_MS = 10 * 60 * 1000`, cleared via `clearPickerSnapshotCache()`
 
 Citations: `src/shared/types.ts:600-617`, `src/shared/schemas.ts:497-529`, `src/server/discovery/visualPicker.ts:17-114`, `src/server/discovery/visualPicker.ts:620-921`, `src/server/routes/apiRouter.ts:1287-1368`

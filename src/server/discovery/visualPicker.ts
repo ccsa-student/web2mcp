@@ -156,7 +156,7 @@ function resolveSrcset(srcset: string, baseUrl: string): string {
 }
 
 function buildOverlayStyleTag(): string {
-  return `<style data-web2mcp-picker="style">
+  return `<style data-unlatch-picker="style">
 .w2m-picker-hover { outline: 2px solid #10b981 !important; outline-offset: 2px !important; background-color: rgba(16, 185, 129, 0.14) !important; cursor: crosshair !important; }
 .w2m-picker-container { outline: 2px dashed #38bdf8 !important; outline-offset: 2px !important; background-color: rgba(56, 189, 248, 0.08) !important; }
 .w2m-picker-selected { outline: 2px solid #f59e0b !important; outline-offset: 2px !important; background-color: rgba(245, 158, 11, 0.12) !important; }
@@ -165,7 +165,7 @@ function buildOverlayStyleTag(): string {
 }
 
 function buildOverlayScriptTag(): string {
-  return `<script data-web2mcp-picker="script">
+  return `<script data-unlatch-picker="script">
 (function () {
   var state = { mode: 'field', containerSelector: '', highlightSelectors: [] };
   var hoveredEl = null;
@@ -454,7 +454,7 @@ function buildOverlayScriptTag(): string {
   function isOverlayNode(el) {
     if (!el || el.nodeType !== 1) return true;
     if (el === tooltip || el.id === 'w2m-picker-tooltip') return true;
-    if (typeof el.getAttribute === 'function' && el.getAttribute('data-web2mcp-picker') !== null) return true;
+    if (typeof el.getAttribute === 'function' && el.getAttribute('data-unlatch-picker') !== null) return true;
     return false;
   }
 
@@ -529,7 +529,7 @@ function buildOverlayScriptTag(): string {
 
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({
-        type: 'web2mcp:picker-select',
+        type: 'unlatch:picker-select',
         mode: state.mode,
         selector: selector,
         relativeSelector: relativeSelector,
@@ -566,7 +566,7 @@ function buildOverlayScriptTag(): string {
     var data = event && event.data;
     if (!data) return;
 
-    if (data.type === 'web2mcp:picker-nudge') {
+    if (data.type === 'unlatch:picker-nudge') {
       var direction = data.direction;
       if (direction === 'parent') {
         var nextParent = getValidParent(lastPickedEl);
@@ -599,7 +599,7 @@ function buildOverlayScriptTag(): string {
       return;
     }
 
-    if (data.type !== 'web2mcp:picker-config') return;
+    if (data.type !== 'unlatch:picker-config') return;
     if (data.mode === 'container' || data.mode === 'field') {
       state.mode = data.mode;
     }

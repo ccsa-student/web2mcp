@@ -353,7 +353,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({ open, onClose, onD
                 )}
               </span>
               <span className="block text-[10px] text-[#707781]">
-                Always reads the page in a browser. Unticked, web2mcp does so only when the page needs it
+                Always reads the page in a browser. Unticked, unlatch does so only when the page needs it
               </span>
             </span>
           </label>

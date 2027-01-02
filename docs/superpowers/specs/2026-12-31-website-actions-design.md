@@ -2,11 +2,11 @@
 
 ## Intent
 
-Today web2mcp's tools read. This lets an AI app also **do** things on a site when the user asks: fill in and submit a form, download a file, filter a list, and send a change to a site's API. web2mcp finds these by looking at the site, so the user never has to record or demonstrate them.
+Today unlatch's tools read. This lets an AI app also **do** things on a site when the user asks: fill in and submit a form, download a file, filter a list, and send a change to a site's API. unlatch finds these by looking at the site, so the user never has to record or demonstrate them.
 
 **Goals:** useful actions found without recording; nothing on a site changes without the user's yes to the exact values; nothing is ever sent twice by accident; it works from Claude first.
 
-**Non-goals:** a chat inside web2mcp, controlling the user's computer, paying, getting past CAPTCHAs or bot checks, letting an AI click freely around a site.
+**Non-goals:** a chat inside unlatch, controlling the user's computer, paying, getting past CAPTCHAs or bot checks, letting an AI click freely around a site.
 
 **It has failed if** a site is changed without a yes, a form is sent twice, an agent can approve its own request through a tool, or an agent is buried in tools nobody chose.
 
@@ -36,8 +36,8 @@ Part 1 (asking first) is built. Where it differs from the text below, the code a
 
 | Approach | Trade-off |
 |---|---|
-| **web2mcp's own window asks (chosen)** | Works the same for every AI app and can show a picture; the user leaves the chat to answer |
-| **web2mcp also asks through the AI app (optional, off by default)** | The user stays in the chat; no picture, not possible over HTTP as built, and web2mcp cannot tell a person's yes from an app that answers by itself |
+| **unlatch's own window asks (chosen)** | Works the same for every AI app and can show a picture; the user leaves the chat to answer |
+| **unlatch also asks through the AI app (optional, off by default)** | The user stays in the chat; no picture, not possible over HTTP as built, and unlatch cannot tell a person's yes from an app that answers by itself |
 | Rely on the AI app's own permission prompt | No work; some apps skip it, and "always allow" would cover every later submission |
 
 **How a form is sent**
@@ -78,20 +78,20 @@ A Changes tool is never run by scheduled checks, health checks, repairs, retries
 3. **Send.** The process that receives the yes first creates a claim file for that request, which can be created only once and never expires, then sends. The store's existing lock is not enough: two processes can both take over an old one.
 4. **Report.** The tool returns what the site said.
 
-The whole call answers within 45 seconds, including up to 30 for preparing, because AI apps commonly give up after 60. If there is no result by then, it returns `waiting` or `sending` with a request number and says to open web2mcp. The agent uses one extra tool, `check_request`, to get the result. That tool can read a request, never approve it. It exists only on sites with a Changes tool switched on.
+The whole call answers within 45 seconds, including up to 30 for preparing, because AI apps commonly give up after 60. If there is no result by then, it returns `waiting` or `sending` with a request number and says to open unlatch. The agent uses one extra tool, `check_request`, to get the result. That tool can read a request, never approve it. It exists only on sites with a Changes tool switched on.
 
-A request expires after 15 minutes. A site can have 5 waiting at once. Calling again with the same values while a request is waiting or being sent returns that request, not a second one. Within 10 minutes of a finished attempt, the question carries a warning instead. A request still being sent after 2 minutes, as when web2mcp was closed midway, is reported as Unclear and never resumed.
+A request expires after 15 minutes. A site can have 5 waiting at once. Calling again with the same values while a request is waiting or being sent returns that request, not a second one. Within 10 minutes of a finished attempt, the question carries a warning instead. A request still being sent after 2 minutes, as when unlatch was closed midway, is reported as Unclear and never resumed.
 
 REST callers get the same treatment: `202` with a request number, and an address to check it. Calls from Code Mode are refused with a message to use the normal tools. Exported standalone servers leave out Changes and Downloads tools, and their README says so.
 
-**Answering in the AI app.** Settings has a box, **Also let me answer in my AI app**, off by default. Its text says that no picture is shown there and that web2mcp cannot tell whether a person or the app answered. When ticked:
+**Answering in the AI app.** Settings has a box, **Also let me answer in my AI app**, off by default. Its text says that no picture is shown there and that unlatch cannot tell whether a person or the app answered. When ticked:
 
 - The question also appears in the AI app, with the site, the action, the values and any warnings. It needs an app that supports MCP questions and a locally run server. Everywhere else, Studio alone asks, as before.
 - The first yes or no counts, wherever it is given. Closing the question without answering leaves the request waiting in Studio.
 - The question in the AI app closes when the call returns. After that, only Studio can answer.
 - The log records where the answer was given.
 
-**Known limit:** no web2mcp tool can approve a request, but Studio's own API cannot tell the user from another program. An agent that can run commands on the computer, or send its own web requests to web2mcp, could approve through it. `WEB2MCP_API_TOKEN` does not prevent this, because AI apps connected over HTTP hold the same token. The README and the Requests screen say so.
+**Known limit:** no unlatch tool can approve a request, but Studio's own API cannot tell the user from another program. An agent that can run commands on the computer, or send its own web requests to unlatch, could approve through it. `UNLATCH_API_TOKEN` does not prevent this, because AI apps connected over HTTP hold the same token. The README and the Requests screen say so.
 
 ## Forms
 
@@ -130,7 +130,7 @@ All three include up to 2,000 characters of what the page then says. None is eve
 
 A page with links to files (by ending or `download` attribute: documents, spreadsheets, archives, images, calendars) gets a suggestion. It becomes one tool, `download_<name>`. Without input it lists the files now on the page; with a file from that list it saves it. Any other address is refused.
 
-- **Where:** `Downloads/web2mcp/<site>/` in the user's home folder. The folder can be changed in Settings.
+- **Where:** `Downloads/unlatch/<site>/` in the user's home folder. The folder can be changed in Settings.
 - **Limits:** 50 MB per file, changeable. Names are cleaned, and an existing file is never overwritten.
 - **Safety:** programs and scripts are refused. Files are never opened, and on Windows are marked as coming from the internet. The saved login is sent only to the site itself. A web page returned instead of the file, as when a login ends, is an error.
 - **Answer:** the path, size and type, not the contents.
@@ -149,7 +149,7 @@ Published API files and recorded sessions keep the changing calls they drop toda
 
 - Switching one on sends nothing. The tool is marked "Not tried yet" until its first approved use.
 - A call is sent once. Success is a 2xx answer; the answer is returned.
-- Calls that need a token web2mcp cannot supply are listed with that reason. The site's form is the way to do those.
+- Calls that need a token unlatch cannot supply are listed with that reason. The site's form is the way to do those.
 - Calls found only in scripts stay unused, because their inputs are unknown.
 
 ## Studio
@@ -180,7 +180,7 @@ Each part is useful alone and gets its own plan.
 - AI help naming unlabelled fields.
 - Uploads, and handing over to a visible window for passwords, cards and CAPTCHAs.
 - Buttons on list items, such as "Add to basket".
-- Recording as a fallback, and a chat in web2mcp.
+- Recording as a fallback, and a chat in unlatch.
 - Answering in the AI app over HTTP, and a separate approval password that closes the known limit.
 
 ## Not yet known

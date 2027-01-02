@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { npxCommand } from '../shared/commands.js';
+import { FORMER_NAME } from '../shared/formerName.js';
 
 export type McpClientName = 'claude' | 'cursor' | 'antigravity';
 
@@ -140,7 +141,7 @@ function buildServerEntry(opts: {
   const authHeaders = opts.authEnabled
     ? {
         headers: {
-          Authorization: 'Bearer <YOUR_WEB2MCP_API_TOKEN>',
+          Authorization: 'Bearer <YOUR_UNLATCH_API_TOKEN>',
         },
       }
     : {};
@@ -206,7 +207,7 @@ export async function installMcpClientConfig(
   const mode: InstallMode = opts.mode ?? (opts.client === 'claude' ? 'stdio' : 'http');
   const codeMode = Boolean(opts.codeMode);
   const dryRun = Boolean(opts.dryRun);
-  const serverKey = `web2mcp-${opts.slug}`;
+  const serverKey = `unlatch-${opts.slug}`;
   const configPath = opts.configPath
     ? path.resolve(opts.configPath)
     : resolveDefaultClientConfigPath(
@@ -257,6 +258,8 @@ export async function installMcpClientConfig(
     siteUrl: opts.siteUrl,
     authEnabled: opts.authEnabled,
   });
+
+  delete existingServers[`${FORMER_NAME}-${opts.slug}`];
 
   const fileConfig: Record<string, unknown> = {
     ...existingConfig,

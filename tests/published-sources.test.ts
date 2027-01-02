@@ -50,9 +50,9 @@ describe('robots rules', () => {
     ['Disallow: /a%2fb', '/a%2Fb', true],
     ['Disallow:', '/a', false],
     ['Disallow: /a # note', '/a', true],
-    ['User-agent: web2mcp\nDisallow: /b', '/a', false],
-    ['Disallow: /a\nUser-agent: web2mcp\nDisallow: /b', '/a', false],
-    ['Disallow: /a\n\nUser-agent: Web2MCP/1.0\nUser-agent: other\nDisallow: /b', '/b', true],
+    ['User-agent: unlatch\nDisallow: /b', '/a', false],
+    ['Disallow: /a\nUser-agent: unlatch\nDisallow: /b', '/a', false],
+    ['Disallow: /a\n\nUser-agent: Unlatch/1.0\nUser-agent: other\nDisallow: /b', '/b', true],
     ['Disallow: /a\nUser-agent: other\nDisallow: /b', '/b', false],
   ])('follows robots rules: %j for %s', (lines, address, expected) => {
     expect(isDisallowed(parseRobots(`User-agent: *\n${lines}`).rules, B + address)).toBe(expected);

@@ -4,18 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SiteBlueprint, ToolSpec } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { generateOpenApiSpec } from '../src/server/openapi/generator.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
 describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
   beforeAll(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-api-test-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-api-test-'));
     const store = createBlueprintStore(tmpDir);
     webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
     server = http.createServer(webApp.app);
@@ -52,7 +52,7 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
       };
     };
     expect(health.ok).toBe(true);
-    expect(health.service).toBe('web2mcp');
+    expect(health.service).toBe('unlatch');
     expect(health.headless.ready).toBe(true);
     expect(health.headless.playwrightAvailable).toBe(true);
     expect(typeof health.headless.playwrightVersion).toBe('string');
@@ -221,9 +221,9 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     const scriptArg = mcpConfig.stdioCommand.args.find((a) => a.endsWith('index.js') || a.endsWith('index.ts'));
     expect(scriptArg).toBeDefined();
     expect(path.isAbsolute(scriptArg!)).toBe(true);
-    expect(mcpConfig.claudeDesktop.mcpServers['web2mcp-api-shop']).toBeDefined();
-    expect(mcpConfig.cursor.mcpServers['web2mcp-api-shop']).toBeDefined();
-    expect(mcpConfig.antigravity.mcpServers['web2mcp-api-shop']).toBeDefined();
+    expect(mcpConfig.claudeDesktop.mcpServers['unlatch-api-shop']).toBeDefined();
+    expect(mcpConfig.cursor.mcpServers['unlatch-api-shop']).toBeDefined();
+    expect(mcpConfig.antigravity.mcpServers['unlatch-api-shop']).toBeDefined();
 
     const delToolRes = await fetch(`${baseUrl}/api/sites/api-shop/tools/get_lab_badge`, {
       method: 'DELETE',
@@ -257,10 +257,10 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     ].map((tool) => ({ params: [], fields: [], ...tool }));
     const { paths, components } = generateOpenApiSpec({ slug: 'notes', tools } as unknown as SiteBlueprint);
     const operation = (name: string) =>
-      paths[`/api/v1/notes/${name}`].post as { 'x-web2mcp-effect': string; responses: Record<string, unknown> };
+      paths[`/api/v1/notes/${name}`].post as { 'x-unlatch-effect': string; responses: Record<string, unknown> };
 
     const changing = operation('add_note');
-    expect(changing['x-web2mcp-effect']).toBe('changes');
+    expect(changing['x-unlatch-effect']).toBe('changes');
     expect(Object.keys(changing.responses)).toEqual(['202', '404', '405', '415']);
     expect(changing.responses['202']).toMatchObject({
       content: { 'application/json': { schema: { $ref: '#/components/schemas/RequestAnswer' } } },
@@ -268,7 +268,7 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     expect(components.schemas.RequestAnswer).toMatchObject({ required: ['request', 'message', 'statusUrl'] });
 
     const reading = operation('list_notes');
-    expect(reading['x-web2mcp-effect']).toBe('reads');
+    expect(reading['x-unlatch-effect']).toBe('reads');
     expect(Object.keys(reading.responses)).toEqual(['200', '404', '405', '415', '502']);
   });
 
@@ -276,7 +276,7 @@ describe('REST API, OpenAPI 3.1, Settings & Custom Tools', () => {
     const tools = [{ name: 'list_notes', kind: 'collection', params: [], fields: [] }];
     const document = JSON.stringify(generateOpenApiSpec({ slug: 'notes', tools } as unknown as SiteBlueprint));
     expect(document).toContain('list_notes');
-    expect(document).not.toMatch(/x-web2mcp-effect|RequestAnswer/);
+    expect(document).not.toMatch(/x-unlatch-effect|RequestAnswer/);
   });
 
   it('leaves respecting robots.txt off until the user switches it on', async () => {

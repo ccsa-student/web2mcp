@@ -88,7 +88,7 @@ describe('request desk', () => {
   };
 
   beforeEach(async () => {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-desk-'));
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-desk-'));
     store = createBlueprintStore(dir);
     clock = Date.now();
     site = await store.saveSite(siteWith(order));

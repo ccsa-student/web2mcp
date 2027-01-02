@@ -1,5 +1,5 @@
 # Rotating Proxies: Spec and Plan
-A proxy is a computer that fetches web pages for you, so that the website sees its address instead of yours. With this feature you paste a list of proxies you already have into Settings and switch them on. web2mcp then spreads its visits over them, skips a proxy that is broken and comes back to it later, and keeps a site you are logged in to on one proxy. Each tool run in Studio shows which proxy served it. web2mcp does not find, sell or include proxies. While the list is off, everything works exactly as today.
+A proxy is a computer that fetches web pages for you, so that the website sees its address instead of yours. With this feature you paste a list of proxies you already have into Settings and switch them on. unlatch then spreads its visits over them, skips a proxy that is broken and comes back to it later, and keeps a site you are logged in to on one proxy. Each tool run in Studio shows which proxy served it. unlatch does not find, sell or include proxies. While the list is off, everything works exactly as today.
 
 **What it is not.** Rotation is not a way around a site's refusal. A 403, a 429 or a CAPTCHA page is an answer from the site: it is reported as today and never causes a switch of proxy. The pause between pages and all limits count per site, however many proxies there are.
 
@@ -49,7 +49,7 @@ Checked with undici 7.30.5 and playwright-core 1.66 against local proxies: the f
 |---|---|---|
 | Discovery, growing, `explore_page`, robots, sitemaps, specs, script files, testing an API, tool runs, paging, health checks, repair, picker | yes | All visit the site; all use `fetchPage` or `fetchBytes` |
 | Headless browser: pages, action tools, endpoint rediscovery | yes, one proxy per page | All use `withPooledPlaywrightPage` |
-| Login window (`web2mcp login`), recording window | yes, as a login | The session must be made at the exit that later uses it |
+| Login window (`unlatch login`), recording window | yes, as a login | The session must be made at the exit that later uses it |
 | Webhooks | no | They go to the user's own service, carry its signature and must work when all proxies are down |
 | LLM calls | no | They carry an API key, and Ollama is on localhost |
 | Studio, REST and MCP themselves | no | Incoming, not outgoing |
@@ -76,7 +76,7 @@ Settings › Proxies                                       [x] Send website visi
   Add proxies, one per line   [ http://user:password@host:port                          ]        [Add]
   Test address  [ https://shop.example ]  [Test all]   1: works, 120 ms · 2: login refused · 3: works, 8 ms
   Connect directly to these hosts   [ intranet.example ]                                         [Save]
-  States are this Studio's own. Agents that started their own web2mcp server keep separate ones.
+  States are this Studio's own. Agents that started their own unlatch server keep separate ones.
 ```
 - Lines: `http://…` or `https://…` address, `host:port`, or `host:port:user:password`. One wrong line adds none; the text stays in the box and the message names only line number and reason. The same server and user name again replaces the password. SOCKS gets "SOCKS is not supported".
 - **Test** opens a tunnel to the address and closes it; the site gets a connection but no request. A success ends the pause. The field starts with the first saved site that is not on localhost.
@@ -109,7 +109,7 @@ export interface ProxyOverview { enabled: boolean; direct: string[]; proxies: Pu
 - `ExecutionResult.exits?: ExitUse[]`, 10 at most, `proxy` being the label `2 · host:port` or `direct`. `hideInResult` removes it; only the Studio invoke route adds it back.
 - Nothing is stored in sites, so revisions and exports are unaffected.
 
-**Export:** the exported server always connects directly and contains no proxy. Its README gains: "Requests go out directly. Proxies set in web2mcp are not part of this export. With Node 24 or newer, `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` send them through one proxy."
+**Export:** the exported server always connects directly and contains no proxy. Its README gains: "Requests go out directly. Proxies set in unlatch are not part of this export. With Node 24 or newer, `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` send them through one proxy."
 
 ## Limits
 | What | Limit |
@@ -241,7 +241,7 @@ export function proxyOverview(settings: ProxySettings | undefined): ProxyOvervie
   - `survives a proxy dying under load`: 10 parallel runs over 2 proxies, one stopped: ten 200s, its pause is 30 s.
   - `leaves webhooks and AI calls alone`: with all proxies stopped, `sendDriftWebhook` and `callLlmChatTurn` reach their local fixtures.
   - `notices changes made elsewhere`: a second store on the same folder adds a proxy and switches on; the next request uses it.
-  - `covers the command line`: `web2mcp discover http://shop.example/` as a child process, started with `--import` of a file in the test's temporary folder that replaces `dns.promises.lookup`: through a working proxy it saves the site; with the proxy stopped it exits with an error that names no proxy address.
+  - `covers the command line`: `unlatch discover http://shop.example/` as a child process, started with `--import` of a file in the test's temporary folder that replaces `dns.promises.lookup`: through a working proxy it saves the site; with the proxy stopped it exits with an error that names no proxy address.
   - `records at the login's exit`: the recorder with a headless `openBrowser` uses the proxy that a later `fetchPage` with the cookie uses; all stopped gives 409.
 - [ ] **Step 2: run** `npx.cmd vitest run tests/proxies.test.ts`. Expected: the new tests FAIL.
 - [ ] **Step 3: implement**, then `npm.cmd run build ; npm.cmd test` and `npm.cmd run typecheck`. Expected: only the known pillar3-ux failure remains.

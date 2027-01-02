@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import {
   closeHeadlessBrowser,
   getHeadlessEnvironmentStatus,
@@ -123,7 +123,7 @@ interface PlaywrightModule {
 }
 
 async function saveShot(page: PlaywrightPage, name: string, fullPage = false): Promise<void> {
-  const dir = process.env.WEB2MCP_E2E_SCREENSHOT_DIR;
+  const dir = process.env.UNLATCH_E2E_SCREENSHOT_DIR;
   if (!dir) return;
   await fsp.mkdir(dir, { recursive: true });
   await page.screenshot({ path: path.join(dir, name), fullPage });
@@ -160,11 +160,11 @@ let openWindow = openHidden;
 
 describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
   let authTmpDir: string;
-  let authApp: Web2McpApp;
+  let authApp: UnlatchApp;
   let authServer: http.Server;
   let authBaseUrl = '';
   let webhookServer: http.Server;
@@ -179,7 +179,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
     const env = getHeadlessEnvironmentStatus();
     expect(env.ready).toBe(true);
 
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-e2e-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-ui-e2e-'));
     const store = createBlueprintStore(tmpDir);
     webApp = createApp({
       store,
@@ -215,7 +215,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       });
     });
 
-    authTmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-auth-e2e-'));
+    authTmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-ui-auth-e2e-'));
     const authStore = createBlueprintStore(authTmpDir);
     authApp = createApp({
       store: authStore,
@@ -358,7 +358,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.getByText('Headless JS').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Session Vault').first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('No Saved Session').first().waitFor({ state: 'visible', timeout: 10000 });
-      await page.getByText(/web2mcp login/).first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByText(/unlatch login/).first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Captured XHR / JSON APIs').waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText(/\/lab\/spa\/api\/catalog/).first().waitFor({ state: 'visible', timeout: 10000 });
       await page.getByText('Direct HTTP Verified').first().waitFor({ state: 'visible', timeout: 10000 });
@@ -559,7 +559,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
       await page.waitForTimeout(200);
 
       await page.getByText('Drift Alert Webhooks').waitFor({ state: 'visible', timeout: 10000 });
-      const webhookUrlInput = page.getByPlaceholder('https://hooks.example.com/web2mcp');
+      const webhookUrlInput = page.getByPlaceholder('https://hooks.example.com/unlatch');
       await webhookUrlInput.fill(webhookUrl);
       const webhookSecretInput = page.getByPlaceholder(/Optional HMAC secret/i);
       await webhookSecretInput.fill('ui-e2e-webhook-secret');
@@ -1502,9 +1502,9 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
           expect(await suggestion('/api/reviews').count()).toBe(0);
           expect(await suggestion('/api/seen').getByRole('button', { name: 'Dismiss' }).count()).toBe(0);
           await visible(suggestion('/api/seen').getByRole('button', { name: 'Remove this suggestion' }));
-          await visible(suggestion('/api/seen').getByText('Kept until web2mcp restarts', { exact: true }));
+          await visible(suggestion('/api/seen').getByText('Kept until unlatch restarts', { exact: true }));
           await visible(suggestion('/api/seen').getByText('After adding, agents can see this address', { exact: true }));
-          expect(await page.getByText(/Kept until web2mcp restarts/).count()).toBe(2);
+          expect(await page.getByText(/Kept until unlatch restarts/).count()).toBe(2);
           const product = suggestion('/api/products/{id}');
           expect(await product.getByRole('button', { name: 'Remove this suggestion' }).count()).toBe(0);
           await product.getByRole('button', { name: 'Dismiss' }).click();
@@ -1680,7 +1680,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
         await item.getByText('Fields (3)', { exact: true }).click();
         await visible(item.getByText('id, name, price', { exact: true }));
         await visible(found('/api/items').getByText('Fields (3), found in items', { exact: true }));
-        await visible(item.getByText('Kept until web2mcp restarts', { exact: true }));
+        await visible(item.getByText('Kept until unlatch restarts', { exact: true }));
         expect((await webApp.store.getSite(slug))!.capturedApis).toBeUndefined();
         await item.getByRole('button', { name: 'Add as tool' }).click();
         await item.getByRole('button', { name: 'Open' }).click();
@@ -1938,7 +1938,7 @@ describe('Studio Web UI Real Playwright + Edge E2E & Mobile 390x844 Audit', () =
 
 describe('Proxies in Studio', () => {
   let dir: string;
-  let studio: Web2McpApp;
+  let studio: UnlatchApp;
   let server: http.Server;
   let baseUrl: string;
   let browser: PlaywrightBrowser;
@@ -1948,7 +1948,7 @@ describe('Proxies in Studio', () => {
   let slug: string;
 
   beforeAll(async () => {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-proxies-'));
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-ui-proxies-'));
     server = http.createServer();
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -2149,7 +2149,7 @@ describe('Proxies in Studio', () => {
 describe('Requests in Studio', () => {
   let dir: string;
   let shop: OrderSite;
-  let studio: Web2McpApp;
+  let studio: UnlatchApp;
   let server: http.Server;
   let baseUrl: string;
   let browser: PlaywrightBrowser;
@@ -2167,7 +2167,7 @@ describe('Requests in Studio', () => {
   beforeEach(async () => {
     onRequestWaiting.mockReset();
     contexts = [];
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-ui-requests-'));
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-ui-requests-'));
     shop = await startOrderSite();
     studio = createApp({ store: createBlueprintStore(dir), apiToken: '', onRequestWaiting });
     server = http.createServer(studio.app);
@@ -2261,7 +2261,7 @@ describe('Requests in Studio', () => {
 
   it('opens the requests when the desktop app asks for them', async () => {
     await page.addInitScript(
-      'window.web2mcpDesktop = { onOpenRequests: (listener) => { window.openRequests = listener; } };',
+      'window.unlatchDesktop = { onOpenRequests: (listener) => { window.openRequests = listener; } };',
     );
     await page.reload();
     await vi.waitFor(
@@ -2563,7 +2563,7 @@ describe('Requests in Studio', () => {
     await effect.selectOption('reads');
     const warning = page.getByRole('dialog', { name: 'Run without asking?' });
     await visible(
-      warning.getByText('web2mcp will run "place_order" without asking you, including in scheduled checks.'),
+      warning.getByText('unlatch will run "place_order" without asking you, including in scheduled checks.'),
     );
     await button('Cancel', warning).click();
     expect(await effect.inputValue()).toBe('changes');

@@ -10,7 +10,7 @@ import {
 } from '../src/shared/schemas.js';
 import type { LlmProviderConfig } from '../src/shared/types.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite, type DiscoverSiteOptions } from '../src/server/discovery/discoverSite.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
@@ -48,8 +48,8 @@ const ENABLED_LLM: LlmProviderConfig = {
 };
 
 describe('LLM-assisted discovery and API wiring', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-llm-discovery-'));
-  let webApp: Web2McpApp;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-llm-discovery-'));
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
@@ -330,7 +330,7 @@ describe('LLM-assisted discovery and API wiring', () => {
       }).success,
     ).toBe(true);
 
-    const captureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-discover-wire-'));
+    const captureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-discover-wire-'));
     let capturedOptions: DiscoverSiteOptions | undefined;
     const captureStore = createBlueprintStore(captureDir);
     await captureStore.updateSettings({
@@ -529,7 +529,7 @@ describe('LLM-assisted discovery and API wiring', () => {
     expect(res.ok).toBe(false);
     expect(llmCalls).toBe(0);
 
-    const captureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-disable-llm-'));
+    const captureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-disable-llm-'));
     const captureStore = createBlueprintStore(captureDir);
     let capturedDisableLlm: boolean | undefined;
     const captureApp = createApp({

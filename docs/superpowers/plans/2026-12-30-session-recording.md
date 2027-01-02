@@ -1,5 +1,5 @@
 # Session Recording: Spec and Plan
-Some sites only show their data after you log in, or load it with scripts, so following links finds little. With this feature you press **Record**, a normal browser window opens, and you use the site as usual. web2mcp watches which data addresses the site itself calls, sorts them into patterns (`/api/items/1` and `/api/items/2` become `/api/items/{id}`) and lists them as suggestions. Nothing you did is repeated, what you typed and what the site answered is not saved, and an address becomes a tool only when you press Add.
+Some sites only show their data after you log in, or load it with scripts, so following links finds little. With this feature you press **Record**, a normal browser window opens, and you use the site as usual. unlatch watches which data addresses the site itself calls, sorts them into patterns (`/api/items/1` and `/api/items/2` become `/api/items/{id}`) and lists them as suggestions. Nothing you did is repeated, what you typed and what the site answered is not saved, and an address becomes a tool only when you press Add.
 
 Built on plan 1 (`2026-12-30-published-sources.md`): same `source`, `params` and `description` fields, same `from-api` route, same Suggested APIs list.
 
@@ -38,11 +38,11 @@ All code is our own. No new dependency.
 ## Behaviour
 
 ### The window
-- **Start:** Record in the Map tab. web2mcp opens a separate browser with an empty profile, loads the site's saved login from the vault if there is one, and opens the site's address. The user's everyday browser is not touched.
+- **Start:** Record in the Map tab. unlatch opens a separate browser with an empty profile, loads the site's saved login from the vault if there is one, and opens the site's address. The user's everyday browser is not touched.
 - **Shared with CLI `login`:** finding and launching the browser and opening the page move into `openVisibleBrowser`. `login` keeps its behaviour (Enter saves).
-- **End:** Stop in Studio, closing the last window, 30 minutes, or web2mcp shutting down. All four keep what was found. If the browser crashes, the finds are kept but the login cannot be offered.
-- **Second start:** one recording at a time per web2mcp process. Another start, from any tab or site, gets 409 "Already recording shop. Stop that recording first." The next successful start clears the previous result.
-- **Refused before opening anything**, each 409 with its reason: playwright-core or a browser is missing; Linux without `DISPLAY` and `WAYLAND_DISPLAY`; Studio is open on another computer ("Open Studio on the computer that runs web2mcp", because the window would open there). A failed launch is also 409 with the browser's message.
+- **End:** Stop in Studio, closing the last window, 30 minutes, or unlatch shutting down. All four keep what was found. If the browser crashes, the finds are kept but the login cannot be offered.
+- **Second start:** one recording at a time per unlatch process. Another start, from any tab or site, gets 409 "Already recording shop. Stop that recording first." The next successful start clears the previous result.
+- **Refused before opening anything**, each 409 with its reason: playwright-core or a browser is missing; Linux without `DISPLAY` and `WAYLAND_DISPLAY`; Studio is open on another computer ("Open Studio on the computer that runs unlatch", because the window would open there). A failed launch is also 409 with the browser's message.
 - **Site deleted while recording:** the window closes and nothing is saved.
 
 ### What is recorded
@@ -102,9 +102,9 @@ Two calls are the same pattern when method, host, path pattern and GraphQL opera
 - **During recording** the user may log in, also through another site's login page. Those pages work but are not recorded.
 - **Asked, never saved by itself:** when a login request was seen, or a cookie scripts cannot read (`HttpOnly`) for the recorded hosts is new or changed, the result shows "Save this window's login for shop.example? It replaces the one saved now." Save writes to the session vault only the cookies valid for the site's host and the local storage of recorded hosts. Discard, 10 minutes, the next start or a shutdown forget it. The change matters too when a login was already saved: some sites retire the old cookie once it is used.
 - **Tools afterwards** work as today: `executeJsonApiTool` adds the vault's cookie for the site's own origin, and 401 or 403 becomes "Session expired". New: adding an API sends the same cookie, otherwise the test would fail where the tool would work.
-- **Limits, told to the user:** cookies go only to the site's own origin, so a private API on a sister host fails when added. Tokens that pages put into an `Authorization` header are not saved; the row names the header and points to the site's Headers setting. Some login providers refuse automated browsers, as with `web2mcp login`.
+- **Limits, told to the user:** cookies go only to the site's own origin, so a private API on a sister host fails when added. Tokens that pages put into an `Authorization` header are not saved; the row names the header and points to the site's Headers setting. Some login providers refuse automated browsers, as with `unlatch login`.
 
-### When web2mcp itself sends a request
+### When unlatch itself sends a request
 1. **During and after a recording: never.** Only the window sends requests, because of what the user does in it.
 2. **Add as tool:** one request, the GET or GraphQL query of that row with the shown example values. No retry. The route refuses a recorded entry that is not a GET or read-only query.
 3. **As a tool:** when someone runs it or a health check does, as for every tool.
@@ -157,7 +157,7 @@ export interface RecordingStatus {
 | Extra hosts / waiting for open answers at the end | 3 / 2 s |
 
 ## Safety
-- Every address the window requests is checked with `assertSafeResolvedUrl` (result kept per host) and private ones are blocked. A redirect *inside* the window is not checked again by the route handler; this is accepted, because it is the user's own browser and only answers from recorded hosts are read. Requests web2mcp sends keep the full redirect check.
+- Every address the window requests is checked with `assertSafeResolvedUrl` (result kept per host) and private ones are blocked. A redirect *inside* the window is not checked again by the route handler; this is accepted, because it is the user's own browser and only answers from recorded hosts are read. Requests unlatch sends keep the full redirect check.
 - Routes sit behind the existing token, origin and host checks, and starting needs a loopback connection. There is no MCP tool, `v1` route or CLI command for recording. Suggestions stay out of the MCP `spec` resource and exports (plan 1).
 - Service workers are blocked in the window, otherwise calls could pass unseen. A few sites lose offline features.
 
@@ -263,7 +263,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
   - Refusals throw `GrowthError` (404 unknown site, otherwise 409). `start` reserves the place before its first `await`, resolves once the window is open and does not wait for the page to load. A failed page load does not end the recording.
   - One `finish(endedBy)` promise serves every way of ending: read the login, wait up to 2 s for open answers, close the browser, group, save with `mutateSite` (source `manual`, reason `Recorded N APIs`; no save when N is 0), emit `site_updated`.
   - Listen on the context (`requestfinished`, `page`), so that pop-ups count. Read a body only after `judgeCall` says `api` and `request.sizes()` reports at most 2,000,000 bytes.
-- `createApp` gains `openBrowser?: typeof openVisibleBrowser` for tests, `Web2McpApp.recorder`, and `close()` closes the recorder first.
+- `createApp` gains `openBrowser?: typeof openVisibleBrowser` for tests, `UnlatchApp.recorder`, and `close()` closes the recorder first.
 - Routes, errors through the existing `growthHandler`:
 
 | Route | Body | Response | Client |
@@ -282,11 +282,11 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
   - `source: 'recorded'`: no `sampleItems`, and every `fingerprint.sampleValues` is `[]`
 - `runTier25EndpointRediscovery` and the test loop in `discoverSite`: skip captured GraphQL whose query text fails `isReadOnlyQuery`. Skip any other captured POST for which `isWriteLike(url)` is true. A plain search POST keeps working.
 
-`recordedSite.ts` is a local server with `/` (a script page), `/login` (form; the POST sets an `HttpOnly` cookie), `/api/items` and `/api/items/:id`, `/api/orders/:id` (401 without the cookie), `/graphql` (`Items`, `Search`, mutation `Buy`), `POST /api/orders`, `/api/stream` (never ends), `/api/hop` (redirects to `/api/items`). It logs method, path, `user-agent` and cookie of each request. Requests web2mcp sends itself are recognisable by the `web2mcp/` user agent.
+`recordedSite.ts` is a local server with `/` (a script page), `/login` (form; the POST sets an `HttpOnly` cookie), `/api/items` and `/api/items/:id`, `/api/orders/:id` (401 without the cookie), `/graphql` (`Items`, `Search`, mutation `Buy`), `POST /api/orders`, `/api/stream` (never ends), `/api/hop` (redirects to `/api/items`). It logs method, path, `user-agent` and cookie of each request. Requests unlatch sends itself are recognisable by the `unlatch/` user agent.
 
 - [ ] **Step 1: failing tests**: a real app with `openBrowser` calling `openVisibleBrowser({ ...options, headless: true })` and keeping the page, which the test then drives like a person
   - `records what the page calls`: visit two items and run `Items` and `Search`; after stop `capturedApis` holds `/api/items`, `/api/items/{id}` and both operations with `source: 'recorded'`; `/api/stream` does not delay stop beyond 3 s.
-  - `repeats nothing`: log in, `Buy`, `POST /api/orders`; the server saw each exactly once and no request with a `web2mcp/` agent; both changes are under `unused` and not in `capturedApis`.
+  - `repeats nothing`: log in, `Buy`, `POST /api/orders`; the server saw each exactly once and no request with an `unlatch/` agent; both changes are under `unused` and not in `capturedApis`.
   - `leaves no trace of private data`: type unique marker texts as password, search word and order content; no marker in any file of the data folder outside `sessions/`, in captured console output, in `GET /api/sites/:slug`, in the MCP `spec` resource or in the export.
   - `saves the login only when told`: `askAboutLogin` is true and the vault is empty; Save fills it without cookies of other hosts; a second run with Discard leaves it unchanged; with `loginWaitMs: 50` a late answer gets 409.
   - `opens signed in with a saved login`: the first page request carries the saved cookie.

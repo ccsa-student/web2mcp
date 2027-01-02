@@ -1,5 +1,5 @@
 # Published Sources: Spec and Plan
-Many sites already publish a list of their pages (`sitemap.xml`), a note on what robots should leave alone (`robots.txt`) and sometimes a full description of their API (`openapi.json`). With this feature web2mcp reads those files when it first maps a site, in at most 15 small requests. The sitemap adds up to 20 page groups to the Map, the robots note stops agents from opening pages the owner asked robots to avoid, and each read-only API operation becomes a suggestion the user can turn into a tool with one click.
+Many sites already publish a list of their pages (`sitemap.xml`), a note on what robots should leave alone (`robots.txt`) and sometimes a full description of their API (`openapi.json`). With this feature unlatch reads those files when it first maps a site, in at most 15 small requests. The sitemap adds up to 20 page groups to the Map, the robots note stops agents from opening pages the owner asked robots to avoid, and each read-only API operation becomes a suggestion the user can turn into a tool with one click.
 
 ## What existing programs do
 | Program | What it does | We take | We leave out, and why |
@@ -17,7 +17,7 @@ Rules follow [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) (robots) an
 - Cost: 1 + up to 6 sitemap files + up to 8 spec addresses = **15 at most, 10 on a site that publishes nothing**.
 
 **robots.txt**
-- The group for `web2mcp` applies, otherwise `*`. The longest matching rule wins and `Allow` wins ties. `*` and a final `$` work as in the RFC.
+- The group for `unlatch` applies, otherwise `*`. The longest matching rule wins and `Allow` wins ties. `*` and a final `$` work as in the RFC.
 - A 4xx answer or a web page means no rules. A 5xx answer, timeout or network error means unknown: no sitemap or spec is read, and nothing is stored.
 - `Disallow` paths are never added to the tree. Disallowed sitemap and spec addresses are not requested, except sitemaps named in `robots.txt` itself. The linked item page that first discovery opens by itself is skipped too.
 
@@ -176,7 +176,7 @@ YAML specs, a field to type a spec address, `llms.txt`, RSS or text sitemaps, `C
 - MCP `spec` resource and `buildPortableExportBundle`: `published: undefined`.
 
 - [ ] **Step 1: failing tests** in `tests/published-sources.test.ts`, using `startCyclicSite` and its `overrides`
-  - `follows robots rules`: table test. `Disallow: /a` blocks `/a/b`; adding `Allow: /a/b` frees `/a/b`; equal length: allow wins; `/*.pdf$` blocks `/x.pdf` but not `/x.pdf?v=1`; a `web2mcp` group replaces `*`; two `user-agent` lines share a group; an empty `Disallow:` blocks nothing.
+  - `follows robots rules`: table test. `Disallow: /a` blocks `/a/b`; adding `Allow: /a/b` frees `/a/b`; equal length: allow wins; `/*.pdf$` blocks `/x.pdf` but not `/x.pdf?v=1`; an `unlatch` group replaces `*`; two `user-agent` lines share a group; an empty `Disallow:` blocks nothing.
   - `matches a rule full of stars quickly`: `'/' + '*a'.repeat(50) + 'b'` against 2,000 `a`s in under 100 ms.
   - `reads broken, zipped and nested sitemaps`: a file cut inside a tag yields the complete addresses; a gzip file cut in half yields some; an index with `products-1`, `products-2` and `pages-1` reads one of each kind first; with 20 children exactly 6 sitemap requests happen; `<image:loc>` is ignored.
   - `turns thousands of addresses into a few branches`: 5,000 `/product/x…` and 300 `/blog/x…` give `/product/{slug}` then `/blog/{slug}`, depth 1, parent Home, at most 10 samples each.

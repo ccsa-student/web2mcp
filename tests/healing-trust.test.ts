@@ -10,7 +10,7 @@ import type {
   StudioEvent,
   ToolSpec,
 } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import {
   compactHealSamples,
@@ -191,14 +191,14 @@ function assertAllStringsBounded(value: unknown, maxLen: number): void {
 describe('Healing Trust & Guardrails', () => {
   let tmpDir: string;
   let store: BlueprintStore;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
   let notifySpy: MockInstance<(slug: string) => Promise<void>>;
 
   beforeEach(async () => {
     toolResponseCache.clear();
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-trust-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-trust-'));
     store = createBlueprintStore(tmpDir);
     const hub = createMcpNotificationHub();
     notifySpy = vi.spyOn(hub, 'notifySiteUpdated');
@@ -992,7 +992,7 @@ describe('Healing Trust & Guardrails', () => {
     });
 
     it('returns 401 on /api/events when apiToken is enabled and no token is passed, and accepts valid Bearer token', async () => {
-      const authDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-sse-auth-'));
+      const authDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-sse-auth-'));
       const authStore = createBlueprintStore(authDir);
       const token = 'sse-secret-token-123';
       const authApp = createApp({

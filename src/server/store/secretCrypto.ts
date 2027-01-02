@@ -86,7 +86,7 @@ export function createSecretCrypto(
   }
 
   async function resolveKey(): Promise<Buffer> {
-    const envMasterKey = env.WEB2MCP_MASTER_KEY?.trim();
+    const envMasterKey = env.UNLATCH_MASTER_KEY?.trim();
     if (envMasterKey && envMasterKey.length > 0) {
       return parseKeyMaterial(envMasterKey);
     }

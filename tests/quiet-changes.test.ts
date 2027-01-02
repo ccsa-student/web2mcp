@@ -84,7 +84,7 @@ interface Shop {
 }
 
 async function opened(blueprint: SiteBlueprint, kind = 'collection'): Promise<Shop> {
-  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-quiet-'));
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-quiet-'));
   dirs.push(dir);
   const store = createBlueprintStore(dir);
   const { id, tools } = await store.saveSite(blueprint);

@@ -43,7 +43,7 @@ Citations: `src/shared/types.ts:137`, `src/server/healing/quietChange.ts:407`, `
 | Surface | Role |
 |---|---|
 | `healingEngine.ts` / `jsonApiExecutor.ts` | call `watchQuietChanges` after a valid answer |
-| **Needs a look** / **This is right** in Studio, `web2mcp invoke --accept` | shows and clears the mark |
+| **Needs a look** / **This is right** in Studio, `unlatch invoke --accept` | shows and clears the mark |
 
 ## See
 

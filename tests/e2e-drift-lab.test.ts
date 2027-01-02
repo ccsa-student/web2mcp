@@ -4,18 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ExecutionResult, HealthCheckResult } from '../src/shared/types.js';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { ALL_LAB_PRODUCTS, LAB_JOBS, LAB_PRODUCTS } from '../src/server/lab/driftLabRouter.js';
 import { createBlueprintStore } from '../src/server/store/blueprintStore.js';
 
 describe('End-to-End Drift Lab Lifecycle (Shop + Jobs)', () => {
   let tmpDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
 
   beforeAll(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-e2e-test-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-e2e-test-'));
     const store = createBlueprintStore(tmpDir);
     webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
     server = http.createServer(webApp.app);

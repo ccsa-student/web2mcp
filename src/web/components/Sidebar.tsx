@@ -112,14 +112,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('playground')}
-            aria-label="web2mcp home"
+            aria-label="unlatch home"
             className="flex shrink-0 items-center gap-2 text-left focus:outline-none"
           >
             <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#1C1D1F]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#386BE5]" />
             </span>
             <span className="hidden text-[14px] font-medium tracking-[-0.03em] text-[#1C1D1F] sm:inline">
-              web2mcp
+              unlatch
             </span>
           </button>
 
@@ -290,7 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="h-1.5 w-1.5 rounded-full bg-[#386BE5]" />
                 </span>
                 <span className="text-sm font-medium tracking-[-0.02em] text-[#1C1D1F]">
-                  web2mcp
+                  unlatch
                 </span>
               </div>
               <button

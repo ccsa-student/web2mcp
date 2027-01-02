@@ -1,6 +1,6 @@
 # Processes — Verb Cards
 
-Process cards trace the live end-to-end movements in `web2mcp`. Each card links the object cards it `consumes` and `produces` and cites `path:line` for every step.
+Process cards trace the live end-to-end movements in `unlatch`. Each card links the object cards it `consumes` and `produces` and cites `path:line` for every step.
 
 ## Index
 

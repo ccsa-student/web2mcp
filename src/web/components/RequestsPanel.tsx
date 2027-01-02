@@ -56,7 +56,7 @@ export const RequestsPanel: React.FC<RequestsPanelProps> = ({ requests, onChange
         <EmptyState
           icon={<Inbox className="h-5 w-5" />}
           title="Nothing is waiting"
-          description="Before a tool changes a website, web2mcp asks you here."
+          description="Before a tool changes a website, unlatch asks you here."
         />
       )}
       {current.map((request) => (

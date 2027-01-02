@@ -10,7 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { clearPickerSnapshotCache } from '../src/server/discovery/visualPicker.js';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
@@ -74,7 +74,7 @@ function countNonShebangJsComments(fileName: string, content: string): number {
 describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual Field Picker', () => {
   let tmpRoot: string;
   let appDataDir: string;
-  let webApp: Web2McpApp;
+  let webApp: UnlatchApp;
   let server: http.Server;
   let baseUrl = '';
   let xssServer: http.Server;
@@ -102,7 +102,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
   beforeAll(async () => {
     expect(fs.existsSync(cliScript), 'dist/cli/index.js must be built before running Pillar 3 E2E tests').toBe(true);
 
-    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-p3-ux-'));
+    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-p3-ux-'));
     appDataDir = path.join(tmpRoot, 'app-data');
     const store = createBlueprintStore(appDataDir);
     webApp = createApp({ store, allowLocalhost: true, startWatchdog: false });
@@ -173,7 +173,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     await fsp.rm(tmpRoot, { recursive: true, force: true });
   }, 20000);
 
-  it('runs instant "web2mcp mcp <url>" E2E on a brand-new site and emits valid --print-config JSON', async () => {
+  it('runs instant "unlatch mcp <url>" E2E on a brand-new site and emits valid --print-config JSON', async () => {
     webApp.setLabVersion('shop', 'v1');
     const instantDataDir = path.join(tmpRoot, 'instant-mcp-data');
     const targetUrl = `${baseUrl}/lab/shop`;
@@ -216,7 +216,7 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
       local: { mcpServers: Record<string, { command: string; args: string[] }> };
     };
     expect(printed.url).toBe(targetUrl);
-    const serverKey = `web2mcp-${printed.slug}`;
+    const serverKey = `unlatch-${printed.slug}`;
     expect(printed.npx === undefined).toBe(!NPM_PACKAGE_PUBLISHED);
     expect(printed.local.mcpServers[serverKey]).toBeDefined();
     expect(printed.local.mcpServers[serverKey].command).toBe('node');
@@ -270,8 +270,8 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     ]);
     expect(apiBundle.redactedHeaders).toContain('Authorization');
     expect(apiBundle.redactedHeaders).toContain('Cookie');
-    expect(apiBundle.envVars).toContain('WEB2MCP_HEADER_AUTHORIZATION');
-    expect(apiBundle.envVars).toContain('WEB2MCP_HEADER_COOKIE');
+    expect(apiBundle.envVars).toContain('UNLATCH_HEADER_AUTHORIZATION');
+    expect(apiBundle.envVars).toContain('UNLATCH_HEADER_COOKIE');
 
     for (const file of apiBundle.files) {
       expect(file.content, `Raw secret leaked into ${file.path}`).not.toContain('super-secret');
@@ -283,9 +283,9 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
       headers: Record<string, string>;
       capturedApis?: Array<{ requestHeaders?: Record<string, string> }>;
     };
-    expect(exportedBp.headers.Authorization).toBe('${WEB2MCP_HEADER_AUTHORIZATION}');
-    expect(exportedBp.headers.Cookie).toBe('${WEB2MCP_HEADER_COOKIE}');
-    expect(exportedBp.headers['Accept-Language']).toBe('${WEB2MCP_HEADER_ACCEPT_LANGUAGE}');
+    expect(exportedBp.headers.Authorization).toBe('${UNLATCH_HEADER_AUTHORIZATION}');
+    expect(exportedBp.headers.Cookie).toBe('${UNLATCH_HEADER_COOKIE}');
+    expect(exportedBp.headers['Accept-Language']).toBe('${UNLATCH_HEADER_ACCEPT_LANGUAGE}');
     expect(exportedBp.capturedApis).toHaveLength(1);
     expect(exportedBp.capturedApis![0].requestHeaders).toBeUndefined();
 
@@ -421,8 +421,8 @@ describe('Pillar 3 UX: Instant MCP CLI, Standalone Portable Export, and Visual F
     expect(xssSnapRes.status).toBe(200);
     const xssSnap = (await xssSnapRes.json()) as PickerSnapshotResponse;
     expect(xssSnap.title).toBe('Malicious Picker Fixture');
-    expect(xssSnap.sanitizedHtml).toContain('data-web2mcp-picker="script"');
-    expect(xssSnap.sanitizedHtml).toContain('data-web2mcp-picker="style"');
+    expect(xssSnap.sanitizedHtml).toContain('data-unlatch-picker="script"');
+    expect(xssSnap.sanitizedHtml).toContain('data-unlatch-picker="style"');
     expect(xssSnap.sanitizedHtml).not.toContain('__xssInjected');
     expect(xssSnap.sanitizedHtml).not.toMatch(/<iframe\b/i);
     expect(xssSnap.sanitizedHtml).not.toMatch(/<object\b/i);

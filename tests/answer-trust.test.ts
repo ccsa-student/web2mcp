@@ -348,7 +348,7 @@ describe('Every answer says how fresh and how certain it is', () => {
     const cards = names
       .map((name, index) => `<div class="card"><h3>${name}</h3><a href="/item/${index + 1}">View</a></div>`)
       .join('');
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-trust-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-trust-'));
     directories.push(directory);
     const store = createBlueprintStore(directory);
     const site = { ...siteWith([products, detail]), healPolicy };
@@ -434,7 +434,7 @@ describe('Every answer says how fresh and how certain it is', () => {
   });
 
   it('tells an agent over MCP', async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'web2mcp-trust-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'unlatch-trust-'));
     directories.push(directory);
     const store = createBlueprintStore(directory);
     const site = siteWith([list()]);

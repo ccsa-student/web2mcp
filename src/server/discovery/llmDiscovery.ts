@@ -366,7 +366,7 @@ function buildDiscoveryPrompt(
     }));
 
   return [
-    'You are a DOM schema discovery engine for web2mcp.',
+    'You are a DOM schema discovery engine for unlatch.',
     'Given a page URL, page title, existing deterministic discovery summary, and a compact HTML DOM skeleton, identify the primary repeating collection of items on the page and propose clean semantic fields.',
     'Rules:',
     '- Return STRICT JSON only (no prose outside JSON).',

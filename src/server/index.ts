@@ -13,7 +13,7 @@ const BASE_URL = process.env.PUBLIC_BASE_URL ?? `http://${HOST}:${PORT}`;
 async function main(): Promise<void> {
   assertSafeBindConfig(HOST, process.env);
 
-  const store = createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
+  const store = createBlueprintStore(process.env.UNLATCH_DATA_DIR?.trim() || undefined);
 
   const { app, watchdog, requests, close } = createApp({
     store,
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     });
   });
 
-  console.log(`web2mcp server listening at http://${HOST}:${PORT}`);
+  console.log(`unlatch server listening at http://${HOST}:${PORT}`);
   console.log(
     `Drift Lab:   http://${HOST}:${PORT}/lab/shop  |  http://${HOST}:${PORT}/lab/jobs  |  http://${HOST}:${PORT}/lab/spa  |  http://${HOST}:${PORT}/lab/auth`,
   );
@@ -64,6 +64,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('Failed to start web2mcp server:', err);
+  console.error('Failed to start unlatch server:', err);
   process.exit(1);
 });

@@ -192,7 +192,7 @@ In the first table of `a quiet change that the page explains is repaired`, befor
 ```
 ### Run
 ```
-export WEB2MCP_HEADLESS_NO_SANDBOX=true WEB2MCP_BROWSER_PATH=/opt/pw-browsers/chromium
+export UNLATCH_HEADLESS_NO_SANDBOX=true UNLATCH_BROWSER_PATH=/opt/pw-browsers/chromium
 npx vitest run tests/sale-prices.test.ts tests/field-names.test.ts tests/quiet-changes.test.ts tests/export-parity.test.ts --maxWorkers=2 --minWorkers=1
 ```
 Before the change: 97 failed, 343 passed. The failures are 89 in `sale-prices`, 2 in `field-names`, 4 in `export-parity`, and the 2 new repairs in `quiet-changes`. The new sale case in `quiet-changes` and the three parity rows that are read whole pass before and after.

@@ -126,7 +126,7 @@ describe('BlueprintStore', () => {
   let store: BlueprintStore;
 
   beforeEach(async () => {
-    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-store-test-'));
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-store-test-'));
     store = createBlueprintStore(tmpDir);
   });
 

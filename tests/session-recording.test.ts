@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, type Web2McpApp } from '../src/server/app.js';
+import { createApp, type UnlatchApp } from '../src/server/app.js';
 import {
   addSuggestions,
   apiShape,
@@ -550,7 +550,7 @@ describe('recording a session', { timeout: 60_000 }, () => {
   let dataDir: string;
   let store: BlueprintStore;
   let vault: SessionVault;
-  let app: Web2McpApp;
+  let app: UnlatchApp;
   let server: http.Server;
   let base: string;
   let opened: VisibleBrowser;
@@ -598,7 +598,7 @@ describe('recording a session', { timeout: 60_000 }, () => {
       operation: api.graphqlOperationName,
       params,
     });
-  const own = () => web.requests.filter(({ agent }) => agent.startsWith('web2mcp/'));
+  const own = () => web.requests.filter(({ agent }) => agent.startsWith('unlatch/'));
   const until = async (isDone: () => Promise<boolean>) => {
     for (let tries = 0; tries < 100 && !(await isDone()); tries++) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(await isDone()).toBe(true);
@@ -641,7 +641,7 @@ describe('recording a session', { timeout: 60_000 }, () => {
   });
 
   beforeEach(async () => {
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'web2mcp-recording-'));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unlatch-recording-'));
     store = createBlueprintStore(dataDir);
     vault = createSessionVault(dataDir);
     openBrowser = async (options) => (opened = await openVisibleBrowser({ ...options, headless: true }));
@@ -1153,7 +1153,7 @@ describe('recording a session', { timeout: 60_000 }, () => {
     const { port } = remote.address() as { port: number };
     const response = await fetch(`http://127.0.0.1:${port}/api/sites/shop/recording`, { method: 'POST' });
     expect(response.status).toBe(409);
-    expect((await response.json()).error).toBe('Open Studio on the computer that runs web2mcp');
+    expect((await response.json()).error).toBe('Open Studio on the computer that runs unlatch');
     await new Promise((resolve) => remote.close(resolve));
   });
 

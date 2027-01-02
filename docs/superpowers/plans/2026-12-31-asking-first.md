@@ -228,7 +228,7 @@ requestMessage(request: ActionRequest): string
 
 | State | Text |
 |---|---|
-| waiting | `Nothing has been sent. The user must open web2mcp and answer request <id> there. Then call check_request.` |
+| waiting | `Nothing has been sent. The user must open unlatch and answer request <id> there. Then call check_request.` |
 | sending | `The user said yes and it is being sent. Call check_request for the result.` |
 | accepted | `Sent. All steps ran. See the answer for what the site said.` |
 | unclear | `It may or may not have worked. Do not send it again. Ask the user to check the site first.` |
@@ -268,14 +268,14 @@ expect(await one.get(id)).toMatchObject({ state: 'accepted', answerUrl: `${site.
 - Consumes: `RequestDesk`, `RequestError`, `requestMessage`
 - Produces:
   - `GET /api/requests` → `{ requests: ActionRequest[] }`; `GET /api/requests/:id` → `{ request, message }`; `POST /api/requests/:id/send` and `/decline` → 202 `{ request, message }`; `DELETE /api/requests` → 204, clearing finished ones
-  - `Web2McpApp.requests: RequestDesk`; `ApiRouterDeps.requests: RequestDesk`; `CreateAppOptions.onRequestWaiting?: (request: ActionRequest) => void`
+  - `UnlatchApp.requests: RequestDesk`; `ApiRouterDeps.requests: RequestDesk`; `CreateAppOptions.onRequestWaiting?: (request: ActionRequest) => void`
   - Events `request_waiting` and `request_updated` with `data: { requestId, state }`
   - Both invoke routes answer 202 `{ request, message, statusUrl: '/api/requests/<id>' }` for a Changes tool, except that `dryRun: true` still gives Task 1's 409; `origin` is `REST` under `/api/v1` and `Studio` otherwise
 
 - [ ] **Step 1: Write failing tests** over HTTP: invoking gives 202 and no order; after `send`, polling `statusUrl` reaches `accepted` with one order; `send` with `Origin: https://evil.example` gives 403 and no order, and with an API token set and none sent, 401; a request written by a second desk on the same folder, as from a stdio process, produces one `request_waiting` event and one `onRequestWaiting` call; `RequestError` maps to its status code.
 - [ ] **Step 2:** Run. Expected: FAIL with 409 from the gate.
 - [ ] **Step 3: Implement.** `createApp` builds the desk and starts `watch`; `close()` stops it and awaits `idle()`. Mount the router at `/api/requests` behind the auth middleware, before `/api`.
-- [ ] **Step 4:** `web2mcp invoke` on a Changes tool proposes with origin `Command line`, prints `requestMessage` to stderr, waits up to 45 seconds and prints the request as JSON. Exit code 0 only for `accepted`. With `--dry-run` it prints the refusal. Test the command with the order site and an answer given through a second desk.
+- [ ] **Step 4:** `unlatch invoke` on a Changes tool proposes with origin `Command line`, prints `requestMessage` to stderr, waits up to 45 seconds and prints the request as JSON. Exit code 0 only for `accepted`. With `--dry-run` it prints the refusal. Test the command with the order site and an answer given through a second desk.
 - [ ] **Step 5:** Run `npx.cmd vitest run tests/action-requests.test.ts tests/api-and-openapi.test.ts tests/security-and-openrouter.test.ts tests/packaging-and-cli.test.ts`. Expected: PASS.
 - [ ] **Step 6:** Commit `feat(requests): answer requests over the local API`.
 
@@ -357,8 +357,8 @@ Log                                              [Clear log]
   - `RequestCard` shows one request with its `note`, refreshes on `request_updated`, and is used by the panel and by a `Modal` in the Playground. **Send** is not focused when it opens.
   - The Playground's automatic runs skip every Changes tool, not only kind `action`.
   - `App` loads the requests at start, after reconnecting and on both events. A `request_waiting` toast has the action **Open**.
-  - Each tool in the Blueprint tab gets a select **What it does**: `Reads`, `Changes the site`. Confirmation text: `web2mcp will run "<name>" without asking you, including in scheduled checks.`
-  - Settings box: **Also let me answer in my AI app**, with the text `Works with apps that support questions and run web2mcp locally. No picture is shown there, and web2mcp cannot tell whether you or the app answered.`
+  - Each tool in the Blueprint tab gets a select **What it does**: `Reads`, `Changes the site`. Confirmation text: `unlatch will run "<name>" without asking you, including in scheduled checks.`
+  - Settings box: **Also let me answer in my AI app**, with the text `Works with apps that support questions and run unlatch locally. No picture is shown there, and unlatch cannot tell whether you or the app answered.`
   - The panel shows the known limit in one line: `An agent that can run commands on this computer could answer these requests itself.`
 - [ ] **Step 4:** Run the test and `npm.cmd run typecheck`. Expected: PASS, 0 errors.
 - [ ] **Step 5:** Commit `feat(studio): show what is about to be sent`.
@@ -370,11 +370,11 @@ Log                                              [Clear log]
 
 **Interfaces:**
 - Consumes: `CreateAppOptions.onRequestWaiting`
-- Produces: `window.web2mcpDesktop.onOpenRequests(listener: () => void): void`
+- Produces: `window.unlatchDesktop.onOpenRequests(listener: () => void): void`
 
 - [ ] **Step 1: Implement.** `startBackend` passes `onRequestWaiting`, which shows an Electron `Notification` titled `<site> is waiting for your answer` with the tool's name as text and no values, since notifications can show on a locked screen. A click calls `showWindow()` and sends `open-requests`; `App` then opens the Requests tab.
 - [ ] **Step 2:** Run `npm.cmd run build` and `npm.cmd --prefix desktop run build`. Expected: 0 errors.
-- [ ] **Step 3:** Start it with `npm.cmd run desktop:dev`, a temporary `WEB2MCP_DATA_DIR` and the order site. Close the window, invoke `place_order` over `/api/v1`, click the notification. Expected: the window opens on Requests. Report this as not checked if the desktop app cannot be started.
+- [ ] **Step 3:** Start it with `npm.cmd run desktop:dev`, a temporary `UNLATCH_DATA_DIR` and the order site. Close the window, invoke `place_order` over `/api/v1`, click the notification. Expected: the window opens on Requests. Report this as not checked if the desktop app cannot be started.
 - [ ] **Step 4:** Commit `feat(desktop): notify when a request is waiting`.
 
 ### Task 10: Exports, OpenAPI and documentation
@@ -384,9 +384,9 @@ Log                                              [Clear log]
 - Create: `map/objects/runtime/action-request.md`
 - Test: `tests/export-parity.test.ts`, `tests/api-and-openapi.test.ts`
 
-- [ ] **Step 1: Write failing tests.** An export of a site with one reading and one Changes tool has only the reading tool in `blueprint.json`, and its README has a section `## Left Out` naming the other. The OpenAPI entry of a Changes tool has `x-web2mcp-effect: changes` and a `202` answer with `request`, `message` and `statusUrl`, and no `200`.
+- [ ] **Step 1: Write failing tests.** An export of a site with one reading and one Changes tool has only the reading tool in `blueprint.json`, and its README has a section `## Left Out` naming the other. The OpenAPI entry of a Changes tool has `x-unlatch-effect: changes` and a `202` answer with `request`, `message` and `statusUrl`, and no `200`.
 - [ ] **Step 2:** Run both files. Expected: FAIL.
 - [ ] **Step 3: Implement**, then run again. Expected: PASS.
-- [ ] **Step 4: Document.** The README gains a section on asking first: what asks, where to answer, the optional box, and the known limit including that `WEB2MCP_API_TOKEN` does not prevent it. Add the card, update the changed cards and `path:line` citations, then run `python -I map/_tools/index.py map/objects/runtime map/processes` and `python -I map/_tools/links.py .`. Expected: `0 broken`.
+- [ ] **Step 4: Document.** The README gains a section on asking first: what asks, where to answer, the optional box, and the known limit including that `UNLATCH_API_TOKEN` does not prevent it. Add the card, update the changed cards and `path:line` citations, then run `python -I map/_tools/index.py map/objects/runtime map/processes` and `python -I map/_tools/links.py .`. Expected: `0 broken`.
 - [ ] **Step 5:** Run `npm.cmd run typecheck`, `npm.cmd run build` and `npm.cmd test`. Expected: 0 errors, all tests pass.
 - [ ] **Step 6:** Commit `docs: describe asking first; leave changing tools out of exports`.

@@ -58,13 +58,13 @@ export async function sendDriftWebhook(
   const body = JSON.stringify(payload);
   const headers: Record<string, string> = {
     'content-type': 'application/json',
-    'user-agent': 'web2mcp-watchdog/1.0',
+    'user-agent': 'unlatch-watchdog/1.0',
   };
 
   const secret = config.secret?.trim();
   if (secret) {
     const digest = crypto.createHmac('sha256', secret).update(body).digest('hex');
-    headers['X-Web2MCP-Signature'] = `sha256=${digest}`;
+    headers['X-Unlatch-Signature'] = `sha256=${digest}`;
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;

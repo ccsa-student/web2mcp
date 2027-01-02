@@ -71,7 +71,7 @@ export interface CreateAppOptions {
   onRequestWaiting?: (request: ActionRequest) => void;
 }
 
-export interface Web2McpApp {
+export interface UnlatchApp {
   app: Express;
   store: BlueprintStore;
   sessionVault: SessionVault;
@@ -138,9 +138,9 @@ export function resolveDefaultWebDistDir(): string {
   return candidates[1];
 }
 
-export function createApp(options: CreateAppOptions = {}): Web2McpApp {
+export function createApp(options: CreateAppOptions = {}): UnlatchApp {
   const store =
-    options.store ?? createBlueprintStore(process.env.WEB2MCP_DATA_DIR?.trim() || undefined);
+    options.store ?? createBlueprintStore(process.env.UNLATCH_DATA_DIR?.trim() || undefined);
   const sessionVault = options.sessionVault ?? createSessionVault(store.dataDir);
   const stopProxies = useProxies({
     store,
@@ -225,7 +225,7 @@ export function createApp(options: CreateAppOptions = {}): Web2McpApp {
     res.json({
       ok: true,
       status: 'ok',
-      service: 'web2mcp',
+      service: 'unlatch',
       version: '0.1.0',
       timestamp: new Date().toISOString(),
       headless: getHeadlessEnvironmentStatus(),

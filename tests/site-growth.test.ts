@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApp, createDefaultToolExecutor, type CreateAppOptions, type Web2McpApp } from '../src/server/app.js';
+import { createApp, createDefaultToolExecutor, type CreateAppOptions, type UnlatchApp } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { UnsafeUrlError } from '../src/server/discovery/fetcher.js';
 import { createSiteGrower, type SiteGrowerOptions } from '../src/server/growth/siteGrower.js';
@@ -47,7 +47,7 @@ describe('site growth', () => {
   afterAll(() => web.close());
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-growth-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-growth-'));
     store = createBlueprintStore(dataDir);
     await store.saveSite(home);
     events = [];
@@ -1775,7 +1775,7 @@ describe('site growth', () => {
   });
 
   describe('over HTTP', () => {
-    let app: Web2McpApp;
+    let app: UnlatchApp;
     let close: (() => Promise<unknown>) | undefined;
     let base: string;
 

@@ -96,7 +96,7 @@ describe('A repair keeps the edits made meanwhile', () => {
   let store: BlueprintStore;
 
   beforeEach(async () => {
-    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'web2mcp-keep-edits-'));
+    dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'unlatch-keep-edits-'));
     store = createBlueprintStore(dataDir);
   });
 
@@ -196,7 +196,7 @@ describe('A repair keeps the edits made meanwhile', () => {
       await fsp.writeFile(file, JSON.stringify(events.map((event) => ({ ...event, baseTool: undefined }))));
     }
 
-    it.each(['a new', 'an old'])('from %s version of web2mcp', async (age) => {
+    it.each(['a new', 'an old'])('from %s version of unlatch', async (age) => {
       const { healEvent } = await repair(LIST, addStock, 'propose');
       if (age === 'an old') await makeOld();
       const approved = await store.approvePendingHeal('shop', healEvent.id);

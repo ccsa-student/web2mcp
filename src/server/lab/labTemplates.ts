@@ -52,7 +52,7 @@ export function wrapPage(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="${escapeHtml(title)} - web2mcp Drift Lab (${version})" />
+  <meta name="description" content="${escapeHtml(title)} - unlatch Drift Lab (${version})" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:type" content="website" />
   <title>${escapeHtml(title)}</title>

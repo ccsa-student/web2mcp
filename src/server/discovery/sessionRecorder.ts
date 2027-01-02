@@ -352,7 +352,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
     }
     if (isClosed) {
       browserExit = window.close();
-      throw new GrowthError(409, 'web2mcp is shutting down');
+      throw new GrowthError(409, 'unlatch is shutting down');
     }
     recording?.takeLogin();
     recording = await record(site, hosts, window, allowLocalhost, proxy);
@@ -370,7 +370,7 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
 
   return {
     async start(slug, hosts = []) {
-      if (isClosed) throw new GrowthError(409, 'web2mcp is shutting down');
+      if (isClosed) throw new GrowthError(409, 'unlatch is shutting down');
       const isBusy = recording?.status().state === 'recording';
       const busy = opening?.slug ?? (isBusy ? recording!.slug : undefined);
       if (busy) throw new GrowthError(409, `Already recording ${busy}. Stop that recording first.`);
