@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:147-174`, `src/shared/schemas.ts:145`, `src/shar
 
 ## If you change this
 
-- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/actionWords.ts` (the action words), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:268`, `src/server/mcp/codeModeSandbox.ts:126`, `src/server/openapi/generator.ts:111`, `src/server/export/portableExporter.ts:3668`, `src/server/routes/apiRouter.ts:326`, `src/server/watchdog/scheduler.ts:141`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
+- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/actionWords.ts` (the action words), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:268`, `src/server/mcp/codeModeSandbox.ts:126`, `src/server/openapi/generator.ts:111`, `src/server/export/portableExporter.ts:3667`, `src/server/routes/apiRouter.ts:326`, `src/server/watchdog/scheduler.ts:141`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (repairs a tool, whichever branch it is on)
 
 ## Surfaces

@@ -806,4 +806,19 @@ describe('An exported server says that it read only the first page', () => {
     });
     expect((await copy.executeTool(0)).trust.certainty).toBe('high');
   });
+
+  it('when nothing on it matches', async () => {
+    const recipe: ToolSpec = {
+      ...list([field('h3', { required: true })]),
+      kind: 'search',
+      paginationSelector: 'a.next',
+      params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+    };
+    const copy = loadExport(siteWith([recipe]), async () => ({ ok: true, statusCode: 200, url: PAGE, body: ITEMS_PAGE }));
+    expect(await copy.executeTool(0, { query: 'willow' })).toMatchObject({
+      ok: true,
+      itemCount: 0,
+      trust: { certainty: 'medium', reasons: ['Only the first page was read, because an exported server does not read further pages.'] },
+    });
+  });
 });

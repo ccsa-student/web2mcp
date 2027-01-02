@@ -88,7 +88,7 @@ function isBroken({ errorKind, validation }: SearchRun): boolean { return errorK
 async function testSearch(options: ExecuteToolOptions, tool: ToolSpec, runTool: RunTool): Promise<SearchRun | undefined> {
   const { blueprint, store, autoHeal, skipHealing, dryRun, skipCache } = options;
   const key = JSON.stringify([blueprint.id, blueprint.version, blueprint.healPolicy, tool.id, recipeOf(tool), Boolean(store), autoHeal, skipHealing, dryRun]);
-  const earlier = skipCache && !options.testSearch ? undefined : tests.get(key);
+  const earlier = skipCache ? undefined : tests.get(key);
   if (earlier) return earlier.result;
   const pending = running.get(key) ?? runTest(options, tool, runTool)
     .then((test) => {

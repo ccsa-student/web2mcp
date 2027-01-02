@@ -3271,10 +3271,8 @@ async function executeTool(toolIndex, params = {}, { isTest = false, known, repa
         }
       : {},
   );
-  const firstPageOnly =
-    Number(params.maxPages) > 1 &&
-    (tool.kind === 'collection' || tool.kind === 'search') &&
-    Boolean(tool.paginationSelector || tool.jsonPagination);
+  const hasPages = (tool.kind === 'collection' || tool.kind === 'search') && Boolean(tool.paginationSelector || tool.jsonPagination);
+  let firstPageOnly = hasPages && Number(params.maxPages) > 1;
   let check;
   let unreadPage = false;
   const finish = (result) => {
@@ -3356,6 +3354,7 @@ async function executeTool(toolIndex, params = {}, { isTest = false, known, repa
     ok && !judged && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
   const warning = ok && judged ? \`This may not be the item you asked for: \${judged.reason}\` : quietChange;
   if (ok) check = validateItems(current, extraction.items);
+  if (hasPages && extraction.items.length > 0 && extraction.data.length === 0) firstPageOnly = true;
   return finish({
     ok,
     ...(warning ? { warning } : {}),

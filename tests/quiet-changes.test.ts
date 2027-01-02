@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp, createDefaultToolExecutor } from '../src/server/app.js';
 import { discoverSite } from '../src/server/discovery/discoverSite.js';
 import { checkSiteHealth, executeTool, type ExecuteToolOptions } from '../src/server/healing/healingEngine.js';
+import { createToolResponseCache } from '../src/server/healing/responseCache.js';
 import { createSiteMcpServer } from '../src/server/mcp/mcpServerFactory.js';
 import { createBlueprintStore, type BlueprintStore } from '../src/server/store/blueprintStore.js';
 import { createWatchdogScheduler } from '../src/server/watchdog/scheduler.js';
@@ -517,6 +518,22 @@ describe('a quiet change that cannot be repaired for certain is named', () => {
     expect(await run(swapped, { acceptChange: true })).not.toHaveProperty('warning');
     expect(await run(swapped)).not.toHaveProperty('warning');
     expect((await site()).status).toBe('healthy');
+  });
+
+  it('ends for answers in the cache too', async () => {
+    const { run, site, store, tool } = await openShop();
+    await store.mutateSite(
+      (await site()).id,
+      (latest) => ({ ...latest, tools: latest.tools.map((each) => (each.id === tool.id ? { ...each, cacheTtlSeconds: 86_400 } : each)) }),
+      { source: 'manual' },
+    );
+    const responseCache = createToolResponseCache();
+    await run(shop(), { responseCache, skipCache: true });
+    const twoPages = { responseCache, params: { maxPages: 2 } };
+    expect((await run(swapped, twoPages)).warning).toBe(SWAP);
+    expect(await run(swapped, twoPages)).toMatchObject({ warning: SWAP, cached: true });
+    await run(swapped, { responseCache, acceptChange: true });
+    expect(await run(swapped, twoPages)).not.toHaveProperty('warning');
   });
 });
 

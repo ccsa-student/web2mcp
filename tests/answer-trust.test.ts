@@ -134,6 +134,25 @@ describe('Every answer says how fresh and how certain it is', () => {
     expect(result.trust!.reasons).toContain('A later page could not be found or read, so the list may be incomplete.');
   });
 
+  it('doubts that nothing matches while the site has more pages', async () => {
+    const tool = list({
+      kind: 'search',
+      paginationSelector: 'a.next',
+      params: [{ name: 'query', type: 'string', description: '', required: false, in: 'filter' }],
+    });
+    const pages = (url: string) =>
+      url.includes('page=2')
+        ? page('<div class="item"><h3>Willow Chair</h3></div>')
+        : page(`${ITEMS}<a class="next" href="/lamps?page=2">Next</a>`);
+    const first = await run(tool, pages, { query: 'willow' });
+    expect(first).toMatchObject({ ok: true, itemCount: 0, hasMorePages: true });
+    expect(first.trust).toMatchObject({
+      certainty: 'medium',
+      reasons: ['Nothing matched on the pages read, but the site has more pages. Ask for more with maxPages.'],
+    });
+    expect(await run(tool, pages, { query: 'willow', maxPages: 2 })).toMatchObject({ itemCount: 1, trust: { certainty: 'high' } });
+  });
+
   it('does not count a bot check served for a later page', async () => {
     const challenge = '<title>Just a moment...</title><div id="cf-challenge-running"></div><script src="/cdn-cgi/challenge-platform/x.js"></script>';
     const result = await run(

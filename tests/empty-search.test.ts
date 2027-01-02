@@ -581,6 +581,15 @@ describe('a health check of a search', () => {
     expect(result.toolResults[1]).toMatchObject({ toolName: 'find', ok: false, error: BROKEN });
   });
 
+  it('tests anew in every round', async () => {
+    const { check, serve } = await inApp(siteWith(both(), { healPolicy: 'off' }), shop());
+    expect((await check()).status).toBe('healthy');
+    serve(shop({ look: 'new' }));
+    expect((await check()).status).toBe('degraded');
+    serve(shop());
+    expect((await check()).status).toBe('healthy');
+  });
+
   it.each([ARRIVALS, NONE])('warns when the known word gives nothing: %s', async (body) => {
     const pages = shop({ find: (asked, found) => (asked ? body : found) });
     const { check } = await inApp(siteWith(both()), pages);

@@ -278,6 +278,7 @@ export async function executeTool(options: ExecuteToolOptions): Promise<Executio
   const tool = options.blueprint.tools.find(({ name }) => name === options.toolName);
   if (!tool) return run(options);
   const readPageInstead = () => tryDomFallback(options, tool, true, undefined, Date.now(), now, options.allowLocalhost);
+  if (options.acceptChange && !options.dryRun) (options.responseCache ?? toolResponseCache).invalidateSite(options.blueprint.id);
   const read = options.testSearch
     ? await checkSearch(options, tool, runTool)
     : await settleEmptySearch(options, tool, await run({ ...options, onListRun: (each) => (listRun = each) }), runTool, readPageInstead);
