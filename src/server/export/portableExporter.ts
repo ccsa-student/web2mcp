@@ -20,7 +20,9 @@ import {
 import { MONTHS, NAMED_DATE_RE, NUMERIC_DATE_RE } from '../discovery/writtenDates.js';
 import { AUTH_PATH_RE } from '../healing/authGuard.js';
 import { MAINTENANCE_PATTERNS } from '../healing/contractValidator.js';
+import { BROKEN_SEARCH } from '../healing/emptySearch.js';
 import { COMMON_ITEMS_PATHS } from '../healing/jsonPathMapper.js';
+import { NOT_RESULTS, NOTHING_FOUND_RE, WORD_INPUT } from '../healing/knownItem.js';
 import {
   CSS_MODULE_INFIX_HASH_RE,
   DOUBLE_UNDERSCORE_HASH_RE,
@@ -411,6 +413,11 @@ const BOOLEAN_RE = /^(?:true|false|yes|no)$/i;
 const PLAIN_NUMBER_RE = /^[+-]?\\d+(?:\\.\\d+)?$/;
 
 const MAINTENANCE_PATTERNS = [${MAINTENANCE_PATTERNS.join(', ')}];
+const WORD_INPUT = ${WORD_INPUT};
+const NOTHING_FOUND_RE = ${NOTHING_FOUND_RE};
+const NOT_RESULTS = ${JSON.stringify(NOT_RESULTS)};
+const BROKEN_SEARCH = ${JSON.stringify(BROKEN_SEARCH)};
+const TESTED_FOR_MS = 10 * 60 * 1000;
 const UTILITY_CLASS_PATTERNS = [${UTILITY_CLASS_PATTERNS.join(', ')}];
 const HASHED_CLASS_PATTERNS = [${HASHED_CLASS_PATTERNS.join(', ')}];
 const CSS_MODULE_INFIX_HASH_RE = ${CSS_MODULE_INFIX_HASH_RE};
@@ -1876,10 +1883,10 @@ function keepsShape(tool, { items, confidence }, isFiltered) {
   });
 }
 
-function findRepair(tool, attempts, isFiltered) {
+function findRepair(tool, attempts, isFiltered, known) {
   for (const [index, attempt] of attempts.entries()) {
     const repair = attempt();
-    if (repair && keepsShape(tool, repair, isFiltered)) return { tool: repair.tool, tier: index + 1 };
+    if (repair && keepsShape(tool, repair, isFiltered) && (!known || findsKnown(repair.items, known))) return { tool: repair.tool, tier: index + 1 };
   }
   return undefined;
 }
@@ -2716,6 +2723,119 @@ function describeQuietChange(tool, items) {
   return issues.length > 0 ? \`This may be wrong: \${issues.join('; ')}\` : undefined;
 }
 
+function defaultParamsOf({ params = [] }, except) {
+  const others = params.filter((param) => param !== except);
+  if (others.some((param) => param.required && param.defaultValue === undefined)) return undefined;
+  return Object.fromEntries(others.flatMap(({ name, defaultValue }) => (defaultValue === undefined ? [] : [[name, defaultValue]])));
+}
+
+const squash = (text) => text.replace(/\\s+/g, ' ').trim().toLowerCase();
+
+function wordInputOf({ kind, sourceMode, params = [] }) {
+  const isJson = sourceMode === 'json_api';
+  if (kind !== 'search' && !(isJson && kind === 'collection')) return undefined;
+  const inputs = params.filter(({ type, in: place = 'url', required, defaultValue = '' }) => type === 'string' && place !== 'url' && place !== 'filter' && defaultValue === '' && (required || !isJson));
+  return inputs.find(({ name, queryParamName = '' }) => WORD_INPUT.test(name) || WORD_INPUT.test(queryParamName));
+}
+
+function titleFieldOf({ fields }) {
+  const texts = fields.filter(({ valueType, multiple, transform }) => valueType === 'text' && !multiple && transform !== 'join_text');
+  return texts.find(({ name }) => /^(?:title|name|headline)$/.test(name)) ?? texts[0];
+}
+
+function titlesIn(tool, rows) {
+  const name = titleFieldOf(tool)?.name;
+  return name && Array.isArray(rows) ? rows.map((row) => String(row?.[name] ?? '')) : [];
+}
+
+function savedTitles(tool) {
+  return (titleFieldOf(tool)?.fingerprint.sampleValues ?? []).filter((text) => text.length < 117);
+}
+
+function titleWords(title) {
+  const parts = [...new Intl.Segmenter('en', { granularity: 'word' }).segment(title)];
+  return parts.filter(({ isWordLike, segment }) => isWordLike && /\\p{L}/u.test(segment)).map(({ segment }) => segment);
+}
+
+function pickKnown(found) {
+  const titles = [...new Set(found.map((title) => title.trim()).filter(Boolean))];
+  if (titles.length * 2 <= found.length) return undefined;
+  const words = titles.map((title) => new Set(titleWords(title)));
+  const ranked = [...new Set(words.flatMap((each) => [...each]))].map((word) => {
+    const holding = titles.filter((_, at) => words[at].has(word));
+    const telling = holding.map(squash).filter((title) => title !== squash(word));
+    const rank = telling.length === 0 ? 2 : Number(telling.length < 2 || holding.length * 2 > titles.length);
+    return { word, titles: telling, rank };
+  });
+  const [best] = ranked.sort((a, b) => a.rank - b.rank || b.word.length - a.word.length);
+  return best && { word: best.word, titles: best.titles };
+}
+
+function pageText($) {
+  const $body = $('body').clone();
+  $body.find(NOT_RESULTS).remove();
+  return readableText($body);
+}
+
+function jsonText(payload) {
+  if (typeof payload === 'string') return payload;
+  return payload && typeof payload === 'object' ? Object.values(payload).map(jsonText).join('\\n') : '';
+}
+
+function showsKnown(text, { titles }) {
+  return titles.some((title) => squash(text).includes(title));
+}
+
+function findsKnown(rows, known) {
+  const holds = rows.map((row) => squash(jsonText(row)).includes(squash(known.word)));
+  return showsKnown(jsonText(rows), known) && holds.filter(Boolean).length * 2 >= rows.length;
+}
+
+function isAnswerOf(askedUrl, finalUrl, params) {
+  const pathOf = (url) => querystring.unescape(new URL(url).pathname.replace(/\\/$/, ''));
+  const sent = Object.values(params).map((value) => squash(String(value ?? ''))).filter(Boolean);
+  const parts = [...new URL(finalUrl).searchParams.values(), ...pathOf(finalUrl).split('/')];
+  return pathOf(askedUrl) === pathOf(finalUrl) || parts.some((part) => sent.includes(squash(part)));
+}
+
+function listFor(search) {
+  const lists = blueprint.tools.filter((tool) => tool.kind === 'collection' && tool.branchId === search.branchId && defaultParamsOf(tool));
+  const saved = savedTitles(search);
+  return lists.find((list) => savedTitles(list).some((title) => saved.includes(title))) ?? lists[0];
+}
+
+async function runSearchTest(toolIndex) {
+  const tool = blueprint.tools[toolIndex];
+  const input = wordInputOf(tool);
+  const others = defaultParamsOf(tool, input);
+  if (!others) return undefined;
+  if (!input) return tool.sourceMode === 'json_api' ? executeTool(toolIndex, others, { isTest: true }) : undefined;
+  const list = listFor(tool);
+  const listed = list && (await executeTool(blueprint.tools.indexOf(list), defaultParamsOf(list), { isTest: true }));
+  const current = listed?.ok && !listed.warning ? pickKnown(titlesIn(list, listed.data)) : undefined;
+  const saved = listFor(tool);
+  const known = current ?? pickKnown(savedTitles(tool)) ?? (saved && pickKnown(savedTitles(saved)));
+  if (!known) return undefined;
+  const test = await executeTool(toolIndex, { ...others, [input.name]: known.word }, { isTest: true, known });
+  const usual = defaultParamsOf(tool);
+  if (test.isBroken && known.titles.length === 1 && usual) {
+    const all = await executeTool(toolIndex, usual, { isTest: true, known: { ...known, word: '' } });
+    if (all.healed) return all;
+  }
+  return test;
+}
+
+const searchTests = new Map();
+
+async function testSearch(toolIndex) {
+  const tool = blueprint.tools[toolIndex];
+  const earlier = searchTests.get(toolIndex);
+  if (earlier?.tool === tool && Date.now() - earlier.at < TESTED_FOR_MS) return earlier.test;
+  const test = await runSearchTest(toolIndex).catch(() => undefined);
+  if (test?.ok || test?.isBroken) searchTests.set(toolIndex, { tool: blueprint.tools[toolIndex], at: Date.now(), test });
+  return test;
+}
+
 function trustOf(answer, check) {
   const hasRows = answer.ok && answer.itemCount > 0;
   const doubts = [
@@ -2724,7 +2844,6 @@ function trustOf(answer, check) {
     [answer.healed, 'medium', 'The page had changed and the tool repaired itself during this run.'],
     [hasRows && check.requiredCoverage < 1, 'medium', 'Some items lack values the tool expects.'],
     [hasRows && check.typeAccuracy < 1, 'medium', 'Some values do not look like the expected kind.'],
-    [answer.ok && answer.uncheckedEmpty, 'medium', 'The search found nothing, and an exported server does not check this against the full list.'],
     [answer.ok && answer.unreadPage, 'medium', 'No item could be read from the answer, so this may not mean that nothing matches.'],
     [answer.ok && answer.firstPageOnly, 'medium', 'Only the first page was read, because an exported server does not read further pages.'],
   ].filter(([applies]) => applies);
@@ -2736,7 +2855,7 @@ function trustOf(answer, check) {
   };
 }
 
-async function executeTool(toolIndex, params = {}) {
+async function executeTool(toolIndex, params = {}, { isTest = false, known, repairedBy } = {}) {
   const startedAt = Date.now();
   const tool = blueprint.tools[toolIndex];
   if (isIncomplete(tool)) {
@@ -2773,7 +2892,6 @@ async function executeTool(toolIndex, params = {}) {
     (tool.kind === 'collection' || tool.kind === 'search') &&
     Boolean(tool.paginationSelector || tool.jsonPagination);
   let check;
-  let uncheckedEmpty = false;
   let unreadPage = false;
   const finish = (result) => {
     const answer = {
@@ -2782,10 +2900,11 @@ async function executeTool(toolIndex, params = {}) {
       url: fetched.url,
       statusCode: fetched.statusCode,
       healed: false,
+      ...(repairedBy ? { healed: true, healTier: repairedBy.healTier, diffs: repairedBy.diffs } : {}),
       ...result,
       durationMs: Date.now() - startedAt,
     };
-    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, uncheckedEmpty, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
+    return { ...answer, trust: trustOf({ ...answer, firstPageOnly, unreadPage, readAt: new Date(startedAt).toISOString() }, check) };
   };
   if (!fetched.ok) return finish({ error: \`HTTP \${fetched.statusCode}\` });
 
@@ -2801,14 +2920,28 @@ async function executeTool(toolIndex, params = {}) {
   }
 
   const isFiltered = hasActiveSearch(tool, params);
-  const isEmptyAnswer = () =>
-    isJson
-      ? !isMaintenanceJson(payload) && (hasRows(payload) || JSON.stringify(resolveJsonPath(payload, tool.itemsJsonPath)) === '[]')
-      : !isLikelyMaintenanceHtml(fetched.body, $);
-  const isExpectedEmpty = isFiltered && extraction.items.length === 0 && isEmptyAnswer();
+  const isNarrowed = isFiltered && !isUsualCall(tool, params);
+  const isEmptyList = isJson && JSON.stringify(resolveJsonPath(payload, tool.itemsJsonPath)) === '[]';
+  const isBlank = isJson
+    ? isMaintenanceJson(payload) || (!hasRows(payload) && !isEmptyList)
+    : isLikelyMaintenanceHtml(fetched.body, $);
+  const isEmpty = isFiltered && extraction.items.length === 0 && !isBlank;
+  const text = isEmpty && !isEmptyList ? (isJson ? jsonText(payload) : pageText($)) : '';
+  const isHere = isAnswerOf(targetUrl, fetched.url, params);
+  const isMissed = isHere && Boolean(known) && showsKnown(text, known);
+  const isSaid = !isJson && NOTHING_FOUND_RE.test(text);
+  const isExpectedEmpty = isEmpty && !isMissed && (isEmptyList || isSaid || isNarrowed);
+  unreadPage = isExpectedEmpty && !isEmptyList;
+  if (unreadPage && isHere && !isTest && !repairedBy) {
+    const test = await testSearch(toolIndex);
+    if (test?.healed) return executeTool(toolIndex, params, { repairedBy: test });
+    if (test?.isBroken) return finish({ error: BROKEN_SEARCH, itemCount: 0, data: extraction.data });
+    unreadPage = !(test?.ok && test.rowsRead > 0);
+  }
+  if (repairedBy) unreadPage = false;
   let ok = isExpectedEmpty || validateItems(tool, extraction.items).valid;
   let repair;
-  if (!ok && (blueprint.healPolicy ?? 'auto') === 'auto') {
+  if (!ok && !(known && isBlank) && (blueprint.healPolicy ?? 'auto') === 'auto') {
     const attempts = isJson
       ? [
           () => tryTier1JsonHeal(payload, tool, fetched.url),
@@ -2818,10 +2951,10 @@ async function executeTool(toolIndex, params = {}) {
           () => tryTier1HtmlHeal($, tool, fetched.url),
           () => tryTier2HtmlHeal($, fetched.body, tool, fetched.url),
         ];
-    repair = findRepair(tool, attempts, isFiltered);
+    repair = findRepair(tool, attempts, isNarrowed, known);
   }
   if (repair) {
-    keepRepair(toolIndex, repair.tool, params);
+    keepRepair(toolIndex, repair.tool, known ? {} : params);
     extraction = read(repair.tool);
     ok = true;
   }
@@ -2829,27 +2962,13 @@ async function executeTool(toolIndex, params = {}) {
   const warning =
     ok && isUsualCall(tool, params) ? describeQuietChange(current, read(current, { dedupe: false }).items) : undefined;
   if (ok) check = validateItems(current, extraction.items);
-  uncheckedEmpty =
-    !isJson &&
-    tool.kind === 'search' &&
-    extraction.items.length === 0 &&
-    tool.params.some((param) => (param.name === 'query' || param.name === 'q') && param.in === 'query') &&
-    String(params.query ?? params.q ?? '').trim() !== '';
-  unreadPage =
-    extraction.items.length === 0 &&
-    (isJson
-      ? JSON.stringify(resolveJsonPath(payload, current.itemsJsonPath)) !== '[]'
-      : tool.kind === 'search' &&
-        tool.params.some(
-          (param) =>
-            param.in === 'filter' && !['limit', 'offset', 'maxPages'].includes(param.name) && String(params[param.name] ?? '').trim() !== '',
-        ));
   return finish({
     ok,
     ...(warning ? { warning } : {}),
     sourceMode: isJson ? 'json_api' : 'html',
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     ...(repair ? { healed: true, healTier: repair.tier, diffs: computeDiffs(tool, repair.tool) } : {}),
+    ...(isTest ? { rowsRead: extraction.items.length, isBroken: !ok && !isBlank } : {}),
     data: extraction.data,
   });
 }

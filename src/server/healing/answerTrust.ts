@@ -1,14 +1,7 @@
-import type { AnswerTrust, Certainty, ExecutionResult, ToolSpec } from '../../shared/types.js';
+import type { AnswerTrust, Certainty, ExecutionResult } from '../../shared/types.js';
 
 export const TRUST_NOTE =
   'The answer\'s "trust" says when the data was read from the site, whether it came from the cache, and how certain it is (high, medium or low) with reasons.';
-
-export function filtersQueryHere(tool: ToolSpec, params: Record<string, unknown>): boolean {
-  return (
-    tool.kind === 'search' &&
-    tool.params.some((p) => p.in === 'filter' && !['limit', 'offset', 'maxPages'].includes(p.name) && String(params[p.name] ?? '').trim() !== '')
-  );
-}
 
 export function describeTrust(
   result: ExecutionResult,

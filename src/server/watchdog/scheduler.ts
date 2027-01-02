@@ -11,7 +11,8 @@ import type {
 } from '../../shared/types.js';
 import { UnsafeUrlError } from '../discovery/fetcher.js';
 import { isActionLink, isChangingLink, paramsForSample } from '../growth/linkPatterns.js';
-import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
+import { canTestSearch } from '../healing/emptySearch.js';
+import { buildToolRequestUrl, defaultParamsOf } from '../healing/toolUrlBuilder.js';
 import type { BlueprintStore } from '../store/blueprintStore.js';
 import type { McpNotificationHub, McpToolExecutor } from '../mcp/mcpServerFactory.js';
 import type { StudioEventBus } from '../routes/eventBus.js';
@@ -123,15 +124,6 @@ function keyOf({ id, name }: ToolSpec): string {
   return `${id}/${name}`;
 }
 
-function defaultParamsOf({ params }: ToolSpec): Record<string, unknown> | undefined {
-  if (params.some((param) => param.required && param.defaultValue === undefined)) return undefined;
-  return Object.fromEntries(
-    params
-      .filter((param) => param.defaultValue !== undefined)
-      .map((param) => [param.name, param.defaultValue]),
-  );
-}
-
 function opensAction(tool: ToolSpec): boolean {
   try {
     return isChangingLink(buildToolRequestUrl(tool));
@@ -145,7 +137,9 @@ function refusesActions(url: string): void {
 }
 
 function checkableTools(site: SiteBlueprint): ToolSpec[] {
-  return liveTools(site).filter((tool) => effectOf(tool) === 'reads' && defaultParamsOf(tool) && !opensAction(tool));
+  return liveTools(site).filter(
+    (tool) => effectOf(tool) === 'reads' && (defaultParamsOf(tool) || canTestSearch(site, tool)) && !opensAction(tool),
+  );
 }
 
 function otherExamples(site: SiteBlueprint, tool: ToolSpec): Record<string, string>[] {
@@ -298,15 +292,35 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
       const lastCheck = lastChecks.get(keyOf(tool));
       const check: LastCheck = { toolName: tool.name, branchId: tool.branchId };
 
-      try {
-        let result = await options.executeToolFn(currentSite, tool.name, defaultParamsOf(tool)!, {
+      const usual = defaultParamsOf(tool);
+      const run = (testSearch: boolean) =>
+        options.executeToolFn(currentSite, tool.name, usual ?? {}, {
           autoHeal: true,
           skipCache: true,
           allowLocalhost: options.allowLocalhost ?? currentSite.allowLocalhost,
           checkUrl: refusesActions,
+          ...(testSearch ? { testSearch } : {}),
         });
+      const runTest = async () => {
+        const test = await run(true).catch(() => undefined);
+        return test?.errorKind === 'invalid_input' ? undefined : test;
+      };
+      let test = usual ? undefined : await runTest();
+      if (!usual && !test) {
+        lastChecks.delete(keyOf(tool));
+        continue;
+      }
+
+      try {
+        let result = test ?? (await run(false));
+        const isOpen = !result.healed && !result.pendingHealEvent && !result.warning && (result.ok || result.errorKind === 'dom_drift');
+        if (!test && isOpen && canTestSearch(currentSite, tool)) {
+          test = await runTest();
+          const isFine = test?.ok && !test.warning;
+          if (test && (result.ok ? test.healed || !isFine : isFine && test.itemCount > 0)) result = test;
+        }
         const toolKey = `${currentSite.id}::${tool.name}`;
-        if (!result.ok && (result.statusCode === 404 || result.statusCode === 410)) {
+        if (result !== test && !result.ok && (result.statusCode === 404 || result.statusCode === 410)) {
           const search = await findWorkingExample(
             currentSite,
             tool,
@@ -321,7 +335,7 @@ export function createWatchdogScheduler(options: WatchdogSchedulerOptions): Watc
             lastContentHashByTool.delete(toolKey);
           }
         }
-        if (result.ok) {
+        if (result !== test && result.ok) {
           const nextHash = hashExtractedData(result.data);
           const prevHash = lastContentHashByTool.get(toolKey);
           lastContentHashByTool.set(toolKey, nextHash);

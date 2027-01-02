@@ -1,11 +1,14 @@
+import * as cheerio from 'cheerio';
 import { effectOf } from '../../shared/requests.js';
 import type { ExecutionResult, SiteBlueprint } from '../../shared/types.js';
 import { carriesLogin } from '../discovery/fetcher.js';
 import { describeTrust } from '../healing/answerTrust.js';
 import { isAuthProtectedSite, resolveSessionContext } from '../healing/authGuard.js';
 import { extractToolData, validateExtraction } from '../healing/contractValidator.js';
+import { judgeEmpty } from '../healing/emptySearch.js';
 import { usesBrowser } from '../healing/healingEngine.js';
-import { buildToolRequestUrl, hasActiveSearchFilter } from '../healing/toolUrlBuilder.js';
+import { pageText } from '../healing/knownItem.js';
+import { buildToolRequestUrl } from '../healing/toolUrlBuilder.js';
 import type { SessionVault } from '../store/sessionVault.js';
 import { readArchivedCopy, type ArchiveOptions } from './waybackArchive.js';
 
@@ -41,9 +44,13 @@ export async function runArchived(
 
   const copy = await readArchivedCopy(target, date, archive);
   const extraction = extractToolData(copy.html, tool, copy.pageUrl, params);
+  const empty =
+    extraction.rawItemCount === 0
+      ? judgeEmpty(tool, params, { text: pageText(cheerio.load(copy.html)), askedUrl: target, finalUrl: copy.pageUrl })
+      : undefined;
   const validation = validateExtraction(tool, extraction, copy.html, {
     httpStatus: 200,
-    allowEmptySearch: hasActiveSearchFilter(tool, params),
+    allowEmptySearch: empty?.isAllowed,
   });
   const result: ArchivedResult = {
     ok: validation.valid,
@@ -57,6 +64,7 @@ export async function runArchived(
     itemCount: Array.isArray(extraction.data) ? extraction.data.length : extraction.rawItemCount,
     pagesFetched: 1,
     healed: false,
+    ...(validation.valid && empty?.isAllowed ? { unreadPage: true as const } : {}),
     validation,
     ...(validation.valid
       ? {}

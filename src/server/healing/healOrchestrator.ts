@@ -37,6 +37,7 @@ import { mergeCapturedApis, preserveOrHealPagination } from './paginationRunner.
 import { hasCustomUrlOverride, isPatternTool } from './toolUrlBuilder.js';
 import { saveRepair } from './saveRepair.js';
 import { runTier1Fallback } from './tier1Fallback.js';
+import type { KnownItem } from './knownItem.js';
 import { runTier2Synthesizer } from './tier2Synthesizer.js';
 import { runTier3LlmHealer } from './tier3LlmHealer.js';
 
@@ -50,6 +51,7 @@ export interface HealToolDirectOptions {
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
   isFilteredSearch?: boolean;
+  known?: KnownItem;
   beforeData?: unknown;
   healPolicy?: HealPolicy;
   quietRepair?: QuietRepair;
@@ -84,6 +86,7 @@ export interface HealJsonToolDirectOptions {
   llmConfig?: LlmProviderConfig;
   llmFetchImpl?: typeof fetch;
   isFilteredSearch?: boolean;
+  known?: KnownItem;
   beforeData?: unknown;
   healPolicy?: HealPolicy;
   quietRepair?: QuietRepair;
@@ -262,7 +265,7 @@ export async function healToolOnHtml(
       extraction.items,
       candidate.validation,
       candidate.confidence,
-      { isFilteredSearch: options.isFilteredSearch },
+      { isFilteredSearch: options.isFilteredSearch, known: options.known },
     );
 
     if (!canary.passed) {
@@ -502,7 +505,7 @@ export async function healToolOnJson(
       extraction.items,
       candidate.validation,
       candidate.confidence,
-      { isFilteredSearch: options.isFilteredSearch },
+      { isFilteredSearch: options.isFilteredSearch, known: options.known },
     );
 
     if (!canary.passed) {

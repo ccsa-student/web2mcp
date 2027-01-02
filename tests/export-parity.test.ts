@@ -1,7 +1,7 @@
-import querystring from 'node:querystring';
 import * as cheerio from 'cheerio';
 import { describe, expect, it, vi } from 'vitest';
 import { buildPortableExportBundle } from '../src/server/export/portableExporter.js';
+import { loadExport } from './helpers/exportedServer.js';
 import { executeTool } from '../src/server/healing/healingEngine.js';
 import { LAB_PRODUCTS, renderShopDetailHtml, renderShopListHtml } from '../src/server/lab/driftLabRouter.js';
 import { extractJsonToolData, extractToolData } from '../src/server/healing/contractValidator.js';
@@ -25,22 +25,7 @@ const siteWith = (tools: ToolSpec[], rest: Partial<SiteBlueprint> = {}): SiteBlu
   ...rest,
 });
 
-function loadExport(site = siteWith([]), safeFetch?: () => Promise<unknown>) {
-  const { files } = buildPortableExportBundle(site);
-  const contentOf = (name: string) => files.find(({ path }) => path === name)!.content;
-  const code = contentOf('server.mjs');
-  const rules = code.slice(code.indexOf('const PRICE_RE'), code.indexOf('function logStderr('));
-  const functions = code.slice(code.indexOf('function resolveJsonPath('), code.indexOf('function buildZodInputShape('));
-  return new Function(
-    'cheerio',
-    'querystring',
-    'blueprint',
-    'safeFetch',
-    `${rules}${functions} return { blueprint, executeTool, extractHtmlToolData, extractJsonToolData };`,
-  )(cheerio, querystring, JSON.parse(contentOf('blueprint.json')), safeFetch);
-}
-
-const server = loadExport();
+const server = loadExport(siteWith([]));
 
 const field = (name: string, rest: Partial<FieldRecipe>): FieldRecipe => ({
   name,
@@ -710,31 +695,11 @@ describe('An exported server refuses inputs as the app does', () => {
   });
 });
 
-describe('An exported server says that it cannot check an empty search', () => {
-  it('against the full list', async () => {
-    const recipe = tool([field('h3', { required: true })], {
-      kind: 'search',
-      containerSelector: '.item',
-      params: [{ name: 'query', type: 'string', description: '', required: false, in: 'query' }],
-    });
-    const body = `<main><h1>Search</h1><p>${'Open every day. '.repeat(20)}</p></main>`;
-    const copy = loadExport(siteWith([recipe]), async () => ({ ok: true, statusCode: 200, url: PAGE, body }));
-    expect(await copy.executeTool(0, { query: 'lamp' })).toMatchObject({
-      ok: true,
-      data: [],
-      trust: {
-        certainty: 'medium',
-        reasons: ['The search found nothing, and an exported server does not check this against the full list.'],
-      },
-    });
-  });
-});
-
 describe('An exported server doubts an empty filtered search as the app does', () => {
   it.each([
-    ['no item could be read from the page', '<div class="g-tile"><h3>Oak Lamp</h3></div>', 'medium'],
-    ['the page gave items and none match', '<div class="item"><h3>Red Chair</h3></div>', 'high'],
-  ])('%s', async (_, cards, certainty) => {
+    ['no item could be read from the page', '<div class="g-tile"><h3>Oak Lamp</h3></div>', false, 'low'],
+    ['the page gave items and none match', '<div class="item"><h3>Red Chair</h3></div>', true, 'high'],
+  ])('%s', async (_, cards, ok, certainty) => {
     const site = siteWith([
       tool([field('h3', { required: true })], {
         kind: 'search',
@@ -756,8 +721,8 @@ describe('An exported server doubts an empty filtered search as the app does', (
     const exported = await loadExport(site, async () => ({ ok: true, statusCode: 200, url: PAGE, body })).executeTool(0, {
       query: 'lamp',
     });
-    expect(app).toMatchObject({ ok: true, data: [], trust: { certainty } });
-    expect(exported).toMatchObject({ ok: true, data: [] });
+    expect(app).toMatchObject({ ok, data: [], trust: { certainty } });
+    expect(exported).toMatchObject({ ok, data: [] });
     expect({ ...exported.trust, readAt: app.trust!.readAt }).toEqual(app.trust);
   });
 
@@ -784,8 +749,9 @@ describe('An exported server doubts an empty filtered search as the app does', (
     const exported = await loadExport(site, async () => ({ ok: true, statusCode: 200, url: PAGE, body })).executeTool(0, {
       query: 'lamp',
     });
-    expect(app).toMatchObject({ ok: true, data: [], trust: { certainty: 'medium' } });
-    expect(exported).toMatchObject({ ok: true, data: [] });
+    const healed = { ok: true, healed: true, data: [{ h3: 'Oak Lamp' }] };
+    expect(app).toMatchObject({ ...healed, trust: { certainty: 'medium' } });
+    expect(exported).toMatchObject(healed);
     expect({ ...exported.trust, readAt: app.trust!.readAt }).toEqual(app.trust);
   });
 });

@@ -33,8 +33,10 @@ import {
   isExplicitMaintenanceJson,
   validateExtraction,
 } from './contractValidator.js';
+import { judgeEmpty, type SearchRun } from './emptySearch.js';
 import { describeProposal } from './healOrchestrator.js';
-import { jsonReader, type QuietRepair } from './quietChange.js';
+import { jsonText, type KnownItem } from './knownItem.js';
+import { isUsualCall, jsonReader, type QuietRepair } from './quietChange.js';
 import { describeWatch, watchQuietChanges } from './quietWatch.js';
 import { runJsonPagination } from './paginationRunner.js';
 import type { ToolResponseCache } from './responseCache.js';
@@ -72,6 +74,7 @@ export interface ExecuteJsonApiToolArgs {
   healPolicy?: HealPolicy;
   responseCache?: ToolResponseCache;
   acceptChange?: boolean;
+  known?: KnownItem;
   store?: BlueprintStore;
   persistStore?: BlueprintStore;
   fetchOptions?: Partial<FetchOptions>;
@@ -103,6 +106,7 @@ export interface ExecuteJsonApiToolArgs {
     llmConfig?: LlmProviderConfig;
     llmFetchImpl?: typeof fetch;
     isFilteredSearch?: boolean;
+    known?: KnownItem;
     beforeData?: unknown;
     healPolicy?: HealPolicy;
     quietRepair?: QuietRepair;
@@ -120,7 +124,7 @@ export interface ExecuteJsonApiToolArgs {
 
 export async function executeJsonApiTool(
   args: ExecuteJsonApiToolArgs,
-): Promise<ExecutionResult> {
+): Promise<SearchRun> {
   const {
     blueprint,
     tool,
@@ -132,6 +136,7 @@ export async function executeJsonApiTool(
     sessionCtx,
     startedAt,
     now,
+    known,
   } = args;
 
   const autoHeal = args.autoHeal && tool.kind !== 'detail';
@@ -200,7 +205,7 @@ export async function executeJsonApiTool(
     };
   }
 
-  const allowEmptySearch = hasActiveSearchFilter(tool, params);
+  const isNarrowed = hasActiveSearchFilter(tool, params) && !isUsualCall(tool, params);
 
   if (!fetched.ok) {
     if (fetched.statusCode === 401 || fetched.statusCode === 403) {
@@ -253,7 +258,7 @@ export async function executeJsonApiTool(
         checkUrl: args.fetchOptions?.checkUrl,
         llmConfig: args.llmConfig,
         llmFetchImpl: args.llmFetchImpl,
-        isFilteredSearch: allowEmptySearch,
+        isFilteredSearch: isNarrowed,
         beforeData: null,
         healPolicy: args.healPolicy,
       });
@@ -338,6 +343,7 @@ export async function executeJsonApiTool(
           ...(paginated.missedPage ? { missedPage: true as const } : {}),
           healed: true,
           healEvent: healOutcome.healEvent,
+          repaired: healOutcome.updatedBlueprint,
           validation: healedValidation,
           durationMs: Date.now() - startedAt,
           executedAt: now,
@@ -488,15 +494,20 @@ export async function executeJsonApiTool(
   }
 
   const extraction = extractJsonToolData(jsonPayload, tool, fetched.url, params);
+  const empty =
+    extraction.rawItemCount === 0 && !hasEmptyArrayAtItemsPath(jsonPayload, tool.itemsJsonPath)
+      ? judgeEmpty(tool, params, { text: jsonText(jsonPayload), askedUrl: targetUrl, finalUrl: fetched.url, known })
+      : undefined;
   const validation = validateExtraction(tool, extraction, fetched.html, {
     httpStatus: fetched.statusCode,
-    allowEmptySearch,
+    allowEmptySearch: empty ? empty.isAllowed : hasActiveSearchFilter(tool, params),
   });
 
   if (validation.valid) {
     if (
       persistStore &&
       !args.approval &&
+      !empty?.isAllowed &&
       blueprint.status !== 'healthy' &&
       blueprint.status !== 'healed' &&
       !blueprint.tools.some(({ needsLook }) => needsLook)
@@ -561,16 +572,15 @@ export async function executeJsonApiTool(
       itemCount: paginated.itemCount,
       pagesFetched: paginated.pagesFetched,
       ...(paginated.missedPage ? { missedPage: true as const } : {}),
-      ...(extraction.rawItemCount === 0 && paginated.itemCount === 0 && !hasEmptyArrayAtItemsPath(jsonPayload, tool.itemsJsonPath)
-        ? { unreadPage: true as const }
-        : {}),
+      ...(empty?.isAllowed && paginated.itemCount === 0 ? { unreadPage: true as const } : {}),
+      ...(empty?.emptySearch && paginated.itemCount === 0 && !args.approval ? { emptySearch: empty.emptySearch } : {}),
       ...describeWatch(watched),
       durationMs: Date.now() - startedAt,
       executedAt: now,
     };
   }
 
-  if (!autoHeal) {
+  if (!autoHeal || (known && validation.failureKind === 'empty_page')) {
     return {
       ok: false,
       siteId: blueprint.id,
@@ -614,7 +624,8 @@ export async function executeJsonApiTool(
     lookupImpl: args.fetchOptions?.lookupImpl,
     llmConfig: args.llmConfig,
     llmFetchImpl: args.llmFetchImpl,
-    isFilteredSearch: allowEmptySearch,
+    isFilteredSearch: isNarrowed,
+    known,
     beforeData: extraction.data,
     healPolicy: args.healPolicy,
   });
@@ -684,6 +695,7 @@ export async function executeJsonApiTool(
       ...(paginated.missedPage ? { missedPage: true as const } : {}),
       healed: true,
       healEvent: healOutcome.healEvent,
+      repaired: healOutcome.updatedBlueprint,
       validation: healedValidation,
       durationMs: Date.now() - startedAt,
       executedAt: now,

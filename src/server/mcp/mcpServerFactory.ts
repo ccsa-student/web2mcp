@@ -39,6 +39,7 @@ export type McpToolExecutor = (
     disableLlm?: boolean;
     skipCache?: boolean;
     acceptChange?: boolean;
+    testSearch?: boolean;
     checkUrl?: UrlCheck;
     approval?: Approval;
   },

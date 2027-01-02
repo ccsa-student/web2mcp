@@ -167,6 +167,11 @@ describe('running a tool on an archived copy', () => {
     expect(result.error).toMatch(/^The tool could not read the copy of 1999-01-01: /);
   });
 
+  it('doubts an empty search of an old page', async () => {
+    const search = site({ kind: 'search', params: [{ name: 'query', type: 'string', description: '', required: false, in: 'query' }] });
+    expect(await run(search, '1999-01-01', { query: 'lamp' })).toMatchObject({ ok: true, data: [], unreadPage: true });
+  });
+
   it.each<[string, Partial<ToolSpec>, Partial<SiteBlueprint>, Record<string, unknown>, RegExp]>([
     ['a tool that changes the site', { kind: 'action' }, {}, {}, /changes the site/],
     ['a JSON API tool', { sourceMode: 'json_api' }, {}, {}, /reads a JSON API/],

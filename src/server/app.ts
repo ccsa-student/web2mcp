@@ -108,6 +108,7 @@ export function createDefaultToolExecutor(
         disableLlm: opts?.disableLlm,
         skipCache: opts?.skipCache,
         acceptChange: opts?.acceptChange,
+        testSearch: opts?.testSearch,
         allowLocalhost: opts?.allowLocalhost ?? site.allowLocalhost ?? defaultAllowLocalhost,
         llmConfig: opts?.disableLlm ? undefined : settings.llm,
         fetchOptions: {
