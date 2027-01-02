@@ -258,6 +258,15 @@ function extractColumnFields($: CheerioAPI, rows: Element[], hasShifts: boolean)
     }
   }
 
+  const isLinkColumn = (c: TableColumnCandidate) =>
+    !c.isRank &&
+    (!hasShifts || new Set(c.primaryLinkEls).size === c.primaryLinkEls.length) &&
+    c.primaryLinkVals.length > 0 &&
+    c.primaryLinkVals.length / rows.length >= 0.6 &&
+    (preferredTitleColIdx === undefined || c.colIdx === preferredTitleColIdx || c.avgLinkTextLen >= 4);
+  const sharesLinks = (c: TableColumnCandidate) => new Set(c.primaryLinkVals).size < c.primaryLinkVals.length;
+  const hasOwnLinks = hasShifts && columns.some((c) => isLinkColumn(c) && !sharesLinks(c));
+
   for (const col of columns) {
     const cleanHeader = col.headerText ? toSnakeCase(col.headerText) : '';
     let effectiveTokens = col.tokens;
@@ -320,16 +329,7 @@ function extractColumnFields($: CheerioAPI, rows: Element[], hasShifts: boolean)
       fingerprint,
     });
 
-    const isEligibleUrlCol =
-      !col.isRank &&
-      !(hasShifts && new Set(col.primaryLinkVals).size < col.primaryLinkVals.length) &&
-      col.primaryLinkVals.length > 0 &&
-      col.primaryLinkVals.length / rows.length >= 0.6 &&
-      (preferredTitleColIdx === undefined ||
-        col.colIdx === preferredTitleColIdx ||
-        col.avgLinkTextLen >= 4);
-
-    if (isEligibleUrlCol && !usedNames.has('url')) {
+    if (isLinkColumn(col) && !(hasOwnLinks && sharesLinks(col)) && !usedNames.has('url')) {
       usedNames.add('url');
       let linkSel = hasShifts ? `${col.colSelector} a[href]` : buildCleanSelector($, col.primaryLinkEls[0], firstRow);
       try {

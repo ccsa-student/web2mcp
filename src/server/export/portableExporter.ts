@@ -1542,20 +1542,58 @@ function extractFieldFromScope($scope, field, structured, baseUrl, readNearby) {
   return applyTransform(rawValues[0], field, baseUrl);
 }
 
-function dedupeItems(items, params) {
+function dedupeItems(items, params, fields) {
   if (params.dedupe === false) return items;
-  const clean = (text) => text.replace(/\\s+/g, ' ').trim().toLowerCase();
-  const byKey = new Map();
-  const titled = new Map(items.filter(({ url, title }) => url && title).map((item) => [item.url, item]));
-  for (const item of items) {
-    const twin = item.title ? undefined : titled.get(item.url);
-    if (twin && Object.entries(item).every(([key, value]) => twin[key] === value)) continue;
-    const url = typeof item.url === 'string' ? item.url.trim().toLowerCase() : '';
-    const label = [item.title, item.name, item.headline].find((text) => typeof text === 'string') ?? '';
-    const key = JSON.stringify(url ? [url, clean(label)] : item);
-    if (!byKey.has(key)) byKey.set(key, item);
+  const pictures = fields.filter((field) => field.valueType === 'image').map((field) => field.name);
+  const places = fields
+    .filter((field) => field.valueType === 'text' && field.transform !== 'date')
+    .filter((field) => field.strategy === 'nearby' || field.selector?.startsWith('^ '))
+    .map((field) => field.name);
+  const ignored = new Set([...pictures, ...places, 'rank']);
+  const rows = items.map(
+    (item) =>
+      new Map(
+        Object.entries(item)
+          .filter(([name]) => !ignored.has(name))
+          .map(([name, value]) => {
+            const text = typeof value === 'string' ? value : JSON.stringify(value);
+            return [name, text.replace(/\\s+/g, ' ').trim().toLowerCase()];
+          }),
+      ),
+  );
+  const names = rows.map((row) => [...row.keys()].sort());
+  const sign = (row, shape) => JSON.stringify(shape.map((name) => [name, row.get(name)]));
+  const linked = new Map();
+  rows.forEach((row, at) => {
+    const url = row.get('url');
+    if (url === undefined) return;
+    const group = linked.get(url);
+    if (group) group.push(at);
+    else linked.set(url, [at]);
+  });
+  const richer = new Map();
+  for (const group of linked.values()) {
+    for (const shape of new Map(group.map((at) => [JSON.stringify(names[at]), names[at]])).values()) {
+      for (const at of group) {
+        if (rows[at].size <= shape.length || !shape.every((name) => rows[at].has(name))) continue;
+        const key = sign(rows[at], shape);
+        if (!richer.has(key)) richer.set(key, at);
+      }
+    }
   }
-  return [...byKey.values()];
+  const first = new Map();
+  const keeperOf = (at) => {
+    const key = items[at].url ? sign(rows[at], names[at]) : JSON.stringify(items[at]);
+    const over = items[at].url ? richer.get(key) : undefined;
+    if (over !== undefined) return keeperOf(over);
+    if (!first.has(key)) first.set(key, at);
+    return first.get(key);
+  };
+  const keepers = items.map((_, at) => keeperOf(at));
+  items.forEach((item, at) => {
+    for (const name of pictures) if (item[name] !== undefined) items[keepers[at]][name] ??= item[name];
+  });
+  return items.filter((_, at) => keepers[at] === at);
 }
 
 function extractHtmlToolData($, tool, baseUrl, params = {}) {
@@ -1643,7 +1681,7 @@ function extractHtmlToolData($, tool, baseUrl, params = {}) {
     if (hasAny) rawItems.push(record);
   }
   settleDates(rawItems, tool.fields || [], language);
-  const items = dedupeItems(rawItems, params);
+  const items = dedupeItems(rawItems, params, tool.fields || []);
   return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 
@@ -2371,7 +2409,7 @@ function extractJsonToolData(jsonPayload, tool, baseUrl, params = {}) {
   if (tool.kind === 'detail') {
     return { data: rawItems[0] ?? null, items: rawItems.slice(0, 1), rawItemCount: rawItems.length > 0 ? 1 : 0 };
   }
-  const items = dedupeItems(rawItems, params);
+  const items = dedupeItems(rawItems, params, tool.fields || []);
   return { data: applyClientFilters(items, tool, params), items, rawItemCount: items.length };
 }
 

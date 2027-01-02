@@ -265,7 +265,7 @@ export function extractJsonToolData(
     };
   }
 
-  const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems);
+  const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems, tool.fields);
   const filteredItems = applyClientFilters(effectiveItems, tool, params);
   return {
     data: filteredItems,
@@ -278,34 +278,58 @@ export function extractJsonToolData(
 
 export function dedupeCollectionItems(
   items: Record<string, unknown>[],
+  fields: FieldRecipe[] = [],
 ): Record<string, unknown>[] {
-  const seen = new Set<string>();
-  const out: Record<string, unknown>[] = [];
-  const titled = new Map(items.filter((item) => item.url && item.title).map((item) => [item.url, item]));
-  for (const item of items) {
-    const twin = item.title ? undefined : titled.get(item.url);
-    if (twin && Object.entries(item).every(([key, value]) => twin[key] === value)) continue;
-    const rawUrl = typeof item.url === 'string' ? item.url.trim().toLowerCase() : '';
-    const rawLabel =
-      typeof item.title === 'string'
-        ? item.title
-        : typeof item.name === 'string'
-          ? item.name
-          : typeof item.headline === 'string'
-            ? item.headline
-            : '';
-    const label = rawLabel.replace(/\s+/g, ' ').trim().toLowerCase();
-    const key =
-      rawUrl.length > 0
-        ? label.length > 0
-          ? `url:${rawUrl}|title:${label}`
-          : `url:${rawUrl}`
-        : `json:${JSON.stringify(item)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(item);
+  const pictures = fields.filter((field) => field.valueType === 'image').map((field) => field.name);
+  const places = fields
+    .filter((field) => field.valueType === 'text' && field.transform !== 'date')
+    .filter((field) => field.strategy === 'nearby' || field.selector?.startsWith('^ '))
+    .map((field) => field.name);
+  const ignored = new Set([...pictures, ...places, 'rank']);
+  const rows = items.map(
+    (item) =>
+      new Map(
+        Object.entries(item)
+          .filter(([name]) => !ignored.has(name))
+          .map(([name, value]) => {
+            const text = typeof value === 'string' ? value : JSON.stringify(value);
+            return [name, text.replace(/\s+/g, ' ').trim().toLowerCase()];
+          }),
+      ),
+  );
+  const names = rows.map((row) => [...row.keys()].sort());
+  const sign = (row: Map<string, string>, shape: string[]) => JSON.stringify(shape.map((name) => [name, row.get(name)]));
+  const linked = new Map<string, number[]>();
+  rows.forEach((row, at) => {
+    const url = row.get('url');
+    if (url === undefined) return;
+    const group = linked.get(url);
+    if (group) group.push(at);
+    else linked.set(url, [at]);
+  });
+  const richer = new Map<string, number>();
+  for (const group of linked.values()) {
+    for (const shape of new Map(group.map((at) => [JSON.stringify(names[at]), names[at]])).values()) {
+      for (const at of group) {
+        if (rows[at].size <= shape.length || !shape.every((name) => rows[at].has(name))) continue;
+        const key = sign(rows[at], shape);
+        if (!richer.has(key)) richer.set(key, at);
+      }
+    }
   }
-  return out;
+  const first = new Map<string, number>();
+  const keeperOf = (at: number): number => {
+    const key = items[at].url ? sign(rows[at], names[at]) : JSON.stringify(items[at]);
+    const over = items[at].url ? richer.get(key) : undefined;
+    if (over !== undefined) return keeperOf(over);
+    if (!first.has(key)) first.set(key, at);
+    return first.get(key)!;
+  };
+  const keepers = items.map((_, at) => keeperOf(at));
+  items.forEach((item, at) => {
+    for (const name of pictures) if (item[name] !== undefined) items[keepers[at]][name] ??= item[name];
+  });
+  return items.filter((_, at) => keepers[at] === at);
 }
 
 function resolveUrlMaybe(val: string, baseUrl: string): string {
@@ -809,7 +833,7 @@ export function extractToolData(
   }
 
   const writtenDates = settleDatesOf(rawItems, tool.fields, language);
-  const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems);
+  const effectiveItems = params.dedupe === false ? rawItems : dedupeCollectionItems(rawItems, tool.fields);
   const filteredItems = applyClientFilters(effectiveItems, tool, params);
   return {
     data: filteredItems,

@@ -193,6 +193,15 @@ describe('An exported server reads pages as the app does', () => {
       [{ title: 'Lamp', url: 'https://shop.example/x' }],
     ],
     ['repeated items once', item('Lamp') + item('Lamp') + item('Chair'), [field('b', {})], [{ b: 'Lamp' }, { b: 'Chair' }]],
+    [
+      'variants with one link, each that says something else',
+      ['$4', '$6', '$4'].map((price) => `<div class="item"><a href="/x"><b>Lamp</b></a><i>${price}</i></div>`).join(''),
+      [field('title', { selector: 'b' }), field('url', { selector: 'a', attribute: 'href', valueType: 'url' }), field('price', { selector: 'i' })],
+      [
+        { title: 'Lamp', url: 'https://shop.example/x', price: '$4' },
+        { title: 'Lamp', url: 'https://shop.example/x', price: '$6' },
+      ],
+    ],
   ])('%s', (_, html, fields, expected) => {
     expect(extractToolData(html, list(fields), PAGE).data).toEqual(expected);
     expect(server.extractHtmlToolData(cheerio.load(html), list(fields), PAGE).data).toEqual(expected);
