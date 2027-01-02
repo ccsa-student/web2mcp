@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/shared/siteTree.ts
 description: Branches of a site (groups of similar pages) with their state, on/off switch and proposed tools, shown on the Map tab
@@ -36,14 +36,14 @@ Citations: `src/shared/types.ts:136-163`, `src/shared/schemas.ts:145`, `src/shar
 
 ## If you change this
 
-- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/actionWords.ts` (the action words), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:266`, `src/server/mcp/codeModeSandbox.ts:113`, `src/server/openapi/generator.ts:105`, `src/server/export/portableExporter.ts:2724`, `src/server/routes/apiRouter.ts:325`, `src/server/watchdog/scheduler.ts:147`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
+- **Hits:** `src/server/growth/treeBuilder.ts`, `src/server/growth/linkPatterns.ts` (pattern and action-link rules), `src/server/growth/actionWords.ts` (the action words), `src/server/growth/siteGrower.ts`, `src/server/mcp/explorePage.ts`, every caller of `liveTools` (`src/server/mcp/mcpServerFactory.ts:265`, `src/server/mcp/codeModeSandbox.ts:116`, `src/server/openapi/generator.ts:105`, `src/server/export/portableExporter.ts:2724`, `src/server/routes/apiRouter.ts:325`, `src/server/watchdog/scheduler.ts:147`), `src/web/components/SiteMap.tsx`, `tests/site-tree.test.ts`, `tests/site-growth.test.ts`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (repairs a tool, whichever branch it is on)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:598`) | writes the first tree from the links of the home page |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:604`) | writes the first tree from the links of the home page |
 | `refreshSite` (`src/server/growth/siteRefresh.ts:23`) | adds newly found branches when the command line refreshes the site; stored ones stay as they are |
 | `siteGrower.ts` | grows, approves, switches and removes branches |
 | `SiteMap.tsx`, `BranchTree.tsx`, `BranchDetails.tsx` | show the Map tab |

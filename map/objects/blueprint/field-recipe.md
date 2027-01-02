@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/shared/types.ts
 description: Extraction recipe and SemanticFingerprint for a single field in HTML or JSON responses

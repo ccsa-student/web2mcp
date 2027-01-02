@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/store/headerPrivacy.ts
 description: Replaces saved request header values with [hidden header] in answers for agents, REST callers and OpenAPI readers, and in exports
@@ -34,7 +34,7 @@ Citations: `src/server/store/headerPrivacy.ts:8-36`, `src/server/store/headerPri
 
 ## If you change this
 
-- **Hits:** `src/server/mcp/mcpServerFactory.ts:320` (agents), `src/server/mcp/mcpServerFactory.ts:330` (answers about requests), `src/server/requests/requestDesk.ts:137` (results of approved runs), `src/server/routes/apiRouter.ts:467-472` (REST), `src/server/routes/apiRouter.ts:1191` (OpenAPI), `src/server/routes/apiRouter.ts:1254` (Code Mode over REST), `src/server/export/portableExporter.ts:2604`, `tests/mcp-protocol.test.ts`
+- **Hits:** `src/server/mcp/mcpServerFactory.ts:319` (agents), `src/server/mcp/mcpServerFactory.ts:329` (answers about requests), `src/server/requests/requestDesk.ts:137` (results of approved runs), `src/server/routes/apiRouter.ts:467-472` (REST), `src/server/routes/apiRouter.ts:1192` (OpenAPI), `src/server/routes/apiRouter.ts:1255` (Code Mode over REST), `src/server/export/portableExporter.ts:2727`, `tests/mcp-protocol.test.ts`
 - **Does not hit:** `GET /api/sites/:slug` (`src/server/routes/apiRouter.ts:588`). The management routes behind Studio return the headers as saved, so set `WEB2MCP_API_TOKEN` when others can reach the server
 
 ## Surfaces

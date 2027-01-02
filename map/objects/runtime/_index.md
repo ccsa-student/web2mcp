@@ -5,7 +5,7 @@
 - [ActionRunner](action-runner.md) - Pooled SSRF-safe Playwright action macro executor with deterministic step-selector self-healing (verified)
 - [AppSettings](app-settings.md) - Runtime configuration for Tier 3 LLM provider, Watchdog cadence, timeouts, localhost policy, robots.txt and proxies (verified)
 - [BlueprintStore](blueprint-store.md) - Pure-JS atomic temp-file-rename JSON persistence layer with cross-process advisory file locks (verified)
-- [CodeModeSandbox](code-mode-sandbox.md) - Sandboxed Node vm JavaScript runner and TypeScript SDK generator for optional MCP Code Mode (verified)
+- [CodeModeSandbox](code-mode-sandbox.md) - Code Mode JavaScript runner in its own process with time and memory limits, and the TypeScript SDK generator (verified)
 - [DriftLab](drift-lab.md) - Built-in 3-site mutating test harness (/lab/shop, /lab/jobs, /lab/spa) across versions v1-v4 (verified)
 - [HeaderPrivacy](header-privacy.md) - Replaces saved request header values with [hidden header] in answers for agents, REST callers and OpenAPI readers, and in exports (verified)
 - [PortableExporter](portable-exporter.md) - Standalone portable Node.js MCP package exporter with secret header redaction and built-in Tier 1/2 self-healing (verified)

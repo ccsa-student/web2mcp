@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/routes/eventBus.ts
 description: In-memory Server-Sent Events hub broadcasting live StudioEvent frames over GET /api/events
@@ -23,14 +23,14 @@ Pushing live events over a lightweight SSE endpoint eliminates blind polling in 
 - Bus methods: `emit(event)` (writes `id:` + JSON `data:` SSE frames), `attachSseHandler(req, res)` (sets SSE headers, writes `: connected\n\n`, registers idempotent `close`/`error` cleanup), `getClientCount()`, `closeAll()` (called by `createApp().close()`)
 - Heartbeat: single shared 25s interval (`options.heartbeatMs`), `.unref()`'d and cleared whenever `clients.size === 0`
 
-Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:605-625`, `src/server/routes/apiRouter.ts:493`, `src/server/app.ts:148`
+Citations: `src/server/routes/eventBus.ts:4-112`, `src/shared/types.ts:606-626`, `src/server/routes/apiRouter.ts:493`, `src/server/app.ts:148`
 
 ## Connected to
 
 - **owns:** active SSE `Response` client set and shared heartbeat timer
 - **owned-by:** `Web2McpApp` (`src/server/app.ts:148`)
 - **joins:** [security-bundle.md](security-bundle.md) (`GET /api/events` inherits `/api` Bearer auth, CORS, and `Host` guard), [heal-event.md](../healing/heal-event.md) (`heal_event` & `pending_heal` notifications)
-- **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:456`) — `McpNotificationHub` pushes JSON-RPC `notifications/resources/updated` to MCP clients; `StudioEventBus` pushes `StudioEvent` SSE frames to Studio UI and HTTP subscribers.
+- **looks-like-but-is-not:** `McpNotificationHub` (`src/server/mcp/mcpServerFactory.ts:455`) — `McpNotificationHub` pushes JSON-RPC `notifications/resources/updated` to MCP clients; `StudioEventBus` pushes `StudioEvent` SSE frames to Studio UI and HTTP subscribers.
 
 ## If you change this
 

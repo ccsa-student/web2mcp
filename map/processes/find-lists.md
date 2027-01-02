@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 description: Turn the markup of one page into list tools - find repeating items, name their parts, pick title and link, and add what the page shows beside them
 consumes: [../objects/healing/selector-rules.md]
@@ -11,7 +11,7 @@ produces: [../objects/blueprint/tool-spec.md, ../objects/blueprint/field-recipe.
 
 # find-lists
 
-Reads one page and offers a list tool for each list worth reading, without a model and without a request (`analyzeDomForTools`, `src/server/discovery/domAnalyzer.ts:490`).
+Reads one page and offers a list tool for each list worth reading, without a model and without a request (`analyzeDomForTools`, `src/server/discovery/domAnalyzer.ts:491`).
 
 ## Input → Movement → Output
 
@@ -32,10 +32,10 @@ A page holds many repeating groups, such as menus, tiles and the parts of a tile
 5. **Rank** by reading each list for real (`probe`): it must pass validation, and half its items need a title if it has one.
 6. **Offer** the best list, and up to three others (`list_<entity>_2` and so on) of five or more items that are not parts of a listed item.
 7. **Offer links as lists** when they hold more than the listed ones:
-   - `list_linked_entries` (`src/server/discovery/domAnalyzer.ts:446`): links of one class inside the items of the best list, at least two per item on average, nearly all to pages of their own, and all on this site.
-   - `list_headlines` (`src/server/discovery/domAnalyzer.ts:423`): five or more linked headings that outnumber every listed list, none of which holds 80% of them.
+   - `list_linked_entries` (`src/server/discovery/domAnalyzer.ts:447`): links of one class inside the items of the best list, at least two per item on average, nearly all to pages of their own, and all on this site.
+   - `list_headlines` (`src/server/discovery/domAnalyzer.ts:424`): five or more linked headings that outnumber every listed list, none of which holds 80% of them.
    - `list_headlines_on_site`: only those that stay on the site, when five or more stay and five or more leave.
-   - If each link has an `article` or `li` of its own, that box becomes the item, so that its category or summary is returned too (`inItsBox`, `src/server/discovery/domAnalyzer.ts:414`).
+   - If each link has an `article` or `li` of its own, that box becomes the item, so that its category or summary is returned too (`inItsBox`, `src/server/discovery/domAnalyzer.ts:415`).
 8. **Add what stands beside the items** (`withNearbyFields`, `src/server/discovery/nearbyFields.ts:22`): up to three values, namely the heading above a group, a date around it and a text after it. Nine of ten items must have the value, and it must not be the same for all. The heading is called `section`, unless items with nothing but a title, link and picture already took it as their `category`. When no field is a date, a date that nine of ten items name in a short line becomes a field of its own.
 
 ## If you change this

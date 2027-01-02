@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/store/blueprintStore.ts
 description: Pure-JS atomic temp-file-rename JSON persistence layer with cross-process advisory file locks
@@ -15,7 +15,7 @@ The **Persistence Store** (code: `BlueprintStore`, factory `createBlueprintStore
 
 ## Why this shape
 
-Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-process queuing and cross-process advisory lock files (`<dataDir>/.locks/*.lock`, stale after 15s) prevents torn JSON writes and lets concurrent tool heals on the same site merge safely through `updateSiteToolAtomic` without requiring SQLite or native binaries.
+Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-process queuing and cross-process advisory lock files (`<dataDir>/.locks/*.lock`, stale after 15s) prevents torn JSON writes and lets concurrent tool heals on the same site merge safely through `updateSiteToolAtomic` (`saveRepair` also keeps edits made to the tool being repaired) without requiring SQLite or native binaries.
 
 ## Shape
 
@@ -25,25 +25,25 @@ Using atomic temp-file-rename (`atomicWriteJson`) combined with per-key in-proce
 - Encrypted on disk (`src/server/store/secretCrypto.ts:34`): saved site headers, LLM key, webhook secret, proxy user names and passwords
 - Default export singleton: `blueprintStore` (bound to `./data`); `createApp` and CLI create stores from `WEB2MCP_DATA_DIR` / `--data-dir`
 
-Citations: `src/server/store/blueprintStore.ts:36-133`, `src/server/store/blueprintStore.ts:215-246`, `src/server/store/blueprintStore.ts:272-345`, `src/server/store/blueprintStore.ts:578-688`
+Citations: `src/server/store/blueprintStore.ts:37-134`, `src/server/store/blueprintStore.ts:216-247`, `src/server/store/blueprintStore.ts:273-346`, `src/server/store/blueprintStore.ts:579-689`
 
 ## Connected to
 
 - **owns:** [site-blueprint.md](../blueprint/site-blueprint.md), [blueprint-revision.md](../healing/blueprint-revision.md), [heal-event.md](../healing/heal-event.md), [app-settings.md](app-settings.md)
-- **owned-by:** `createApp` (`src/server/app.ts:141`) and CLI (`src/cli/index.ts:255`)
+- **owned-by:** `createApp` (`src/server/app.ts:141`) and CLI (`src/cli/index.ts:260`)
 - **joins:** `resolveEffectiveLlmConfig` (`src/server/healing/tier3LlmHealer.ts:73`) inside `maskSettings`
 - **looks-like-but-is-not:** `DriftLabController` (`src/server/lab/driftLabRouter.ts`) — Drift Lab state (`v1`–`v4`) is in-memory only and never stored in `data/`.
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:141`, `src/cli/index.ts:255`, `src/server/healing/healOrchestrator.ts:365` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:501`, `src/server/mcp/mcpServerFactory.ts:373`, `src/server/watchdog/scheduler.ts:162`
+- **Hits:** `src/server/app.ts:141`, `src/cli/index.ts:260`, `src/server/healing/saveRepair.ts:116` (`updateSiteToolAtomic`), `src/server/routes/apiRouter.ts:501`, `src/server/mcp/mcpServerFactory.ts:372`, `src/server/watchdog/scheduler.ts:162`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/discovery/apiPromoter.ts` (pure discovery modules do not touch the store)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `src/server/index.ts:16` / `src/cli/index.ts:255` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
+| `src/server/index.ts:16` / `src/cli/index.ts:260` | instantiates with `WEB2MCP_DATA_DIR` / `--data-dir` |
 | `healingEngine.ts` | writes atomic tool heals & heal events (omitted in `dryRun` or custom `url` override) |
 | `siteGrower.ts` | writes branches through `mutateSite` |
 | `apiRouter.ts` / `mcpServerFactory.ts` / `scheduler.ts` | reads & writes sites, revisions, events, settings |

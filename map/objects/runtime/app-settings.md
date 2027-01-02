@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/shared/types.ts
 description: Runtime configuration for Tier 3 LLM provider, Watchdog cadence, timeouts, localhost policy, robots.txt and proxies
@@ -27,7 +27,7 @@ Separating `AppSettings` from `PublicAppSettings` guarantees that raw LLM API ke
 - `answerInAiApp` (off by default), **Also let me answer in my AI app**: a waiting request is also asked in the AI app, if web2mcp runs over stdio and the app supports questions ([action-request.md](action-request.md))
 - `proxies` ([proxy-pool.md](proxy-pool.md)): not in `PublicAppSettings`; read and written only through `/api/proxies`
 
-Citations: `src/shared/types.ts:441-535`, `src/shared/schemas.ts:388-471`, `src/server/store/blueprintStore.ts:181`, `src/server/watchdog/webhookNotifier.ts:35`
+Citations: `src/shared/types.ts:442-536`, `src/shared/schemas.ts:389-472`, `src/server/store/blueprintStore.ts:182`, `src/server/watchdog/webhookNotifier.ts:35`
 
 ## Connected to
 
@@ -38,7 +38,7 @@ Citations: `src/shared/types.ts:441-535`, `src/shared/schemas.ts:388-471`, `src/
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:388` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:1410-1476` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
+- **Hits:** `src/shared/schemas.ts:389` (`webhookConfigSchema`, `llmProviderConfigSchema`, `appSettingsSchema`, `updateSettingsRequestSchema`), `src/server/store/blueprintStore.ts` (`updateSettings` baseUrl/secret clearing & masked-placeholder preservation), `src/server/routes/apiRouter.ts:1411-1477` (`GET|PUT /api/settings`, `POST /api/settings/webhook/test`), `src/web/components/SettingsPanel.tsx`
 - **Does not hit:** `src/server/discovery/domAnalyzer.ts` or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces
@@ -49,7 +49,7 @@ Citations: `src/shared/types.ts:441-535`, `src/shared/schemas.ts:388-471`, `src/
 | `apiRouter.ts` (`GET|PUT /api/settings`) | exposes masked `PublicAppSettings` & refreshes Watchdog |
 | `tier3LlmHealer.ts` / `jsonHealer.ts` | reads `llm` config + env keys |
 | `robotsPolicy.ts`, `publishedSources.ts`, `siteGrower.ts` | read `respectRobots` |
-| `mcpServerFactory.ts:393` | reads `answerInAiApp` at each changing call |
+| `mcpServerFactory.ts:392` | reads `answerInAiApp` at each changing call |
 | `SettingsPanel.tsx` | edits robots.txt, answering in the AI app, provider presets (`deepseek/deepseek-v4.1-flash-1214`, `moonshotai/kimi-k3.2-flash`), reasoning, watchdog |
 
 ## See

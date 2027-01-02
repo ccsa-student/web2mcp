@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/discovery/actionRunner.ts
 description: Pooled SSRF-safe Playwright action macro executor with deterministic step-selector self-healing
@@ -24,12 +24,12 @@ Some pages only reveal data after clicking a tab, filling a form, or triggering 
 - Result (`RunActionToolResult`): `ok`, `url`, `html`, `text` (what the page shows), `statusCode`, `capturedApis`, `updatedSteps: ActionStep[]`, `error?`
 - Approved runs only: `approval.onAct()` is called before the first step that can change the site, or before the page is opened if its address holds a given value (`actsByOpening`, from `hasFilledAddress`, `src/server/healing/toolUrlBuilder.ts:181`). Opening the page is itself watched as the send only if no later step can change something. Every request other than `GET`, `HEAD` or a `ping` to the page's own host or its sub-domains is watched; an answer of 400 or above, or none, is a failure. Confirm and prompt boxes are answered "no" and reported, an answer in a new window is reported as unreadable, and a last step after which nothing is sent is a failure
 
-Citations: `src/shared/types.ts:87-95`, `src/server/discovery/actionRunner.ts:14-46`, `src/server/discovery/actionRunner.ts:333-585`, `src/server/discovery/headlessBrowser.ts:1225-1289`, `src/server/healing/actionExecutor.ts:80`
+Citations: `src/shared/types.ts:87-95`, `src/server/discovery/actionRunner.ts:14-46`, `src/server/discovery/actionRunner.ts:333-585`, `src/server/discovery/headlessBrowser.ts:1225-1289`, `src/server/healing/actionExecutor.ts:81`
 
 ## Connected to
 
 - **owns:** `HealedActionStep` and the post-action HTML/XHR snapshot
-- **owned-by:** `executeTool` (`src/server/healing/healingEngine.ts:255`) via `executeActionTool` (`src/server/healing/actionExecutor.ts:80`)
+- **owned-by:** `executeTool` (`src/server/healing/healingEngine.ts:255`) via `executeActionTool` (`src/server/healing/actionExecutor.ts:81`)
 - **joins:** [tool-spec.md](../blueprint/tool-spec.md) (`kind: 'action'`, `actionSteps`), [session-vault.md](session-vault.md) (`storageState`), [action-request.md](action-request.md) (`approval`)
 - **looks-like-but-is-not:** `fetchWithHeadlessBrowser` (`src/server/discovery/headlessBrowser.ts`) — headless fetch only loads and scrolls a URL; `runActionTool` drives multi-step interactive controls and repairs broken action selectors.
 
@@ -42,7 +42,7 @@ Citations: `src/shared/types.ts:87-95`, `src/server/discovery/actionRunner.ts:14
 
 | Surface | Role |
 |---|---|
-| `executeActionTool` (`src/server/healing/actionExecutor.ts:80`) | executes steps, persists `updatedSteps` atomically (after an approved run only the steps: no captured calls, no samples), extracts results, and says in `note` which selector was used instead of a lost one |
+| `executeActionTool` (`src/server/healing/actionExecutor.ts:81`) | executes steps, persists `updatedSteps` atomically (after an approved run only the steps: no captured calls, no samples), extracts results, and says in `note` which selector was used instead of a lost one |
 | `BlueprintInspector.tsx` / `ToolPlayground.tsx` | displays the `Action Macro` and "Changes" badges; the Playground creates a request |
 
 ## See

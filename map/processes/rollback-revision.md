@@ -2,7 +2,7 @@
 type: process
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 description: Restore a SiteBlueprint to a historical BlueprintRevision by creating a new forward version
 consumes: [../objects/healing/blueprint-revision.md, ../objects/runtime/blueprint-store.md]
@@ -25,22 +25,22 @@ Appending a forward version instead of truncating history preserves auditability
 
 ## Steps
 
-1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:1008-1038`).
-2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:753-792`).
+1. Parse and validate `:slug` and numeric `:version` in `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:1009-1039`).
+2. Acquire the `sites` lock and load the site's revisions inside `store.rollbackSite` (`src/server/store/blueprintStore.ts:754-793`).
 3. Find the target revision (`revisions.find(r => r.version === targetVersion)`); return `404` if missing.
-4. Number it after the highest version in the history (`nextVersion`, `src/server/store/blueprintStore.ts:512`), deep-clone `target.blueprint` preserving `id`, `agentGrowth` and `published` of the current site, keep the label Changes of every tool that has it now, found by id or name (`keepChanges`, `src/server/store/blueprintStore.ts:163`), and atomically write `data/sites.json`.
-5. Lock `rev:<siteId>` and append the new `BlueprintRevision` with `source: 'rollback'` (`src/server/store/blueprintStore.ts:780-785`).
+4. Number it after the highest version in the history (`nextVersion`, `src/server/store/blueprintStore.ts:513`), deep-clone `target.blueprint` preserving `id`, `agentGrowth` and `published` of the current site, keep the label Changes of every tool that has it now, found by id or name (`keepChanges`, `src/server/store/blueprintStore.ts:164`), and atomically write `data/sites.json`.
+5. Lock `rev:<siteId>` and append the new `BlueprintRevision` with `source: 'rollback'` (`src/server/store/blueprintStore.ts:781-786`).
 
 ## If you change this
 
-- **Hits:** `src/server/store/blueprintStore.ts:753`, `src/server/routes/apiRouter.ts:1008`, `src/web/components/HealTimeline.tsx`, `tests/store.test.ts`
+- **Hits:** `src/server/store/blueprintStore.ts:754`, `src/server/routes/apiRouter.ts:1009`, `src/web/components/HealTimeline.tsx`, `tests/store.test.ts`
 - **Does not hit:** `src/server/healing/healingEngine.ts` or `src/server/discovery/discoverSite.ts`
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:1008`) | HTTP trigger |
+| `POST /api/sites/:slug/revisions/:version/rollback` (`src/server/routes/apiRouter.ts:1009`) | HTTP trigger |
 | `HealTimeline.tsx` (`src/web/components/HealTimeline.tsx`) | Studio UI rollback action |
 
 ## See

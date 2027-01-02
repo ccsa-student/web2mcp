@@ -3,7 +3,7 @@ type: object
 cluster: runtime
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/middleware/security.ts
 description: Loopback CORS, DNS-rebinding Host guard, timing-safe Bearer/API-key auth, and non-loopback bind safety
@@ -32,12 +32,12 @@ Citations: `src/server/middleware/security.ts:6-25`, `src/server/middleware/secu
 
 - **owns:** `SecurityStatus`
 - **owned-by:** `createApp` (`src/server/app.ts:215`)
-- **joins:** `buildMcpClientConfigs` (`src/server/mcp/mcpServerFactory.ts:114` — emits redacted `Bearer <YOUR_WEB2MCP_API_TOKEN>` header when `authEnabled`)
-- **looks-like-but-is-not:** Outbound SSRF protection (`assertSafeUrl` / `assertSafeResolvedUrl` in `src/server/discovery/fetcher.ts:310-373`) — `SecurityBundle` protects inbound HTTP requests to `web2mcp`; `fetcher.ts` protects outbound fetches from `web2mcp`.
+- **joins:** `buildMcpClientConfigs` (`src/server/mcp/mcpServerFactory.ts:115` — emits redacted `Bearer <YOUR_WEB2MCP_API_TOKEN>` header when `authEnabled`)
+- **looks-like-but-is-not:** the guard inside an exported `server.mjs`, which is its own copy of these rules for `/mcp` ([portable-exporter.md](portable-exporter.md)); outbound SSRF protection (`assertSafeUrl` / `assertSafeResolvedUrl` in `src/server/discovery/fetcher.ts:310-373`) — `SecurityBundle` protects inbound HTTP requests to `web2mcp`; `fetcher.ts` protects outbound fetches from `web2mcp`.
 
 ## If you change this
 
-- **Hits:** `src/server/app.ts:215-271`, `src/server/index.ts:14`, `src/cli/index.ts:263`, `src/server/routes/apiRouter.ts:1194` (`/mcp-config`), `src/server/routes/apiRouter.ts:1553` (`/runtime/status`), `src/web/api/client.ts`, `src/web/App.tsx` (**Unlock Studio** modal)
+- **Hits:** `src/server/app.ts:215-271`, `src/server/index.ts:14`, `src/cli/index.ts:268`, `src/server/routes/apiRouter.ts:1195` (`/mcp-config`), `src/server/routes/apiRouter.ts:1554` (`/runtime/status`), `src/web/api/client.ts`, `src/web/App.tsx` (**Unlock Studio** modal)
 - **Does not hit:** `src/server/healing/*` or `src/server/discovery/*`
 
 ## Surfaces

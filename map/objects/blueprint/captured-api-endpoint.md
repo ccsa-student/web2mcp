@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/shared/types.ts
 description: JSON API address captured during headless discovery or suggested from published files, a recording or scripts, before it becomes a tool
@@ -36,7 +36,7 @@ Citations: `src/shared/types.ts:181-208`, `src/shared/schemas.ts:191-215`, `src/
 
 ## If you change this
 
-- **Hits:** `src/server/discovery/headlessBrowser.ts:1361`, `src/server/discovery/apiPromoter.ts:395`, `src/server/discovery/discoverSite.ts:191`, `src/server/routes/apiRouter.ts:690` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/server/discovery/headlessBrowser.ts:1361`, `src/server/discovery/apiPromoter.ts:395`, `src/server/discovery/discoverSite.ts:192`, `src/server/routes/apiRouter.ts:691` (`POST /api/sites/:slug/tools/from-api`), `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` (DOM-only) or `src/server/lab/driftLabRouter.ts`
 
 ## Surfaces

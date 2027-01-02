@@ -3,7 +3,7 @@ type: object
 cluster: healing
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/server/healing/canaryVerifier.ts
 description: Pre-commit verification gate rejecting item-count collapse and constant-value collapse in HTML/JSON heals
@@ -25,12 +25,12 @@ A selector or JSON path repair that technically validates against 1 bogus row or
   - Constant-value collapse guard (`>= 4` rows emitting identical values for a field whose baseline had `>= 2` distinct sample values)
 - Output (`CanaryVerificationResult`): `{ passed: boolean, notes: string[] }` persisted onto `HealEvent.canaryPassed` / `HealEvent.canaryNotes`
 
-Citations: `src/server/healing/canaryVerifier.ts:3-140`, `src/server/healing/healOrchestrator.ts:246-263`, `src/server/healing/healOrchestrator.ts:488-503`
+Citations: `src/server/healing/canaryVerifier.ts:3-140`, `src/server/healing/healOrchestrator.ts:253-270`, `src/server/healing/healOrchestrator.ts:493-508`
 
 ## Connected to
 
 - **owns:** `CanaryVerificationResult`
-- **owned-by:** `healToolOnHtml` & `healToolOnJson` (`src/server/healing/healOrchestrator.ts:216`, `448`)
+- **owned-by:** `healToolOnHtml` & `healToolOnJson` (`src/server/healing/healOrchestrator.ts:223`, `448`)
 - **joins:** [heal-event.md](heal-event.md) (`canaryPassed`, `canaryNotes`)
 - **looks-like-but-is-not:** `validateExtraction` (`src/server/healing/contractValidator.ts`) — `validateExtraction` checks per-row schema compliance; `verifyHealCanary` compares cross-row variance and baseline volume to catch degenerate heals.
 

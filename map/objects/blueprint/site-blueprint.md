@@ -3,7 +3,7 @@ type: object
 cluster: blueprint
 universe: live
 status: verified
-verified: 2027-01-01
+verified: 2027-01-02
 branch: main
 entity: src/shared/types.ts
 description: Top-level discovered site record holding tools, page tree, origin, status, version, and captured APIs
@@ -37,16 +37,16 @@ Citations: `src/shared/types.ts:3`, `src/shared/types.ts:259-288`, `src/shared/s
 
 ## If you change this
 
-- **Hits:** `src/shared/schemas.ts:246` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:539` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:626`, `src/web/components/BlueprintInspector.tsx`
+- **Hits:** `src/shared/schemas.ts:246` (`siteBlueprintSchema`), `src/server/store/blueprintStore.ts:540` (`saveSite`, `updateSiteToolAtomic`, `mutateSite`), `src/server/openapi/generator.ts`, `src/server/mcp/mcpServerFactory.ts:625`, `src/web/components/BlueprintInspector.tsx`
 - **Does not hit:** `src/server/healing/tier2Synthesizer.ts` or `src/server/healing/jsonHealer.ts` (those operate on `ToolSpec` and `FieldRecipe`, not top-level site metadata)
 
 ## Surfaces
 
 | Surface | Role |
 |---|---|
-| `discoverSite` (`src/server/discovery/discoverSite.ts:191`) | writes initial v1 blueprint |
+| `discoverSite` (`src/server/discovery/discoverSite.ts:192`) | writes initial v1 blueprint |
 | `apiRouter` (`src/server/routes/apiRouter.ts:501`) | reads / creates / patches / deletes |
-| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:626`) | reads tools & exposes `site://<slug>/spec` |
+| `mcpServerFactory` (`src/server/mcp/mcpServerFactory.ts:625`) | reads tools & exposes `site://<slug>/spec` |
 | `BlueprintInspector.tsx` (`src/web/components/BlueprintInspector.tsx`) | reads & triggers tool edits/promotions |
 
 ## See
